@@ -1,0 +1,20 @@
+{
+  "name": "@brnr/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared TypeScript-only contracts for BRNR (backend + mobile).",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.7.3"
+  }
+}

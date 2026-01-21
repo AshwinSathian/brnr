@@ -1,0 +1,19 @@
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+import { AppLogger } from './common/logger/logger.service';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+  });
+
+  const logger = app.get(AppLogger);
+  app.useLogger(logger);
+
+  const port = Number(process.env.PORT ?? 3000);
+  await app.listen(port);
+
+  logger.log('api_started', { port });
+}
+
+void bootstrap();

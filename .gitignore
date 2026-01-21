@@ -1,0 +1,25 @@
+# Node / JS
+node_modules/
+npm-debug.log*
+package-lock.json.bak
+
+# Env / secrets
+.env
+.env.*
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# Expo / React Native
+.expo/
+.expo-shared/
+web-build/
+android/
+ios/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
