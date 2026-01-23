@@ -1,0 +1,80 @@
+import { CONFIG } from "../config";
+import { sessionStore } from "../state/session";
+import { refreshTokens } from "./auth";
+
+type HttpMethod = "GET" | "POST";
+
+type RequestOptions = Readonly<{
+  method: HttpMethod;
+  path: string;
+  body?: unknown;
+  auth?: boolean;
+}>;
+
+type Json =
+  | Record<string, unknown>
+  | Array<unknown>
+  | string
+  | number
+  | boolean
+  | null;
+
+async function parseJsonSafe(res: Response): Promise<Json | null> {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as Json;
+  } catch {
+    return null;
+  }
+}
+
+async function requestOnce<T>(opts: RequestOptions): Promise<T> {
+  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, "")}/${opts.path.replace(/^\/+/, "")}`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+
+  if (opts.auth) {
+    const access = sessionStore.getSnapshot().accessToken;
+    if (access) headers.Authorization = `Bearer ${access}`;
+  }
+
+  const res = await fetch(url, {
+    method: opts.method,
+    headers,
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+
+  const json = (await parseJsonSafe(res)) as unknown;
+
+  if (!res.ok) {
+    const err = new Error(`HTTP_${res.status}`);
+    (err as any).status = res.status;
+    (err as any).json = json;
+    throw err;
+  }
+
+  return json as T;
+}
+
+export async function apiRequest<T>(opts: RequestOptions): Promise<T> {
+  try {
+    return await requestOnce<T>(opts);
+  } catch (e) {
+    const status = (e as any)?.status as number | undefined;
+
+    if (opts.auth && status === 401) {
+      const snap = sessionStore.getSnapshot();
+      if (!snap.refreshToken) throw e;
+
+      const refreshed = await refreshTokens(snap.refreshToken);
+      sessionStore.setTokens(refreshed.accessToken, refreshed.refreshToken);
+
+      return await requestOnce<T>(opts);
+    }
+
+    throw e;
+  }
+}
