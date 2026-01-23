@@ -5,8 +5,14 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
-import { InMemoryBurnerUserRepo } from './repos/burner-user.repo';
-import { InMemoryRefreshTokenRepo } from './repos/refresh-token.repo';
+import {
+  BurnerUserRepo,
+  InMemoryBurnerUserRepo,
+} from './repos/burner-user.repo';
+import {
+  InMemoryRefreshTokenRepo,
+  RefreshTokenRepo,
+} from './repos/refresh-token.repo';
 
 @Module({
   imports: [
@@ -18,8 +24,14 @@ import { InMemoryRefreshTokenRepo } from './repos/refresh-token.repo';
   providers: [
     AuthService,
     JwtStrategy,
-    InMemoryBurnerUserRepo,
-    InMemoryRefreshTokenRepo,
+    {
+      provide: BurnerUserRepo,
+      useClass: InMemoryBurnerUserRepo,
+    },
+    {
+      provide: RefreshTokenRepo,
+      useClass: InMemoryRefreshTokenRepo,
+    },
   ],
   exports: [AuthService],
 })

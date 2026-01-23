@@ -5,6 +5,8 @@ import { LoggerModule } from './common/logger/logger.module';
 import { envSchema } from './config/env.schema';
 import { DevicesModule } from './devices/devices.module';
 import { HealthModule } from './health/health.module';
+import { MessagesModule } from './messages/messages.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { HealthModule } from './health/health.module';
     HealthModule,
     AuthModule,
     DevicesModule,
+    RedisModule,
+    MessagesModule,
   ],
 })
 export class AppModule {}

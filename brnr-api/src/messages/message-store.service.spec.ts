@@ -1,0 +1,202 @@
+import type { MessageEnvelope } from '@brnr/contracts';
+import { MESSAGE_TTL_SEC, REDIS_PREFIX } from '@brnr/contracts';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { AppLogger } from '../common/logger/logger.service';
+import { envSchema } from '../config/env.schema';
+import { RedisService } from '../redis/redis.service';
+import { MessageStoreService } from './message-store.service';
+import { chatMsgsIndexKey, chatTombstoneKey, msgKey } from './redis-keys';
+
+class InMemoryRedisService {
+  public readonly calls: Array<{ op: string; args: unknown[] }> = [];
+  private readonly kv = new Map<string, string>();
+  private readonly ttlSec = new Map<string, number>();
+  private readonly zsets = new Map<
+    string,
+    Array<{ score: number; member: string }>
+  >();
+
+  setJsonEx(key: string, ttlSec: number, value: unknown): Promise<void> {
+    this.calls.push({ op: 'set', args: [key, ttlSec] });
+    this.kv.set(key, JSON.stringify(value));
+    this.ttlSec.set(key, ttlSec);
+
+    return Promise.resolve();
+  }
+
+  getJson<T>(key: string): Promise<T | null> {
+    const v = this.kv.get(key);
+    return Promise.resolve(v ? (JSON.parse(v) as T) : null);
+  }
+
+  del(key: string): Promise<number> {
+    this.calls.push({ op: 'del', args: [key] });
+    const existed = this.kv.delete(key);
+    this.ttlSec.delete(key);
+    return Promise.resolve(existed ? 1 : 0);
+  }
+
+  zAdd(key: string, score: number, member: string): Promise<void> {
+    this.calls.push({ op: 'zadd', args: [key, score, member] });
+    const list = this.zsets.get(key) ?? [];
+    list.push({ score, member });
+    list.sort((a, b) => a.score - b.score);
+    this.zsets.set(key, list);
+
+    return Promise.resolve();
+  }
+
+  zRangeByScore(
+    key: string,
+    min: number,
+    max: number,
+    limit: number,
+  ): Promise<string[]> {
+    const list = this.zsets.get(key) ?? [];
+    return Promise.resolve(
+      list
+        .filter((x) => x.score >= min && x.score <= max)
+        .slice(0, limit)
+        .map((x) => x.member),
+    );
+  }
+
+  expire(key: string, ttlSec: number): Promise<void> {
+    this.calls.push({ op: 'expire', args: [key, ttlSec] });
+    this.ttlSec.set(key, ttlSec);
+
+    return Promise.resolve();
+  }
+
+  ttl(key: string): Promise<number> {
+    return Promise.resolve(this.ttlSec.get(key) ?? -2);
+  }
+}
+
+describe('MessageStoreService (Epic 2 storage primitives)', () => {
+  let store: MessageStoreService;
+  let redis: InMemoryRedisService;
+
+  beforeEach(async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    process.env.REDIS_KEY_PREFIX = REDIS_PREFIX;
+
+    const mod = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          validate: (raw) => envSchema.parse(raw),
+        }),
+      ],
+      providers: [
+        MessageStoreService,
+        AppLogger,
+        { provide: RedisService, useClass: InMemoryRedisService },
+      ],
+    }).compile();
+
+    store = mod.get(MessageStoreService);
+    redis = mod.get(RedisService);
+  });
+
+  it('putMessage sets strict TTL (EX=24h) and writes index', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm1',
+      chatId: 'c1',
+      senderDeviceId: 'd1',
+      createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
+      ttlSec: 1, // should be overridden to strict contracts default
+      body: { v: 1, alg: 'x', ct: 'y' },
+    };
+
+    await store.putMessage(env);
+
+    const prefix = REDIS_PREFIX;
+    const kMsg = msgKey(prefix, env.chatId, env.messageId);
+    const kIdx = chatMsgsIndexKey(prefix, env.chatId);
+
+    expect(redis.calls.some((c) => c.op === 'set' && c.args[0] === kMsg)).toBe(
+      true,
+    );
+    expect(
+      redis.calls.some((c) => c.op === 'expire' && c.args[0] === kIdx),
+    ).toBe(true);
+
+    // TTL should be strict 24h, not the input ttlSec.
+    expect(await redis.ttl(kMsg)).toBe(MESSAGE_TTL_SEC);
+
+    const stored = await redis.getJson<MessageEnvelope>(kMsg);
+    expect(stored?.ttlSec).toBe(MESSAGE_TTL_SEC);
+  });
+
+  it('deleteMessage deletes message key and emits tombstone', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm2',
+      chatId: 'c2',
+      senderDeviceId: 'd2',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      body: { v: 1, alg: 'x', ct: 'y' },
+    };
+
+    await store.putMessage(env);
+    const tomb = await store.deleteMessage(env.chatId, env.messageId, 'dev-x');
+
+    const prefix = REDIS_PREFIX;
+    const kMsg = msgKey(prefix, env.chatId, env.messageId);
+    const kTomb = chatTombstoneKey(prefix, env.chatId);
+
+    const shouldBeGone = await redis.getJson<MessageEnvelope>(kMsg);
+    expect(shouldBeGone).toBeNull();
+
+    const tombMembers = await redis.zRangeByScore(
+      kTomb,
+      0,
+      Number.POSITIVE_INFINITY,
+      50,
+    );
+    expect(tombMembers.length).toBe(1);
+    expect(JSON.parse(tombMembers[0])).toMatchObject({
+      chatId: env.chatId,
+      messageId: env.messageId,
+      requesterDeviceId: 'dev-x',
+    });
+
+    expect(tomb).toMatchObject({
+      chatId: env.chatId,
+      messageId: env.messageId,
+      requesterDeviceId: 'dev-x',
+    });
+  });
+
+  it('sync returns both live messages and tombstones (basic)', async () => {
+    const base = new Date('2026-01-01T00:00:00.000Z');
+    const m1: MessageEnvelope = {
+      messageId: 'm1',
+      chatId: 'c3',
+      senderDeviceId: 'd1',
+      createdAt: new Date(base.getTime() + 1).toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      body: { v: 1, alg: 'x', ct: '1' },
+    };
+    const m2: MessageEnvelope = {
+      messageId: 'm2',
+      chatId: 'c3',
+      senderDeviceId: 'd1',
+      createdAt: new Date(base.getTime() + 2).toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      body: { v: 1, alg: 'x', ct: '2' },
+    };
+
+    await store.putMessage(m1);
+    await store.putMessage(m2);
+    await store.deleteMessage('c3', 'm1', 'd9');
+
+    const res = await store.sync('c3', base.toISOString(), 50);
+
+    expect(res.messages.map((m) => m.messageId).sort()).toEqual(['m2']);
+    expect(res.tombstones.length).toBe(1);
+    expect(res.tombstones[0]).toMatchObject({ chatId: 'c3', messageId: 'm1' });
+  });
+});

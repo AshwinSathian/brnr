@@ -1,3 +1,4 @@
+import { REDIS_PREFIX } from '@brnr/contracts';
 import { z } from 'zod';
 
 export const envSchema = z.object({
@@ -27,6 +28,12 @@ export const envSchema = z.object({
     .int()
     .positive()
     .default(30 * 24 * 60 * 60), // 30d
+
+  /**
+   * Redis (Epic 2)
+   */
+  REDIS_URL: z.string().min(1),
+  REDIS_KEY_PREFIX: z.string().min(1).default(REDIS_PREFIX),
 });
 
 export type Env = z.infer<typeof envSchema>;

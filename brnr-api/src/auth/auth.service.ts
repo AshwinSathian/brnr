@@ -165,16 +165,27 @@ export class AuthService {
   }
 
   private getAccessTtlSec(): number {
-    return (
-      this.config.get<number>('JWT_ACCESS_TTL_SEC', { infer: true }) ?? 900
-    );
+    const raw = this.config.get<unknown>('JWT_ACCESS_TTL_SEC', {
+      infer: true,
+    });
+    return parseNumber(raw, 900);
   }
 
   private getRefreshTtlSec(): number {
-    return (
-      this.config.get<number>('JWT_REFRESH_TTL_SEC', { infer: true }) ?? 2592000
-    );
+    const raw = this.config.get<unknown>('JWT_REFRESH_TTL_SEC', {
+      infer: true,
+    });
+    return parseNumber(raw, 2_592_000);
   }
 }
 
 // TODO(Epic later): persist users/refresh tokens in Postgres/Prisma; consider refresh token “family” + reuse detection.
+
+const parseNumber = (value: unknown, fallback: number): number => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+};
