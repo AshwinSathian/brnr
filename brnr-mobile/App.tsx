@@ -1,15 +1,14 @@
-import * as Crypto from "expo-crypto";
-import * as Notifications from "expo-notifications";
-import * as SecureStore from "expo-secure-store";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { SafeAreaView, StatusBar, StyleSheet, View } from "react-native";
-
 import {
   MAX_MESSAGE_LEN,
   type CiphertextBundle,
   type MessageEnvelope,
   type UUID,
 } from "@brnr/contracts";
+import * as Crypto from "expo-crypto";
+import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { SafeAreaView, StatusBar, StyleSheet, View } from "react-native";
 import { createBurner } from "./src/api/auth";
 import { registerDevice } from "./src/api/devices";
 import { Banner } from "./src/components/Banner";
@@ -23,6 +22,16 @@ import {
   sessionStore,
 } from "./src/state/session";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
+
+type JsonRecord = Record<string, unknown>;
+
+function isRecord(v: unknown): v is JsonRecord {
+  return typeof v === "object" && v !== null;
+}
+
+function readString(v: unknown): string | null {
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
 
 const SECURESTORE_KEYS = {
   deviceId: "brnr:deviceId",
@@ -41,7 +50,6 @@ function dummyCiphertextBundle(): CiphertextBundle {
 }
 
 async function getOrCreateDeviceId(): Promise<UUID> {
-  // Persist ONLY deviceId. If SecureStore fails, fall back to in-memory UUID for the run.
   try {
     const existing = await SecureStore.getItemAsync(SECURESTORE_KEYS.deviceId);
     if (existing) return existing;
@@ -55,7 +63,6 @@ async function getOrCreateDeviceId(): Promise<UUID> {
 }
 
 async function tryGetNativePushToken(): Promise<string | null> {
-  // Best-effort only. Must allow chat without push.
   try {
     const perms = await Notifications.getPermissionsAsync();
     const finalPerm = perms.granted
@@ -71,8 +78,9 @@ async function tryGetNativePushToken(): Promise<string | null> {
     }
 
     const token = await Notifications.getDevicePushTokenAsync();
-    const data = (token as any)?.data;
-    return typeof data === "string" && data.length > 0 ? data : null;
+    const tokenObj = isRecord(token) ? token : null;
+    const data = tokenObj ? tokenObj.data : null;
+    return readString(data);
   } catch {
     return null;
   }
@@ -105,8 +113,6 @@ export default function App(): React.ReactElement {
     enabled: true,
     onScreenshot: () => {
       setBanner({ kind: "warn", text: "Screenshot detected." });
-      // Optional harsh mode:
-      // panicWipe();
     },
   });
 
@@ -138,11 +144,9 @@ export default function App(): React.ReactElement {
               token: nativeToken,
             });
           } catch {
-            // Continue without device registration.
+            // Continue without push registration.
           }
         }
-
-        if (cancelled) return;
       } catch {
         setBanner({
           kind: "error",
@@ -160,39 +164,45 @@ export default function App(): React.ReactElement {
   const handlers = useMemo(() => {
     return {
       onServerHello: (payload: unknown) => {
-        // If server includes sync payload, apply it.
-        if (payload && typeof payload === "object") {
-          const sync = (payload as any).sync as any | undefined;
-          if (sync && typeof sync === "object") {
-            const msgs = Array.isArray(sync.messages)
-              ? (sync.messages as MessageEnvelope[])
-              : [];
-            const tombs = Array.isArray(sync.tombstones)
-              ? (sync.tombstones as any[])
-              : [];
+        const payloadObj = isRecord(payload) ? payload : null;
+        const syncUnknown = payloadObj ? payloadObj.sync : null;
+        const syncObj = isRecord(syncUnknown) ? syncUnknown : null;
 
-            sessionStore.setMessages(msgs);
-            for (const t of tombs) {
-              const mid = t?.messageId;
-              if (typeof mid === "string") sessionStore.applyTombstone(mid);
-            }
-          }
+        const messagesUnknown = syncObj ? syncObj.messages : null;
+        const tombstonesUnknown = syncObj ? syncObj.tombstones : null;
+
+        const msgs = Array.isArray(messagesUnknown)
+          ? (messagesUnknown as MessageEnvelope[])
+          : [];
+        const tombs = Array.isArray(tombstonesUnknown) ? tombstonesUnknown : [];
+
+        // Keep merged messages (do not wipe local list between connects).
+        // Server sync is authoritative for TTL window, but we keep what it returns.
+        sessionStore.setMessages(msgs);
+
+        for (const t of tombs) {
+          const tObj = isRecord(t) ? t : null;
+          const mid = tObj ? tObj.messageId : null;
+          const midStr = readString(mid);
+          if (midStr) sessionStore.applyTombstone(midStr);
         }
+
         sessionStore.setConnectionStatus("connected");
         setBanner(null);
       },
+
       onMessageCreated: (env: MessageEnvelope) => {
         sessionStore.upsertMessage(env);
       },
+
       onMessageDeleted: (payload: unknown) => {
-        const messageId =
-          payload && typeof payload === "object"
-            ? (payload as any).messageId
-            : undefined;
-        if (typeof messageId === "string")
-          sessionStore.applyTombstone(messageId);
+        const pObj = isRecord(payload) ? payload : null;
+        const messageId = pObj ? pObj.messageId : null;
+        const id = readString(messageId);
+        if (id) sessionStore.applyTombstone(id);
       },
-      onError: (_payload: unknown) => {
+
+      onError: () => {
         setBanner({
           kind: "error",
           text: "Chat connection error. Disconnected.",
@@ -204,9 +214,11 @@ export default function App(): React.ReactElement {
           // ignore
         }
       },
+
       onConnect: () => {
         sessionStore.setConnectionStatus("connecting");
       },
+
       onDisconnect: () => {
         sessionStore.setConnectionStatus("disconnected");
       },
@@ -252,14 +264,19 @@ export default function App(): React.ReactElement {
     } catch {
       // ignore
     }
+
     sessionStore.setChatId(null);
     sessionStore.setConnectionStatus("disconnected");
-    sessionStore.setMessages([]);
+
+    // IMPORTANT: Do NOT clear messages here. We want TTL window to remain visible.
     setBanner(null);
     setScreen("start");
   }
 
-  async function sendMessage(text: string): Promise<string> {
+  async function sendMessage(
+    text: string,
+    clientMessageId: UUID,
+  ): Promise<void> {
     const latest = sessionStore.getSnapshot();
     if (!latest.chatId || !latest.deviceId) throw new Error("NOT_READY");
 
@@ -268,8 +285,6 @@ export default function App(): React.ReactElement {
     if (trimmed.length > MAX_MESSAGE_LEN) throw new Error("TOO_LONG");
 
     const socket = ensureSocket();
-
-    const clientMessageId = Crypto.randomUUID();
 
     const payload = {
       chatId: latest.chatId,
@@ -280,7 +295,6 @@ export default function App(): React.ReactElement {
     } as const;
 
     await socket.sendMessage(payload);
-    return clientMessageId;
   }
 
   async function deleteMessage(messageId: UUID): Promise<void> {
@@ -309,13 +323,13 @@ export default function App(): React.ReactElement {
       ) : null}
 
       <View style={styles.body}>
-        {screen === "chat" ? (
+        {screen === "chat" && snap.chatId && snap.deviceId ? (
           <ChatScreen
-            chatId={snap.chatId as UUID}
-            deviceId={snap.deviceId as UUID}
+            chatId={snap.chatId}
+            deviceId={snap.deviceId}
             connectionStatus={snap.connectionStatus}
             messages={snap.messages}
-            onSend={(t) => sendMessage(t)}
+            onSend={(t, clientMessageId) => sendMessage(t, clientMessageId)}
             onDelete={(id) => deleteMessage(id)}
             onDisconnect={() => void disconnectChat()}
             onPanicWipe={panicWipe}

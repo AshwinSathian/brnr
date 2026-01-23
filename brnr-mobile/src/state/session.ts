@@ -1,5 +1,6 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
-import { DevicePlatform } from "@brnr/contracts";
+import { DevicePlatform, MESSAGE_TTL_SEC } from "@brnr/contracts";
+import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 export type ConnectionStatus =
@@ -38,14 +39,97 @@ const initialState: SessionState = {
 
 type Listener = () => void;
 
+type PlaintextCacheEntry = Readonly<{
+  plaintext: string;
+  createdAt: string;
+}>;
+
+const STORAGE = {
+  prefix: "brnr:plain:v1",
+} as const;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
 function getClientMessageId(env: MessageEnvelope): string | null {
-  const v = (env as any)?.clientMessageId;
+  // Back-compat: clientMessageId is optional. Avoid any.
+  const maybe = env as unknown;
+  if (!isRecord(maybe)) return null;
+  const v = maybe["clientMessageId"];
   return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+function plaintextKey(chatId: UUID, messageId: UUID): string {
+  // Internal storage key; not a protocol identifier.
+  return `${STORAGE.prefix}:${chatId}:${messageId}`;
+}
+
+function isExpired(createdAtIso: string): boolean {
+  const createdAtMs = Date.parse(createdAtIso);
+  if (!Number.isFinite(createdAtMs)) return false;
+  return Date.now() - createdAtMs > MESSAGE_TTL_SEC * 1000;
+}
+
+async function persistPlaintext(
+  chatId: UUID,
+  messageId: UUID,
+  entry: PlaintextCacheEntry,
+): Promise<void> {
+  // Best-effort. Never log plaintext.
+  try {
+    if (isExpired(entry.createdAt)) return;
+    await SecureStore.setItemAsync(
+      plaintextKey(chatId, messageId),
+      JSON.stringify(entry),
+    );
+  } catch {
+    // ignore
+  }
+}
+
+async function loadPlaintext(
+  chatId: UUID,
+  messageId: UUID,
+): Promise<PlaintextCacheEntry | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(plaintextKey(chatId, messageId));
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return null;
+
+    const plaintext = parsed["plaintext"];
+    const createdAt = parsed["createdAt"];
+
+    if (typeof plaintext !== "string") return null;
+    if (typeof createdAt !== "string") return null;
+
+    if (isExpired(createdAt)) {
+      try {
+        await SecureStore.deleteItemAsync(plaintextKey(chatId, messageId));
+      } catch {
+        // ignore
+      }
+      return null;
+    }
+
+    return { plaintext, createdAt };
+  } catch {
+    return null;
+  }
 }
 
 class SessionStore {
   private state: SessionState = initialState;
   private listeners = new Set<Listener>();
+
+  /**
+   * Plaintext cache is intentionally NOT part of SessionState:
+   * - it must not be serialized/logged accidentally
+   * - it is an implementation detail
+   */
+  private plaintextByMessageId = new Map<UUID, PlaintextCacheEntry>();
 
   getSnapshot(): SessionState {
     return this.state;
@@ -127,6 +211,9 @@ class SessionStore {
       (m) => m.messageId !== messageId,
     );
 
+    // Also prune plaintext cache (best-effort).
+    this.plaintextByMessageId.delete(messageId as UUID);
+
     this.state = { ...this.state, tombstones: nextTombs, messages: nextMsgs };
     this.emit();
   }
@@ -142,6 +229,52 @@ class SessionStore {
       tombstones: new Set<string>(),
       clientIdToServerId: new Map<string, string>(),
     };
+
+    // Local-only cache reset too.
+    this.plaintextByMessageId.clear();
+
+    this.emit();
+  }
+
+  /**
+   * Cache plaintext for a server messageId.
+   * Encrypted-at-rest (SecureStore) + in-memory fast path.
+   * Best-effort and TTL-aware.
+   */
+  setPlaintext(
+    chatId: UUID,
+    messageId: UUID,
+    plaintext: string,
+    createdAtIso: string,
+  ): void {
+    const entry: PlaintextCacheEntry = { plaintext, createdAt: createdAtIso };
+    if (isExpired(entry.createdAt)) return;
+
+    this.plaintextByMessageId.set(messageId, entry);
+    void persistPlaintext(chatId, messageId, entry);
+
+    // No emit required for correctness, but it helps UI update if it reads sync.
+    this.emit();
+  }
+
+  getPlaintextSync(messageId: UUID): string | undefined {
+    const entry = this.plaintextByMessageId.get(messageId);
+    if (!entry) return undefined;
+    if (isExpired(entry.createdAt)) {
+      this.plaintextByMessageId.delete(messageId);
+      return undefined;
+    }
+    return entry.plaintext;
+  }
+
+  async hydratePlaintext(chatId: UUID, messageId: UUID): Promise<void> {
+    const existing = this.plaintextByMessageId.get(messageId);
+    if (existing && !isExpired(existing.createdAt)) return;
+
+    const loaded = await loadPlaintext(chatId, messageId);
+    if (!loaded) return;
+
+    this.plaintextByMessageId.set(messageId, loaded);
     this.emit();
   }
 }

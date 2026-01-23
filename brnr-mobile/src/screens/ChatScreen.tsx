@@ -1,5 +1,6 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
+import * as Crypto from "expo-crypto";
 import React, { useMemo, useRef, useState } from "react";
 import {
   FlatList,
@@ -18,7 +19,7 @@ type Props = Readonly<{
   deviceId: UUID;
   connectionStatus: "disconnected" | "connecting" | "connected" | "error";
   messages: ReadonlyArray<MessageEnvelope>;
-  onSend: (text: string) => Promise<string>; // returns clientMessageId
+  onSend: (text: string, clientMessageId: UUID) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
@@ -28,23 +29,37 @@ type LocalPending = Readonly<{
   localId: string;
   createdAt: string;
   text: string;
-  status: "pending" | "failed";
-  clientMessageId?: string;
+  status: "pending" | "sent" | "failed";
+  clientMessageId: UUID;
+  serverMessageId?: UUID;
 }>;
 
 function canDeleteMessage(msg: MessageEnvelope, deviceId: UUID): boolean {
   return msg.senderDeviceId === deviceId;
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
 function getClientMessageId(env: MessageEnvelope): string | null {
-  const v = (env as any)?.clientMessageId;
+  const maybe = env as unknown;
+  if (!isRecord(maybe)) return null;
+  const v = maybe["clientMessageId"];
   return typeof v === "string" && v.length > 0 ? v : null;
 }
+
+type Row =
+  | { kind: "server"; m: MessageEnvelope }
+  | { kind: "local"; l: LocalPending };
 
 export function ChatScreen(props: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
+
+  const hydrated = useRef(new Set<string>());
+  const listRef = useRef<FlatList<Row> | null>(null);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
 
@@ -55,6 +70,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     const localId = `local:${Date.now()}:${Math.random().toString(16).slice(2)}`;
     const createdAt = new Date().toISOString();
+    const clientMessageId = Crypto.randomUUID();
 
     setText("");
 
@@ -63,20 +79,15 @@ export function ChatScreen(props: Props): React.ReactElement {
       createdAt,
       text: trimmed,
       status: "pending",
+      clientMessageId,
     };
     pendingByLocalId.current.set(localId, local);
-    setPending((p) => [local, ...p]);
+
+    // NEW: pending goes to the bottom as "latest"
+    setPending((p) => [...p, local]);
 
     try {
-      const clientMessageId = await props.onSend(trimmed);
-
-      const updated: LocalPending = {
-        ...local,
-        clientMessageId,
-        status: "pending",
-      };
-      pendingByLocalId.current.set(localId, updated);
-      setPending((p) => p.map((x) => (x.localId === localId ? updated : x)));
+      await props.onSend(trimmed, clientMessageId);
     } catch {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
@@ -84,66 +95,74 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }
 
-  async function retryPending(localId: string): Promise<void> {
-    const item = pendingByLocalId.current.get(localId);
-    if (!item) return;
+  // Reconcile: sender-only echo of clientMessageId.
+  React.useEffect(() => {
+    if (pending.length === 0) return;
 
-    const next: LocalPending = { ...item, status: "pending" };
-    pendingByLocalId.current.set(localId, next);
-    setPending((p) => p.map((x) => (x.localId === localId ? next : x)));
+    const byClientId = new Map<string, MessageEnvelope>();
+    for (const m of props.messages) {
+      const cid = getClientMessageId(m);
+      if (cid) byClientId.set(cid, m);
+    }
+    if (byClientId.size === 0) return;
 
-    try {
-      const clientMessageId = await props.onSend(item.text);
+    let changed = false;
+    const nextPending = pending.map((p) => {
+      const m = byClientId.get(p.clientMessageId);
+      if (!m) return p;
+      if (p.status === "sent" && p.serverMessageId === m.messageId) return p;
+
+      changed = true;
+
+      // Cache plaintext for this message (encrypted-at-rest), keyed by server messageId.
+      sessionStore.setPlaintext(props.chatId, m.messageId, p.text, m.createdAt);
+
       const updated: LocalPending = {
-        ...item,
-        status: "pending",
-        clientMessageId,
+        ...p,
+        status: "sent",
+        serverMessageId: m.messageId,
       };
-      pendingByLocalId.current.set(localId, updated);
-      setPending((p) => p.map((x) => (x.localId === localId ? updated : x)));
-    } catch {
-      const failed: LocalPending = { ...item, status: "failed" };
-      pendingByLocalId.current.set(localId, failed);
-      setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
-    }
-  }
-
-  const merged = useMemo(() => {
-    const snap = sessionStore.getSnapshot();
-    const correlatedServerIds = new Set<string>();
-
-    // Any server message with clientMessageId that matches a pending local one should suppress placeholder bubble.
-    const localByClientId = new Map<string, LocalPending>();
-    for (const l of pending) {
-      if (l.clientMessageId) localByClientId.set(l.clientMessageId, l);
-    }
-
-    const serverItems = props.messages
-      .slice()
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map((m) => {
-        const cid = getClientMessageId(m);
-        if (cid) {
-          const sid = snap.clientIdToServerId.get(cid);
-          if (sid) correlatedServerIds.add(sid);
-        }
-        return { kind: "server" as const, m };
-      });
-
-    const localItems = pending
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((l) => ({ kind: "local" as const, l }));
-
-    // Filter server messages that correspond to a local pending bubble (by clientMessageId map if present).
-    const filteredServer = serverItems.filter((it) => {
-      const cid = getClientMessageId(it.m);
-      if (!cid) return true;
-      return !localByClientId.has(cid);
+      pendingByLocalId.current.set(p.localId, updated);
+      return updated;
     });
 
-    return [...localItems, ...filteredServer];
+    if (changed) setPending(nextPending);
+  }, [pending, props.messages, props.chatId]);
+
+  const merged = useMemo<ReadonlyArray<Row>>(() => {
+    // Map correlation ids to local pending to avoid duplicate bubble.
+    const localByClientId = new Map<string, LocalPending>();
+    for (const l of pending) localByClientId.set(l.clientMessageId, l);
+
+    // Server messages oldest -> newest
+    const serverItems: Row[] = props.messages
+      .slice()
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .filter((m) => {
+        const cid = getClientMessageId(m);
+        if (!cid) return true;
+        return !localByClientId.has(cid);
+      })
+      .map((m) => ({ kind: "server", m }));
+
+    // Pending oldest -> newest (already appended); keep stable ordering
+    const localItems: Row[] = pending
+      .slice()
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((l) => ({ kind: "local", l }));
+
+    // Oldest at top, newest at bottom
+    return [...serverItems, ...localItems];
   }, [pending, props.messages]);
+
+  // Minimal auto-scroll: when list grows, jump to end (no animation)
+  React.useEffect(() => {
+    if (merged.length === 0) return;
+    // Let FlatList render first.
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: false });
+    });
+  }, [merged.length]);
 
   return (
     <KeyboardAvoidingView
@@ -166,6 +185,9 @@ export function ChatScreen(props: Props): React.ReactElement {
       </View>
 
       <FlatList
+        ref={(r) => {
+          listRef.current = r;
+        }}
         style={styles.list}
         data={merged}
         keyExtractor={(it) =>
@@ -176,11 +198,6 @@ export function ChatScreen(props: Props): React.ReactElement {
             const l = item.l;
             return (
               <Pressable
-                onLongPress={
-                  l.status === "failed"
-                    ? () => retryPending(l.localId)
-                    : undefined
-                }
                 style={[
                   styles.msg,
                   styles.msgMine,
@@ -191,7 +208,9 @@ export function ChatScreen(props: Props): React.ReactElement {
                   You · {new Date(l.createdAt).toLocaleTimeString()} ·{" "}
                   {l.status === "pending"
                     ? "sending"
-                    : "failed (hold to retry)"}
+                    : l.status === "sent"
+                      ? "sent"
+                      : "failed"}
                 </Text>
                 <Text style={styles.msgBody}>{l.text}</Text>
               </Pressable>
@@ -201,6 +220,14 @@ export function ChatScreen(props: Props): React.ReactElement {
           const m = item.m;
           const mine = m.senderDeviceId === props.deviceId;
           const deletable = canDeleteMessage(m, props.deviceId);
+
+          // Best-effort hydrate plaintext from encrypted-at-rest cache once per messageId.
+          if (!hydrated.current.has(m.messageId)) {
+            hydrated.current.add(m.messageId);
+            void sessionStore.hydratePlaintext(props.chatId, m.messageId);
+          }
+
+          const cached = sessionStore.getPlaintextSync(m.messageId);
 
           return (
             <Pressable
@@ -215,11 +242,16 @@ export function ChatScreen(props: Props): React.ReactElement {
                 {deletable ? " · hold to delete" : ""}
               </Text>
 
-              <Text style={styles.msgBody}>Encrypted message</Text>
+              <Text style={styles.msgBody}>
+                {cached ?? "Encrypted message"}
+              </Text>
             </Pressable>
           );
         }}
         contentContainerStyle={{ paddingBottom: 12 }}
+        onContentSizeChange={() => {
+          listRef.current?.scrollToEnd({ animated: false });
+        }}
       />
 
       <View style={styles.composer}>
@@ -233,11 +265,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           style={styles.input}
         />
         <View style={styles.composerRow}>
-          <Text
-            style={[styles.counter, remaining < 0 ? styles.counterBad : null]}
-          >
-            {remaining}
-          </Text>
+          <Text style={styles.counter}>{remaining}</Text>
           <Pressable
             onPress={handleSend}
             disabled={text.trim().length === 0}
@@ -342,7 +370,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   counter: { fontSize: 12, color: THEME.muted },
-  counterBad: { color: THEME.danger },
   sendBtn: {
     paddingHorizontal: 14,
     paddingVertical: 10,

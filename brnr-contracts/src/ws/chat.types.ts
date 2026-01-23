@@ -20,6 +20,13 @@ export type MessageEnvelope = Readonly<{
   createdAt: ISODate;
   ttlSec: number;
   body: CiphertextBundle;
+  /**
+   * Optional correlation id provided by the sender.
+   *
+   * - Used only for client-side reconciliation (pending -> sent).
+   * - Must not be persisted server-side.
+   */
+  clientMessageId?: UUID;
 }>;
 
 export type DeleteEnvelope = Readonly<{
@@ -56,7 +63,7 @@ export type ErrorPayload = Readonly<{
 
 export type SendMessagePayload = Readonly<{
   chatId: UUID;
-  clientMessageId: UUID;
+  clientMessageId?: UUID;
   createdAt: ISODate;
   plaintextLen: number;
   body: CiphertextBundle;

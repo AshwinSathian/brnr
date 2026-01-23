@@ -215,9 +215,23 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
     ack?: (x: unknown) => void,
   ): Promise<void> {
+    // clientMessageId is optional for backward compatibility.
+    // We still validate using the existing DTO by injecting a throwaway UUID when absent.
+    // IMPORTANT: only echo the clientMessageId back to the sender if it was actually provided.
+    const rawObj = isObject(raw) ? raw : null;
+    const providedClientMessageId =
+      rawObj && typeof rawObj.clientMessageId === 'string'
+        ? rawObj.clientMessageId
+        : undefined;
+
+    const rawForValidation: unknown =
+      rawObj && !providedClientMessageId
+        ? { ...rawObj, clientMessageId: randomUUID() }
+        : raw;
+
     let dto: SendMessageDto;
     try {
-      dto = await this.validateDto(raw, SendMessageDto);
+      dto = await this.validateDto(rawForValidation, SendMessageDto);
     } catch {
       this.emitBadPayload(client);
       return;
@@ -242,7 +256,18 @@ export class ChatGateway {
     await this.store.putMessage(env);
 
     const room = `chat:${dto.chatId}`;
-    this.server.to(room).emit(ChatEvents.MessageCreated, env);
+    // Sender gets correlation id (if provided) so they can reconcile pending bubble.
+    if (providedClientMessageId) {
+      client.emit(ChatEvents.MessageCreated, {
+        ...env,
+        clientMessageId: providedClientMessageId,
+      });
+    } else {
+      client.emit(ChatEvents.MessageCreated, env);
+    }
+
+    // Everyone else in the room must not receive the correlation id.
+    client.to(room).emit(ChatEvents.MessageCreated, env);
 
     const offline = this.presence.getOfflineTargets(
       dto.chatId,
