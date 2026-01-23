@@ -12,6 +12,11 @@ export type DeviceRecord = {
   lastSeenAt: Date;
 };
 
+export type PushTargetRecord = {
+  platform: DevicePlatform;
+  token: string; // never log
+};
+
 export abstract class DeviceRepo {
   abstract upsert(
     input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
@@ -25,6 +30,15 @@ export abstract class DeviceRepo {
     userId: string,
     deviceId: string,
   ): DeviceRecord | null;
+
+  /**
+   * Push delivery lookup (Epic 4).
+   * Privacy: never log token.
+   */
+  abstract getPushTarget(
+    userId: string,
+    deviceId: string,
+  ): PushTargetRecord | null;
 }
 
 @Injectable()
@@ -61,6 +75,12 @@ export class InMemoryDeviceRepo implements DeviceRepo {
   getByUserDevice(userId: string, deviceId: string): DeviceRecord | null {
     const key = `${userId}:${deviceId}`;
     return this.byKey.get(key) ?? null;
+  }
+
+  getPushTarget(userId: string, deviceId: string): PushTargetRecord | null {
+    const rec = this.getByUserDevice(userId, deviceId);
+    if (!rec) return null;
+    return { platform: rec.platform, token: rec.token };
   }
 }
 

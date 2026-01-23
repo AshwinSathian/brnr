@@ -1,0 +1,295 @@
+import { DevicePlatform } from '@brnr/contracts';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import {
+  PUSH_DATA_KEYS,
+  PUSH_NOTIFICATION_STRINGS,
+} from '../common/constants/push.constants';
+import { AppLogger } from '../common/logger/logger.service';
+import { envSchema } from '../config/env.schema';
+import {
+  DeviceRepo,
+  type PushTargetRecord,
+} from '../devices/repos/device.repo';
+import { ChatRosterRepo } from '../presence/chat-roster.repo';
+import { PresenceRegistry } from '../presence/presence.registry';
+import { ApnsProvider } from './providers/apns.provider';
+import { FcmProvider } from './providers/fcm.provider';
+import type { PushWakeMessage } from './providers/push.types';
+import { PushService } from './push.service';
+
+class InMemoryDeviceRepoForTest implements DeviceRepo {
+  private readonly byKey = new Map<string, PushTargetRecord>();
+
+  upsert(): void {
+    // not used
+  }
+
+  getByUserDevice(): ReturnType<DeviceRepo['getByUserDevice']> {
+    return null;
+  }
+
+  setPushTarget(userId: string, deviceId: string, rec: PushTargetRecord): void {
+    this.byKey.set(`${userId}:${deviceId}`, rec);
+  }
+
+  getPushTarget(userId: string, deviceId: string): PushTargetRecord | null {
+    return this.byKey.get(`${userId}:${deviceId}`) ?? null;
+  }
+}
+
+class FakeFcmProvider {
+  calls: PushWakeMessage[] = [];
+  send(msg: PushWakeMessage): Promise<void> {
+    this.calls.push(msg);
+    return Promise.resolve();
+  }
+}
+
+class FakeApnsProvider {
+  calls: PushWakeMessage[] = [];
+  send(msg: PushWakeMessage): Promise<void> {
+    this.calls.push(msg);
+    return Promise.resolve();
+  }
+}
+
+function baseEnv(): void {
+  process.env.NODE_ENV = 'test';
+  process.env.JWT_ACCESS_SECRET = 'x'.repeat(32);
+  process.env.JWT_REFRESH_SECRET = 'y'.repeat(32);
+  process.env.REDIS_URL = 'redis://unused';
+  process.env.REDIS_KEY_PREFIX = 'brnr:';
+}
+
+describe('Epic 4: Push wake-up only + presence offline detection', () => {
+  it('invokes push when roster contains an offline target', async () => {
+    baseEnv();
+    process.env.PUSH_ENABLED = 'true';
+    process.env.PUSH_TTL_SEC = '600';
+
+    // In NODE_ENV=test, env schema will not require real APNs/FCM creds.
+
+    const mod = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: false,
+          validate: (raw) => envSchema.parse(raw),
+        }),
+      ],
+      providers: [
+        AppLogger,
+        PresenceRegistry,
+        ChatRosterRepo,
+        PushService,
+        { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
+        { provide: FcmProvider, useClass: FakeFcmProvider },
+        { provide: ApnsProvider, useClass: FakeApnsProvider },
+      ],
+    }).compile();
+
+    const presence = mod.get(PresenceRegistry);
+    const roster = mod.get(ChatRosterRepo);
+    const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
+    const push = mod.get(PushService);
+    const fcm = mod.get<FakeFcmProvider>(FcmProvider);
+
+    const chatId = '11111111-1111-1111-1111-111111111111';
+    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+
+    devices.setPushTarget(recipientUserId, recipientDeviceId, {
+      platform: DevicePlatform.Android,
+      token: 'tok-recipient',
+    });
+
+    roster.upsert(chatId, {
+      userId: recipientUserId,
+      deviceId: recipientDeviceId,
+      platform: DevicePlatform.Android,
+    });
+
+    // Sender online, recipient offline
+    presence.register({
+      socketId: 'sock-sender',
+      chatId,
+      userId: senderUserId,
+      deviceId: senderDeviceId,
+    });
+
+    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    expect(offlineTargets).toHaveLength(1);
+
+    await push.wakeUpOfflineTargets(
+      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
+      offlineTargets.map((t) => ({
+        userId: t.userId,
+        deviceId: t.deviceId,
+        platform: t.platform,
+      })),
+    );
+
+    expect(fcm.calls).toHaveLength(1);
+    const msg = fcm.calls[0];
+
+    expect(msg.notification.title).toBe(PUSH_NOTIFICATION_STRINGS.title);
+    expect(msg.notification.body).toBe(PUSH_NOTIFICATION_STRINGS.body);
+
+    expect(msg.data[PUSH_DATA_KEYS.chatId]).toBe(chatId);
+    expect(msg.data[PUSH_DATA_KEYS.wake]).toBeDefined();
+
+    // Must not include any message content / previews
+    const serialized = JSON.stringify(msg);
+    expect(serialized).not.toContain('ct');
+    expect(serialized).not.toContain('cipher');
+  });
+
+  it('does not invoke push when target device is online', async () => {
+    baseEnv();
+    process.env.PUSH_ENABLED = 'true';
+
+    const mod = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: false,
+          validate: (raw) => envSchema.parse(raw),
+        }),
+      ],
+      providers: [
+        AppLogger,
+        PresenceRegistry,
+        ChatRosterRepo,
+        PushService,
+        { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
+        { provide: FcmProvider, useClass: FakeFcmProvider },
+        { provide: ApnsProvider, useClass: FakeApnsProvider },
+      ],
+    }).compile();
+
+    const presence = mod.get(PresenceRegistry);
+    const roster = mod.get(ChatRosterRepo);
+    const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
+    const push = mod.get(PushService);
+    const fcm = mod.get<FakeFcmProvider>(FcmProvider);
+
+    const chatId = '11111111-1111-1111-1111-111111111111';
+    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+
+    devices.setPushTarget(recipientUserId, recipientDeviceId, {
+      platform: DevicePlatform.Android,
+      token: 'tok-recipient',
+    });
+
+    roster.upsert(chatId, {
+      userId: recipientUserId,
+      deviceId: recipientDeviceId,
+      platform: DevicePlatform.Android,
+    });
+
+    // Both online
+    presence.register({
+      socketId: 'sock-sender',
+      chatId,
+      userId: senderUserId,
+      deviceId: senderDeviceId,
+    });
+    presence.register({
+      socketId: 'sock-recipient',
+      chatId,
+      userId: recipientUserId,
+      deviceId: recipientDeviceId,
+    });
+
+    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    expect(offlineTargets).toHaveLength(0);
+
+    await push.wakeUpOfflineTargets(
+      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
+      offlineTargets.map((t) => ({
+        userId: t.userId,
+        deviceId: t.deviceId,
+        platform: t.platform,
+      })),
+    );
+
+    expect(fcm.calls).toHaveLength(0);
+  });
+
+  it('when PUSH_ENABLED=false, push is a no-op', async () => {
+    baseEnv();
+    process.env.PUSH_ENABLED = 'false';
+    process.env.PUSH_TTL_SEC = '600';
+
+    const mod = await Test.createTestingModule({
+      imports: [],
+      providers: [
+        AppLogger,
+        PresenceRegistry,
+        ChatRosterRepo,
+        PushService,
+        { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
+        { provide: FcmProvider, useClass: FakeFcmProvider },
+        { provide: ApnsProvider, useClass: FakeApnsProvider },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: (key: string) => {
+              if (key === 'PUSH_ENABLED') return false;
+              if (key === 'PUSH_TTL_SEC') return 600;
+              return undefined;
+            },
+          },
+        },
+      ],
+    }).compile();
+
+    const presence = mod.get(PresenceRegistry);
+    const roster = mod.get(ChatRosterRepo);
+    const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
+    const push = mod.get(PushService);
+    const fcm = mod.get<FakeFcmProvider>(FcmProvider);
+
+    const chatId = '11111111-1111-1111-1111-111111111111';
+    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+
+    devices.setPushTarget(recipientUserId, recipientDeviceId, {
+      platform: DevicePlatform.Android,
+      token: 'tok-recipient',
+    });
+
+    roster.upsert(chatId, {
+      userId: recipientUserId,
+      deviceId: recipientDeviceId,
+      platform: DevicePlatform.Android,
+    });
+
+    presence.register({
+      socketId: 'sock-sender',
+      chatId,
+      userId: senderUserId,
+      deviceId: senderDeviceId,
+    });
+
+    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    expect(offlineTargets).toHaveLength(1);
+
+    await push.wakeUpOfflineTargets(
+      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
+      offlineTargets.map((t) => ({
+        userId: t.userId,
+        deviceId: t.deviceId,
+        platform: t.platform,
+      })),
+    );
+
+    expect(fcm.calls).toHaveLength(0);
+  });
+});

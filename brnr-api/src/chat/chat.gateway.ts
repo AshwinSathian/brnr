@@ -1,68 +1,54 @@
-import type {
-  DeleteEnvelope,
-  DeleteMessageAck,
-  ErrorPayload,
-  MessageEnvelope,
-  SendMessageAck,
-  ServerHelloPayload,
-} from '@brnr/contracts';
-import {
-  BRNR_JWT_TOKEN_TYPE,
-  ChatEvents,
-  MAX_MESSAGE_LEN,
-  MESSAGE_TTL_SEC,
-} from '@brnr/contracts';
+import type { MessageEnvelope } from '@brnr/contracts';
+import { ChatEvents, DevicePlatform } from '@brnr/contracts';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
-  Ack,
   ConnectedSocket,
   MessageBody,
-  OnGatewayConnection,
-  OnGatewayDisconnect,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
+import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import { MessageStoreService } from '../messages/message-store.service';
+import { ChatRosterRepo } from '../presence/chat-roster.repo';
+import { PresenceRegistry } from '../presence/presence.registry';
+import { PushService } from '../push/push.service';
 import { ClientHelloDto, DeleteMessageDto, SendMessageDto } from './dto';
-import { chatRoom } from './room';
 
-type SocketAuthData = Readonly<{
-  userId: string;
-  deviceId: string;
-  chatId: string;
-}>;
+function isDevicePlatform(v: unknown): v is DevicePlatform {
+  return v === DevicePlatform.Android || v === DevicePlatform.Ios;
+}
+
+type SocketData = {
+  userId?: string;
+  deviceId?: string;
+  chatId?: string;
+};
 
 type ChatSocket = Socket<
   DefaultEventsMap,
   DefaultEventsMap,
   DefaultEventsMap,
-  SocketAuthData
+  SocketData
 >;
 
-type AccessJwtPayload = Readonly<{
-  sub: string;
-  typ: string;
-}>;
-
-const isBrnrJwtTokenType = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  (Object.values(BRNR_JWT_TOKEN_TYPE) as string[]).includes(v);
-
-const safeError = (code: ErrorPayload['code']): ErrorPayload => ({ code });
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null;
+}
 
 @WebSocketGateway({
   namespace: '/chat',
+  cors: { origin: '*' },
 })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway {
   @WebSocketServer()
-  private server!: Server;
+  server!: Server;
 
   private readonly wsValidation = new ValidationPipe({
     transform: true,
@@ -72,28 +58,53 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   constructor(
     private readonly jwt: JwtService,
-    private readonly config: ConfigService,
+    private readonly config: ConfigService<Env, true>,
     private readonly devices: DeviceRepo,
     private readonly store: MessageStoreService,
     private readonly logger: AppLogger,
+    private readonly presence: PresenceRegistry,
+    private readonly roster: ChatRosterRepo,
+    private readonly push: PushService,
   ) {}
 
-  handleConnection(client: ChatSocket) {
-    this.logger.log('ws_connected', {
-      socketId: client.id,
+  handleConnection(client: ChatSocket): void {
+    this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
+  }
+
+  handleDisconnect(client: ChatSocket): void {
+    this.presence.unregisterSocket(client.id);
+    this.logger.log('ws_disconnected', {
+      sid: client.id,
       nsp: client.nsp.name,
+      chatId: client.data.chatId ?? null,
+      deviceId: client.data.deviceId ?? null,
+      userId: client.data.userId ?? null,
     });
   }
 
-  handleDisconnect(client: ChatSocket) {
-    const d = client.data;
-    this.logger.log('ws_disconnected', {
-      socketId: client.id,
-      userId: d?.userId ?? null,
-      deviceId: d?.deviceId ?? null,
-      chatId: d?.chatId ?? null,
-      nsp: client.nsp.name,
+  private emitBadPayload(client: ChatSocket): void {
+    client.emit(ChatEvents.Error, {
+      code: 'BAD_PAYLOAD',
+      message: 'Bad payload',
     });
+  }
+
+  private emitUnauth(client: ChatSocket): void {
+    client.emit(ChatEvents.Error, {
+      code: 'UNAUTHENTICATED',
+      message: 'Not authenticated',
+    });
+  }
+
+  private async validateDto<T>(
+    raw: unknown,
+    metatype: new () => T,
+  ): Promise<T> {
+    const validatedUnknown: unknown = (await this.wsValidation.transform(raw, {
+      type: 'body',
+      metatype,
+    })) as unknown;
+    return validatedUnknown as T;
   }
 
   @SubscribeMessage(ChatEvents.ClientHello)
@@ -103,89 +114,98 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ): Promise<void> {
     let dto: ClientHelloDto;
     try {
-      dto = (await this.wsValidation.transform(raw, {
-        type: 'body',
-        metatype: ClientHelloDto,
-      })) as ClientHelloDto;
+      dto = await this.validateDto(raw, ClientHelloDto);
     } catch {
-      this.emitErrorAndDisconnect(client, 'BAD_PAYLOAD');
+      this.emitBadPayload(client);
+      client.disconnect(true);
       return;
     }
 
-    const accessSecret = this.config.get<string>('JWT_ACCESS_SECRET', {
-      infer: true,
-    });
+    const secretRaw: unknown = this.config.get('JWT_ACCESS_SECRET');
+    if (typeof secretRaw !== 'string' || secretRaw.length === 0) {
+      this.emitUnauth(client);
+      client.disconnect(true);
+      return;
+    }
 
-    let decodedUnknown: unknown;
-    try {
-      decodedUnknown = this.jwt.verify(dto.accessToken, {
-        secret: accessSecret,
+    const decodedUnknown: unknown = this.jwt.verify(dto.accessToken, {
+      secret: secretRaw,
+    }) as unknown;
+
+    if (!isObject(decodedUnknown)) {
+      this.emitUnauth(client);
+      client.disconnect(true);
+      return;
+    }
+
+    const sub: unknown = decodedUnknown.sub;
+    if (typeof sub !== 'string') {
+      this.emitUnauth(client);
+      client.disconnect(true);
+      return;
+    }
+
+    const userId = sub;
+
+    const deviceUnknown: unknown = this.devices.getByUserDevice(
+      userId,
+      dto.deviceId,
+    ) as unknown;
+    if (
+      !isObject(deviceUnknown) ||
+      !('platform' in deviceUnknown) ||
+      !isDevicePlatform(deviceUnknown.platform)
+    ) {
+      client.emit(ChatEvents.Error, {
+        code: 'DEVICE_NOT_REGISTERED',
+        message: 'Device not registered',
       });
-    } catch {
-      this.emitErrorAndDisconnect(client, 'UNAUTHORIZED');
+      client.disconnect(true);
       return;
     }
 
-    const sub = (decodedUnknown as { sub?: unknown }).sub;
-    const typ = (decodedUnknown as { typ?: unknown }).typ;
+    const platform = deviceUnknown.platform;
 
-    if (typeof sub !== 'string' || !isBrnrJwtTokenType(typ)) {
-      this.emitErrorAndDisconnect(client, 'UNAUTHORIZED');
-      return;
-    }
+    client.data.userId = userId;
+    client.data.deviceId = dto.deviceId;
+    client.data.chatId = dto.chatId;
 
-    const decoded: AccessJwtPayload = { sub, typ };
-
-    if (decoded.typ !== BRNR_JWT_TOKEN_TYPE.Access) {
-      this.emitErrorAndDisconnect(client, 'UNAUTHORIZED');
-      return;
-    }
-
-    const device = this.devices.getByUserDevice(decoded.sub, dto.deviceId);
-    if (!device) {
-      this.emitErrorAndDisconnect(client, 'DEVICE_NOT_FOUND');
-      return;
-    }
-
-    client.data = {
-      userId: decoded.sub,
-      deviceId: dto.deviceId,
-      chatId: dto.chatId,
-    };
-
-    const room = chatRoom(dto.chatId);
+    const room = `chat:${dto.chatId}`;
     await client.join(room);
 
-    this.logger.log('ws_hello_ok', {
-      userId: client.data.userId,
-      deviceId: client.data.deviceId,
-      chatId: client.data.chatId,
-      room,
+    // Epic 4: roster + presence
+    this.roster.upsert(dto.chatId, {
+      userId,
+      deviceId: dto.deviceId,
+      platform,
     });
-
-    const hello: ServerHelloPayload = {
-      ok: true,
-      userId: client.data.userId,
-      deviceId: client.data.deviceId,
-      chatId: client.data.chatId,
-    };
-    client.emit(ChatEvents.ServerHello, hello);
+    this.presence.register({
+      socketId: client.id,
+      chatId: dto.chatId,
+      userId,
+      deviceId: dto.deviceId,
+    });
 
     const sync = await this.store.sync(dto.chatId, dto.since, 50);
 
-    for (const m of sync.messages) {
-      client.emit(ChatEvents.MessageCreated, m);
-    }
-    for (const t of sync.tombstones) {
-      client.emit(ChatEvents.MessageDeleted, t);
-    }
+    client.emit(ChatEvents.ServerHello, {
+      ok: true,
+      device: {
+        userId,
+        deviceId: dto.deviceId,
+        platform,
+      },
+      sync,
+    });
 
-    this.logger.log('ws_sync_sent', {
-      userId: client.data.userId,
-      deviceId: client.data.deviceId,
-      chatId: client.data.chatId,
-      messageCount: sync.messages.length,
-      tombstoneCount: sync.tombstones.length,
+    this.logger.log('ws_hello_ok', {
+      userId,
+      deviceId: dto.deviceId,
+      chatId: dto.chatId,
+      platform,
+      sinceProvided: Boolean(dto.since),
+      syncCount: sync.messages.length,
+      tombCount: sync.tombstones.length,
     });
   }
 
@@ -193,64 +213,61 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   async onSendMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    @Ack() ack?: (res: SendMessageAck) => void,
+    ack?: (x: unknown) => void,
   ): Promise<void> {
-    if (
-      !client.data?.userId ||
-      !client.data?.deviceId ||
-      !client.data?.chatId
-    ) {
-      this.emitErrorAndDisconnect(client, 'UNAUTHORIZED');
-      return;
-    }
-
     let dto: SendMessageDto;
     try {
-      dto = (await this.wsValidation.transform(raw, {
-        type: 'body',
-        metatype: SendMessageDto,
-      })) as SendMessageDto;
+      dto = await this.validateDto(raw, SendMessageDto);
     } catch {
-      this.emitError(client, 'BAD_PAYLOAD');
+      this.emitBadPayload(client);
       return;
     }
 
-    if (dto.chatId !== client.data.chatId) {
-      this.emitError(client, 'CHAT_MISMATCH');
+    if (!client.data.userId || !client.data.deviceId || !client.data.chatId) {
+      this.emitUnauth(client);
       return;
     }
 
-    if (dto.plaintextLen > MAX_MESSAGE_LEN) {
-      this.emitError(client, 'BAD_PAYLOAD');
-      return;
-    }
+    const messageId = randomUUID();
 
-    const envelope: MessageEnvelope = {
-      messageId: randomUUID(),
+    const env: MessageEnvelope = {
+      messageId,
       chatId: dto.chatId,
       senderDeviceId: client.data.deviceId,
       createdAt: dto.createdAt,
-      ttlSec: MESSAGE_TTL_SEC,
+      ttlSec: 0,
       body: dto.body,
     };
 
-    await this.store.putMessage(envelope);
+    await this.store.putMessage(env);
 
-    const room = chatRoom(dto.chatId);
-    this.server.to(room).emit(ChatEvents.MessageCreated, envelope);
+    const room = `chat:${dto.chatId}`;
+    this.server.to(room).emit(ChatEvents.MessageCreated, env);
 
-    this.logger.log('ws_message_created', {
-      userId: client.data.userId,
-      deviceId: client.data.deviceId,
-      chatId: client.data.chatId,
-      messageId: envelope.messageId,
-    });
+    const offline = this.presence.getOfflineTargets(
+      dto.chatId,
+      client.data.deviceId,
+    );
 
-    ack?.({
-      ok: true,
-      messageId: envelope.messageId,
-      createdAt: envelope.createdAt,
-      ttlSec: MESSAGE_TTL_SEC,
+    if (offline.length > 0) {
+      void this.push.wakeUpOfflineTargets(
+        { chatId: dto.chatId, messageId },
+        offline.map((t) => ({
+          userId: t.userId,
+          deviceId: t.deviceId,
+          platform: t.platform,
+        })),
+      );
+    }
+
+    ack?.({ ok: true, messageId });
+
+    this.logger.log('ws_message_stored_broadcast', {
+      chatId: dto.chatId,
+      messageId,
+      senderDeviceId: client.data.deviceId,
+      plaintextLen: dto.plaintextLen,
+      offlineTargets: offline.length,
     });
   }
 
@@ -258,62 +275,36 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   async onDeleteMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    @Ack() ack?: (res: DeleteMessageAck) => void,
+    ack?: (x: unknown) => void,
   ): Promise<void> {
-    if (
-      !client.data?.userId ||
-      !client.data?.deviceId ||
-      !client.data?.chatId
-    ) {
-      this.emitErrorAndDisconnect(client, 'UNAUTHORIZED');
-      return;
-    }
-
     let dto: DeleteMessageDto;
     try {
-      dto = (await this.wsValidation.transform(raw, {
-        type: 'body',
-        metatype: DeleteMessageDto,
-      })) as DeleteMessageDto;
+      dto = await this.validateDto(raw, DeleteMessageDto);
     } catch {
-      this.emitError(client, 'BAD_PAYLOAD');
+      this.emitBadPayload(client);
       return;
     }
 
-    if (dto.chatId !== client.data.chatId) {
-      this.emitError(client, 'CHAT_MISMATCH');
+    if (!client.data.deviceId) {
+      this.emitUnauth(client);
       return;
     }
 
-    const tombstone: DeleteEnvelope = await this.store.deleteMessage(
+    const tomb = await this.store.deleteMessage(
       dto.chatId,
       dto.messageId,
       client.data.deviceId,
     );
 
-    const room = chatRoom(dto.chatId);
-    this.server.to(room).emit(ChatEvents.MessageDeleted, tombstone);
+    const room = `chat:${dto.chatId}`;
+    this.server.to(room).emit(ChatEvents.MessageDeleted, tomb);
+
+    ack?.({ ok: true });
 
     this.logger.log('ws_message_deleted', {
-      userId: client.data.userId,
-      deviceId: client.data.deviceId,
-      chatId: client.data.chatId,
+      chatId: dto.chatId,
       messageId: dto.messageId,
+      requesterDeviceId: client.data.deviceId,
     });
-
-    ack?.({ ok: true, deletedAt: tombstone.deletedAt });
-  }
-
-  private emitError(client: ChatSocket, code: ErrorPayload['code']): void {
-    client.emit(ChatEvents.Error, safeError(code));
-    this.logger.warn('ws_error', { socketId: client.id, code });
-  }
-
-  private emitErrorAndDisconnect(
-    client: ChatSocket,
-    code: ErrorPayload['code'],
-  ): void {
-    this.emitError(client, code);
-    client.disconnect(true);
   }
 }

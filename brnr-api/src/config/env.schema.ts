@@ -1,39 +1,103 @@
-import { REDIS_PREFIX } from '@brnr/contracts';
+import { MESSAGE_TTL_SEC, REDIS_PREFIX } from '@brnr/contracts';
 import { z } from 'zod';
+import { PUSH_DEFAULTS } from '../common/constants/push.constants';
 
-export const envSchema = z.object({
-  NODE_ENV: z
-    .enum(['development', 'test', 'production'])
-    .default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+const pemMultiline = z.preprocess((v) => {
+  if (typeof v !== 'string') return v;
+  return v.replace(/\\n/g, '\n');
+}, z.string().min(1));
 
-  /**
-   * Guardrail: log metadata only. Keep level explicit to avoid verbose accidental dumps.
-   */
-  LOG_LEVEL: z
-    .enum(['fatal', 'error', 'warn', 'info', 'debug'])
-    .default('info'),
+export const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 
-  JWT_ACCESS_SECRET: z.string().min(32),
-  JWT_REFRESH_SECRET: z.string().min(32),
+    /**
+     * Guardrail: log metadata only. Keep level explicit to avoid verbose accidental dumps.
+     */
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug'])
+      .default('info'),
 
-  // sane defaults for v1
-  JWT_ACCESS_TTL_SEC: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(15 * 60), // 15m
-  JWT_REFRESH_TTL_SEC: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(30 * 24 * 60 * 60), // 30d
+    JWT_ACCESS_SECRET: z.string().min(32),
+    JWT_REFRESH_SECRET: z.string().min(32),
 
-  /**
-   * Redis (Epic 2)
-   */
-  REDIS_URL: z.string().min(1),
-  REDIS_KEY_PREFIX: z.string().min(1).default(REDIS_PREFIX),
-});
+    // sane defaults for v1
+    JWT_ACCESS_TTL_SEC: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(15 * 60), // 15m
+    JWT_REFRESH_TTL_SEC: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(30 * 24 * 60 * 60), // 30d
+
+    /**
+     * Redis (Epic 2)
+     */
+    REDIS_URL: z.string().min(1),
+    REDIS_KEY_PREFIX: z.string().min(1).default(REDIS_PREFIX),
+
+    /**
+     * Push (Epic 4)
+     */
+    PUSH_ENABLED: z.coerce.boolean().default(false),
+    PUSH_TTL_SEC: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(PUSH_DEFAULTS.ttlSec),
+
+    // FCM HTTP v1 (Android)
+    FCM_PROJECT_ID: z.string().min(1).optional(),
+    FCM_CLIENT_EMAIL: z.string().min(1).optional(),
+    FCM_PRIVATE_KEY: pemMultiline.optional(),
+
+    // APNs Provider API (iOS)
+    APNS_TEAM_ID: z.string().min(1).optional(),
+    APNS_KEY_ID: z.string().min(1).optional(),
+    APNS_PRIVATE_KEY_P8: pemMultiline.optional(),
+    APNS_TOPIC: z.string().min(1).optional(),
+    APNS_USE_SANDBOX: z.coerce.boolean().default(true),
+  })
+  .superRefine((env, ctx) => {
+    if (env.PUSH_TTL_SEC > MESSAGE_TTL_SEC) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PUSH_TTL_SEC'],
+        message: `PUSH_TTL_SEC must be <= MESSAGE_TTL_SEC (${MESSAGE_TTL_SEC})`,
+      });
+    }
+
+    if (!env.PUSH_ENABLED) return;
+
+    // In tests, never require real push credentials.
+    // This keeps zero-cost unit tests isolated from developer machine env.
+    if (env.NODE_ENV === 'test') return;
+
+    const required: Array<keyof typeof env> = [
+      'FCM_PROJECT_ID',
+      'FCM_CLIENT_EMAIL',
+      'FCM_PRIVATE_KEY',
+      'APNS_TEAM_ID',
+      'APNS_KEY_ID',
+      'APNS_PRIVATE_KEY_P8',
+      'APNS_TOPIC',
+    ];
+
+    for (const k of required) {
+      if (!env[k]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [k],
+          message: `Missing required env var when PUSH_ENABLED=true: ${String(k)}`,
+        });
+      }
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
