@@ -1,3 +1,4 @@
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { AppLogger } from './common/logger/logger.service';
@@ -9,6 +10,14 @@ async function bootstrap() {
 
   const logger = app.get(AppLogger);
   app.useLogger(logger);
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);

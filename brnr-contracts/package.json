@@ -5,6 +5,12 @@
   "description": "Shared TypeScript-only contracts for BRNR (backend + mobile).",
   "license": "UNLICENSED",
   "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "types": "./dist/index.d.ts",
   "files": [
     "dist"
@@ -16,5 +22,9 @@
   },
   "devDependencies": {
     "typescript": "5.7.3"
+  },
+  "dependencies": {
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.3"
   }
 }

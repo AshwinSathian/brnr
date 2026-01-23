@@ -12,6 +12,21 @@ export const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug'])
     .default('info'),
+
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+
+  // sane defaults for v1
+  JWT_ACCESS_TTL_SEC: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(15 * 60), // 15m
+  JWT_REFRESH_TTL_SEC: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(30 * 24 * 60 * 60), // 30d
 });
 
 export type Env = z.infer<typeof envSchema>;
