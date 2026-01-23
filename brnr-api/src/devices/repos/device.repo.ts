@@ -16,6 +16,15 @@ export abstract class DeviceRepo {
   abstract upsert(
     input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
   ): void;
+
+  /**
+   * Read-only lookup used for socket device binding.
+   * Privacy: do not log or expose device token.
+   */
+  abstract getByUserDevice(
+    userId: string,
+    deviceId: string,
+  ): DeviceRecord | null;
 }
 
 @Injectable()
@@ -47,6 +56,11 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       updatedAt: now,
       lastSeenAt: now,
     });
+  }
+
+  getByUserDevice(userId: string, deviceId: string): DeviceRecord | null {
+    const key = `${userId}:${deviceId}`;
+    return this.byKey.get(key) ?? null;
   }
 }
 

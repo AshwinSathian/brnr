@@ -4,8 +4,7 @@ npm-debug.log*
 package-lock.json.bak
 
 # Env / secrets
-.env
-.env.*
+*.env
 
 # Build outputs
 dist/

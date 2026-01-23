@@ -12,5 +12,6 @@ import { DeviceRepo, InMemoryDeviceRepo } from './repos/device.repo';
       useClass: InMemoryDeviceRepo,
     },
   ],
+  exports: [DeviceRepo],
 })
 export class DevicesModule {}

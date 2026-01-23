@@ -28,3 +28,53 @@ export type DeleteEnvelope = Readonly<{
   requesterDeviceId: UUID;
   deletedAt: ISODate;
 }>;
+
+export type ClientHelloPayload = Readonly<{
+  accessToken: string;
+  deviceId: UUID;
+  chatId: UUID;
+  since?: ISODate;
+}>;
+
+export type ServerHelloPayload = Readonly<{
+  ok: true;
+  userId: UUID;
+  deviceId: UUID;
+  chatId: UUID;
+}>;
+
+export type ChatErrorCode =
+  | "UNAUTHORIZED"
+  | "DEVICE_NOT_FOUND"
+  | "BAD_PAYLOAD"
+  | "CHAT_MISMATCH"
+  | "INTERNAL";
+
+export type ErrorPayload = Readonly<{
+  code: ChatErrorCode;
+}>;
+
+export type SendMessagePayload = Readonly<{
+  chatId: UUID;
+  clientMessageId: UUID;
+  createdAt: ISODate;
+  plaintextLen: number;
+  body: CiphertextBundle;
+}>;
+
+export type SendMessageAck = Readonly<{
+  ok: true;
+  messageId: UUID;
+  createdAt: ISODate;
+  ttlSec: number;
+}>;
+
+export type DeleteMessagePayload = Readonly<{
+  chatId: UUID;
+  messageId: UUID;
+}>;
+
+export type DeleteMessageAck = Readonly<{
+  ok: true;
+  deletedAt: ISODate;
+}>;
