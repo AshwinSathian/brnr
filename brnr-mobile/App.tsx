@@ -15,7 +15,14 @@ import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { SafeAreaView, StatusBar, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  SafeAreaView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { createBurner } from "./src/api/auth";
 import { registerDevice } from "./src/api/devices";
 import { Banner } from "./src/components/Banner";
@@ -26,6 +33,7 @@ import { StartChatScreen } from "./src/screens/StartChatScreen";
 import {
   computeSinceISO,
   getDevicePlatform,
+  SECURESTORE_KEYS,
   sessionStore,
 } from "./src/state/session";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
@@ -40,11 +48,9 @@ function readString(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
-const SECURESTORE_KEYS = {
-  deviceId: "brnr:deviceId",
-} as const;
-
 type Screen = "start" | "chat";
+
+type BootstrapState = "idle" | "loading" | "ready" | "error";
 
 type BannerState = Readonly<{
   kind: "info" | "warn" | "error";
@@ -101,12 +107,14 @@ export default function App(): React.ReactElement {
     OpenSans_800ExtraBold,
   });
 
-  if (!fontsLoaded) {
-    return null; // or splash/loading view if you prefer
-  }
-
   const [screen, setScreen] = useState<Screen>("start");
   const [banner, setBanner] = useState<BannerState | null>(null);
+  const [bootstrapState, setBootstrapState] = useState<BootstrapState>("idle");
+
+  // Track connect attempts so we can fail fast and avoid stranding users.
+  const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingChatIdRef = useRef<UUID | null>(null);
+  const intentionalDisconnectRef = useRef(false);
 
   const [snap, setSnap] = useState(() => sessionStore.getSnapshot());
   useEffect(
@@ -142,6 +150,7 @@ export default function App(): React.ReactElement {
     let cancelled = false;
 
     async function bootstrap(): Promise<void> {
+      setBootstrapState("loading");
       try {
         const deviceId = await getOrCreateDeviceId();
         if (cancelled) return;
@@ -165,17 +174,56 @@ export default function App(): React.ReactElement {
             // Continue without push registration.
           }
         }
+
+        if (cancelled) return;
+        setBootstrapState("ready");
       } catch {
-        setBanner({
-          kind: "error",
-          text: "Bootstrap failed. Check API base URL and try again.",
-        });
+        if (cancelled) return;
+        setBootstrapState("error");
+        setBanner({ kind: "error", text: "Bootstrap failed." });
       }
     }
 
     void bootstrap();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  const retryBootstrap = useMemo(() => {
+    return () => {
+      // Clear existing banner and rerun the same bootstrap flow.
+      setBanner(null);
+      setBootstrapState("loading");
+
+      void (async () => {
+        try {
+          const deviceId = await getOrCreateDeviceId();
+          sessionStore.setDeviceId(deviceId);
+
+          const burner = await createBurner();
+          sessionStore.setTokens(burner.accessToken, burner.refreshToken);
+
+          const nativeToken = await tryGetNativePushToken();
+
+          if (nativeToken) {
+            try {
+              await registerDevice({
+                deviceId,
+                platform: getDevicePlatform(),
+                token: nativeToken,
+              });
+            } catch {
+              // Continue without push registration.
+            }
+          }
+
+          setBootstrapState("ready");
+        } catch {
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: "Bootstrap failed." });
+        }
+      })();
     };
   }, []);
 
@@ -205,6 +253,16 @@ export default function App(): React.ReactElement {
 
         sessionStore.setConnectionStatus("connected");
         setBanner(null);
+
+        // Only enter the chat screen once we have a successful hello.
+        if (pendingChatIdRef.current) {
+          setScreen("chat");
+        }
+
+        if (connectTimerRef.current) {
+          clearTimeout(connectTimerRef.current);
+          connectTimerRef.current = null;
+        }
       },
 
       onMessageCreated: (env: MessageEnvelope) => {
@@ -221,13 +279,26 @@ export default function App(): React.ReactElement {
       onError: () => {
         setBanner({
           kind: "error",
-          text: "Chat connection error. Disconnected.",
+          text: "Connection failed. Try again.",
         });
         sessionStore.setConnectionStatus("error");
+
+        if (connectTimerRef.current) {
+          clearTimeout(connectTimerRef.current);
+          connectTimerRef.current = null;
+        }
+
         try {
           socketRef.current?.disconnect();
         } catch {
           // ignore
+        }
+
+        // If this wasn't an intentional disconnect, return to Start.
+        if (!intentionalDisconnectRef.current) {
+          pendingChatIdRef.current = null;
+          sessionStore.setChatId(null);
+          setScreen("start");
         }
       },
 
@@ -237,6 +308,21 @@ export default function App(): React.ReactElement {
 
       onDisconnect: () => {
         sessionStore.setConnectionStatus("disconnected");
+
+        if (connectTimerRef.current) {
+          clearTimeout(connectTimerRef.current);
+          connectTimerRef.current = null;
+        }
+
+        if (!intentionalDisconnectRef.current && pendingChatIdRef.current) {
+          // Unexpected disconnect during connect.
+          pendingChatIdRef.current = null;
+          sessionStore.setChatId(null);
+          setBanner({ kind: "error", text: "Connection failed. Try again." });
+          setScreen("start");
+        }
+
+        intentionalDisconnectRef.current = false;
       },
     };
   }, []);
@@ -255,6 +341,14 @@ export default function App(): React.ReactElement {
       return;
     }
 
+    if (connectTimerRef.current) {
+      clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+
+    pendingChatIdRef.current = chatId as UUID;
+    intentionalDisconnectRef.current = false;
+
     sessionStore.setChatId(chatId);
     sessionStore.setConnectionStatus("connecting");
     setBanner({ kind: "info", text: "Connecting..." });
@@ -271,10 +365,38 @@ export default function App(): React.ReactElement {
       since,
     });
 
-    setScreen("chat");
+    // Do NOT switch screens until server hello succeeds.
+    setScreen("start");
+
+    // Timeout safety net.
+    connectTimerRef.current = setTimeout(() => {
+      const snapNow = sessionStore.getSnapshot();
+      if (snapNow.connectionStatus === "connected") return;
+      if (pendingChatIdRef.current !== (chatId as UUID)) return;
+
+      try {
+        socketRef.current?.disconnect();
+      } catch {
+        // ignore
+      }
+
+      pendingChatIdRef.current = null;
+      sessionStore.setChatId(null);
+      sessionStore.setConnectionStatus("error");
+      setBanner({ kind: "error", text: "Connection failed. Try again." });
+      setScreen("start");
+    }, 7000);
   }
 
   async function disconnectChat(): Promise<void> {
+    intentionalDisconnectRef.current = true;
+    pendingChatIdRef.current = null;
+
+    if (connectTimerRef.current) {
+      clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+
     try {
       socketRef.current?.disconnect();
     } catch {
@@ -337,26 +459,51 @@ export default function App(): React.ReactElement {
         />
       ) : null}
 
-      <View style={styles.body}>
-        {screen === "chat" && snap.chatId && snap.deviceId ? (
-          <ChatScreen
-            chatId={snap.chatId}
-            deviceId={snap.deviceId}
-            connectionStatus={snap.connectionStatus}
-            messages={snap.messages}
-            onSend={(t, clientMessageId) => sendMessage(t, clientMessageId)}
-            onDelete={(id) => deleteMessage(id)}
-            onDisconnect={() => void disconnectChat()}
-            onPanicWipe={panicWipe}
-          />
-        ) : (
-          <StartChatScreen
-            initialChatId={snap.chatId ?? undefined}
-            onConnect={(chatId) => void connectChat(chatId)}
-            disabled={!isReady}
-          />
-        )}
-      </View>
+      {!fontsLoaded ? (
+        <View style={styles.splash}>
+          <Text style={styles.splashTitle}>BRNR</Text>
+          <Text style={styles.splashSub}>Loading…</Text>
+        </View>
+      ) : null}
+
+      {fontsLoaded && bootstrapState === "error" ? (
+        <View style={styles.retryRow}>
+          <Text style={styles.retryText}>Couldn't reach the API.</Text>
+          <Pressable onPress={retryBootstrap} style={styles.retryBtn}>
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {fontsLoaded ? (
+        <View style={styles.body}>
+          {screen === "chat" && snap.chatId && snap.deviceId ? (
+            <ChatScreen
+              chatId={snap.chatId}
+              deviceId={snap.deviceId}
+              connectionStatus={snap.connectionStatus}
+              messages={snap.messages}
+              onSend={(t, clientMessageId) => sendMessage(t, clientMessageId)}
+              onDelete={(id) => deleteMessage(id)}
+              onDisconnect={() => void disconnectChat()}
+              onPanicWipe={panicWipe}
+            />
+          ) : (
+            <StartChatScreen
+              initialChatId={snap.chatId ?? undefined}
+              onConnect={(chatId) => void connectChat(chatId)}
+              actionsDisabled={bootstrapState === "loading"}
+              statusText={
+                bootstrapState === "loading"
+                  ? "Initializing…"
+                  : bootstrapState === "error"
+                    ? "Tap Retry above"
+                    : undefined
+              }
+            />
+          )}
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -364,4 +511,57 @@ export default function App(): React.ReactElement {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#000000" },
   body: { flex: 1, backgroundColor: "#000000" },
+  splash: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "#000000",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  splashTitle: {
+    color: "#B6FF00",
+    fontSize: 34,
+    fontWeight: "800",
+    letterSpacing: 6,
+  },
+  splashSub: {
+    marginTop: 10,
+    color: "#173A14",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  retryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#173A14",
+    backgroundColor: "#000000",
+    gap: 12,
+  },
+  retryText: {
+    flex: 1,
+    color: "#B6FF00",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  retryBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "#071007",
+    borderWidth: 1,
+    borderColor: "#173A14",
+  },
+  retryBtnText: {
+    color: "#B6FF00",
+    fontSize: 13,
+    fontWeight: "800",
+  },
 });

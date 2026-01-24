@@ -63,6 +63,12 @@ type Row =
   | { kind: "server"; m: MessageEnvelope }
   | { kind: "local"; l: LocalPending };
 
+function truncateChatId(chatId: string): string {
+  const v = chatId.trim();
+  if (v.length <= 14) return v;
+  return `${v.slice(0, 8)}…${v.slice(-4)}`;
+}
+
 const C = matrixTheme.colors;
 
 const COMPOSER_MIN_H = 44;
@@ -121,6 +127,9 @@ export function ChatScreen(props: Props): React.ReactElement {
   const listRef = useRef<FlatList<Row> | null>(null);
 
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const pendingDeleteId = useRef<UUID | null>(null);
+  const pendingDeleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
 
@@ -254,6 +263,15 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
   }, [merged.length]);
 
+  React.useEffect(() => {
+    return () => {
+      if (pendingDeleteTimer.current) {
+        clearTimeout(pendingDeleteTimer.current);
+        pendingDeleteTimer.current = null;
+      }
+    };
+  }, []);
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <Toast toast={toast} onHidden={() => setToast(null)} position="top" />
@@ -265,13 +283,8 @@ export function ChatScreen(props: Props): React.ReactElement {
         <View style={styles.header}>
           <View style={{ flex: 1, gap: 6 }}>
             <View style={styles.headerTopRow}>
-              {/* <Text style={styles.h1}>Chat</Text> */}
               <StatusPill status={props.connectionStatus} />
             </View>
-
-            {/* <Text style={styles.sub2} numberOfLines={1}>
-              Chat ID: {props.chatId}
-            </Text> */}
           </View>
 
           <PressableScale
@@ -279,7 +292,6 @@ export function ChatScreen(props: Props): React.ReactElement {
             onPress={() => void handleCopyChatId()}
             style={styles.copyPill}
           >
-            {/* <Text style={styles.copyText}>Copy</Text> */}
             <MaterialIcons
               name="content-copy"
               size={20}
@@ -295,7 +307,6 @@ export function ChatScreen(props: Props): React.ReactElement {
             }}
             style={styles.panicBtn}
           >
-            {/* <Text style={styles.panicText}>Panic</Text> */}
             <MaterialIcons
               name="power-settings-new"
               size={20}
@@ -310,7 +321,6 @@ export function ChatScreen(props: Props): React.ReactElement {
             }}
             style={styles.discBtn}
           >
-            {/* <Text style={styles.discText}>Disconnect</Text> */}
             <MaterialIcons name="logout" size={20} style={styles.discText} />
           </PressableScale>
         </View>
@@ -366,10 +376,33 @@ export function ChatScreen(props: Props): React.ReactElement {
                   deletable
                     ? () => {
                         safeHapticSelection();
-                        LayoutAnimation.configureNext(
-                          LayoutAnimation.Presets.easeInEaseOut,
-                        );
-                        void props.onDelete(m.messageId);
+
+                        if (pendingDeleteId.current === m.messageId) {
+                          pendingDeleteId.current = null;
+                          if (pendingDeleteTimer.current) {
+                            clearTimeout(pendingDeleteTimer.current);
+                            pendingDeleteTimer.current = null;
+                          }
+                          LayoutAnimation.configureNext(
+                            LayoutAnimation.Presets.easeInEaseOut,
+                          );
+                          void props.onDelete(m.messageId);
+                          return;
+                        }
+
+                        pendingDeleteId.current = m.messageId;
+                        setToast({
+                          message: "Long-press again to delete",
+                          kind: "info",
+                        });
+
+                        if (pendingDeleteTimer.current) {
+                          clearTimeout(pendingDeleteTimer.current);
+                        }
+                        pendingDeleteTimer.current = setTimeout(() => {
+                          pendingDeleteId.current = null;
+                          pendingDeleteTimer.current = null;
+                        }, 2500);
                       }
                     : undefined
                 }
@@ -387,6 +420,34 @@ export function ChatScreen(props: Props): React.ReactElement {
               </PressableScale>
             );
           }}
+          ListEmptyComponent={() => (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>No messages yet</Text>
+
+              <Text style={styles.emptySub}>
+                BRNR chats are invite-only. Share your Chat ID to connect.
+              </Text>
+
+              <View style={styles.steps}>
+                <Text style={styles.step}>
+                  <Text style={styles.stepNum}>1.</Text> Tap{" "}
+                  <Text style={styles.stepAccent}>
+                    <MaterialIcons name="content-copy" />
+                  </Text>{" "}
+                  (top-right).
+                </Text>
+                <Text style={styles.step}>
+                  <Text style={styles.stepNum}>2.</Text> Send the Chat ID to
+                  someone you trust.
+                </Text>
+                <Text style={styles.step}>
+                  <Text style={styles.stepNum}>3.</Text> They paste it on the
+                  Start screen and tap{" "}
+                  <Text style={styles.stepAccent}>Join</Text>.
+                </Text>
+              </View>
+            </View>
+          )}
           contentContainerStyle={{ paddingBottom: 12 }}
           onContentSizeChange={() => {
             listRef.current?.scrollToEnd({ animated: false });
@@ -451,7 +512,6 @@ export function ChatScreen(props: Props): React.ReactElement {
                 text.trim().length === 0 ? styles.waSendBtnDisabled : null,
               ]}
             >
-              {/* <Text style={styles.waSendIcon}>➤</Text> */}
               <MaterialIcons name="send" size={20} color={C.bg} />
             </PressableScale>
           </View>
@@ -525,6 +585,70 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     backgroundColor: C.bg,
   },
+
+  // UPDATED empty state styles (instructions)
+  empty: {
+    paddingTop: 44,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  emptyTitle: {
+    fontSize: 16,
+    color: C.fg,
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+    textAlign: "center",
+  },
+  emptySub: {
+    marginTop: 10,
+    fontSize: 12,
+    color: C.muted,
+    textAlign: "center",
+    lineHeight: 16,
+    fontFamily: fonts.regular,
+    maxWidth: 320,
+  },
+  steps: {
+    marginTop: 14,
+    width: "100%",
+    maxWidth: 360,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.panel,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  step: {
+    fontSize: 12,
+    color: C.fg,
+    lineHeight: 18,
+    fontFamily: fonts.regular,
+    marginBottom: 6,
+  },
+  stepNum: {
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+    color: C.fg,
+  },
+  stepAccent: {
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+    color: C.fg,
+  },
+  emptyHint: {
+    marginTop: 12,
+    fontSize: 12,
+    color: C.muted,
+    textAlign: "center",
+    fontFamily: fonts.regular,
+  },
+  emptyHintMono: {
+    color: C.fg,
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+  },
+
   msg: {
     padding: 10,
     borderRadius: 12,

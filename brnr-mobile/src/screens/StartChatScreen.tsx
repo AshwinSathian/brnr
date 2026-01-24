@@ -9,7 +9,8 @@ import { fonts, matrixTheme } from "../styles/theme";
 type Props = Readonly<{
   initialChatId?: string;
   onConnect: (chatId: string) => void;
-  disabled?: boolean;
+  actionsDisabled?: boolean;
+  statusText?: string;
 }>;
 
 function looksLikeUuid(v: string): boolean {
@@ -33,8 +34,8 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const [touched, setTouched] = useState(false);
 
   const isValid = useMemo(() => looksLikeUuid(chatId), [chatId]);
-  const joinDisabled = Boolean(props.disabled) || !isValid;
-  const createDisabled = Boolean(props.disabled);
+  const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
+  const createDisabled = Boolean(props.actionsDisabled);
 
   function handleCreate(): void {
     if (createDisabled) return;
@@ -53,7 +54,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
         <Text style={styles.h1}>BRNR</Text>
-        {/* <Text style={styles.h2}>Start</Text> */}
 
         <Text style={styles.label}>Join chat (Chat ID)</Text>
         <TextInput
@@ -66,11 +66,11 @@ export function StartChatScreen(props: Props): React.ReactElement {
           placeholderTextColor={C.muted}
           autoCapitalize="none"
           autoCorrect={false}
-          editable={!props.disabled}
+          editable={true}
           style={[
             styles.input,
             touched && chatId.length > 0 && !isValid ? styles.inputBad : null,
-            props.disabled ? styles.inputDisabled : null,
+            props.actionsDisabled ? styles.inputDisabled : null,
           ]}
         />
 
@@ -81,7 +81,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
           style={[styles.btn, joinDisabled ? styles.btnDisabled : null]}
         >
           <Text style={styles.btnText}>
-            {props.disabled ? "Initializing..." : "Join chat"}
+            {props.actionsDisabled
+              ? (props.statusText ?? "Initializing…")
+              : "Join chat"}
           </Text>
         </PressableScale>
 
@@ -96,9 +98,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
           <Text style={styles.btnAltText}>Start new chat</Text>
         </PressableScale>
 
-        {/* <Text style={styles.note}>
-          Use the same Chat ID on another device to join the room.
-        </Text> */}
+        {props.statusText && !props.actionsDisabled ? (
+          <Text style={styles.note}>{props.statusText}</Text>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -121,15 +123,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     textAlign: "center",
     fontFamily: fonts.semibold,
-  },
-  h2: {
-    fontSize: 18,
-    fontWeight: "700",
-    marginBottom: 18,
-    color: C.fg,
-    alignItems: "center",
-    textAlign: "center",
-    fontFamily: fonts.regular,
   },
   label: {
     fontSize: 13,

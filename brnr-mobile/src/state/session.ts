@@ -44,8 +44,12 @@ type PlaintextCacheEntry = Readonly<{
   createdAt: string;
 }>;
 
+export const SECURESTORE_KEYS = {
+  deviceId: "brnr:deviceId",
+} as const;
+
 const STORAGE = {
-  prefix: "brnr:plain:v1",
+  plaintextPrefix: "brnr:plain:v1",
 } as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -60,9 +64,9 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
-function plaintextKey(chatId: UUID, messageId: UUID): string {
+export function plaintextStorageKey(chatId: UUID, messageId: UUID): string {
   // Internal storage key; not a protocol identifier.
-  return `${STORAGE.prefix}:${chatId}:${messageId}`;
+  return `${STORAGE.plaintextPrefix}:${chatId}:${messageId}`;
 }
 
 function isExpired(createdAtIso: string): boolean {
@@ -80,7 +84,7 @@ async function persistPlaintext(
   try {
     if (isExpired(entry.createdAt)) return;
     await SecureStore.setItemAsync(
-      plaintextKey(chatId, messageId),
+      plaintextStorageKey(chatId, messageId),
       JSON.stringify(entry),
     );
   } catch {
@@ -93,7 +97,9 @@ async function loadPlaintext(
   messageId: UUID,
 ): Promise<PlaintextCacheEntry | null> {
   try {
-    const raw = await SecureStore.getItemAsync(plaintextKey(chatId, messageId));
+    const raw = await SecureStore.getItemAsync(
+      plaintextStorageKey(chatId, messageId),
+    );
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as unknown;
@@ -107,7 +113,9 @@ async function loadPlaintext(
 
     if (isExpired(createdAt)) {
       try {
-        await SecureStore.deleteItemAsync(plaintextKey(chatId, messageId));
+        await SecureStore.deleteItemAsync(
+          plaintextStorageKey(chatId, messageId),
+        );
       } catch {
         // ignore
       }
@@ -130,6 +138,27 @@ class SessionStore {
    * - it is an implementation detail
    */
   private plaintextByMessageId = new Map<UUID, PlaintextCacheEntry>();
+
+  clearPlaintextCache(): void {
+    this.plaintextByMessageId.clear();
+  }
+
+  /**
+   * Best-effort deletion for persisted plaintext for known messageIds.
+   * This is deterministic and avoids key enumeration.
+   */
+  async deletePersistedPlaintext(
+    chatId: UUID,
+    messageIds: ReadonlyArray<UUID>,
+  ): Promise<void> {
+    for (const mid of messageIds) {
+      try {
+        await SecureStore.deleteItemAsync(plaintextStorageKey(chatId, mid));
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   getSnapshot(): SessionState {
     return this.state;
