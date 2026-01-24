@@ -1,6 +1,9 @@
 {
   "name": "brnr-api",
-  "version": "0.0.1",
+  "author": {
+    "name": "Ashwin Sathian",
+    "email": "ashwinsathyan19@gmail.com"
+  },
   "description": "",
   "author": "",
   "private": true,
@@ -20,7 +23,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
-    "@brnr/contracts": "0.0.0",
+    "@brnr/contracts": "1.0.0",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.1",

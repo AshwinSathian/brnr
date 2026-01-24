@@ -1,5 +1,9 @@
 {
   "name": "brnr",
+  "author": {
+    "name": "Ashwin Sathian",
+    "email": "ashwinsathyan19@gmail.com"
+  },
   "private": true,
   "workspaces": [
     "brnr-api",

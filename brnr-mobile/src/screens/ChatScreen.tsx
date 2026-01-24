@@ -122,8 +122,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
-
-  const hydrated = useRef(new Set<string>());
   const listRef = useRef<FlatList<Row> | null>(null);
 
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -184,6 +182,9 @@ export function ChatScreen(props: Props): React.ReactElement {
       clientMessageId,
     };
 
+    // In-memory only: stash plaintext so the UI never shows an "encrypted" placeholder.
+    sessionStore.setPendingPlaintext(clientMessageId, trimmed, createdAt);
+
     // Animate insertion
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     pendingByLocalId.current.set(localId, local);
@@ -194,6 +195,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     } catch {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
+      sessionStore.markPendingFailed(clientMessageId);
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
       setToast({ message: "Send failed", kind: "error" });
@@ -217,7 +219,11 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (p.status === "sent" && p.serverMessageId === m.messageId) return p;
 
       changed = true;
-      sessionStore.setPlaintext(props.chatId, m.messageId, p.text, m.createdAt);
+      sessionStore.reconcilePendingToServer(
+        p.clientMessageId,
+        m.messageId,
+        m.createdAt,
+      );
 
       const updated: LocalPending = {
         ...p,
@@ -362,11 +368,6 @@ export function ChatScreen(props: Props): React.ReactElement {
             const mine = m.senderDeviceId === props.deviceId;
             const deletable = canDeleteMessage(m, props.deviceId);
 
-            if (!hydrated.current.has(m.messageId)) {
-              hydrated.current.add(m.messageId);
-              void sessionStore.hydratePlaintext(props.chatId, m.messageId);
-            }
-
             const cached = sessionStore.getPlaintextSync(m.messageId);
 
             return (
@@ -415,7 +416,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 </Text>
 
                 <Text style={styles.msgBody}>
-                  {cached ?? "Encrypted message"}
+                  {cached ?? "Message content unavailable"}
                 </Text>
               </PressableScale>
             );

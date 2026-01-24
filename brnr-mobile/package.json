@@ -1,6 +1,10 @@
 {
   "name": "brnr-mobile",
   "version": "1.0.0",
+  "author": {
+    "name": "Ashwin Sathian",
+    "email": "ashwinsathyan19@gmail.com"
+  },
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -12,7 +16,7 @@
     "test": "jest --passWithNoTests"
   },
   "dependencies": {
-    "@brnr/contracts": "0.0.0",
+    "@brnr/contracts": "1.0.0",
     "@expo-google-fonts/open-sans": "^0.4.2",
     "@expo/vector-icons": "^15.0.3",
     "expo": "~54.0.31",
@@ -26,8 +30,6 @@
     "expo-status-bar": "~3.0.9",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "react-native-gesture-handler": "~2.28.0",
-    "react-native-reanimated": "~4.1.1",
     "react-native-safe-area-context": "~5.6.0",
     "socket.io-client": "^4.8.3",
     "uuid": "^9.0.1"

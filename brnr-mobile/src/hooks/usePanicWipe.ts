@@ -20,13 +20,8 @@ export function usePanicWipe(params: Params): () => void {
 
     // Deterministic wipe of local traces.
     // - Device id (SecureStore)
-    // - Any cached plaintext for the current chat (SecureStore + in-memory)
+    // - All in-memory message body caches / pending states
     // Never log plaintext.
-    const snap = sessionStore.getSnapshot();
-    const chatId = snap.chatId;
-    const messageIds = chatId ? snap.messages.map((m) => m.messageId) : [];
-
-    // Clear in-memory session first to prevent further UI reads.
     sessionStore.resetEphemeral();
 
     void (async () => {
@@ -36,15 +31,8 @@ export function usePanicWipe(params: Params): () => void {
         // ignore
       }
 
-      if (chatId && messageIds.length > 0) {
-        try {
-          await sessionStore.deletePersistedPlaintext(chatId, messageIds);
-        } catch {
-          // ignore
-        }
-      }
-
-      sessionStore.clearPlaintextCache();
+      // Ensure no message bodies remain cached even if something re-renders.
+      sessionStore.clearMessageContentCaches();
     })();
 
     params.onAfterWipe?.();

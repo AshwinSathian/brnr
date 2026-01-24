@@ -1,6 +1,5 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
 import { DevicePlatform, MESSAGE_TTL_SEC } from "@brnr/contracts";
-import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 export type ConnectionStatus =
@@ -44,12 +43,15 @@ type PlaintextCacheEntry = Readonly<{
   createdAt: string;
 }>;
 
+type PendingPlaintextEntry = Readonly<{
+  plaintext: string;
+  createdAt: string;
+  status: "pending" | "sent" | "failed";
+  serverMessageId?: UUID;
+}>;
+
 export const SECURESTORE_KEYS = {
   deviceId: "brnr:deviceId",
-} as const;
-
-const STORAGE = {
-  plaintextPrefix: "brnr:plain:v1",
 } as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -64,68 +66,10 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
-export function plaintextStorageKey(chatId: UUID, messageId: UUID): string {
-  // Internal storage key; not a protocol identifier.
-  return `${STORAGE.plaintextPrefix}:${chatId}:${messageId}`;
-}
-
 function isExpired(createdAtIso: string): boolean {
   const createdAtMs = Date.parse(createdAtIso);
   if (!Number.isFinite(createdAtMs)) return false;
   return Date.now() - createdAtMs > MESSAGE_TTL_SEC * 1000;
-}
-
-async function persistPlaintext(
-  chatId: UUID,
-  messageId: UUID,
-  entry: PlaintextCacheEntry,
-): Promise<void> {
-  // Best-effort. Never log plaintext.
-  try {
-    if (isExpired(entry.createdAt)) return;
-    await SecureStore.setItemAsync(
-      plaintextStorageKey(chatId, messageId),
-      JSON.stringify(entry),
-    );
-  } catch {
-    // ignore
-  }
-}
-
-async function loadPlaintext(
-  chatId: UUID,
-  messageId: UUID,
-): Promise<PlaintextCacheEntry | null> {
-  try {
-    const raw = await SecureStore.getItemAsync(
-      plaintextStorageKey(chatId, messageId),
-    );
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isRecord(parsed)) return null;
-
-    const plaintext = parsed["plaintext"];
-    const createdAt = parsed["createdAt"];
-
-    if (typeof plaintext !== "string") return null;
-    if (typeof createdAt !== "string") return null;
-
-    if (isExpired(createdAt)) {
-      try {
-        await SecureStore.deleteItemAsync(
-          plaintextStorageKey(chatId, messageId),
-        );
-      } catch {
-        // ignore
-      }
-      return null;
-    }
-
-    return { plaintext, createdAt };
-  } catch {
-    return null;
-  }
 }
 
 class SessionStore {
@@ -133,31 +77,17 @@ class SessionStore {
   private listeners = new Set<Listener>();
 
   /**
-   * Plaintext cache is intentionally NOT part of SessionState:
-   * - it must not be serialized/logged accidentally
-   * - it is an implementation detail
+   * Message body caches are intentionally NOT part of SessionState:
+   * - they must not be serialized/logged accidentally
+   * - they are an implementation detail
+   * - they must be wiped on panic/disconnect/chat switches
    */
   private plaintextByMessageId = new Map<UUID, PlaintextCacheEntry>();
+  private pendingByClientMessageId = new Map<UUID, PendingPlaintextEntry>();
 
-  clearPlaintextCache(): void {
+  clearMessageContentCaches(): void {
     this.plaintextByMessageId.clear();
-  }
-
-  /**
-   * Best-effort deletion for persisted plaintext for known messageIds.
-   * This is deterministic and avoids key enumeration.
-   */
-  async deletePersistedPlaintext(
-    chatId: UUID,
-    messageIds: ReadonlyArray<UUID>,
-  ): Promise<void> {
-    for (const mid of messageIds) {
-      try {
-        await SecureStore.deleteItemAsync(plaintextStorageKey(chatId, mid));
-      } catch {
-        // ignore
-      }
-    }
+    this.pendingByClientMessageId.clear();
   }
 
   getSnapshot(): SessionState {
@@ -184,6 +114,10 @@ class SessionStore {
   }
 
   setChatId(chatId: UUID | null): void {
+    // Any chat transition is a hard boundary: wipe all message body caches.
+    if (this.state.chatId !== chatId) {
+      this.clearMessageContentCaches();
+    }
     this.state = { ...this.state, chatId };
     this.emit();
   }
@@ -229,6 +163,16 @@ class SessionStore {
       messages: nextMsgs,
       clientIdToServerId: nextMap,
     };
+
+    // Opportunistically reconcile pending plaintext if this is an echo/ack.
+    if (clientId) {
+      this.reconcilePendingToServer(
+        clientId as UUID,
+        env.messageId,
+        env.createdAt,
+      );
+    }
+
     this.emit();
   }
 
@@ -240,7 +184,7 @@ class SessionStore {
       (m) => m.messageId !== messageId,
     );
 
-    // Also prune plaintext cache (best-effort).
+    // Also prune local caches (best-effort).
     this.plaintextByMessageId.delete(messageId as UUID);
 
     this.state = { ...this.state, tombstones: nextTombs, messages: nextMsgs };
@@ -259,31 +203,73 @@ class SessionStore {
       clientIdToServerId: new Map<string, string>(),
     };
 
-    // Local-only cache reset too.
-    this.plaintextByMessageId.clear();
+    this.clearMessageContentCaches();
 
     this.emit();
   }
 
   /**
-   * Cache plaintext for a server messageId.
-   * Encrypted-at-rest (SecureStore) + in-memory fast path.
-   * Best-effort and TTL-aware.
+   * Pending plaintext for immediate UI feedback.
+   * This is NEVER persisted and must be wiped on any state reset.
    */
-  setPlaintext(
-    chatId: UUID,
-    messageId: UUID,
+  setPendingPlaintext(
+    clientMessageId: UUID,
     plaintext: string,
     createdAtIso: string,
   ): void {
-    const entry: PlaintextCacheEntry = { plaintext, createdAt: createdAtIso };
+    const entry: PendingPlaintextEntry = {
+      plaintext,
+      createdAt: createdAtIso,
+      status: "pending",
+    };
     if (isExpired(entry.createdAt)) return;
-
-    this.plaintextByMessageId.set(messageId, entry);
-    void persistPlaintext(chatId, messageId, entry);
-
-    // No emit required for correctness, but it helps UI update if it reads sync.
+    this.pendingByClientMessageId.set(clientMessageId, entry);
     this.emit();
+  }
+
+  markPendingFailed(clientMessageId: UUID): void {
+    const existing = this.pendingByClientMessageId.get(clientMessageId);
+    if (!existing) return;
+    this.pendingByClientMessageId.set(clientMessageId, {
+      ...existing,
+      status: "failed",
+    });
+    this.emit();
+  }
+
+  markPendingSent(clientMessageId: UUID, serverMessageId?: UUID): void {
+    const existing = this.pendingByClientMessageId.get(clientMessageId);
+    if (!existing) return;
+    this.pendingByClientMessageId.set(clientMessageId, {
+      ...existing,
+      status: "sent",
+      serverMessageId,
+    });
+    this.emit();
+  }
+
+  /**
+   * Move/associate pending plaintext to the server messageId.
+   * Ensures we don't show duplicates and we never fall back to "Encrypted message".
+   */
+  reconcilePendingToServer(
+    clientMessageId: UUID,
+    serverMessageId: UUID,
+    serverCreatedAtIso: string,
+  ): void {
+    const pending = this.pendingByClientMessageId.get(clientMessageId);
+    if (!pending) return;
+
+    const entry: PlaintextCacheEntry = {
+      plaintext: pending.plaintext,
+      createdAt: serverCreatedAtIso,
+    };
+
+    if (!isExpired(entry.createdAt)) {
+      this.plaintextByMessageId.set(serverMessageId, entry);
+    }
+
+    this.pendingByClientMessageId.delete(clientMessageId);
   }
 
   getPlaintextSync(messageId: UUID): string | undefined {
@@ -296,15 +282,14 @@ class SessionStore {
     return entry.plaintext;
   }
 
-  async hydratePlaintext(chatId: UUID, messageId: UUID): Promise<void> {
-    const existing = this.plaintextByMessageId.get(messageId);
-    if (existing && !isExpired(existing.createdAt)) return;
-
-    const loaded = await loadPlaintext(chatId, messageId);
-    if (!loaded) return;
-
-    this.plaintextByMessageId.set(messageId, loaded);
-    this.emit();
+  getPendingSync(clientMessageId: UUID): PendingPlaintextEntry | undefined {
+    const entry = this.pendingByClientMessageId.get(clientMessageId);
+    if (!entry) return undefined;
+    if (isExpired(entry.createdAt)) {
+      this.pendingByClientMessageId.delete(clientMessageId);
+      return undefined;
+    }
+    return entry;
   }
 }
 
