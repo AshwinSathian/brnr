@@ -17,7 +17,10 @@ import {
   UIManager,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { PressableScale } from "../components/PressableScale";
 import { StatusPill } from "../components/StatusPill";
 import { Toast, type ToastState } from "../components/Toast";
@@ -62,12 +65,6 @@ function getClientMessageId(env: MessageEnvelope): string | null {
 type Row =
   | { kind: "server"; m: MessageEnvelope }
   | { kind: "local"; l: LocalPending };
-
-function truncateChatId(chatId: string): string {
-  const v = chatId.trim();
-  if (v.length <= 14) return v;
-  return `${v.slice(0, 8)}…${v.slice(-4)}`;
-}
 
 const C = matrixTheme.colors;
 
@@ -118,6 +115,8 @@ function safeHapticSelection(): void {
 
 export function ChatScreen(props: Props): React.ReactElement {
   enableLayoutAnimationsIfNeeded();
+
+  const insets = useSafeAreaInsets();
 
   const [text, setText] = useState("");
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
@@ -244,6 +243,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     const localByClientId = new Map<string, LocalPending>();
     for (const l of pending) localByClientId.set(l.clientMessageId, l);
 
+    // Chronological (oldest -> newest) so messages stack downward.
     const serverItems: Row[] = props.messages
       .slice()
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -261,6 +261,12 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     return [...serverItems, ...localItems];
   }, [pending, props.messages]);
+
+  // Give the list enough bottom padding so the last message never hugs the composer.
+  // (Even though the composer is below the list, this prevents "last row clipped" edge-cases
+  // on small screens + keyboard transitions.)
+  const composerPadV = 24; // styles.composer paddingTop+Bottom (12+12)
+  const listBottomPad = composerPadV + composerHVal + 12;
 
   React.useEffect(() => {
     if (merged.length === 0) return;
@@ -285,50 +291,52 @@ export function ChatScreen(props: Props): React.ReactElement {
       <KeyboardAvoidingView
         style={styles.root}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // Avoid over-shifting content on iOS when SafeAreaView already applies insets.
+        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
       >
         <View style={styles.header}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <View style={styles.headerTopRow}>
-              <StatusPill status={props.connectionStatus} />
-            </View>
+          <View style={styles.headerLeft}>
+            <StatusPill status={props.connectionStatus} />
           </View>
 
-          <PressableScale
-            accessibilityRole="button"
-            onPress={() => void handleCopyChatId()}
-            style={styles.copyPill}
-          >
-            <MaterialIcons
-              name="content-copy"
-              size={20}
-              style={styles.copyText}
-            />
-          </PressableScale>
+          <View style={styles.headerActions}>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => void handleCopyChatId()}
+              style={styles.headerIconBtn}
+            >
+              <MaterialIcons
+                name="content-copy"
+                size={20}
+                style={styles.copyText}
+              />
+            </PressableScale>
 
-          <PressableScale
-            accessibilityRole="button"
-            onPress={() => {
-              safeHapticWarning();
-              props.onPanicWipe();
-            }}
-            style={styles.panicBtn}
-          >
-            <MaterialIcons
-              name="power-settings-new"
-              size={20}
-              style={styles.panicText}
-            />
-          </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => {
+                safeHapticWarning();
+                props.onPanicWipe();
+              }}
+              style={[styles.headerIconBtn, styles.panicBtn]}
+            >
+              <MaterialIcons
+                name="power-settings-new"
+                size={20}
+                style={styles.panicText}
+              />
+            </PressableScale>
 
-          <PressableScale
-            accessibilityRole="button"
-            onPress={() => {
-              props.onDisconnect();
-            }}
-            style={styles.discBtn}
-          >
-            <MaterialIcons name="logout" size={20} style={styles.discText} />
-          </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => {
+                props.onDisconnect();
+              }}
+              style={styles.headerIconBtn}
+            >
+              <MaterialIcons name="logout" size={20} style={styles.discText} />
+            </PressableScale>
+          </View>
         </View>
 
         <FlatList
@@ -336,9 +344,17 @@ export function ChatScreen(props: Props): React.ReactElement {
             listRef.current = r;
           }}
           style={styles.list}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: listBottomPad },
+          ]}
           data={merged}
           keyExtractor={(it) =>
             it.kind === "local" ? it.l.localId : it.m.messageId
+          }
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={
+            Platform.OS === "ios" ? "interactive" : "on-drag"
           }
           renderItem={({ item }) => {
             if (item.kind === "local") {
@@ -449,8 +465,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               </View>
             </View>
           )}
-          contentContainerStyle={{ paddingBottom: 12 }}
           onContentSizeChange={() => {
+            // Keep view pinned to bottom while chatting.
             listRef.current?.scrollToEnd({ animated: false });
           }}
         />
@@ -538,56 +554,39 @@ const styles = StyleSheet.create({
     backgroundColor: C.bg,
     fontFamily: fonts.regular,
   },
-  headerTopRow: {
+  headerLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
   },
-  h1: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: C.fg,
-    fontFamily: fonts.bold,
-  },
-  sub2: {
-    fontSize: 11,
-    color: C.muted,
-    maxWidth: 320,
-    fontFamily: fonts.regular,
-  },
-
-  copyPill: {
+  headerIconBtn: {
+    width: 40,
+    height: 40,
     borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: C.bg,
-    borderWidth: 0,
-    borderColor: C.border,
   },
   copyText: { color: C.fg, fontWeight: "900" },
-
   panicBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
     backgroundColor: C.bg,
-    borderRadius: 999,
   },
   panicText: { fontWeight: "900", color: C.danger },
-
-  discBtn: {
-    borderRadius: 999,
-    backgroundColor: C.bg,
-    borderWidth: 0,
-    borderColor: C.border,
-  },
   discText: { color: C.fg, fontWeight: "900" },
 
   list: {
     flex: 1,
-    paddingHorizontal: 12,
-    paddingTop: 10,
     backgroundColor: C.bg,
   },
+  listContent: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+  },
 
-  // UPDATED empty state styles (instructions)
   empty: {
     paddingTop: 44,
     paddingHorizontal: 16,
@@ -637,18 +636,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     color: C.fg,
   },
-  emptyHint: {
-    marginTop: 12,
-    fontSize: 12,
-    color: C.muted,
-    textAlign: "center",
-    fontFamily: fonts.regular,
-  },
-  emptyHintMono: {
-    color: C.fg,
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-  },
 
   msg: {
     padding: 10,
@@ -668,8 +655,18 @@ const styles = StyleSheet.create({
     backgroundColor: C.panel2,
   },
   msgFailed: { borderColor: C.danger },
-  msgMeta: { fontSize: 12, color: C.muted, marginBottom: 6 },
-  msgBody: { fontSize: 14, color: C.fg, fontWeight: "700" },
+  msgMeta: {
+    fontSize: 12,
+    color: C.muted,
+    marginBottom: 6,
+    fontFamily: fonts.regular,
+  },
+  msgBody: {
+    fontSize: 14,
+    color: C.fg,
+    fontWeight: "700",
+    fontFamily: fonts.semibold,
+  },
 
   composer: {
     borderTopWidth: 1,
@@ -693,6 +690,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: INPUT_LINE_HEIGHT,
     color: C.fg,
+    fontFamily: fonts.regular,
   },
 
   waRow: {
@@ -707,6 +705,7 @@ const styles = StyleSheet.create({
     bottom: 6,
     fontSize: 12,
     color: C.muted,
+    fontFamily: fonts.regular,
   },
 
   waSendBtn: {
@@ -718,27 +717,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   waSendBtnDisabled: { opacity: 0.5 },
-  waSendIcon: {
-    color: C.bg,
-    fontWeight: "900",
-    fontSize: 18,
-    lineHeight: 18,
-  },
-
-  // Kept (unused now, but harmless if you keep it)
-  composerRow: {
-    marginTop: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  counter: { fontSize: 12, color: C.muted },
-  sendBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: C.fg,
-  },
-  sendBtnDisabled: { opacity: 0.5 },
-  sendText: { color: C.bg, fontWeight: "900" },
 });

@@ -1,9 +1,12 @@
-import { enableScreens } from "react-native-screens";
+/**
+ * BRNR Mobile intentionally does NOT use react-native-screens.
+ * Past startup failures ("Suspender" / native-screens issues) make it a hard no.
+ *
+ * This file exists so any legacy/leftover callers can still import a function
+ * without pulling in the native module.
+ */
 
-let didInit = false;
-
-export function initNativeScreens() {
-  if (didInit) return;
-  didInit = true;
-  enableScreens(true);
+// Keep the API shape simple and harmless.
+export function enableScreens(): void {
+  // no-op by design
 }

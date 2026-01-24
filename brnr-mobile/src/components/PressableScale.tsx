@@ -3,55 +3,77 @@ import {
   Animated,
   Pressable,
   type PressableProps,
+  type PressableStateCallbackType,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
 
-type Props = Omit<PressableProps, "style"> &
-  Readonly<{
-    style?: StyleProp<ViewStyle>;
-    pressedScale?: number;
-  }>;
+type Children =
+  | React.ReactNode
+  | ((state: PressableStateCallbackType) => React.ReactNode);
 
-/**
- * Minimal, library-free micro-interaction:
- * scales down a bit on press-in and restores on press-out.
- */
-export function PressableScale(props: Props): React.ReactElement {
-  const {
-    pressedScale = 0.97,
-    style,
-    onPressIn,
-    onPressOut,
-    children,
-    ...rest
-  } = props;
+type Props = Omit<PressableProps, "style" | "children"> & {
+  style?: StyleProp<ViewStyle>;
+  children: Children;
+  /**
+   * Scale amount when pressed.
+   * Keep subtle (Matrix UI should feel crisp, not bouncy).
+   */
+  pressedScale?: number;
+};
 
+export function PressableScale({
+  style,
+  children,
+  pressedScale = 0.97,
+  disabled,
+  onPressIn,
+  onPressOut,
+  ...rest
+}: Props): React.ReactElement {
   const scale = useRef(new Animated.Value(1)).current;
 
-  const animatedStyle = useMemo(() => ({ transform: [{ scale }] }), [scale]);
-
-  function animate(to: number): void {
-    Animated.timing(scale, {
-      toValue: to,
-      duration: 90,
+  const animateTo = (toValue: number) => {
+    Animated.spring(scale, {
+      toValue,
       useNativeDriver: true,
+      speed: 28,
+      bounciness: 0,
     }).start();
-  }
+  };
+
+  const animatedStyle = useMemo(
+    () => ({
+      transform: [{ scale }],
+    }),
+    [scale],
+  );
 
   return (
     <Pressable
-      {...rest}
+      disabled={disabled}
       onPressIn={(e) => {
-        animate(pressedScale);
+        if (!disabled) animateTo(pressedScale);
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        animate(1);
+        animateTo(1);
         onPressOut?.(e);
       }}
+      {...rest}
     >
-      <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>
+      {(state) => {
+        const resolvedChildren =
+          typeof children === "function" ? children(state) : children;
+
+        // Important: Animated.View's children typing doesn't accept a render-function,
+        // so we resolve it here and only pass ReactNode to Animated.View.
+        return (
+          <Animated.View style={[style, animatedStyle]}>
+            {resolvedChildren}
+          </Animated.View>
+        );
+      }}
     </Pressable>
   );
 }

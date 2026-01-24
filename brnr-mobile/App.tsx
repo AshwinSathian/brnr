@@ -23,6 +23,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createBurner } from "./src/api/auth";
 import { registerDevice } from "./src/api/devices";
 import { Banner } from "./src/components/Banner";
@@ -449,62 +450,64 @@ export default function App(): React.ReactElement {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" />
-      {banner ? (
-        <Banner
-          kind={banner.kind}
-          text={banner.text}
-          onDismiss={() => setBanner(null)}
-        />
-      ) : null}
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.root}>
+        <StatusBar barStyle="light-content" />
+        {banner ? (
+          <Banner
+            kind={banner.kind}
+            text={banner.text}
+            onDismiss={() => setBanner(null)}
+          />
+        ) : null}
 
-      {!fontsLoaded ? (
-        <View style={styles.splash}>
-          <Text style={styles.splashTitle}>BRNR</Text>
-          <Text style={styles.splashSub}>Loading…</Text>
-        </View>
-      ) : null}
+        {!fontsLoaded ? (
+          <View style={styles.splash}>
+            <Text style={styles.splashTitle}>BRNR</Text>
+            <Text style={styles.splashSub}>Loading…</Text>
+          </View>
+        ) : null}
 
-      {fontsLoaded && bootstrapState === "error" ? (
-        <View style={styles.retryRow}>
-          <Text style={styles.retryText}>Couldn't reach the API.</Text>
-          <Pressable onPress={retryBootstrap} style={styles.retryBtn}>
-            <Text style={styles.retryBtnText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : null}
+        {fontsLoaded && bootstrapState === "error" ? (
+          <View style={styles.retryRow}>
+            <Text style={styles.retryText}>Couldn't reach the API.</Text>
+            <Pressable onPress={retryBootstrap} style={styles.retryBtn}>
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
-      {fontsLoaded ? (
-        <View style={styles.body}>
-          {screen === "chat" && snap.chatId && snap.deviceId ? (
-            <ChatScreen
-              chatId={snap.chatId}
-              deviceId={snap.deviceId}
-              connectionStatus={snap.connectionStatus}
-              messages={snap.messages}
-              onSend={(t, clientMessageId) => sendMessage(t, clientMessageId)}
-              onDelete={(id) => deleteMessage(id)}
-              onDisconnect={() => void disconnectChat()}
-              onPanicWipe={panicWipe}
-            />
-          ) : (
-            <StartChatScreen
-              initialChatId={snap.chatId ?? undefined}
-              onConnect={(chatId) => void connectChat(chatId)}
-              actionsDisabled={bootstrapState === "loading"}
-              statusText={
-                bootstrapState === "loading"
-                  ? "Initializing…"
-                  : bootstrapState === "error"
-                    ? "Tap Retry above"
-                    : undefined
-              }
-            />
-          )}
-        </View>
-      ) : null}
-    </SafeAreaView>
+        {fontsLoaded ? (
+          <View style={styles.body}>
+            {screen === "chat" && snap.chatId && snap.deviceId ? (
+              <ChatScreen
+                chatId={snap.chatId}
+                deviceId={snap.deviceId}
+                connectionStatus={snap.connectionStatus}
+                messages={snap.messages}
+                onSend={(t, clientMessageId) => sendMessage(t, clientMessageId)}
+                onDelete={(id) => deleteMessage(id)}
+                onDisconnect={() => void disconnectChat()}
+                onPanicWipe={panicWipe}
+              />
+            ) : (
+              <StartChatScreen
+                initialChatId={snap.chatId ?? undefined}
+                onConnect={(chatId) => void connectChat(chatId)}
+                actionsDisabled={bootstrapState === "loading"}
+                statusText={
+                  bootstrapState === "loading"
+                    ? "Initializing…"
+                    : bootstrapState === "error"
+                      ? "Tap Retry above"
+                      : undefined
+                }
+              />
+            )}
+          </View>
+        ) : null}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
@@ -520,48 +523,45 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 24,
   },
   splashTitle: {
-    color: "#B6FF00",
-    fontSize: 34,
-    fontWeight: "800",
-    letterSpacing: 6,
+    color: "#00ff66",
+    fontSize: 28,
+    fontFamily: "OpenSans_800ExtraBold",
+    letterSpacing: 2,
   },
   splashSub: {
+    color: "#9cffc2",
     marginTop: 10,
-    color: "#173A14",
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: 12,
+    fontFamily: "OpenSans_400Regular",
   },
   retryRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#113322",
+    backgroundColor: "#000000",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#173A14",
-    backgroundColor: "#000000",
     gap: 12,
   },
   retryText: {
+    color: "#9cffc2",
+    fontFamily: "OpenSans_600SemiBold",
+    fontSize: 12,
     flex: 1,
-    color: "#B6FF00",
-    fontSize: 13,
-    fontWeight: "700",
   },
   retryBtn: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: "#071007",
-    borderWidth: 1,
-    borderColor: "#173A14",
+    backgroundColor: "#00ff66",
   },
   retryBtnText: {
-    color: "#B6FF00",
-    fontSize: 13,
-    fontWeight: "800",
+    color: "#000000",
+    fontFamily: "OpenSans_800ExtraBold",
+    fontSize: 12,
   },
 });

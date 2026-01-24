@@ -1,24 +1,47 @@
-# Node / JS
-node_modules/
-npm-debug.log*
-package-lock.json.bak
+# ===== BRNR Monorepo =====
+# Keep the repo clean: never track build outputs, caches, or local-only files.
 
-# Env / secrets
-*.env
+# Dependencies
+**/node_modules/
 
-# Build outputs
-dist/
-build/
-coverage/
+# Build artifacts
+**/dist/
+**/build/
+**/web-build/
+**/coverage/
+**/.nyc_output/
 
-# Expo / React Native
-.expo/
-.expo-shared/
-web-build/
-android/
-ios/
+# Tooling caches
+**/.turbo/
+**/.nx/cache/
+**/.expo/
+**/.expo-shared/
+**/.metro-health-check*
+
+# Logs
+**/*.log
 
 # OS / editor
 .DS_Store
 .idea/
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# Local env files (keep examples)
+.env
+.env.*
+!**/.env.example
+
+# TypeScript
+**/*.tsbuildinfo
+
+# Native folders (Expo prebuild / run)
+**/ios/
+**/android/
+
+# Misc
+**/.temp/
+**/.tmp/
