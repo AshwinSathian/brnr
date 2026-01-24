@@ -1,0 +1,138 @@
+import React, { useEffect, useMemo, useRef } from "react";
+import { Animated, StyleSheet, Text } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { matrixTheme } from "../styles/theme";
+
+export type ToastKind = "info" | "success" | "warning" | "error";
+
+export type ToastState = Readonly<{
+  message: string;
+  kind?: ToastKind;
+}>;
+
+type Props = Readonly<{
+  toast: ToastState | null;
+  position?: "top" | "bottom";
+  onHidden?: () => void;
+  // default: 1800
+  durationMs?: number;
+}>;
+
+const C = matrixTheme.colors;
+
+export function Toast(props: Props): React.ReactElement | null {
+  const { toast, durationMs = 1800, position = "top", onHidden } = props;
+
+  const visible = Boolean(toast && toast.message);
+
+  const y = useRef(new Animated.Value(position === "top" ? -10 : 10)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const bg = useMemo(() => {
+    const kind = toast?.kind ?? "info";
+    if (kind === "success") return C.panel;
+    if (kind === "warning") return "#0C1007";
+    if (kind === "error") return "#120606";
+    return C.panel;
+  }, [toast?.kind]);
+
+  const border = useMemo(() => {
+    const kind = toast?.kind ?? "info";
+    if (kind === "success") return C.border;
+    if (kind === "warning") return C.fg;
+    if (kind === "error") return C.danger;
+    return C.border;
+  }, [toast?.kind]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+
+    // reset
+    y.setValue(position === "top" ? -10 : 10);
+    opacity.setValue(0);
+
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+      Animated.timing(y, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    hideTimer.current = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 0,
+          duration: 160,
+          useNativeDriver: true,
+        }),
+        Animated.timing(y, {
+          toValue: position === "top" ? -10 : 10,
+          duration: 160,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) onHidden?.();
+      });
+    }, durationMs);
+
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
+  }, [visible, durationMs, onHidden, opacity, position, y]);
+
+  if (!visible || !toast) return null;
+
+  return (
+    <SafeAreaView
+      pointerEvents="none"
+      style={[styles.safe, position === "top" ? styles.top : styles.bottom]}
+    >
+      <Animated.View
+        style={[
+          styles.toast,
+          { backgroundColor: bg, borderColor: border },
+          { opacity, transform: [{ translateY: y }] },
+        ]}
+      >
+        <Text style={styles.text} numberOfLines={2}>
+          {toast.message}
+        </Text>
+      </Animated.View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 50,
+    paddingHorizontal: 12,
+  },
+  top: { top: 0 },
+  bottom: { bottom: 0 },
+
+  toast: {
+    alignSelf: "center",
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    maxWidth: "96%",
+  },
+  text: {
+    color: C.fg,
+    fontWeight: "800",
+    fontSize: 13,
+  },
+});

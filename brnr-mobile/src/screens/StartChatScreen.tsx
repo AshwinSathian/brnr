@@ -1,5 +1,10 @@
+import * as Crypto from "expo-crypto";
+import * as Haptics from "expo-haptics";
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { PressableScale } from "../components/PressableScale";
+import { fonts, matrixTheme } from "../styles/theme";
 
 type Props = Readonly<{
   initialChatId?: string;
@@ -13,100 +18,179 @@ function looksLikeUuid(v: string): boolean {
   );
 }
 
+function safeHapticImpact(): void {
+  try {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  } catch {
+    // ignore
+  }
+}
+
+const C = matrixTheme.colors;
+
 export function StartChatScreen(props: Props): React.ReactElement {
   const [chatId, setChatId] = useState(props.initialChatId ?? "");
   const [touched, setTouched] = useState(false);
 
   const isValid = useMemo(() => looksLikeUuid(chatId), [chatId]);
-  const isDisabled = Boolean(props.disabled) || !isValid;
+  const joinDisabled = Boolean(props.disabled) || !isValid;
+  const createDisabled = Boolean(props.disabled);
+
+  function handleCreate(): void {
+    if (createDisabled) return;
+    safeHapticImpact();
+    const id = Crypto.randomUUID();
+    props.onConnect(id);
+  }
+
+  function handleJoin(): void {
+    if (joinDisabled) return;
+    safeHapticImpact();
+    props.onConnect(chatId.trim());
+  }
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.h1}>BRNR</Text>
-      <Text style={styles.h2}>Start Chat</Text>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <View style={styles.root}>
+        <Text style={styles.h1}>BRNR</Text>
+        {/* <Text style={styles.h2}>Start</Text> */}
 
-      <Text style={styles.label}>Chat ID (UUID)</Text>
-      <TextInput
-        value={chatId}
-        onChangeText={(t) => {
-          setChatId(t);
-          setTouched(true);
-        }}
-        placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-        placeholderTextColor={THEME.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!props.disabled}
-        style={[
-          styles.input,
-          touched && !isValid ? styles.inputBad : null,
-          props.disabled ? styles.inputDisabled : null,
-        ]}
-      />
+        <Text style={styles.label}>Join chat (Chat ID)</Text>
+        <TextInput
+          value={chatId}
+          onChangeText={(t) => {
+            setChatId(t);
+            setTouched(true);
+          }}
+          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          placeholderTextColor={C.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!props.disabled}
+          style={[
+            styles.input,
+            touched && chatId.length > 0 && !isValid ? styles.inputBad : null,
+            props.disabled ? styles.inputDisabled : null,
+          ]}
+        />
 
-      <Pressable
-        onPress={() => props.onConnect(chatId.trim())}
-        disabled={isDisabled}
-        style={[styles.btn, isDisabled ? styles.btnDisabled : null]}
-      >
-        <Text style={styles.btnText}>
-          {props.disabled ? "Initializing..." : "Connect"}
-        </Text>
-      </Pressable>
+        <PressableScale
+          accessibilityRole="button"
+          onPress={handleJoin}
+          disabled={joinDisabled}
+          style={[styles.btn, joinDisabled ? styles.btnDisabled : null]}
+        >
+          <Text style={styles.btnText}>
+            {props.disabled ? "Initializing..." : "Join chat"}
+          </Text>
+        </PressableScale>
 
-      <Text style={styles.note}>
-        Simulator can use localhost. Real devices can’t; use LAN IP in Expo
-        extra config.
-      </Text>
-    </View>
+        <View style={{ height: 12 }} />
+
+        <PressableScale
+          accessibilityRole="button"
+          onPress={handleCreate}
+          disabled={createDisabled}
+          style={[styles.btnAlt, createDisabled ? styles.btnDisabled : null]}
+        >
+          <Text style={styles.btnAltText}>Start new chat</Text>
+        </PressableScale>
+
+        {/* <Text style={styles.note}>
+          Use the same Chat ID on another device to join the room.
+        </Text> */}
+      </View>
+    </SafeAreaView>
   );
 }
 
-const THEME = {
-  bg: "#000000",
-  fg: "#B6FF00",
-  muted: "#5B7A2B",
-  border: "#173A14",
-  error: "#FF3B30",
-  panel: "#070B07",
-} as const;
-
 const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: C.bg },
   root: {
     flex: 1,
     padding: 16,
     justifyContent: "center",
-    backgroundColor: THEME.bg,
+    backgroundColor: C.bg,
   },
   h1: {
-    fontSize: 34,
-    fontWeight: "800",
+    fontSize: 36,
+    fontWeight: "600",
     marginBottom: 6,
-    color: THEME.fg,
-    letterSpacing: 2,
+    color: C.fg,
+    letterSpacing: 5,
+    alignItems: "center",
+    textAlign: "center",
+    fontFamily: fonts.semibold,
   },
-  h2: { fontSize: 18, fontWeight: "700", marginBottom: 18, color: THEME.fg },
-  label: { fontSize: 13, marginBottom: 8, color: THEME.fg },
+  h2: {
+    fontSize: 18,
+    fontWeight: "700",
+    marginBottom: 18,
+    color: C.fg,
+    alignItems: "center",
+    textAlign: "center",
+    fontFamily: fonts.regular,
+  },
+  label: {
+    fontSize: 13,
+    marginBottom: 8,
+    color: C.fg,
+    alignItems: "center",
+    textAlign: "center",
+    fontFamily: fonts.regular,
+  },
   input: {
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: C.border,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
     marginBottom: 14,
-    backgroundColor: THEME.panel,
-    color: THEME.fg,
+    backgroundColor: C.panel,
+    color: C.fg,
+    alignItems: "center",
+    textAlign: "center",
+    fontFamily: fonts.regular,
   },
-  inputBad: { borderColor: THEME.error },
-  inputDisabled: { opacity: 0.7 },
+  inputBad: { borderColor: C.danger, fontFamily: fonts.regular },
+  inputDisabled: { opacity: 0.7, fontFamily: fonts.regular },
   btn: {
-    backgroundColor: THEME.fg,
+    backgroundColor: C.fg,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
+    fontFamily: fonts.regular,
   },
-  btnDisabled: { opacity: 0.5 },
-  btnText: { color: THEME.bg, fontSize: 16, fontWeight: "800" },
-  note: { marginTop: 16, fontSize: 12, color: THEME.muted, lineHeight: 16 },
+  btnAlt: {
+    backgroundColor: C.panel,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    fontFamily: fonts.regular,
+  },
+  btnDisabled: { opacity: 0.5, fontFamily: fonts.regular },
+  btnText: {
+    color: C.bg,
+    fontSize: 16,
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+  },
+  btnAltText: {
+    color: C.fg,
+    fontSize: 16,
+    fontWeight: "800",
+    fontFamily: fonts.bold,
+  },
+  note: {
+    marginTop: 16,
+    fontSize: 12,
+    color: C.muted,
+    lineHeight: 16,
+    alignItems: "center",
+    textAlign: "center",
+    fontFamily: fonts.regular,
+  },
 });

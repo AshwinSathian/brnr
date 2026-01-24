@@ -4,7 +4,14 @@ import {
   type MessageEnvelope,
   type UUID,
 } from "@brnr/contracts";
+import {
+  OpenSans_400Regular,
+  OpenSans_600SemiBold,
+  OpenSans_700Bold,
+  OpenSans_800ExtraBold,
+} from "@expo-google-fonts/open-sans";
 import * as Crypto from "expo-crypto";
+import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -87,6 +94,17 @@ async function tryGetNativePushToken(): Promise<string | null> {
 }
 
 export default function App(): React.ReactElement {
+  const [fontsLoaded] = useFonts({
+    OpenSans_400Regular,
+    OpenSans_600SemiBold,
+    OpenSans_700Bold,
+    OpenSans_800ExtraBold,
+  });
+
+  if (!fontsLoaded) {
+    return null; // or splash/loading view if you prefer
+  }
+
   const [screen, setScreen] = useState<Screen>("start");
   const [banner, setBanner] = useState<BannerState | null>(null);
 
@@ -176,8 +194,6 @@ export default function App(): React.ReactElement {
           : [];
         const tombs = Array.isArray(tombstonesUnknown) ? tombstonesUnknown : [];
 
-        // Keep merged messages (do not wipe local list between connects).
-        // Server sync is authoritative for TTL window, but we keep what it returns.
         sessionStore.setMessages(msgs);
 
         for (const t of tombs) {
@@ -268,7 +284,6 @@ export default function App(): React.ReactElement {
     sessionStore.setChatId(null);
     sessionStore.setConnectionStatus("disconnected");
 
-    // IMPORTANT: Do NOT clear messages here. We want TTL window to remain visible.
     setBanner(null);
     setScreen("start");
   }

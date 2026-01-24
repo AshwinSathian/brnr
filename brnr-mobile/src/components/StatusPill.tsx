@@ -1,0 +1,136 @@
+import React, { useEffect, useMemo, useRef } from "react";
+import { Animated, StyleSheet, Text, View } from "react-native";
+import { fonts, matrixTheme } from "../styles/theme";
+
+export type Status = "disconnected" | "connecting" | "connected" | "error";
+
+type Props = Readonly<{
+  status: Status;
+}>;
+
+const C = matrixTheme.colors;
+
+export function StatusPill({ status }: Props): React.ReactElement {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (status !== "connecting") {
+      pulse.stopAnimation();
+      pulse.setValue(1);
+      return;
+    }
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.35,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    loop.start();
+    return () => loop.stop();
+  }, [status, pulse]);
+
+  const label = useMemo(() => {
+    if (status === "connected") return "Connected";
+    if (status === "connecting") return "Connecting";
+    if (status === "error") return "Error";
+    return "Disconnected";
+  }, [status]);
+
+  const pillStyle = useMemo(() => {
+    switch (status) {
+      case "connected":
+        return styles.connected;
+      case "connecting":
+        return styles.connecting;
+      case "error":
+        return styles.error;
+      default:
+        return styles.disconnected;
+    }
+  }, [status]);
+
+  const glowStyle = useMemo(() => {
+    if (status === "connected") return styles.glowGreen;
+    return null;
+  }, [status]);
+
+  return (
+    <View style={[styles.pill, pillStyle]}>
+      {status === "connecting" ? (
+        <Animated.View style={[styles.dot, { opacity: pulse }]} />
+      ) : (
+        <View style={styles.dot} />
+      )}
+      <Text style={styles.text}>{label}</Text>
+      {glowStyle ? <View pointerEvents="none" style={glowStyle} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: matrixTheme.radius.pill,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: C.fg,
+  },
+  text: {
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 2,
+    fontFamily: fonts.semibold,
+    textTransform: "uppercase",
+    color: C.fg,
+  },
+
+  connected: {
+    backgroundColor: C.panel,
+    borderColor: C.border,
+  },
+  glowGreen: {
+    position: "absolute",
+    right: -24,
+    top: -24,
+    width: 80,
+    height: 80,
+    borderRadius: 999,
+    backgroundColor: C.fg,
+    opacity: 0.12,
+  },
+
+  connecting: {
+    backgroundColor: C.panel,
+    borderColor: C.border,
+  },
+
+  disconnected: {
+    backgroundColor: C.panel2,
+    borderColor: C.olive,
+    opacity: 0.9,
+  },
+
+  error: {
+    backgroundColor: C.panel2,
+    borderColor: C.danger,
+  },
+});
