@@ -56,6 +56,16 @@ export class ChatGateway {
     forbidNonWhitelisted: true,
   });
 
+  /**
+   * Minimal WebSocket abuse protection.
+   * ThrottlerGuard is HTTP-centric; Socket.IO events are rate-limited here.
+   * In-memory + per-process only (good enough for v1 / single instance).
+   */
+  private readonly wsRate = new Map<
+    string,
+    { windowMs: number; resetAt: number; count: number }
+  >();
+
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
@@ -66,6 +76,48 @@ export class ChatGateway {
     private readonly roster: ChatRosterRepo,
     private readonly push: PushService,
   ) {}
+
+  private wsKey(client: ChatSocket, event: string): string {
+    const deviceId = client.data.deviceId;
+    const userId = client.data.userId;
+    const ip = client.handshake.address;
+    // Prefer stable authenticated identity; fall back to socket/ip for hello.
+    return `${event}:${deviceId ?? userId ?? client.id}:${ip ?? 'unknown'}`;
+  }
+
+  private wsAllow(
+    client: ChatSocket,
+    event: string,
+    opts: { limit: number; windowMs: number },
+  ): boolean {
+    const key = this.wsKey(client, event);
+    const now = Date.now();
+    const existing = this.wsRate.get(key);
+
+    // Opportunistic cleanup (bounded by usage patterns)
+    if (existing && now > existing.resetAt) {
+      this.wsRate.delete(key);
+    }
+
+    const bucket = this.wsRate.get(key);
+    if (!bucket) {
+      this.wsRate.set(key, {
+        windowMs: opts.windowMs,
+        resetAt: now + opts.windowMs,
+        count: 1,
+      });
+      return true;
+    }
+
+    bucket.count += 1;
+    if (bucket.count <= opts.limit) return true;
+
+    client.emit(ChatEvents.Error, {
+      code: 'RATE_LIMITED',
+      message: 'Too many requests',
+    });
+    return false;
+  }
 
   handleConnection(client: ChatSocket): void {
     this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
@@ -112,6 +164,16 @@ export class ChatGateway {
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.ClientHello, {
+        limit: 20,
+        windowMs: 60_000,
+      })
+    ) {
+      client.disconnect(true);
+      return;
+    }
+
     let dto: ClientHelloDto;
     try {
       dto = await this.validateDto(raw, ClientHelloDto);
@@ -242,6 +304,17 @@ export class ChatGateway {
       return;
     }
 
+    // Per-device send abuse protection (roughly: 1 msg / 2s sustained).
+    if (
+      !this.wsAllow(client, ChatEvents.SendMessage, {
+        limit: 30,
+        windowMs: 60_000,
+      })
+    ) {
+      ack?.({ ok: false, code: 'RATE_LIMITED' });
+      return;
+    }
+
     const messageId = randomUUID();
 
     const env: MessageEnvelope = {
@@ -302,6 +375,16 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
     ack?: (x: unknown) => void,
   ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.DeleteMessage, {
+        limit: 60,
+        windowMs: 60_000,
+      })
+    ) {
+      ack?.({ ok: false, code: 'RATE_LIMITED' });
+      return;
+    }
+
     let dto: DeleteMessageDto;
     try {
       dto = await this.validateDto(raw, DeleteMessageDto);

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { ChatModule } from './chat/chat.module';
 import { LoggerModule } from './common/logger/logger.module';
@@ -16,12 +18,25 @@ import { RedisModule } from './redis/redis.module';
       isGlobal: true,
       validate: (raw) => envSchema.parse(raw),
     }),
+    // Basic abuse protection for all HTTP endpoints (WebSockets handled separately).
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60,
+        limit: 120,
+      },
+    ]),
     HealthModule,
     AuthModule,
     DevicesModule,
     RedisModule,
     MessagesModule,
     ChatModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
   ],
 })
 export class AppModule {}
