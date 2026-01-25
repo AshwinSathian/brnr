@@ -52,7 +52,8 @@ export type ChatErrorCode =
   | "DEVICE_NOT_FOUND"
   | "BAD_PAYLOAD"
   | "CHAT_MISMATCH"
-  | "INTERNAL";
+  | "INTERNAL"
+  | "CHAT_WIPED";
 
 export type ErrorPayload = Readonly<{
   code: ChatErrorCode;

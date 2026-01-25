@@ -10,11 +10,13 @@ export const ChatEvents = {
   ClientHello: "chat:client_hello",
   SendMessage: "chat:send_message",
   DeleteMessage: "chat:delete_message",
+  PanicWipe: "chat:panic_wipe",
 
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",
   MessageDeleted: "chat:message_deleted",
+  ChatWiped: "chat:wiped",
   Error: "chat:error",
 } as const;
 

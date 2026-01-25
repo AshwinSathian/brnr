@@ -5,12 +5,29 @@ import { ConfigService } from '@nestjs/config';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { chatMsgsIndexKey, chatTombstoneKey, msgKey } from './redis-keys';
+import {
+  chatMsgsIndexKey,
+  chatTombstoneKey,
+  chatWipeKey,
+  msgKey,
+} from './redis-keys';
 
 type SyncResult = Readonly<{
   messages: MessageEnvelope[];
   tombstones: DeleteEnvelope[];
 }>;
+
+export class ChatWipedError extends Error {
+  public readonly code = 'CHAT_WIPED' as const;
+  public readonly chatId: string;
+
+  constructor(chatId: string) {
+    super('Chat has been wiped');
+    this.name = 'ChatWipedError';
+    this.message = 'Chat has been wiped';
+    this.chatId = chatId;
+  }
+}
 
 /**
  * Storage design (v1-minimal):
@@ -65,6 +82,43 @@ export class MessageStoreService {
     await this.redis.expire(kIdx, ttlSec);
   }
 
+  async isChatWiped(chatId: string): Promise<boolean> {
+    const prefix = this.keyPrefix();
+    const kWipe = chatWipeKey(prefix, chatId);
+    const entry = await this.redis.getJson<unknown>(kWipe);
+    return Boolean(entry);
+  }
+
+  async ensureChatNotWiped(chatId: string): Promise<void> {
+    if (await this.isChatWiped(chatId)) {
+      throw new ChatWipedError(chatId);
+    }
+  }
+
+  async panicWipe(chatId: string): Promise<void> {
+    const prefix = this.keyPrefix();
+    const kIdx = chatMsgsIndexKey(prefix, chatId);
+    const kTomb = chatTombstoneKey(prefix, chatId);
+    const kWipe = chatWipeKey(prefix, chatId);
+
+    const messageIds = await this.redis.zRange(kIdx, 0, -1);
+    for (const messageId of messageIds) {
+      const kMsg = msgKey(prefix, chatId, messageId);
+      await this.redis.del(kMsg);
+    }
+
+    await this.redis.del(kIdx);
+    await this.redis.del(kTomb);
+    await this.redis.setJsonEx(kWipe, MESSAGE_TTL_SEC, {
+      wipedAt: new Date().toISOString(),
+    });
+
+    this.logger.log('redis panic_wipe', {
+      chatId,
+      messageCount: messageIds.length,
+    });
+  }
+
   async deleteMessage(
     chatId: string,
     messageId: string,
@@ -109,6 +163,10 @@ export class MessageStoreService {
     limit = 50,
   ): Promise<SyncResult> {
     const prefix = this.keyPrefix();
+    if (await this.isChatWiped(chatId)) {
+      this.logger.debug('redis sync (wiped chat)', { chatId });
+      return { messages: [], tombstones: [] };
+    }
     const kIdx = chatMsgsIndexKey(prefix, chatId);
     const kTomb = chatTombstoneKey(prefix, chatId);
 

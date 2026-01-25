@@ -20,10 +20,13 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
-import { MessageStoreService } from '../messages/message-store.service';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
+import {
+  ChatWipedError,
+  MessageStoreService,
+} from '../messages/message-store.service';
 import { ClientHelloDto, DeleteMessageDto, SendMessageDto } from './dto';
 
 function isDevicePlatform(v: unknown): v is DevicePlatform {
@@ -253,6 +256,21 @@ export class ChatGateway {
       deviceId: dto.deviceId,
     });
 
+    try {
+      await this.store.ensureChatNotWiped(dto.chatId);
+    } catch (err) {
+      if (err instanceof ChatWipedError) {
+        client.emit(ChatEvents.Error, {
+          code: err.code,
+          message: 'This chat was wiped.',
+        });
+        client.disconnect(true);
+        return;
+      }
+
+      throw err;
+    }
+
     const sync = await this.store.sync(dto.chatId, dto.since, 50);
 
     client.emit(ChatEvents.ServerHello, {
@@ -373,6 +391,50 @@ export class ChatGateway {
       senderDeviceId: client.data.deviceId,
       plaintextLen: announcedPlaintextLen,
       offlineTargets: offline.length,
+    });
+  }
+
+  @SubscribeMessage(ChatEvents.PanicWipe)
+  async onPanicWipe(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+    ack?: (x: unknown) => void,
+  ): Promise<void> {
+    if (!client.data.chatId || !client.data.deviceId) {
+      this.emitUnauth(client);
+      ack?.({ ok: false, code: 'UNAUTHENTICATED' });
+      return;
+    }
+
+    const chatId = client.data.chatId;
+    const room = `chat:${chatId}`;
+
+    try {
+      await this.store.panicWipe(chatId);
+    } catch (err) {
+      this.logger.error(
+        'ws_panic_wipe_failed',
+        err instanceof Error ? err.stack : undefined,
+        { chatId },
+      );
+      ack?.({ ok: false, code: 'INTERNAL' });
+      return;
+    }
+
+    this.server.to(room).emit(ChatEvents.ChatWiped, { chatId });
+    const sockets = await this.server.in(room).fetchSockets();
+    for (const sock of sockets) {
+      try {
+        sock.disconnect(true);
+      } catch {
+        // ignore
+      }
+    }
+
+    ack?.({ ok: true });
+    this.logger.log('ws_chat_wiped', {
+      chatId,
+      requesterDeviceId: client.data.deviceId,
     });
   }
 

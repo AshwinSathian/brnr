@@ -5,6 +5,7 @@ import type {
   MessageEnvelope,
   SendMessageAck,
   SendMessagePayload,
+  UUID,
 } from "@brnr/contracts";
 import { ChatEvents } from "@brnr/contracts";
 import { io, type Socket } from "socket.io-client";
@@ -15,6 +16,7 @@ type Handlers = Readonly<{
   onMessageCreated: (env: MessageEnvelope) => void;
   onMessageDeleted: (payload: unknown) => void;
   onError: (payload: unknown) => void;
+  onChatWiped: (payload: { chatId: UUID }) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -42,6 +44,7 @@ export type ChatSocketClient = Readonly<{
   clientHello: (payload: ClientHelloPayload) => void;
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
+  panicWipe: (payload: { chatId: UUID }) => Promise<void>;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -56,6 +59,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
   socket.on(ChatEvents.ServerHello, handlers.onServerHello);
   socket.on(ChatEvents.MessageCreated, handlers.onMessageCreated);
   socket.on(ChatEvents.MessageDeleted, handlers.onMessageDeleted);
+  socket.on(ChatEvents.ChatWiped, handlers.onChatWiped);
   socket.on(ChatEvents.Error, handlers.onError);
 
   return {
@@ -90,6 +94,17 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
             return;
           }
           reject(new Error("DELETE_FAILED"));
+        });
+      });
+    },
+    panicWipe(payload) {
+      return new Promise((resolve, reject) => {
+        socket.emit(ChatEvents.PanicWipe, payload, (ack: unknown) => {
+          if (ackOk(ack)) {
+            resolve();
+            return;
+          }
+          reject(new Error("PANIC_FAILED"));
         });
       });
     },

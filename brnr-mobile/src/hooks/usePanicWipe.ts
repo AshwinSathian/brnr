@@ -10,21 +10,26 @@ type Params = Readonly<{
 
 export function usePanicWipe(params: Params): () => void {
   return useCallback(() => {
-    try {
-      params.socketRef.current?.disconnect();
-    } catch {
-      // ignore
-    } finally {
-      params.socketRef.current = null;
-    }
-
-    // Deterministic wipe of local traces.
-    // - Device id (SecureStore)
-    // - All in-memory message body caches / pending states
-    // Never log plaintext.
+    const chatId = sessionStore.getSnapshot().chatId;
     sessionStore.resetEphemeral();
 
     void (async () => {
+      if (chatId) {
+        try {
+          await params.socketRef.current?.panicWipe({ chatId });
+        } catch {
+          // ignore
+        }
+      }
+
+      try {
+        params.socketRef.current?.disconnect();
+      } catch {
+        // ignore
+      } finally {
+        params.socketRef.current = null;
+      }
+
       try {
         await SecureStore.deleteItemAsync(SECURESTORE_KEYS.deviceId);
       } catch {

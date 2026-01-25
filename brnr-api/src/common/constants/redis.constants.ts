@@ -3,6 +3,7 @@ export const REDIS_KEYS = {
   CHAT: 'chat',
   MSGS: 'msgs',
   TOMB: 'tomb',
+  WIPED: 'wiped',
 } as const;
 
 /**

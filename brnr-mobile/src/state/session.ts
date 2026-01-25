@@ -94,6 +94,23 @@ class SessionStore {
     this.pendingByClientMessageId.clear();
   }
 
+  private clearChatStateInternal(): void {
+    this.state = {
+      ...this.state,
+      chatId: null,
+      connectionStatus: "disconnected",
+      messages: [],
+      tombstones: new Set<string>(),
+      clientIdToServerId: new Map<string, string>(),
+    };
+    this.clearMessageContentCaches();
+  }
+
+  clearChatState(): void {
+    this.clearChatStateInternal();
+    this.emit();
+  }
+
   private cachePlaintextFromEnvelope(env: MessageEnvelope): void {
     if (env.bodyType !== MessageBodyType.Plaintext) return;
 
@@ -214,19 +231,13 @@ class SessionStore {
   }
 
   resetEphemeral(): void {
+    this.clearChatStateInternal();
     this.state = {
       ...this.state,
       accessToken: null,
       refreshToken: null,
-      chatId: null,
-      connectionStatus: "disconnected",
-      messages: [],
-      tombstones: new Set<string>(),
-      clientIdToServerId: new Map<string, string>(),
+      deviceId: null,
     };
-
-    this.clearMessageContentCaches();
-
     this.emit();
   }
 

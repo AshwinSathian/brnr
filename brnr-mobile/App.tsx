@@ -14,7 +14,13 @@ import * as Crypto from "expo-crypto";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Pressable,
   SafeAreaView,
@@ -120,6 +126,49 @@ export default function App(): React.ReactElement {
 
   const socketRef = useRef<ChatSocketClient | null>(null);
 
+  const runBootstrap = useCallback(
+    (opts?: { clearBanner?: boolean }) => {
+      if (opts?.clearBanner ?? true) {
+        setBanner(null);
+      }
+      setBootstrapState("loading");
+
+      void (async () => {
+        try {
+          const deviceId = await getOrCreateDeviceId();
+          sessionStore.setDeviceId(deviceId);
+
+          const burner = await createBurner();
+          sessionStore.setTokens(burner.accessToken, burner.refreshToken);
+
+          const nativeToken = await tryGetNativePushToken();
+
+          if (nativeToken) {
+            try {
+              await registerDevice({
+                deviceId,
+                platform: getDevicePlatform(),
+                token: nativeToken,
+              });
+            } catch {
+              // Continue without push registration.
+            }
+          }
+
+          setBootstrapState("ready");
+        } catch {
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: "Bootstrap failed." });
+        }
+      })();
+    },
+    [setBanner, setBootstrapState],
+  );
+
+  const retryBootstrap = useCallback(() => {
+    runBootstrap();
+  }, [runBootstrap]);
+
   const panicWipe = usePanicWipe({
     socketRef,
     onAfterWipe: () => {
@@ -128,6 +177,7 @@ export default function App(): React.ReactElement {
         kind: "warn",
         text: "Panic wipe completed. Session cleared.",
       });
+      runBootstrap({ clearBanner: false });
     },
   });
 
@@ -182,43 +232,6 @@ export default function App(): React.ReactElement {
     };
   }, []);
 
-  const retryBootstrap = useMemo(() => {
-    return () => {
-      // Clear existing banner and rerun the same bootstrap flow.
-      setBanner(null);
-      setBootstrapState("loading");
-
-      void (async () => {
-        try {
-          const deviceId = await getOrCreateDeviceId();
-          sessionStore.setDeviceId(deviceId);
-
-          const burner = await createBurner();
-          sessionStore.setTokens(burner.accessToken, burner.refreshToken);
-
-          const nativeToken = await tryGetNativePushToken();
-
-          if (nativeToken) {
-            try {
-              await registerDevice({
-                deviceId,
-                platform: getDevicePlatform(),
-                token: nativeToken,
-              });
-            } catch {
-              // Continue without push registration.
-            }
-          }
-
-          setBootstrapState("ready");
-        } catch {
-          setBootstrapState("error");
-          setBanner({ kind: "error", text: "Bootstrap failed." });
-        }
-      })();
-    };
-  }, []);
-
   const handlers = useMemo(() => {
     return {
       onServerHello: (payload: unknown) => {
@@ -268,7 +281,38 @@ export default function App(): React.ReactElement {
         if (id) sessionStore.applyTombstone(id);
       },
 
-      onError: () => {
+      onChatWiped: () => {
+        pendingChatIdRef.current = null;
+        if (connectTimerRef.current) {
+          clearTimeout(connectTimerRef.current);
+          connectTimerRef.current = null;
+        }
+        sessionStore.clearChatState();
+        setBanner({
+          kind: "warn",
+          text: "This chat was wiped and cannot be rejoined.",
+        });
+        setScreen("start");
+      },
+
+      onError: (payload: unknown) => {
+        const payloadObj = isRecord(payload) ? payload : null;
+        const code = payloadObj ? payloadObj.code : null;
+        if (code === "CHAT_WIPED") {
+          pendingChatIdRef.current = null;
+          if (connectTimerRef.current) {
+            clearTimeout(connectTimerRef.current);
+            connectTimerRef.current = null;
+          }
+          sessionStore.clearChatState();
+          setBanner({
+            kind: "warn",
+            text: "This chat was wiped and cannot be rejoined.",
+          });
+          setScreen("start");
+          return;
+        }
+
         setBanner({
           kind: "error",
           text: "Connection failed. Try again.",
@@ -462,7 +506,7 @@ export default function App(): React.ReactElement {
 
         {fontsLoaded && bootstrapState === "error" ? (
           <View style={styles.retryRow}>
-            <Text style={styles.retryText}>Couldn't reach the API.</Text>
+            <Text style={styles.retryText}>Our servers have gone cold</Text>
             <Pressable onPress={retryBootstrap} style={styles.retryBtn}>
               <Text style={styles.retryBtnText}>Retry</Text>
             </Pressable>

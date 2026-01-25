@@ -9,7 +9,7 @@ import { Test } from '@nestjs/testing';
 import { AppLogger } from '../common/logger/logger.service';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { MessageStoreService } from './message-store.service';
+import { ChatWipedError, MessageStoreService } from './message-store.service';
 import { chatMsgsIndexKey, chatTombstoneKey, msgKey } from './redis-keys';
 
 class InMemoryRedisService {
@@ -63,6 +63,20 @@ class InMemoryRedisService {
         .filter((x) => x.score >= min && x.score <= max)
         .slice(0, limit)
         .map((x) => x.member),
+    );
+  }
+
+  zRange(key: string, start: number, stop: number): Promise<string[]> {
+    const list = this.zsets.get(key) ?? [];
+    const normalizeIndex = (idx: number): number => {
+      if (idx < 0) return Math.max(0, list.length + idx);
+      return idx;
+    };
+    const startIdx = normalizeIndex(start);
+    const stopIdx = normalizeIndex(stop);
+    if (startIdx > stopIdx) return Promise.resolve([]);
+    return Promise.resolve(
+      list.slice(startIdx, stopIdx + 1).map((x) => x.member),
     );
   }
 
@@ -222,5 +236,37 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     expect(res.messages[0]?.bodyType).toBe(MessageBodyType.Plaintext);
     expect(res.tombstones.length).toBe(1);
     expect(res.tombstones[0]).toMatchObject({ chatId: 'c3', messageId: 'm1' });
+  });
+
+  it('panicWipe removes messages and marks chat as wiped', async () => {
+    const chatId = 'wipe-chat';
+    const env: MessageEnvelope = {
+      messageId: 'mw',
+      chatId,
+      senderDeviceId: 'd-wipe',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.Plaintext,
+      body: 'wipe',
+      plaintextLen: 4,
+    };
+
+    await store.putMessage(env);
+    await store.panicWipe(chatId);
+
+    const prefix = REDIS_PREFIX;
+    const kMsg = msgKey(prefix, chatId, env.messageId);
+    const wipedMsg = await redis.getJson<MessageEnvelope>(kMsg);
+    expect(wipedMsg).toBeNull();
+    expect(await store.isChatWiped(chatId)).toBe(true);
+  });
+
+  it('ensureChatNotWiped throws after panic wipe', async () => {
+    const chatId = 'panic-chat';
+    await store.panicWipe(chatId);
+
+    await expect(store.ensureChatNotWiped(chatId)).rejects.toBeInstanceOf(
+      ChatWipedError,
+    );
   });
 });
