@@ -1,9 +1,11 @@
-import {
-  MAX_MESSAGE_LEN,
-  MessageBodyType,
-  type MessageEnvelope,
-  type UUID,
+import type {
+  DeleteEnvelope,
+  ErrorPayload,
+  MessageEnvelope,
+  ServerHelloPayload,
+  UUID,
 } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import {
   OpenSans_400Regular,
   OpenSans_600SemiBold,
@@ -234,26 +236,14 @@ export default function App(): React.ReactElement {
 
   const handlers = useMemo(() => {
     return {
-      onServerHello: (payload: unknown) => {
-        const payloadObj = isRecord(payload) ? payload : null;
-        const syncUnknown = payloadObj ? payloadObj.sync : null;
-        const syncObj = isRecord(syncUnknown) ? syncUnknown : null;
-
-        const messagesUnknown = syncObj ? syncObj.messages : null;
-        const tombstonesUnknown = syncObj ? syncObj.tombstones : null;
-
-        const msgs = Array.isArray(messagesUnknown)
-          ? (messagesUnknown as MessageEnvelope[])
-          : [];
-        const tombs = Array.isArray(tombstonesUnknown) ? tombstonesUnknown : [];
+      onServerHello: (payload: ServerHelloPayload) => {
+        const msgs = payload.sync.messages ?? [];
+        const tombs = payload.sync.tombstones ?? [];
 
         sessionStore.setMessages(msgs);
 
         for (const t of tombs) {
-          const tObj = isRecord(t) ? t : null;
-          const mid = tObj ? tObj.messageId : null;
-          const midStr = readString(mid);
-          if (midStr) sessionStore.applyTombstone(midStr);
+          sessionStore.applyTombstone(t.messageId);
         }
 
         sessionStore.setConnectionStatus("connected");
@@ -270,35 +260,12 @@ export default function App(): React.ReactElement {
         }
       },
 
-      onMessageCreated: (env: MessageEnvelope) => {
-        sessionStore.upsertMessage(env);
+      onMessageDeleted: (payload: DeleteEnvelope) => {
+        sessionStore.applyTombstone(payload.messageId);
       },
 
-      onMessageDeleted: (payload: unknown) => {
-        const pObj = isRecord(payload) ? payload : null;
-        const messageId = pObj ? pObj.messageId : null;
-        const id = readString(messageId);
-        if (id) sessionStore.applyTombstone(id);
-      },
-
-      onChatWiped: () => {
-        pendingChatIdRef.current = null;
-        if (connectTimerRef.current) {
-          clearTimeout(connectTimerRef.current);
-          connectTimerRef.current = null;
-        }
-        sessionStore.clearChatState();
-        setBanner({
-          kind: "warn",
-          text: "This chat was wiped and cannot be rejoined.",
-        });
-        setScreen("start");
-      },
-
-      onError: (payload: unknown) => {
-        const payloadObj = isRecord(payload) ? payload : null;
-        const code = payloadObj ? payloadObj.code : null;
-        if (code === "CHAT_WIPED") {
+      onError: (payload: ErrorPayload) => {
+        if (payload.code === "CHAT_WIPED") {
           pendingChatIdRef.current = null;
           if (connectTimerRef.current) {
             clearTimeout(connectTimerRef.current);
@@ -313,10 +280,13 @@ export default function App(): React.ReactElement {
           return;
         }
 
-        setBanner({
-          kind: "error",
-          text: "Connection failed. Try again.",
-        });
+        // Optional: slightly nicer messaging for rate limit / auth
+        const msg =
+          payload.code === "RATE_LIMITED"
+            ? "You're doing that too fast. Try again."
+            : payload.message || "Connection failed. Try again.";
+
+        setBanner({ kind: "error", text: msg });
         sessionStore.setConnectionStatus("error");
 
         if (connectTimerRef.current) {
@@ -336,6 +306,24 @@ export default function App(): React.ReactElement {
           sessionStore.setChatId(null);
           setScreen("start");
         }
+      },
+
+      onMessageCreated: (env: MessageEnvelope) => {
+        sessionStore.upsertMessage(env);
+      },
+
+      onChatWiped: () => {
+        pendingChatIdRef.current = null;
+        if (connectTimerRef.current) {
+          clearTimeout(connectTimerRef.current);
+          connectTimerRef.current = null;
+        }
+        sessionStore.clearChatState();
+        setBanner({
+          kind: "warn",
+          text: "This chat was wiped and cannot be rejoined.",
+        });
+        setScreen("start");
       },
 
       onConnect: () => {

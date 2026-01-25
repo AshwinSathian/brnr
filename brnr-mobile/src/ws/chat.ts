@@ -1,10 +1,13 @@
 import type {
   ClientHelloPayload,
+  DeleteEnvelope,
   DeleteMessageAck,
   DeleteMessagePayload,
+  ErrorPayload,
   MessageEnvelope,
   SendMessageAck,
   SendMessagePayload,
+  ServerHelloPayload,
   UUID,
 } from "@brnr/contracts";
 import { ChatEvents } from "@brnr/contracts";
@@ -12,10 +15,10 @@ import { io, type Socket } from "socket.io-client";
 import { CONFIG } from "../config";
 
 type Handlers = Readonly<{
-  onServerHello: (payload: unknown) => void;
+  onServerHello: (payload: ServerHelloPayload) => void;
   onMessageCreated: (env: MessageEnvelope) => void;
-  onMessageDeleted: (payload: unknown) => void;
-  onError: (payload: unknown) => void;
+  onMessageDeleted: (payload: DeleteEnvelope) => void;
+  onError: (payload: ErrorPayload) => void;
   onChatWiped: (payload: { chatId: UUID }) => void;
   onConnect: () => void;
   onDisconnect: () => void;

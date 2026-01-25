@@ -1,3 +1,5 @@
+import type { DevicePlatform } from "../rest/devices.dto";
+
 export type UUID = string;
 export type ISODate = string;
 
@@ -17,6 +19,7 @@ export type MessageEnvelope = Readonly<{
   bodyType: MessageBodyType;
   body: string;
   plaintextLen?: number;
+
   /**
    * Optional correlation id provided by the sender.
    *
@@ -40,23 +43,47 @@ export type ClientHelloPayload = Readonly<{
   since?: ISODate;
 }>;
 
-export type ServerHelloPayload = Readonly<{
-  ok: true;
-  userId: UUID;
-  deviceId: UUID;
-  chatId: UUID;
+export type SyncPayload = Readonly<{
+  messages: MessageEnvelope[];
+  tombstones: DeleteEnvelope[];
 }>;
 
+export type DeviceHelloPayload = Readonly<{
+  userId: UUID;
+  deviceId: UUID;
+  platform: DevicePlatform;
+}>;
+
+/**
+ * ServerHello reflects the *actual* payload emitted by brnr-api ChatGateway.
+ */
+export type ServerHelloPayload = Readonly<{
+  ok: true;
+  device: DeviceHelloPayload;
+  sync: SyncPayload;
+}>;
+
+/**
+ * Error codes used for WS events.
+ *
+ * Keep this union aligned with brnr-api/src/chat/chat.gateway.ts
+ * and brnr-mobile error handling.
+ */
 export type ChatErrorCode =
-  | "UNAUTHORIZED"
-  | "DEVICE_NOT_FOUND"
   | "BAD_PAYLOAD"
-  | "CHAT_MISMATCH"
-  | "INTERNAL"
-  | "CHAT_WIPED";
+  | "UNAUTHENTICATED"
+  | "DEVICE_NOT_REGISTERED"
+  | "RATE_LIMITED"
+  | "CHAT_WIPED"
+  | "INTERNAL";
 
 export type ErrorPayload = Readonly<{
   code: ChatErrorCode;
+  /**
+   * Optional, human readable hint for UI.
+   * Must not contain sensitive content.
+   */
+  message?: string;
 }>;
 
 export type SendMessagePayload = Readonly<{
@@ -82,5 +109,4 @@ export type DeleteMessagePayload = Readonly<{
 
 export type DeleteMessageAck = Readonly<{
   ok: true;
-  deletedAt: ISODate;
 }>;
