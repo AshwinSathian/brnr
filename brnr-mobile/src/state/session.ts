@@ -1,8 +1,8 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
 import {
   DevicePlatform,
-  MessageBodyType,
   MESSAGE_TTL_SEC,
+  MessageBodyType,
 } from "@brnr/contracts";
 import { Platform } from "react-native";
 

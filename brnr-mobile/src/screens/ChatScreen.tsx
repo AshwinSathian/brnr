@@ -21,6 +21,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { StatusPill } from "../components/StatusPill";
 import { Toast, type ToastState } from "../components/Toast";
@@ -36,6 +37,8 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
+  onRetryFailed: (clientMessageId: UUID) => Promise<void>;
+  onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
 
 type LocalPending = Readonly<{
@@ -124,9 +127,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const listRef = useRef<FlatList<Row> | null>(null);
 
   const [toast, setToast] = useState<ToastState | null>(null);
-
-  const pendingDeleteId = useRef<UUID | null>(null);
-  const pendingDeleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
 
@@ -275,14 +275,78 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
   }, [merged.length]);
 
-  React.useEffect(() => {
-    return () => {
-      if (pendingDeleteTimer.current) {
-        clearTimeout(pendingDeleteTimer.current);
-        pendingDeleteTimer.current = null;
+  type ConfirmKind = "delete" | "panic" | "disconnect" | "retry_failed";
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmKind, setConfirmKind] = useState<ConfirmKind>("delete");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<UUID | null>(null);
+  const [confirmFailedClientId, setConfirmFailedClientId] =
+    useState<UUID | null>(null);
+
+  function openConfirmDelete(messageId: UUID): void {
+    setConfirmKind("delete");
+    setConfirmDeleteId(messageId);
+    setConfirmOpen(true);
+  }
+
+  function openConfirmPanic(): void {
+    setConfirmKind("panic");
+    setConfirmDeleteId(null);
+    setConfirmOpen(true);
+  }
+
+  function openConfirmDisconnect(): void {
+    setConfirmKind("disconnect");
+    setConfirmDeleteId(null);
+    setConfirmOpen(true);
+  }
+
+  function openConfirmRetryFailed(clientMessageId: UUID): void {
+    setConfirmKind("retry_failed");
+    setConfirmFailedClientId(clientMessageId);
+    setConfirmDeleteId(null);
+    setConfirmOpen(true);
+  }
+
+  async function runConfirm(): Promise<void> {
+    if (confirmBusy) return;
+    setConfirmBusy(true);
+
+    try {
+      if (confirmKind === "delete") {
+        if (!confirmDeleteId) return;
+        await props.onDelete(confirmDeleteId);
+        setToast({ message: "Message deleted", kind: "success" });
+        return;
       }
-    };
-  }, []);
+
+      if (confirmKind === "panic") {
+        safeHapticWarning();
+        props.onPanicWipe();
+        return;
+      }
+
+      if (confirmKind === "disconnect") {
+        props.onDisconnect();
+        return;
+      }
+
+      if (confirmKind === "retry_failed") {
+        if (!confirmFailedClientId) return;
+        await props.onRetryFailed(confirmFailedClientId);
+        setToast({ message: "Retrying…", kind: "success" });
+        return;
+      }
+    } catch {
+      setToast({ message: "Action failed", kind: "error" });
+    } finally {
+      setConfirmBusy(false);
+      setConfirmOpen(false);
+      setConfirmDeleteId(null);
+      setConfirmFailedClientId(null);
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -296,6 +360,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       >
         <View style={styles.header}>
           <View style={styles.headerLeft}>
+            <Text style={styles.h1}>BRNR</Text>
             <StatusPill status={props.connectionStatus} />
           </View>
 
@@ -315,8 +380,8 @@ export function ChatScreen(props: Props): React.ReactElement {
             <PressableScale
               accessibilityRole="button"
               onPress={() => {
-                safeHapticWarning();
-                props.onPanicWipe();
+                safeHapticSelection();
+                openConfirmPanic();
               }}
               style={[styles.headerIconBtn, styles.panicBtn]}
             >
@@ -330,7 +395,8 @@ export function ChatScreen(props: Props): React.ReactElement {
             <PressableScale
               accessibilityRole="button"
               onPress={() => {
-                props.onDisconnect();
+                safeHapticSelection();
+                openConfirmDisconnect();
               }}
               style={styles.headerIconBtn}
             >
@@ -395,33 +461,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                   deletable
                     ? () => {
                         safeHapticSelection();
-
-                        if (pendingDeleteId.current === m.messageId) {
-                          pendingDeleteId.current = null;
-                          if (pendingDeleteTimer.current) {
-                            clearTimeout(pendingDeleteTimer.current);
-                            pendingDeleteTimer.current = null;
-                          }
-                          LayoutAnimation.configureNext(
-                            LayoutAnimation.Presets.easeInEaseOut,
-                          );
-                          void props.onDelete(m.messageId);
-                          return;
-                        }
-
-                        pendingDeleteId.current = m.messageId;
-                        setToast({
-                          message: "Long-press again to delete",
-                          kind: "info",
-                        });
-
-                        if (pendingDeleteTimer.current) {
-                          clearTimeout(pendingDeleteTimer.current);
-                        }
-                        pendingDeleteTimer.current = setTimeout(() => {
-                          pendingDeleteId.current = null;
-                          pendingDeleteTimer.current = null;
-                        }, 2500);
+                        openConfirmDelete(m.messageId);
                       }
                     : undefined
                 }
@@ -429,7 +469,10 @@ export function ChatScreen(props: Props): React.ReactElement {
               >
                 <Text style={styles.msgMeta}>
                   {mine ? "You" : "Them"} ·{" "}
-                  {new Date(m.createdAt).toLocaleTimeString()}
+                  {new Date(m.createdAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
                   {deletable ? " · hold to delete" : ""}
                 </Text>
 
@@ -536,6 +579,52 @@ export function ChatScreen(props: Props): React.ReactElement {
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      <ConfirmSheet
+        visible={confirmOpen}
+        danger={confirmKind === "panic" || confirmKind === "delete"}
+        disabled={confirmBusy}
+        title={
+          confirmKind === "delete"
+            ? "Delete this message?"
+            : confirmKind === "panic"
+              ? "Panic wipe this chat?"
+              : confirmKind === "disconnect"
+                ? "Disconnect?"
+                : "Retry sending?"
+        }
+        message={
+          confirmKind === "delete"
+            ? "This removes the message from the chat."
+            : confirmKind === "panic"
+              ? "This wipes the chat for everyone. You cannot undo this."
+              : confirmKind === "disconnect"
+                ? "You can reconnect using the same Chat ID."
+                : "This message failed to send."
+        }
+        cancelText={confirmKind === "retry_failed" ? "Cancel send" : "Cancel"}
+        confirmText={
+          confirmKind === "delete"
+            ? "Delete"
+            : confirmKind === "panic"
+              ? "Panic wipe"
+              : confirmKind === "disconnect"
+                ? "Disconnect"
+                : "Retry"
+        }
+        onCancel={() => {
+          if (confirmBusy) return;
+
+          if (confirmKind === "retry_failed" && confirmFailedClientId) {
+            props.onCancelLocalMessage(confirmFailedClientId);
+          }
+
+          setConfirmOpen(false);
+          setConfirmDeleteId(null);
+          setConfirmFailedClientId(null);
+        }}
+        onConfirm={() => void runConfirm()}
+      />
     </SafeAreaView>
   );
 }
@@ -552,18 +641,21 @@ const styles = StyleSheet.create({
     borderBottomColor: C.border,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
     backgroundColor: C.bg,
     fontFamily: fonts.regular,
   },
   headerLeft: {
-    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
     minWidth: 0,
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 5,
   },
   headerIconBtn: {
     width: 40,
@@ -588,7 +680,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
   },
-
   empty: {
     paddingTop: 44,
     paddingHorizontal: 16,
@@ -600,6 +691,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontFamily: fonts.bold,
     textAlign: "center",
+    textTransform: "uppercase",
   },
   emptySub: {
     marginTop: 10,
@@ -609,36 +701,42 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: fonts.regular,
     maxWidth: 320,
+    textTransform: "uppercase",
   },
   steps: {
     marginTop: 14,
     width: "100%",
     maxWidth: 360,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.panel,
-    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   step: {
-    fontSize: 12,
+    fontSize: 10,
     color: C.fg,
     lineHeight: 18,
     fontFamily: fonts.regular,
     marginBottom: 6,
+    textTransform: "uppercase",
   },
   stepNum: {
     fontWeight: "800",
     fontFamily: fonts.bold,
     color: C.fg,
+    textTransform: "uppercase",
   },
   stepAccent: {
     fontWeight: "800",
     fontFamily: fonts.bold,
     color: C.fg,
+    textTransform: "uppercase",
   },
-
+  h1: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: C.fg,
+    letterSpacing: 2,
+    fontFamily: fonts.semibold,
+  },
   msg: {
     padding: 10,
     borderRadius: 12,
@@ -669,14 +767,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontFamily: fonts.semibold,
   },
-
   composer: {
     borderTopWidth: 1,
     borderTopColor: C.border,
     padding: 12,
     backgroundColor: C.bg,
   },
-
   inputShell: {
     borderWidth: 1,
     borderColor: C.border,
@@ -694,13 +790,11 @@ const styles = StyleSheet.create({
     color: C.fg,
     fontFamily: fonts.regular,
   },
-
   waRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 10,
   },
-
   waCounter: {
     position: "absolute",
     right: 10,
@@ -709,7 +803,6 @@ const styles = StyleSheet.create({
     color: C.muted,
     fontFamily: fonts.regular,
   },
-
   waSendBtn: {
     width: 44,
     height: 44,

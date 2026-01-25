@@ -131,6 +131,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     textAlign: "center",
     fontFamily: fonts.regular,
+    textTransform: "uppercase",
   },
   input: {
     borderWidth: 1,
@@ -145,6 +146,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     textAlign: "center",
     fontFamily: fonts.regular,
+    textTransform: "uppercase",
   },
   inputBad: { borderColor: C.danger, fontFamily: fonts.regular },
   inputDisabled: { opacity: 0.7, fontFamily: fonts.regular },
@@ -170,12 +172,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "800",
     fontFamily: fonts.bold,
+    includeFontPadding: false,
+    textTransform: "uppercase",
   },
   btnAltText: {
     color: C.fg,
     fontSize: 16,
     fontWeight: "800",
     fontFamily: fonts.bold,
+    includeFontPadding: false,
+    textTransform: "uppercase",
   },
   note: {
     marginTop: 16,
@@ -185,5 +191,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     textAlign: "center",
     fontFamily: fonts.regular,
+    textTransform: "uppercase",
   },
 });

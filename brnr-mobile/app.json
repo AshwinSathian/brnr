@@ -2,6 +2,7 @@
   "expo": {
     "name": "brnr-mobile",
     "slug": "brnr-mobile",
+    "scheme": "brnr",
     "jsEngine": "hermes",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -14,9 +15,16 @@
       "backgroundColor": "#000000"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.brnr.mobile",
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.brnr.mobile",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#000000"
@@ -27,6 +35,13 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-font"]
+    "plugins": [
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2434738f-4d68-4150-b63d-3167ab357b0b"
+      }
+    }
   }
 }
