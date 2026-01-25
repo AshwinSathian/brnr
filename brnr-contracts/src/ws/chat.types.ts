@@ -1,17 +1,12 @@
 export type UUID = string;
 export type ISODate = string;
 
-/**
- * CiphertextBundle is intentionally opaque to keep crypto details out of foundations.
- * It can represent ciphertext + nonce/iv + algorithm/version metadata later.
- */
-export type CiphertextBundle = Readonly<{
-  v: number;
-  alg: string;
-  ct: string;
-  iv?: string;
-  tag?: string;
-}>;
+export const MessageBodyType = {
+  Plaintext: "plaintext",
+} as const;
+
+export type MessageBodyType =
+  (typeof MessageBodyType)[keyof typeof MessageBodyType];
 
 export type MessageEnvelope = Readonly<{
   messageId: UUID;
@@ -19,7 +14,9 @@ export type MessageEnvelope = Readonly<{
   senderDeviceId: UUID;
   createdAt: ISODate;
   ttlSec: number;
-  body: CiphertextBundle;
+  bodyType: MessageBodyType;
+  body: string;
+  plaintextLen?: number;
   /**
    * Optional correlation id provided by the sender.
    *
@@ -66,7 +63,8 @@ export type SendMessagePayload = Readonly<{
   clientMessageId?: UUID;
   createdAt: ISODate;
   plaintextLen: number;
-  body: CiphertextBundle;
+  bodyType: MessageBodyType;
+  body: string;
 }>;
 
 export type SendMessageAck = Readonly<{

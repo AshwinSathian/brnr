@@ -1,7 +1,6 @@
-import type { CiphertextBundle } from '@brnr/contracts';
-import { MAX_MESSAGE_LEN } from '@brnr/contracts';
-import { Type } from 'class-transformer';
+import { MAX_MESSAGE_LEN, MessageBodyType } from '@brnr/contracts';
 import {
+  IsEnum,
   IsISO8601,
   IsInt,
   IsOptional,
@@ -9,28 +8,9 @@ import {
   IsUUID,
   Max,
   Min,
-  ValidateNested,
+  MaxLength,
+  Matches,
 } from 'class-validator';
-
-export class CiphertextBundleDto implements CiphertextBundle {
-  @IsInt()
-  @Min(1)
-  v!: number;
-
-  @IsString()
-  alg!: string;
-
-  @IsString()
-  ct!: string;
-
-  @IsOptional()
-  @IsString()
-  iv?: string;
-
-  @IsOptional()
-  @IsString()
-  tag?: string;
-}
 
 export class ClientHelloDto {
   @IsString()
@@ -52,19 +32,25 @@ export class SendMessageDto {
   chatId!: string;
 
   @IsUUID()
-  clientMessageId!: string;
+  @IsOptional()
+  clientMessageId?: string;
 
   @IsISO8601()
   createdAt!: string;
 
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(MAX_MESSAGE_LEN)
-  plaintextLen!: number;
+  plaintextLen?: number;
 
-  @ValidateNested()
-  @Type(() => CiphertextBundleDto)
-  body!: CiphertextBundleDto;
+  @IsEnum(MessageBodyType)
+  bodyType!: MessageBodyType;
+
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(MAX_MESSAGE_LEN)
+  body!: string;
 }
 
 export class DeleteMessageDto {

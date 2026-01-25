@@ -1,7 +1,7 @@
 import {
   ChatEvents,
   MESSAGE_TTL_SEC,
-  type CiphertextBundle,
+  MessageBodyType,
   type DeleteEnvelope,
   type DeleteMessageAck,
   type ErrorPayload,
@@ -47,7 +47,7 @@ async function main() {
       senderDeviceId: m.senderDeviceId,
       createdAt: m.createdAt,
       ttlSec: m.ttlSec,
-      hasBody: Boolean(m.body?.ct),
+      hasBody: typeof m.body === 'string' && m.body.length > 0,
     });
   });
 
@@ -65,7 +65,7 @@ async function main() {
 
   socket.emit(ChatEvents.ClientHello, { accessToken, deviceId, chatId });
 
-  const body: CiphertextBundle = { v: 1, alg: 'demo', ct: 'ciphertext-demo' };
+  const bodyText = 'demo message';
 
   const sendAck = await new Promise<SendMessageAck>((resolve, reject) => {
     socket.timeout(5000).emit(
@@ -74,8 +74,9 @@ async function main() {
         chatId,
         clientMessageId: randomUUID(),
         createdAt: new Date().toISOString(),
-        plaintextLen: 5,
-        body,
+        plaintextLen: bodyText.length,
+        bodyType: MessageBodyType.Plaintext,
+        body: bodyText,
       },
       (err: unknown, res: SendMessageAck) => {
         if (err) return reject(toError(err));

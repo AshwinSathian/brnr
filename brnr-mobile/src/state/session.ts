@@ -1,5 +1,9 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
-import { DevicePlatform, MESSAGE_TTL_SEC } from "@brnr/contracts";
+import {
+  DevicePlatform,
+  MessageBodyType,
+  MESSAGE_TTL_SEC,
+} from "@brnr/contracts";
 import { Platform } from "react-native";
 
 export type ConnectionStatus =
@@ -90,6 +94,19 @@ class SessionStore {
     this.pendingByClientMessageId.clear();
   }
 
+  private cachePlaintextFromEnvelope(env: MessageEnvelope): void {
+    if (env.bodyType !== MessageBodyType.Plaintext) return;
+
+    const entry: PlaintextCacheEntry = {
+      plaintext: env.body,
+      createdAt: env.createdAt,
+    };
+
+    if (isExpired(entry.createdAt)) return;
+
+    this.plaintextByMessageId.set(env.messageId, entry);
+  }
+
   getSnapshot(): SessionState {
     return this.state;
   }
@@ -129,6 +146,9 @@ class SessionStore {
 
   setMessages(messages: ReadonlyArray<MessageEnvelope>): void {
     this.state = { ...this.state, messages };
+    for (const msg of messages) {
+      this.cachePlaintextFromEnvelope(msg);
+    }
     this.emit();
   }
 
@@ -163,6 +183,8 @@ class SessionStore {
       messages: nextMsgs,
       clientIdToServerId: nextMap,
     };
+
+    this.cachePlaintextFromEnvelope(env);
 
     // Opportunistically reconcile pending plaintext if this is an echo/ack.
     if (clientId) {

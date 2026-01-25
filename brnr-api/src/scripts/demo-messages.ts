@@ -1,5 +1,5 @@
 import type { MessageEnvelope } from '@brnr/contracts';
-import { MESSAGE_TTL_SEC } from '@brnr/contracts';
+import { MESSAGE_TTL_SEC, MessageBodyType } from '@brnr/contracts';
 import { NestFactory } from '@nestjs/core';
 import 'reflect-metadata';
 import { AppModule } from '../app.module';
@@ -12,13 +12,16 @@ async function main() {
 
   const store = app.get(MessageStoreService);
 
+  const sampleBody = 'demo payload';
   const env: MessageEnvelope = {
     messageId: `m-${Date.now()}`,
     chatId: 'chat-1',
     senderDeviceId: 'device-1',
     createdAt: new Date().toISOString(),
     ttlSec: MESSAGE_TTL_SEC,
-    body: { v: 1, alg: 'demo', ct: 'ciphertext-demo' },
+    bodyType: MessageBodyType.Plaintext,
+    body: sampleBody,
+    plaintextLen: sampleBody.length,
   };
 
   await store.putMessage(env);

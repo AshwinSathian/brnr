@@ -1,6 +1,6 @@
 import {
   MAX_MESSAGE_LEN,
-  type CiphertextBundle,
+  MessageBodyType,
   type MessageEnvelope,
   type UUID,
 } from "@brnr/contracts";
@@ -57,11 +57,6 @@ type BannerState = Readonly<{
   kind: "info" | "warn" | "error";
   text: string;
 }>;
-
-function dummyCiphertextBundle(): CiphertextBundle {
-  // Opaque placeholder only; no E2EE in v1.
-  return { v: 1, alg: "dummy", ct: "x" };
-}
 
 async function getOrCreateDeviceId(): Promise<UUID> {
   try {
@@ -142,10 +137,6 @@ export default function App(): React.ReactElement {
       setBanner({ kind: "warn", text: "Screenshot detected." });
     },
   });
-
-  const isReady = Boolean(
-    snap.deviceId && snap.accessToken && snap.refreshToken,
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -429,7 +420,8 @@ export default function App(): React.ReactElement {
       clientMessageId,
       createdAt: new Date().toISOString(),
       plaintextLen: trimmed.length,
-      body: dummyCiphertextBundle(),
+      bodyType: MessageBodyType.Plaintext,
+      body: trimmed,
     } as const;
 
     await socket.sendMessage(payload);

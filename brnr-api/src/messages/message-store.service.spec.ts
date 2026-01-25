@@ -1,5 +1,9 @@
 import type { MessageEnvelope } from '@brnr/contracts';
-import { MESSAGE_TTL_SEC, REDIS_PREFIX } from '@brnr/contracts';
+import {
+  MESSAGE_TTL_SEC,
+  REDIS_PREFIX,
+  MessageBodyType,
+} from '@brnr/contracts';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AppLogger } from '../common/logger/logger.service';
@@ -114,7 +118,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       senderDeviceId: 'd1',
       createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
       ttlSec: 1, // should be overridden to strict contracts default
-      body: { v: 1, alg: 'x', ct: 'y' },
+      bodyType: MessageBodyType.Plaintext,
+      body: 'a',
+      plaintextLen: 1,
     };
 
     await store.putMessage(env);
@@ -135,6 +141,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
 
     const stored = await redis.getJson<MessageEnvelope>(kMsg);
     expect(stored?.ttlSec).toBe(MESSAGE_TTL_SEC);
+    expect(stored?.body).toBe('a');
+    expect(stored?.bodyType).toBe(MessageBodyType.Plaintext);
+    expect(stored?.plaintextLen).toBe(1);
   });
 
   it('deleteMessage deletes message key and emits tombstone', async () => {
@@ -144,7 +153,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       senderDeviceId: 'd2',
       createdAt: new Date().toISOString(),
       ttlSec: MESSAGE_TTL_SEC,
-      body: { v: 1, alg: 'x', ct: 'y' },
+      bodyType: MessageBodyType.Plaintext,
+      body: 'b',
+      plaintextLen: 1,
     };
 
     await store.putMessage(env);
@@ -185,7 +196,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       senderDeviceId: 'd1',
       createdAt: new Date(base.getTime() + 1).toISOString(),
       ttlSec: MESSAGE_TTL_SEC,
-      body: { v: 1, alg: 'x', ct: '1' },
+      bodyType: MessageBodyType.Plaintext,
+      body: '1',
+      plaintextLen: 1,
     };
     const m2: MessageEnvelope = {
       messageId: 'm2',
@@ -193,7 +206,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       senderDeviceId: 'd1',
       createdAt: new Date(base.getTime() + 2).toISOString(),
       ttlSec: MESSAGE_TTL_SEC,
-      body: { v: 1, alg: 'x', ct: '2' },
+      bodyType: MessageBodyType.Plaintext,
+      body: '2',
+      plaintextLen: 1,
     };
 
     await store.putMessage(m1);
@@ -203,6 +218,8 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     const res = await store.sync('c3', base.toISOString(), 50);
 
     expect(res.messages.map((m) => m.messageId).sort()).toEqual(['m2']);
+    expect(res.messages[0]?.body).toBe('2');
+    expect(res.messages[0]?.bodyType).toBe(MessageBodyType.Plaintext);
     expect(res.tombstones.length).toBe(1);
     expect(res.tombstones[0]).toMatchObject({ chatId: 'c3', messageId: 'm1' });
   });

@@ -1,5 +1,10 @@
 import type { MessageEnvelope } from '@brnr/contracts';
-import { ChatEvents, DevicePlatform } from '@brnr/contracts';
+import {
+  ChatEvents,
+  DevicePlatform,
+  MESSAGE_TTL_SEC,
+  MessageBodyType,
+} from '@brnr/contracts';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -277,23 +282,15 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
     ack?: (x: unknown) => void,
   ): Promise<void> {
-    // clientMessageId is optional for backward compatibility.
-    // We still validate using the existing DTO by injecting a throwaway UUID when absent.
-    // IMPORTANT: only echo the clientMessageId back to the sender if it was actually provided.
     const rawObj = isObject(raw) ? raw : null;
     const providedClientMessageId =
       rawObj && typeof rawObj.clientMessageId === 'string'
         ? rawObj.clientMessageId
         : undefined;
 
-    const rawForValidation: unknown =
-      rawObj && !providedClientMessageId
-        ? { ...rawObj, clientMessageId: randomUUID() }
-        : raw;
-
     let dto: SendMessageDto;
     try {
-      dto = await this.validateDto(rawForValidation, SendMessageDto);
+      dto = await this.validateDto(raw, SendMessageDto);
     } catch {
       this.emitBadPayload(client);
       return;
@@ -317,13 +314,18 @@ export class ChatGateway {
 
     const messageId = randomUUID();
 
+    const trimmedBody = dto.body.trim();
+    const announcedPlaintextLen = dto.plaintextLen ?? trimmedBody.length;
+
     const env: MessageEnvelope = {
       messageId,
       chatId: dto.chatId,
       senderDeviceId: client.data.deviceId,
       createdAt: dto.createdAt,
       ttlSec: 0,
-      body: dto.body,
+      bodyType: MessageBodyType.Plaintext,
+      body: trimmedBody,
+      plaintextLen: announcedPlaintextLen,
     };
 
     await this.store.putMessage(env);
@@ -358,13 +360,18 @@ export class ChatGateway {
       );
     }
 
-    ack?.({ ok: true, messageId });
+    ack?.({
+      ok: true,
+      messageId,
+      createdAt: env.createdAt,
+      ttlSec: MESSAGE_TTL_SEC,
+    });
 
     this.logger.log('ws_message_stored_broadcast', {
       chatId: dto.chatId,
       messageId,
       senderDeviceId: client.data.deviceId,
-      plaintextLen: dto.plaintextLen,
+      plaintextLen: announcedPlaintextLen,
       offlineTargets: offline.length,
     });
   }

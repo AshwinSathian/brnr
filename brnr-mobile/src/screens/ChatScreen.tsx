@@ -1,5 +1,5 @@
 import type { MessageEnvelope, UUID } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
@@ -385,6 +385,8 @@ export function ChatScreen(props: Props): React.ReactElement {
             const deletable = canDeleteMessage(m, props.deviceId);
 
             const cached = sessionStore.getPlaintextSync(m.messageId);
+            const fallback =
+              m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
 
             return (
               <PressableScale
@@ -432,7 +434,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 </Text>
 
                 <Text style={styles.msgBody}>
-                  {cached ?? "Message content unavailable"}
+                  {cached ?? fallback ?? "Message content unavailable"}
                 </Text>
               </PressableScale>
             );
