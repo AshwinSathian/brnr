@@ -25,6 +25,7 @@ describe('Health (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(RedisService)
+
       .useValue(new MockRedisService() as unknown as RedisService)
       .compile();
 
@@ -37,6 +38,7 @@ describe('Health (e2e)', () => {
   });
 
   it('GET /health', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     await request(app.getHttpServer()).get('/health').expect(200).expect({
       ok: true,
     });

@@ -53,6 +53,8 @@ export class MessageStoreService {
   }
 
   async putMessage(envelope: MessageEnvelope): Promise<void> {
+    await this.ensureChatNotWiped(envelope.chatId);
+
     const ttlSec = MESSAGE_TTL_SEC;
 
     const normalized: MessageEnvelope = {
@@ -102,16 +104,21 @@ export class MessageStoreService {
     const kWipe = chatWipeKey(prefix, chatId);
 
     const messageIds = await this.redis.zRange(kIdx, 0, -1);
+    const wipedAt = new Date().toISOString();
+    const multi = this.redis.raw.multi();
+
     for (const messageId of messageIds) {
       const kMsg = msgKey(prefix, chatId, messageId);
-      await this.redis.del(kMsg);
+      multi.del(kMsg);
     }
 
-    await this.redis.del(kIdx);
-    await this.redis.del(kTomb);
-    await this.redis.setJsonEx(kWipe, MESSAGE_TTL_SEC, {
-      wipedAt: new Date().toISOString(),
+    multi.del(kIdx);
+    multi.del(kTomb);
+    multi.set(kWipe, JSON.stringify({ wipedAt }), {
+      EX: MESSAGE_TTL_SEC,
     });
+
+    await multi.exec();
 
     this.logger.log('redis panic_wipe', {
       chatId,

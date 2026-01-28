@@ -1,4 +1,4 @@
-import type { MessageEnvelope } from '@brnr/contracts';
+import type { ErrorPayload, MessageEnvelope } from '@brnr/contracts';
 import {
   ChatEvents,
   DevicePlatform,
@@ -156,6 +156,18 @@ export class ChatGateway {
     });
   }
 
+  private emitChatWipedError(
+    client: ChatSocket,
+    ack?: (x: unknown) => void,
+  ): void {
+    const payload: ErrorPayload = {
+      code: 'CHAT_WIPED',
+      message: 'This chat was wiped.',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.({ ok: false, ...payload });
+  }
+
   private async validateDto<T>(
     raw: unknown,
     metatype: new () => T,
@@ -260,10 +272,7 @@ export class ChatGateway {
       await this.store.ensureChatNotWiped(dto.chatId);
     } catch (err) {
       if (err instanceof ChatWipedError) {
-        client.emit(ChatEvents.Error, {
-          code: err.code,
-          message: 'This chat was wiped.',
-        });
+        this.emitChatWipedError(client);
         client.disconnect(true);
         return;
       }
@@ -346,7 +355,16 @@ export class ChatGateway {
       plaintextLen: announcedPlaintextLen,
     };
 
-    await this.store.putMessage(env);
+    try {
+      await this.store.putMessage(env);
+    } catch (err) {
+      if (err instanceof ChatWipedError) {
+        this.emitChatWipedError(client, ack);
+        return;
+      }
+
+      throw err;
+    }
 
     const room = `chat:${dto.chatId}`;
     // Sender gets correlation id (if provided) so they can reconcile pending bubble.

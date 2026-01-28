@@ -40,6 +40,16 @@ function ackOk(ack: unknown): boolean {
   return false;
 }
 
+function asErrorPayload(raw: unknown): ErrorPayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Record<string, unknown>;
+  const code = candidate.code;
+  if (typeof code !== "string") return null;
+  const message =
+    typeof candidate.message === "string" ? candidate.message : undefined;
+  return { code: code as ErrorPayload["code"], message };
+}
+
 export type ChatSocketClient = Readonly<{
   connect: () => void;
   disconnect: () => void;
@@ -85,7 +95,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
             resolve(ack as SendMessageAck);
             return;
           }
-          reject(new Error("SEND_FAILED"));
+          const errorPayload = asErrorPayload(ack);
+          if (errorPayload?.code === "CHAT_WIPED") {
+            handlers.onChatWiped({ chatId: payload.chatId });
+          }
+          reject(errorPayload ?? new Error("SEND_FAILED"));
         });
       });
     },

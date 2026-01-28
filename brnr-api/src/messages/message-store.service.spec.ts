@@ -10,7 +10,12 @@ import { AppLogger } from '../common/logger/logger.service';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import { ChatWipedError, MessageStoreService } from './message-store.service';
-import { chatMsgsIndexKey, chatTombstoneKey, msgKey } from './redis-keys';
+import {
+  chatMsgsIndexKey,
+  chatTombstoneKey,
+  chatWipeKey,
+  msgKey,
+} from './redis-keys';
 
 class InMemoryRedisService {
   public readonly calls: Array<{ op: string; args: unknown[] }> = [];
@@ -38,6 +43,7 @@ class InMemoryRedisService {
     this.calls.push({ op: 'del', args: [key] });
     const existed = this.kv.delete(key);
     this.ttlSec.delete(key);
+    this.zsets.delete(key);
     return Promise.resolve(existed ? 1 : 0);
   }
 
@@ -89,6 +95,27 @@ class InMemoryRedisService {
 
   ttl(key: string): Promise<number> {
     return Promise.resolve(this.ttlSec.get(key) ?? -2);
+  }
+
+  get raw() {
+    return {
+      multi: () => {
+        const commands: Array<() => Promise<unknown>> = [];
+        const multiObj = {
+          del: (key: string) => {
+            commands.push(() => this.del(key));
+            return multiObj;
+          },
+          set: (key: string, value: string, opts?: { EX?: number }) => {
+            const ttl = opts?.EX ?? MESSAGE_TTL_SEC;
+            commands.push(() => this.setJsonEx(key, ttl, JSON.parse(value)));
+            return multiObj;
+          },
+          exec: () => Promise.all(commands.map((fn) => fn())),
+        };
+        return multiObj;
+      },
+    };
   }
 }
 
@@ -256,8 +283,17 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
 
     const prefix = REDIS_PREFIX;
     const kMsg = msgKey(prefix, chatId, env.messageId);
+    const kIdx = chatMsgsIndexKey(prefix, chatId);
+    const kTomb = chatTombstoneKey(prefix, chatId);
+    const kWipe = chatWipeKey(prefix, chatId);
+
     const wipedMsg = await redis.getJson<MessageEnvelope>(kMsg);
     expect(wipedMsg).toBeNull();
+    expect(await redis.zRange(kIdx, 0, -1)).toEqual([]);
+    expect(
+      await redis.zRangeByScore(kTomb, 0, Number.POSITIVE_INFINITY, 50),
+    ).toEqual([]);
+    expect(await redis.ttl(kWipe)).toBe(MESSAGE_TTL_SEC);
     expect(await store.isChatWiped(chatId)).toBe(true);
   });
 

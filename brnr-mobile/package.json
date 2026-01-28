@@ -13,8 +13,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "jest --passWithNoTests",
-    "postinstall": "npm -w brnr-contracts run build"
+    "test": "jest --passWithNoTests"
   },
   "dependencies": {
     "@brnr/contracts": "1.0.0",
