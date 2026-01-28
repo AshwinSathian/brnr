@@ -37,8 +37,8 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
-  onRetryFailed: (clientMessageId: UUID) => Promise<void>;
-  onCancelLocalMessage: (clientMessageId: UUID) => void;
+  // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
+  // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
 
 type LocalPending = Readonly<{
@@ -334,7 +334,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       if (confirmKind === "retry_failed") {
         if (!confirmFailedClientId) return;
-        await props.onRetryFailed(confirmFailedClientId);
+        // await props.onRetryFailed(confirmFailedClientId);
         setToast({ message: "Retrying…", kind: "success" });
         return;
       }
@@ -616,7 +616,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           if (confirmBusy) return;
 
           if (confirmKind === "retry_failed" && confirmFailedClientId) {
-            props.onCancelLocalMessage(confirmFailedClientId);
+            // props.onCancelLocalMessage(confirmFailedClientId);
           }
 
           setConfirmOpen(false);
