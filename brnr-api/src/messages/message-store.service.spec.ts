@@ -1,8 +1,8 @@
 import type { MessageEnvelope } from '@brnr/contracts';
 import {
   MESSAGE_TTL_SEC,
-  REDIS_PREFIX,
   MessageBodyType,
+  REDIS_PREFIX,
 } from '@brnr/contracts';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -200,7 +200,13 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     };
 
     await store.putMessage(env);
-    const tomb = await store.deleteMessage(env.chatId, env.messageId, 'dev-x');
+
+    // Must delete from the sender device.
+    const tomb = await store.deleteMessage(
+      env.chatId,
+      env.messageId,
+      env.senderDeviceId,
+    );
 
     const prefix = REDIS_PREFIX;
     const kMsg = msgKey(prefix, env.chatId, env.messageId);
@@ -219,13 +225,13 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     expect(JSON.parse(tombMembers[0])).toMatchObject({
       chatId: env.chatId,
       messageId: env.messageId,
-      requesterDeviceId: 'dev-x',
+      requesterDeviceId: env.senderDeviceId,
     });
 
     expect(tomb).toMatchObject({
       chatId: env.chatId,
       messageId: env.messageId,
-      requesterDeviceId: 'dev-x',
+      requesterDeviceId: env.senderDeviceId,
     });
   });
 
@@ -254,7 +260,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
 
     await store.putMessage(m1);
     await store.putMessage(m2);
-    await store.deleteMessage('c3', 'm1', 'd9');
+
+    // Must delete from the sender device (d1), otherwise forbidden.
+    await store.deleteMessage('c3', 'm1', 'd1');
 
     const res = await store.sync('c3', base.toISOString(), 50);
 
