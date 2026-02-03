@@ -5,7 +5,7 @@ import {
   MESSAGE_TTL_SEC,
   MessageBodyType,
 } from '@brnr/contracts';
-import { ValidationPipe } from '@nestjs/common';
+import { ArgumentMetadata, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -121,10 +121,11 @@ export class ChatGateway {
     bucket.count += 1;
     if (bucket.count <= opts.limit) return true;
 
-    client.emit(ChatEvents.Error, {
+    const payload: ErrorPayload = {
       code: 'RATE_LIMITED',
       message: 'Too many requests',
-    });
+    };
+    client.emit(ChatEvents.Error, payload);
     return false;
   }
 
@@ -173,11 +174,13 @@ export class ChatGateway {
   }
 
   private async validateDto<T>(raw: unknown, cls: new () => T): Promise<T> {
-    const pipe = this.wsValidation as any;
-    return (await pipe.transform(raw, {
+    const meta: ArgumentMetadata = {
       type: 'body',
       metatype: cls,
-    })) as T;
+      data: '',
+    };
+
+    return (await this.wsValidation.transform(raw, meta)) as T;
   }
 
   @SubscribeMessage(ChatEvents.ClientHello)
@@ -211,9 +214,14 @@ export class ChatGateway {
       return;
     }
 
-    const decodedUnknown: unknown = this.jwt.verify(dto.accessToken, {
-      secret: secretRaw,
-    }) as unknown;
+    let decodedUnknown: unknown;
+    try {
+      decodedUnknown = this.jwt.verify(dto.accessToken, { secret: secretRaw });
+    } catch {
+      this.emitUnauth(client);
+      client.disconnect(true);
+      return;
+    }
 
     if (!isObject(decodedUnknown)) {
       this.emitUnauth(client);
@@ -230,20 +238,21 @@ export class ChatGateway {
 
     const userId = sub;
 
-    const deviceUnknown: unknown = (await this.devices.getByUserDevice(
+    const deviceUnknown: unknown = await this.devices.getByUserDevice(
       userId,
       dto.deviceId,
-    )) as unknown;
+    );
 
     if (
       !isObject(deviceUnknown) ||
       !('platform' in deviceUnknown) ||
       !isDevicePlatform(deviceUnknown.platform)
     ) {
-      client.emit(ChatEvents.Error, {
+      const payload: ErrorPayload = {
         code: 'DEVICE_NOT_REGISTERED',
         message: 'Device not registered',
-      });
+      };
+      client.emit(ChatEvents.Error, payload);
       client.disconnect(true);
       return;
     }
@@ -278,7 +287,6 @@ export class ChatGateway {
         client.disconnect(true);
         return;
       }
-
       throw err;
     }
 
@@ -369,11 +377,11 @@ export class ChatGateway {
         this.emitChatWipedError(client, ack);
         return;
       }
-
       throw err;
     }
 
     const room = `chat:${dto.chatId}`;
+
     // Sender gets correlation id (if provided) so they can reconcile pending bubble.
     if (providedClientMessageId) {
       client.emit(ChatEvents.MessageCreated, {
@@ -447,6 +455,7 @@ export class ChatGateway {
     }
 
     this.server.to(room).emit(ChatEvents.ChatWiped, { chatId });
+
     const sockets = await this.server.in(room).fetchSockets();
     for (const sock of sockets) {
       try {

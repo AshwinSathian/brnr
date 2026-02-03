@@ -21,20 +21,24 @@ import { PushService } from './push.service';
 class InMemoryDeviceRepoForTest implements DeviceRepo {
   private readonly byKey = new Map<string, PushTargetRecord>();
 
-  upsert(): void {
+  upsert(): Promise<void> {
     // not used
+    return Promise.resolve();
   }
 
   getByUserDevice(): ReturnType<DeviceRepo['getByUserDevice']> {
-    return null;
+    return Promise.resolve(null);
   }
 
   setPushTarget(userId: string, deviceId: string, rec: PushTargetRecord): void {
     this.byKey.set(`${userId}:${deviceId}`, rec);
   }
 
-  getPushTarget(userId: string, deviceId: string): PushTargetRecord | null {
-    return this.byKey.get(`${userId}:${deviceId}`) ?? null;
+  getPushTarget(
+    userId: string,
+    deviceId: string,
+  ): Promise<PushTargetRecord | null> {
+    return Promise.resolve(this.byKey.get(`${userId}:${deviceId}`) ?? null);
   }
 }
 
@@ -67,8 +71,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     baseEnv();
     process.env.PUSH_ENABLED = 'true';
     process.env.PUSH_TTL_SEC = '600';
-
-    // In NODE_ENV=test, env schema will not require real APNs/FCM creds.
 
     const mod = await Test.createTestingModule({
       imports: [

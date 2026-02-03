@@ -30,19 +30,11 @@ export abstract class DeviceRepo {
     input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
   ): Promise<void>;
 
-  /**
-   * Read-only lookup used for socket device binding.
-   * Privacy: do not log or expose device token.
-   */
   abstract getByUserDevice(
     userId: string,
     deviceId: string,
   ): Promise<DeviceRecord | null>;
 
-  /**
-   * Push delivery lookup (Epic 4).
-   * Privacy: never log token.
-   */
   abstract getPushTarget(
     userId: string,
     deviceId: string,
@@ -53,7 +45,7 @@ export abstract class DeviceRepo {
 export class InMemoryDeviceRepo implements DeviceRepo {
   private readonly byKey = new Map<string, DeviceRecord>();
 
-  async upsert(
+  upsert(
     input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
   ): Promise<void> {
     const key = `${input.userId}:${input.deviceId}`;
@@ -67,7 +59,7 @@ export class InMemoryDeviceRepo implements DeviceRepo {
         updatedAt: now,
         lastSeenAt: now,
       });
-      return;
+      return Promise.resolve();
     }
 
     // If caller didn't provide a token, do not wipe an existing token.
@@ -82,23 +74,26 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       updatedAt: now,
       lastSeenAt: now,
     });
+
+    return Promise.resolve();
   }
 
-  async getByUserDevice(
+  getByUserDevice(
     userId: string,
     deviceId: string,
   ): Promise<DeviceRecord | null> {
     const key = `${userId}:${deviceId}`;
-    return this.byKey.get(key) ?? null;
+    return Promise.resolve(this.byKey.get(key) ?? null);
   }
 
-  async getPushTarget(
+  getPushTarget(
     userId: string,
     deviceId: string,
   ): Promise<PushTargetRecord | null> {
-    const rec = await this.getByUserDevice(userId, deviceId);
-    if (!rec?.token) return null;
-    return { platform: rec.platform, token: rec.token };
+    const key = `${userId}:${deviceId}`;
+    const rec = this.byKey.get(key);
+    if (!rec?.token) return Promise.resolve(null);
+    return Promise.resolve({ platform: rec.platform, token: rec.token });
   }
 }
 
@@ -132,7 +127,6 @@ export class RedisDeviceRepo implements DeviceRepo {
     const key = devKey(prefix, input.userId, input.deviceId);
 
     const nowMs = Date.now();
-
     const existing = await this.redis.getJson<StoredDeviceRecord>(key);
 
     const createdAtMs = existing?.createdAtMs ?? nowMs;
@@ -150,11 +144,9 @@ export class RedisDeviceRepo implements DeviceRepo {
       lastSeenAtMs: nowMs,
     };
 
-    // Keep device records around for at least refresh TTL (v1 pragmatic).
     const refreshTtl = this.config.get('JWT_REFRESH_TTL_SEC', { infer: true });
-    const ttlSec = Math.max(86_400, refreshTtl); // min 1 day, typically 30d
+    const ttlSec = Math.max(86_400, refreshTtl); // min 1 day
 
-    // Never log token.
     this.logger.debug('redis device upsert', {
       userId: input.userId,
       deviceId: input.deviceId,
@@ -197,6 +189,3 @@ export class RedisDeviceRepo implements DeviceRepo {
     return { platform: rec.platform, token: rec.token };
   }
 }
-
-// TODO(Epic later): move to Postgres/Prisma if/when you want durable devices.
-// For v1, Redis persistence is enough to survive restarts.

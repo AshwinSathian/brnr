@@ -1,24 +1,26 @@
 import type { ExpoConfig } from "expo/config";
 import base from "./app.json";
 
-/**
- * Expo will use app.config.ts when present.
- * We keep app.json as the canonical “static” config and only inject env here.
- */
-export default (): { expo: ExpoConfig } => {
-  const expo = base.expo as ExpoConfig;
+type BaseAppJson = { expo: ExpoConfig };
 
-  const API_BASE_URL = process.env.API_BASE_URL;
-  const WS_BASE_URL = process.env.WS_BASE_URL;
+function normalizeUrl(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const trimmed = v.trim().replace(/\/+$/, "");
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export default (): ExpoConfig => {
+  const baseConfig = (base as BaseAppJson).expo;
+
+  const api = normalizeUrl(process.env.API_BASE_URL);
+  const ws = normalizeUrl(process.env.WS_BASE_URL);
 
   return {
-    expo: {
-      ...expo,
-      extra: {
-        ...(expo.extra ?? {}),
-        ...(typeof API_BASE_URL === "string" ? { API_BASE_URL } : {}),
-        ...(typeof WS_BASE_URL === "string" ? { WS_BASE_URL } : {}),
-      },
+    ...baseConfig,
+    extra: {
+      ...(baseConfig.extra ?? {}),
+      ...(api ? { API_BASE_URL: api } : {}),
+      ...(ws ? { WS_BASE_URL: ws } : {}),
     },
   };
 };

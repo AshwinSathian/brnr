@@ -22,16 +22,18 @@ export abstract class RefreshTokenRepo {
 export class InMemoryRefreshTokenRepo implements RefreshTokenRepo {
   private readonly byUserId = new Map<string, RefreshTokenRecord>();
 
-  async upsert(record: RefreshTokenRecord): Promise<void> {
+  upsert(record: RefreshTokenRecord): Promise<void> {
     this.byUserId.set(record.userId, record);
+    return Promise.resolve();
   }
 
-  async getByUserId(userId: string): Promise<RefreshTokenRecord | null> {
-    return this.byUserId.get(userId) ?? null;
+  getByUserId(userId: string): Promise<RefreshTokenRecord | null> {
+    return Promise.resolve(this.byUserId.get(userId) ?? null);
   }
 
-  async deleteByUserId(userId: string): Promise<void> {
+  deleteByUserId(userId: string): Promise<void> {
     this.byUserId.delete(userId);
+    return Promise.resolve();
   }
 }
 
@@ -89,7 +91,6 @@ export class RedisRefreshTokenRepo implements RefreshTokenRepo {
 
     const expiresAt = new Date(stored.expiresAtMs);
     if (expiresAt.getTime() <= Date.now()) {
-      // Safety cleanup if TTL drifted
       await this.redis.del(key);
       return null;
     }
@@ -109,6 +110,3 @@ export class RedisRefreshTokenRepo implements RefreshTokenRepo {
     await this.redis.del(key);
   }
 }
-
-// NOTE: still ephemeral by design; this just survives API restarts.
-// TODO(Epic later): token “family” + reuse detection (rotate chain, revoke on reuse).
