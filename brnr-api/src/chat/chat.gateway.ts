@@ -20,13 +20,14 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
+import {
+  ChatWipedError,
+  DeleteForbiddenError,
+  MessageStoreService,
+} from '../messages/message-store.service';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
-import {
-  ChatWipedError,
-  MessageStoreService,
-} from '../messages/message-store.service';
 import { ClientHelloDto, DeleteMessageDto, SendMessageDto } from './dto';
 
 function isDevicePlatform(v: unknown): v is DevicePlatform {
@@ -138,22 +139,25 @@ export class ChatGateway {
       nsp: client.nsp.name,
       chatId: client.data.chatId ?? null,
       deviceId: client.data.deviceId ?? null,
-      userId: client.data.userId ?? null,
     });
   }
 
-  private emitBadPayload(client: ChatSocket): void {
-    client.emit(ChatEvents.Error, {
+  private emitBadPayload(client: ChatSocket, ack?: (x: unknown) => void): void {
+    const payload: ErrorPayload = {
       code: 'BAD_PAYLOAD',
-      message: 'Bad payload',
-    });
+      message: 'Invalid payload',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.(payload);
   }
 
-  private emitUnauth(client: ChatSocket): void {
-    client.emit(ChatEvents.Error, {
+  private emitUnauth(client: ChatSocket, ack?: (x: unknown) => void): void {
+    const payload: ErrorPayload = {
       code: 'UNAUTHENTICATED',
-      message: 'Not authenticated',
-    });
+      message: 'Unauthenticated',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.(payload);
   }
 
   private emitChatWipedError(
@@ -162,21 +166,18 @@ export class ChatGateway {
   ): void {
     const payload: ErrorPayload = {
       code: 'CHAT_WIPED',
-      message: 'This chat was wiped.',
+      message: 'Chat has been wiped',
     };
     client.emit(ChatEvents.Error, payload);
-    ack?.({ ok: false, ...payload });
+    ack?.(payload);
   }
 
-  private async validateDto<T>(
-    raw: unknown,
-    metatype: new () => T,
-  ): Promise<T> {
-    const validatedUnknown: unknown = (await this.wsValidation.transform(raw, {
+  private async validateDto<T>(raw: unknown, cls: new () => T): Promise<T> {
+    const pipe = this.wsValidation as any;
+    return (await pipe.transform(raw, {
       type: 'body',
-      metatype,
-    })) as unknown;
-    return validatedUnknown as T;
+      metatype: cls,
+    })) as T;
   }
 
   @SubscribeMessage(ChatEvents.ClientHello)
@@ -325,6 +326,11 @@ export class ChatGateway {
 
     if (!client.data.userId || !client.data.deviceId || !client.data.chatId) {
       this.emitUnauth(client);
+      return;
+    }
+
+    if (dto.chatId !== client.data.chatId) {
+      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
       return;
     }
 
@@ -480,16 +486,35 @@ export class ChatGateway {
       return;
     }
 
-    if (!client.data.deviceId) {
+    if (!client.data.deviceId || !client.data.chatId) {
       this.emitUnauth(client);
+      ack?.({ ok: false, code: 'UNAUTHENTICATED' });
       return;
     }
 
-    const tomb = await this.store.deleteMessage(
-      dto.chatId,
-      dto.messageId,
-      client.data.deviceId,
-    );
+    if (dto.chatId !== client.data.chatId) {
+      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
+      return;
+    }
+
+    let tomb: import('@brnr/contracts').DeleteEnvelope;
+    try {
+      tomb = await this.store.deleteMessage(
+        dto.chatId,
+        dto.messageId,
+        client.data.deviceId,
+      );
+    } catch (err) {
+      if (err instanceof ChatWipedError) {
+        this.emitChatWipedError(client, ack);
+        return;
+      }
+      if (err instanceof DeleteForbiddenError) {
+        ack?.({ ok: false, code: 'FORBIDDEN' });
+        return;
+      }
+      throw err;
+    }
 
     const room = `chat:${dto.chatId}`;
     this.server.to(room).emit(ChatEvents.MessageDeleted, tomb);

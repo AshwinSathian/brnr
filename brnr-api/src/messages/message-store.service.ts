@@ -29,6 +29,20 @@ export class ChatWipedError extends Error {
   }
 }
 
+export class DeleteForbiddenError extends Error {
+  public readonly code = 'FORBIDDEN' as const;
+  public readonly chatId: string;
+  public readonly messageId: string;
+
+  constructor(chatId: string, messageId: string) {
+    super('Delete forbidden');
+    this.name = 'DeleteForbiddenError';
+    this.message = 'Delete forbidden';
+    this.chatId = chatId;
+    this.messageId = messageId;
+  }
+}
+
 /**
  * Storage design (v1-minimal):
  * - Message payload: brnr:msg:{chatId}:{messageId} => MessageEnvelope JSON (includes ciphertext bundle), with strict EX=24h
@@ -84,6 +98,15 @@ export class MessageStoreService {
     await this.redis.expire(kIdx, ttlSec);
   }
 
+  async getMessage(
+    chatId: string,
+    messageId: string,
+  ): Promise<MessageEnvelope | null> {
+    const prefix = this.keyPrefix();
+    const kMsg = msgKey(prefix, chatId, messageId);
+    return this.redis.getJson<MessageEnvelope>(kMsg);
+  }
+
   async isChatWiped(chatId: string): Promise<boolean> {
     const prefix = this.keyPrefix();
     const kWipe = chatWipeKey(prefix, chatId);
@@ -131,6 +154,15 @@ export class MessageStoreService {
     messageId: string,
     requesterDeviceId: string,
   ): Promise<DeleteEnvelope> {
+    await this.ensureChatNotWiped(chatId);
+
+    // Enforce v1 invariant: only the sender can delete their message.
+    // If the payload has already expired, we treat it as non-deletable (it's gone anyway).
+    const msg = await this.getMessage(chatId, messageId);
+    if (!msg || msg.senderDeviceId !== requesterDeviceId) {
+      throw new DeleteForbiddenError(chatId, messageId);
+    }
+
     const ttlSec = MESSAGE_TTL_SEC;
     const prefix = this.keyPrefix();
 
@@ -150,7 +182,7 @@ export class MessageStoreService {
       requesterDeviceId,
     });
 
-    // Delete message payload early (sender-delete / requester-delete)
+    // Delete message payload early (sender-delete)
     await this.redis.del(kMsg);
 
     // Record tombstone (member = JSON). Score enables future since-based sync.

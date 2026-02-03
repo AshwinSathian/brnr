@@ -145,16 +145,20 @@ export default function App(): React.ReactElement {
 
           const nativeToken = await tryGetNativePushToken();
 
-          if (nativeToken) {
-            try {
-              await registerDevice({
-                deviceId,
-                platform: getDevicePlatform(),
-                token: nativeToken,
-              });
-            } catch {
-              // Continue without push registration.
-            }
+          // Epic 0 fix: always register device identity, token optional.
+          try {
+            await registerDevice({
+              deviceId,
+              platform: getDevicePlatform(),
+              ...(nativeToken ? { token: nativeToken } : {}),
+            });
+          } catch {
+            setBootstrapState("error");
+            setBanner({
+              kind: "error",
+              text: "Unable to register this device with the server.",
+            });
+            return;
           }
 
           setBootstrapState("ready");
@@ -207,16 +211,21 @@ export default function App(): React.ReactElement {
         const nativeToken = await tryGetNativePushToken();
         if (cancelled) return;
 
-        if (nativeToken) {
-          try {
-            await registerDevice({
-              deviceId,
-              platform: getDevicePlatform(),
-              token: nativeToken,
-            });
-          } catch {
-            // Continue without push registration.
-          }
+        // Epic 0 fix: always register device identity, token optional.
+        try {
+          await registerDevice({
+            deviceId,
+            platform: getDevicePlatform(),
+            ...(nativeToken ? { token: nativeToken } : {}),
+          });
+        } catch {
+          if (cancelled) return;
+          setBootstrapState("error");
+          setBanner({
+            kind: "error",
+            text: "Unable to register this device with the server.",
+          });
+          return;
         }
 
         if (cancelled) return;
@@ -558,34 +567,39 @@ const styles = StyleSheet.create({
     color: "#9cffc2",
     marginTop: 10,
     fontSize: 12,
-    fontFamily: "OpenSans_400Regular",
+    fontFamily: "OpenSans_600SemiBold",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
   },
   retryRow: {
+    position: "absolute",
+    top: 55,
+    left: 0,
+    right: 0,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#113322",
-    backgroundColor: "#000000",
-    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
   },
   retryText: {
     color: "#9cffc2",
     fontFamily: "OpenSans_600SemiBold",
     fontSize: 12,
-    flex: 1,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginBottom: 10,
   },
   retryBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: "#00ff66",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: "rgba(0,255,102,0.35)",
+    backgroundColor: "rgba(0,0,0,0.6)",
   },
   retryBtnText: {
-    color: "#000000",
-    fontFamily: "OpenSans_800ExtraBold",
+    color: "#00ff66",
+    fontFamily: "OpenSans_700Bold",
     fontSize: 12,
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
   },
 });

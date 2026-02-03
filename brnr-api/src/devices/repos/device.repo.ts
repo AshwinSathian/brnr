@@ -5,7 +5,11 @@ export type DeviceRecord = {
   userId: string; // UUID
   deviceId: string; // UUID
   platform: DevicePlatform;
-  token: string; // store carefully (never log)
+  /**
+   * Optional (v1): users can deny push permissions.
+   * Privacy: never log token, and never require it for identity binding.
+   */
+  token?: string;
   deviceName?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -62,10 +66,15 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       return;
     }
 
+    // Important: if the caller didn't provide a token (eg, user denied push),
+    // do not wipe an existing token.
+    const nextToken =
+      typeof input.token === 'string' ? input.token : existing.token;
+
     this.byKey.set(key, {
       ...existing,
       platform: input.platform,
-      token: input.token,
+      token: nextToken,
       deviceName: input.deviceName,
       updatedAt: now,
       lastSeenAt: now,
@@ -79,7 +88,7 @@ export class InMemoryDeviceRepo implements DeviceRepo {
 
   getPushTarget(userId: string, deviceId: string): PushTargetRecord | null {
     const rec = this.getByUserDevice(userId, deviceId);
-    if (!rec) return null;
+    if (!rec?.token) return null;
     return { platform: rec.platform, token: rec.token };
   }
 }

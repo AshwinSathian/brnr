@@ -13,7 +13,7 @@ export class DevicesService {
   register(userId: string, dto: BrnrDeviceRegisterRequestDto): { ok: true } {
     // Privacy: never log raw device token
     this.logger.log(
-      `device registered/updated userId=${userId} deviceId=${dto.deviceId} platform=${dto.platform} hasDeviceName=${Boolean(dto.deviceName)}`,
+      `device registered/updated userId=${userId} deviceId=${dto.deviceId} platform=${dto.platform} hasToken=${Boolean(dto.token)} hasDeviceName=${Boolean(dto.deviceName)}`,
     );
 
     this.repo.upsert({

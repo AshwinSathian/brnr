@@ -75,6 +75,8 @@ export type ChatErrorCode =
   | "DEVICE_NOT_REGISTERED"
   | "RATE_LIMITED"
   | "CHAT_WIPED"
+  | "BAD_CHAT_CONTEXT"
+  | "FORBIDDEN"
   | "INTERNAL";
 
 export type ErrorPayload = Readonly<{
