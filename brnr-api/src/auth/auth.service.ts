@@ -32,7 +32,7 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokenRepo,
   ) {}
 
-  createBurner(): BrnrBurnerResponseDto {
+  async createBurner(): Promise<BrnrBurnerResponseDto> {
     const userId = randomUUID();
 
     this.users.create({ userId, createdAt: new Date() });
@@ -42,7 +42,7 @@ export class AuthService {
     // Privacy: never log tokens / device tokens (metadata only)
     this.logger.log(`burner identity created userId=${userId}`);
 
-    this.refreshTokens.upsert({
+    await this.refreshTokens.upsert({
       userId,
       tokenHash: this.hashToken(issued.refreshToken),
       jti: issued.refreshJti,
@@ -59,7 +59,7 @@ export class AuthService {
     };
   }
 
-  refresh(dto: BrnrRefreshRequestDto): BrnrRefreshResponseDto {
+  async refresh(dto: BrnrRefreshRequestDto): Promise<BrnrRefreshResponseDto> {
     const refreshSecret = this.config.get<string>('JWT_REFRESH_SECRET', {
       infer: true,
     });
@@ -81,14 +81,14 @@ export class AuthService {
       throw new UnauthorizedException();
     }
 
-    const existing = this.refreshTokens.getByUserId(decoded.sub);
+    const existing = await this.refreshTokens.getByUserId(decoded.sub);
     if (!existing) throw new UnauthorizedException();
 
     const providedHash = this.hashToken(dto.refreshToken);
     const now = Date.now();
 
     if (existing.expiresAt.getTime() <= now) {
-      this.refreshTokens.deleteByUserId(decoded.sub);
+      await this.refreshTokens.deleteByUserId(decoded.sub);
       throw new UnauthorizedException();
     }
 
@@ -99,7 +99,7 @@ export class AuthService {
 
     const issued = this.issueTokens(decoded.sub, accessTtl, refreshTtl);
 
-    this.refreshTokens.upsert({
+    await this.refreshTokens.upsert({
       userId: decoded.sub,
       tokenHash: this.hashToken(issued.refreshToken),
       jti: issued.refreshJti,
@@ -179,7 +179,7 @@ export class AuthService {
   }
 }
 
-// TODO(Epic later): persist users/refresh tokens in Postgres/Prisma; consider refresh token “family” + reuse detection.
+// TODO(Epic later): refresh token “family” + reuse detection.
 
 const parseNumber = (value: unknown, fallback: number): number => {
   if (typeof value === 'number' && Number.isFinite(value)) return value;

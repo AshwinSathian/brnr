@@ -18,13 +18,15 @@ export class AuthController {
   // stricter throttling on burner + refresh only
   @Throttle({ default: { limit: 5, ttl: 60 } }) // 5/min per IP (v1)
   @Post(BRNR_AUTH_ROUTES.burner)
-  createBurner(): BrnrBurnerResponseDto {
+  async createBurner(): Promise<BrnrBurnerResponseDto> {
     return this.auth.createBurner();
   }
 
   @Throttle({ default: { limit: 10, ttl: 60 } }) // 10/min per IP (v1)
   @Post(BRNR_AUTH_ROUTES.refresh)
-  refresh(@Body() dto: BrnrRefreshRequestDto): BrnrRefreshResponseDto {
+  async refresh(
+    @Body() dto: BrnrRefreshRequestDto,
+  ): Promise<BrnrRefreshResponseDto> {
     return this.auth.refresh(dto);
   }
 

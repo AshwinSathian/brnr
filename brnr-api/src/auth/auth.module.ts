@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { RedisModule } from '../redis/redis.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
@@ -9,14 +10,15 @@ import {
   InMemoryBurnerUserRepo,
 } from './repos/burner-user.repo';
 import {
-  InMemoryRefreshTokenRepo,
+  RedisRefreshTokenRepo,
   RefreshTokenRepo,
 } from './repos/refresh-token.repo';
 
 @Module({
   imports: [
+    RedisModule,
     PassportModule,
-    JwtModule.register({}), // we pass secrets at sign/verify time (via ConfigService)
+    JwtModule.register({}), // secrets passed at sign/verify time via ConfigService
   ],
   controllers: [AuthController],
   providers: [
@@ -28,7 +30,7 @@ import {
     },
     {
       provide: RefreshTokenRepo,
-      useClass: InMemoryRefreshTokenRepo,
+      useClass: RedisRefreshTokenRepo,
     },
   ],
   exports: [AuthService],

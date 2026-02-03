@@ -230,10 +230,11 @@ export class ChatGateway {
 
     const userId = sub;
 
-    const deviceUnknown: unknown = this.devices.getByUserDevice(
+    const deviceUnknown: unknown = (await this.devices.getByUserDevice(
       userId,
       dto.deviceId,
-    ) as unknown;
+    )) as unknown;
+
     if (
       !isObject(deviceUnknown) ||
       !('platform' in deviceUnknown) ||

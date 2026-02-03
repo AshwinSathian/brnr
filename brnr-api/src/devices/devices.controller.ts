@@ -14,10 +14,10 @@ export class DevicesController {
   constructor(private readonly devices: DevicesService) {}
 
   @Post(BRNR_DEVICES_ROUTES.register)
-  register(
+  async register(
     @UserId() userId: string,
     @Body() dto: BrnrDeviceRegisterRequestDto,
-  ): BrnrDeviceRegisterResponseDto {
+  ): Promise<BrnrDeviceRegisterResponseDto> {
     return this.devices.register(userId, dto);
   }
 }
