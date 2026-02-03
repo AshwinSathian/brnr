@@ -16,6 +16,10 @@ function readExtra(): ExpoExtra {
   };
 }
 
+function normalizeUrl(u: string): string {
+  return u.trim().replace(/\/+$/, "");
+}
+
 // Dev defaults.
 // Simulator can use localhost. Real devices cannot; use your machine LAN IP (e.g. http://192.168.0.10:3000).
 const DEV_API_BASE_URL = "http://localhost:3000";
@@ -23,7 +27,32 @@ const DEV_WS_BASE_URL = "http://localhost:3000";
 
 const extra = readExtra();
 
+const apiFromExtra = extra.API_BASE_URL
+  ? normalizeUrl(extra.API_BASE_URL)
+  : null;
+const wsFromExtra = extra.WS_BASE_URL ? normalizeUrl(extra.WS_BASE_URL) : null;
+
+const api = apiFromExtra ?? (__DEV__ ? normalizeUrl(DEV_API_BASE_URL) : null);
+
+const ws = wsFromExtra ?? (__DEV__ ? normalizeUrl(DEV_WS_BASE_URL) : null);
+
 export const CONFIG = {
-  API_BASE_URL: extra.API_BASE_URL ?? DEV_API_BASE_URL,
-  WS_BASE_URL: extra.WS_BASE_URL ?? DEV_WS_BASE_URL,
+  API_BASE_URL: api ?? "",
+  WS_BASE_URL: ws ?? "",
 } as const;
+
+export function configIssues(): string[] {
+  const issues: string[] = [];
+
+  // In production, we require explicit config via app config "extra".
+  if (!__DEV__) {
+    if (!apiFromExtra) issues.push("Missing API_BASE_URL in app config extra.");
+    if (!wsFromExtra) issues.push("Missing WS_BASE_URL in app config extra.");
+  }
+
+  // In dev, if someone intentionally clears them, still fail fast.
+  if (!CONFIG.API_BASE_URL) issues.push("API_BASE_URL is empty.");
+  if (!CONFIG.WS_BASE_URL) issues.push("WS_BASE_URL is empty.");
+
+  return issues;
+}

@@ -34,7 +34,9 @@ import {
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createBurner } from "./src/api/auth";
 import { registerDevice } from "./src/api/devices";
+import { getHealth } from "./src/api/health";
 import { Banner } from "./src/components/Banner";
+import { configIssues } from "./src/config";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
 import { ChatScreen } from "./src/screens/ChatScreen";
@@ -103,6 +105,12 @@ async function tryGetNativePushToken(): Promise<string | null> {
   }
 }
 
+function firstIssueMessage(issues: string[]): string {
+  // Keep it short for banner space.
+  if (issues.length === 1) return issues[0];
+  return issues[0] ?? "App misconfigured.";
+}
+
 export default function App(): React.ReactElement {
   const [fontsLoaded] = useFonts({
     OpenSans_400Regular,
@@ -137,6 +145,28 @@ export default function App(): React.ReactElement {
 
       void (async () => {
         try {
+          const issues = configIssues();
+          if (issues.length > 0) {
+            setBootstrapState("error");
+            setBanner({
+              kind: "error",
+              text: firstIssueMessage(issues),
+            });
+            return;
+          }
+
+          // Preflight reachability: gives a clean error when API isn't up.
+          try {
+            await getHealth({ timeoutMs: 3500 });
+          } catch {
+            setBootstrapState("error");
+            setBanner({
+              kind: "error",
+              text: "Server unreachable.",
+            });
+            return;
+          }
+
           const deviceId = await getOrCreateDeviceId();
           sessionStore.setDeviceId(deviceId);
 
@@ -145,7 +175,7 @@ export default function App(): React.ReactElement {
 
           const nativeToken = await tryGetNativePushToken();
 
-          // Epic 0 fix: always register device identity, token optional.
+          // Epic 0: always register device identity, token optional.
           try {
             await registerDevice({
               deviceId,
@@ -200,6 +230,22 @@ export default function App(): React.ReactElement {
     async function bootstrap(): Promise<void> {
       setBootstrapState("loading");
       try {
+        const issues = configIssues();
+        if (issues.length > 0) {
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: firstIssueMessage(issues) });
+          return;
+        }
+
+        try {
+          await getHealth({ timeoutMs: 3500 });
+        } catch {
+          if (cancelled) return;
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: "Server unreachable." });
+          return;
+        }
+
         const deviceId = await getOrCreateDeviceId();
         if (cancelled) return;
         sessionStore.setDeviceId(deviceId);
@@ -211,7 +257,7 @@ export default function App(): React.ReactElement {
         const nativeToken = await tryGetNativePushToken();
         if (cancelled) return;
 
-        // Epic 0 fix: always register device identity, token optional.
+        // Epic 0: always register device identity, token optional.
         try {
           await registerDevice({
             deviceId,
@@ -289,7 +335,6 @@ export default function App(): React.ReactElement {
           return;
         }
 
-        // Optional: slightly nicer messaging for rate limit / auth
         const msg =
           payload.code === "RATE_LIMITED"
             ? "You're doing that too fast. Try again."
@@ -309,7 +354,6 @@ export default function App(): React.ReactElement {
           // ignore
         }
 
-        // If this wasn't an intentional disconnect, return to Start.
         if (!intentionalDisconnectRef.current) {
           pendingChatIdRef.current = null;
           sessionStore.setChatId(null);
@@ -348,7 +392,6 @@ export default function App(): React.ReactElement {
         }
 
         if (!intentionalDisconnectRef.current && pendingChatIdRef.current) {
-          // Unexpected disconnect during connect.
           pendingChatIdRef.current = null;
           sessionStore.setChatId(null);
           setBanner({ kind: "error", text: "Connection failed. Try again." });
@@ -401,7 +444,6 @@ export default function App(): React.ReactElement {
     // Do NOT switch screens until server hello succeeds.
     setScreen("start");
 
-    // Timeout safety net.
     connectTimerRef.current = setTimeout(() => {
       const snapNow = sessionStore.getSnapshot();
       if (snapNow.connectionStatus === "connected") return;
