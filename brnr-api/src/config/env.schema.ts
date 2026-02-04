@@ -7,6 +7,22 @@ const pemMultiline = z.preprocess((v) => {
   return v.replace(/\\n/g, '\n');
 }, z.string().min(1));
 
+const zBool = (defaultValue: boolean) =>
+  z.preprocess((v) => {
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'number') return v === 1;
+
+    const s = String(v ?? '')
+      .trim()
+      .toLowerCase();
+    if (s === '') return defaultValue;
+
+    if (['true', '1', 'yes', 'y', 'on'].includes(s)) return true;
+    if (['false', '0', 'no', 'n', 'off'].includes(s)) return false;
+
+    return defaultValue;
+  }, z.boolean());
+
 export const envSchema = z
   .object({
     NODE_ENV: z
@@ -45,7 +61,7 @@ export const envSchema = z
     /**
      * Push (Epic 4)
      */
-    PUSH_ENABLED: z.coerce.boolean().default(false),
+    PUSH_ENABLED: zBool(false),
     PUSH_TTL_SEC: z.coerce
       .number()
       .int()
