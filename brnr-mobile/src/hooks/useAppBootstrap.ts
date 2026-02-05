@@ -1,0 +1,145 @@
+import * as Crypto from "expo-crypto";
+import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createBurner } from "../api/auth";
+import { registerDevice } from "../api/devices";
+import { getHealth } from "../api/health";
+import { configIssues } from "../config";
+import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
+import type { BannerState, BootstrapState } from "../app/types";
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
+function readString(v: unknown): string | null {
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+async function getOrCreateDeviceId(): Promise<string> {
+  try {
+    const existing = await SecureStore.getItemAsync(SECURESTORE_KEYS.deviceId);
+    if (existing) return existing;
+
+    const id = Crypto.randomUUID();
+    await SecureStore.setItemAsync(SECURESTORE_KEYS.deviceId, id);
+    return id;
+  } catch {
+    return Crypto.randomUUID();
+  }
+}
+
+async function tryGetNativePushToken(): Promise<string | null> {
+  try {
+    const perms = await Notifications.getPermissionsAsync();
+    const finalPerm = perms.granted
+      ? perms
+      : await Notifications.requestPermissionsAsync();
+    if (!finalPerm.granted) return null;
+
+    if (Notifications.setNotificationChannelAsync) {
+      await Notifications.setNotificationChannelAsync("default", {
+        name: "default",
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
+
+    const token = await Notifications.getDevicePushTokenAsync();
+    const tokenObj = isRecord(token) ? token : null;
+    const data = tokenObj ? tokenObj.data : null;
+    return readString(data);
+  } catch {
+    return null;
+  }
+}
+
+function firstIssueMessage(issues: string[]): string {
+  if (issues.length === 1) return issues[0];
+  return issues[0] ?? "App misconfigured.";
+}
+
+export function useAppBootstrap(): {
+  bootstrapState: BootstrapState;
+  banner: BannerState | null;
+  runBootstrap: (opts?: { clearBanner?: boolean }) => void;
+  setBanner: (next: BannerState | null) => void;
+} {
+  const [banner, setBanner] = useState<BannerState | null>(null);
+  const [bootstrapState, setBootstrapState] = useState<BootstrapState>("idle");
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [setBanner]);
+
+  const runBootstrap = useCallback((opts?: { clearBanner?: boolean }) => {
+    if (opts?.clearBanner ?? true) {
+      setBanner(null);
+    }
+    setBootstrapState("loading");
+
+    (async () => {
+      try {
+        const issues = configIssues();
+        if (issues.length > 0) {
+          if (!mountedRef.current) return;
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: firstIssueMessage(issues) });
+          return;
+        }
+
+        try {
+          await getHealth({ timeoutMs: 3500 });
+        } catch {
+          if (!mountedRef.current) return;
+          setBootstrapState("error");
+          setBanner({ kind: "error", text: "Server unreachable." });
+          return;
+        }
+
+        const deviceId = await getOrCreateDeviceId();
+        if (!mountedRef.current) return;
+        sessionStore.setDeviceId(deviceId);
+
+        const burner = await createBurner();
+        if (!mountedRef.current) return;
+        sessionStore.setTokens(burner.accessToken, burner.refreshToken);
+
+        const nativeToken = await tryGetNativePushToken();
+        if (!mountedRef.current) return;
+
+        try {
+          await registerDevice({
+            deviceId,
+            platform: getDevicePlatform(),
+            ...(nativeToken ? { token: nativeToken } : {}),
+          });
+        } catch {
+          if (!mountedRef.current) return;
+          setBootstrapState("error");
+          setBanner({
+            kind: "error",
+            text: "Unable to register this device with the server.",
+          });
+          return;
+        }
+
+        if (!mountedRef.current) return;
+        setBootstrapState("ready");
+      } catch {
+        if (!mountedRef.current) return;
+        setBootstrapState("error");
+        setBanner({ kind: "error", text: "Bootstrap failed." });
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    runBootstrap();
+  }, [runBootstrap]);
+
+  return { banner, bootstrapState, runBootstrap, setBanner };
+}

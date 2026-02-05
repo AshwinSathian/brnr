@@ -7,7 +7,6 @@ import * as Haptics from "expo-haptics";
 import React, { useMemo, useRef, useState } from "react";
 import {
   Animated,
-  FlatList,
   KeyboardAvoidingView,
   LayoutAnimation,
   Platform,
@@ -23,10 +22,12 @@ import {
 } from "react-native-safe-area-context";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
-import { StatusPill } from "../components/StatusPill";
 import { Toast, type ToastState } from "../components/Toast";
 import { sessionStore } from "../state/session";
 import { fonts, matrixTheme } from "../styles/theme";
+import { ChatHeader } from "./chat/ChatHeader";
+import { ChatMessageList } from "./chat/ChatMessageList";
+import type { LocalPending, Row } from "./chat/types";
 
 type Props = Readonly<{
   chatId: UUID;
@@ -39,15 +40,6 @@ type Props = Readonly<{
   onPanicWipe: () => void;
   // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
-}>;
-
-type LocalPending = Readonly<{
-  localId: string;
-  createdAt: string;
-  text: string;
-  status: "pending" | "sent" | "failed";
-  clientMessageId: UUID;
-  serverMessageId?: UUID;
 }>;
 
 function canDeleteMessage(msg: MessageEnvelope, deviceId: UUID): boolean {
@@ -64,10 +56,6 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   const v = maybe["clientMessageId"];
   return typeof v === "string" && v.length > 0 ? v : null;
 }
-
-type Row =
-  | { kind: "server"; m: MessageEnvelope }
-  | { kind: "local"; l: LocalPending };
 
 const C = matrixTheme.colors;
 
@@ -124,8 +112,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
-  const listRef = useRef<FlatList<Row> | null>(null);
-
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
@@ -243,7 +229,6 @@ export function ChatScreen(props: Props): React.ReactElement {
     const localByClientId = new Map<string, LocalPending>();
     for (const l of pending) localByClientId.set(l.clientMessageId, l);
 
-    // Chronological (oldest -> newest) so messages stack downward.
     const serverItems: Row[] = props.messages
       .slice()
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -259,7 +244,12 @@ export function ChatScreen(props: Props): React.ReactElement {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((l) => ({ kind: "local", l }));
 
-    return [...serverItems, ...localItems];
+    const allItems = [...serverItems, ...localItems];
+    return allItems.sort((a, b) => {
+      const aCreated = a.kind === "server" ? a.m.createdAt : a.l.createdAt;
+      const bCreated = b.kind === "server" ? b.m.createdAt : b.l.createdAt;
+      return aCreated.localeCompare(bCreated);
+    });
   }, [pending, props.messages]);
 
   // Give the list enough bottom padding so the last message never hugs the composer.
@@ -267,13 +257,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   // on small screens + keyboard transitions.)
   const composerPadV = 24; // styles.composer paddingTop+Bottom (12+12)
   const listBottomPad = composerPadV + composerHVal + 12;
-
-  React.useEffect(() => {
-    if (merged.length === 0) return;
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: false });
-    });
-  }, [merged.length]);
 
   type ConfirmKind = "delete" | "panic" | "disconnect" | "retry_failed";
 
@@ -358,161 +341,26 @@ export function ChatScreen(props: Props): React.ReactElement {
         // Avoid over-shifting content on iOS when SafeAreaView already applies insets.
         keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
       >
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={styles.h1}>BRNR</Text>
-            <StatusPill status={props.connectionStatus} />
-          </View>
-
-          <View style={styles.headerActions}>
-            <PressableScale
-              accessibilityRole="button"
-              onPress={() => void handleCopyChatId()}
-              style={styles.headerIconBtn}
-            >
-              <MaterialIcons
-                name="content-copy"
-                size={20}
-                style={styles.copyText}
-              />
-            </PressableScale>
-
-            <PressableScale
-              accessibilityRole="button"
-              onPress={() => {
-                safeHapticSelection();
-                openConfirmPanic();
-              }}
-              style={[styles.headerIconBtn, styles.panicBtn]}
-            >
-              <MaterialIcons
-                name="power-settings-new"
-                size={20}
-                style={styles.panicText}
-              />
-            </PressableScale>
-
-            <PressableScale
-              accessibilityRole="button"
-              onPress={() => {
-                safeHapticSelection();
-                openConfirmDisconnect();
-              }}
-              style={styles.headerIconBtn}
-            >
-              <MaterialIcons name="logout" size={20} style={styles.discText} />
-            </PressableScale>
-          </View>
-        </View>
-
-        <FlatList
-          ref={(r) => {
-            listRef.current = r;
+        <ChatHeader
+          status={props.connectionStatus}
+          onCopy={() => void handleCopyChatId()}
+          onPanic={() => {
+            safeHapticSelection();
+            openConfirmPanic();
           }}
-          style={styles.list}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingBottom: listBottomPad },
-          ]}
-          data={merged}
-          keyExtractor={(it) =>
-            it.kind === "local" ? it.l.localId : it.m.messageId
-          }
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={
-            Platform.OS === "ios" ? "interactive" : "on-drag"
-          }
-          renderItem={({ item }) => {
-            if (item.kind === "local") {
-              const l = item.l;
-              return (
-                <View
-                  style={[
-                    styles.msg,
-                    styles.msgMine,
-                    l.status === "failed" ? styles.msgFailed : null,
-                  ]}
-                >
-                  <Text style={styles.msgMeta}>
-                    You · {new Date(l.createdAt).toLocaleTimeString()} ·{" "}
-                    {l.status === "pending"
-                      ? "sending"
-                      : l.status === "sent"
-                        ? "sent"
-                        : "failed"}
-                  </Text>
-                  <Text style={styles.msgBody}>{l.text}</Text>
-                </View>
-              );
-            }
-
-            const m = item.m;
-            const mine = m.senderDeviceId === props.deviceId;
-            const deletable = canDeleteMessage(m, props.deviceId);
-
-            const cached = sessionStore.getPlaintextSync(m.messageId);
-            const fallback =
-              m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
-
-            return (
-              <PressableScale
-                accessibilityRole="button"
-                onLongPress={
-                  deletable
-                    ? () => {
-                        safeHapticSelection();
-                        openConfirmDelete(m.messageId);
-                      }
-                    : undefined
-                }
-                style={[styles.msg, mine ? styles.msgMine : styles.msgOther]}
-              >
-                <Text style={styles.msgMeta}>
-                  {mine ? "You" : "Them"} ·{" "}
-                  {new Date(m.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                  {deletable ? " · hold to delete" : ""}
-                </Text>
-
-                <Text style={styles.msgBody}>
-                  {cached ?? fallback ?? "Message content unavailable"}
-                </Text>
-              </PressableScale>
-            );
+          onDisconnect={() => {
+            safeHapticSelection();
+            openConfirmDisconnect();
           }}
-          ListEmptyComponent={() => (
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>No messages yet</Text>
+        />
 
-              <Text style={styles.emptySub}>
-                BRNR chats are invite-only. Share your Chat ID to connect.
-              </Text>
-
-              <View style={styles.steps}>
-                <Text style={styles.step}>
-                  <Text style={styles.stepNum}>1.</Text> Tap{" "}
-                  <Text style={styles.stepAccent}>
-                    <MaterialIcons name="content-copy" />
-                  </Text>{" "}
-                  (top-right).
-                </Text>
-                <Text style={styles.step}>
-                  <Text style={styles.stepNum}>2.</Text> Send the Chat ID to
-                  someone you trust.
-                </Text>
-                <Text style={styles.step}>
-                  <Text style={styles.stepNum}>3.</Text> They paste it on the
-                  Start screen and tap{" "}
-                  <Text style={styles.stepAccent}>Join</Text>.
-                </Text>
-              </View>
-            </View>
-          )}
-          onContentSizeChange={() => {
-            // Keep view pinned to bottom while chatting.
-            listRef.current?.scrollToEnd({ animated: false });
+        <ChatMessageList
+          rows={merged}
+          deviceId={props.deviceId}
+          listPaddingBottom={listBottomPad}
+          onRequestDelete={(messageId) => {
+            safeHapticSelection();
+            openConfirmDelete(messageId);
           }}
         />
 
@@ -632,141 +480,6 @@ export function ChatScreen(props: Props): React.ReactElement {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
-
-  header: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    backgroundColor: C.bg,
-    fontFamily: fonts.regular,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    minWidth: 0,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  headerIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.bg,
-  },
-  copyText: { color: C.fg, fontWeight: "900" },
-  panicBtn: {
-    backgroundColor: C.bg,
-  },
-  panicText: { fontWeight: "900", color: C.danger },
-  discText: { color: C.fg, fontWeight: "900" },
-
-  list: {
-    flex: 1,
-    backgroundColor: C.bg,
-  },
-  listContent: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-  },
-  empty: {
-    paddingTop: 44,
-    paddingHorizontal: 16,
-    alignItems: "center",
-  },
-  emptyTitle: {
-    fontSize: 16,
-    color: C.fg,
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  emptySub: {
-    marginTop: 10,
-    fontSize: 12,
-    color: C.muted,
-    textAlign: "center",
-    lineHeight: 16,
-    fontFamily: fonts.regular,
-    maxWidth: 320,
-    textTransform: "uppercase",
-  },
-  steps: {
-    marginTop: 14,
-    width: "100%",
-    maxWidth: 360,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  step: {
-    fontSize: 10,
-    color: C.fg,
-    lineHeight: 18,
-    fontFamily: fonts.regular,
-    marginBottom: 6,
-    textTransform: "uppercase",
-  },
-  stepNum: {
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    color: C.fg,
-    textTransform: "uppercase",
-  },
-  stepAccent: {
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    color: C.fg,
-    textTransform: "uppercase",
-  },
-  h1: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: C.fg,
-    letterSpacing: 2,
-    fontFamily: fonts.semibold,
-  },
-  msg: {
-    padding: 10,
-    borderRadius: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-    maxWidth: "92%",
-  },
-  msgMine: {
-    alignSelf: "flex-end",
-    borderColor: C.border,
-    backgroundColor: C.panel,
-  },
-  msgOther: {
-    alignSelf: "flex-start",
-    borderColor: C.border,
-    backgroundColor: C.panel2,
-  },
-  msgFailed: { borderColor: C.danger },
-  msgMeta: {
-    fontSize: 12,
-    color: C.muted,
-    marginBottom: 6,
-    fontFamily: fonts.regular,
-  },
-  msgBody: {
-    fontSize: 14,
-    color: C.fg,
-    fontWeight: "700",
-    fontFamily: fonts.semibold,
-  },
   composer: {
     borderTopWidth: 1,
     borderTopColor: C.border,
