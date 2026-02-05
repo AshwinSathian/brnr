@@ -14,6 +14,8 @@ export default (): ExpoConfig => {
 
   const api = normalizeUrl(process.env.API_BASE_URL);
   const ws = normalizeUrl(process.env.WS_BASE_URL);
+  // const api = "https://api-brnr.ashwinsathian.com";
+  // const ws = "https://api-brnr.ashwinsathian.com";
 
   return {
     ...baseConfig,
