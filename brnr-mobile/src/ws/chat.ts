@@ -66,7 +66,15 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     transports: ["websocket"],
   });
 
-  socket.on("connect", handlers.onConnect);
+  let queuedHello: ClientHelloPayload | null = null;
+
+  socket.on("connect", () => {
+    if (queuedHello) {
+      socket.emit(ChatEvents.ClientHello, queuedHello);
+      queuedHello = null;
+    }
+    handlers.onConnect();
+  });
   socket.on("disconnect", handlers.onDisconnect);
 
   socket.on(ChatEvents.ServerHello, handlers.onServerHello);
@@ -77,7 +85,9 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
 
   return {
     connect() {
-      socket.connect();
+      if (!socket.connected) {
+        socket.connect();
+      }
     },
     disconnect() {
       socket.disconnect();
@@ -86,7 +96,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
       return socket.connected;
     },
     clientHello(payload) {
-      socket.emit(ChatEvents.ClientHello, payload);
+      if (socket.connected) {
+        socket.emit(ChatEvents.ClientHello, payload);
+        return;
+      }
+      queuedHello = payload;
     },
     sendMessage(payload) {
       return new Promise((resolve, reject) => {

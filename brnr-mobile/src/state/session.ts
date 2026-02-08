@@ -16,6 +16,7 @@ export type SessionState = Readonly<{
   deviceId: UUID | null;
   accessToken: string | null;
   refreshToken: string | null;
+  accessTokenExpiresAtMs: number | null;
 
   chatId: UUID | null;
 
@@ -33,6 +34,7 @@ const initialState: SessionState = {
   deviceId: null,
   accessToken: null,
   refreshToken: null,
+  accessTokenExpiresAtMs: null,
   chatId: null,
   connectionStatus: "disconnected",
   messages: [],
@@ -142,8 +144,17 @@ class SessionStore {
     this.emit();
   }
 
-  setTokens(accessToken: string, refreshToken: string): void {
-    this.state = { ...this.state, accessToken, refreshToken };
+  setTokens(
+    accessToken: string,
+    refreshToken: string,
+    accessTokenExpiresAtMs: number | null,
+  ): void {
+    this.state = {
+      ...this.state,
+      accessToken,
+      refreshToken,
+      accessTokenExpiresAtMs,
+    };
     this.emit();
   }
 
@@ -236,6 +247,7 @@ class SessionStore {
       ...this.state,
       accessToken: null,
       refreshToken: null,
+      accessTokenExpiresAtMs: null,
       deviceId: null,
     };
     this.emit();

@@ -106,7 +106,13 @@ export function useAppBootstrap(): {
 
         const burner = await createBurner();
         if (!mountedRef.current) return;
-        sessionStore.setTokens(burner.accessToken, burner.refreshToken);
+        const accessTokenExpiresAtMs =
+          Date.now() + burner.accessExpiresInSec * 1000;
+        sessionStore.setTokens(
+          burner.accessToken,
+          burner.refreshToken,
+          accessTokenExpiresAtMs,
+        );
 
         const nativeToken = await tryGetNativePushToken();
         if (!mountedRef.current) return;

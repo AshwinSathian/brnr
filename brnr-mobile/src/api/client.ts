@@ -70,7 +70,13 @@ export async function apiRequest<T>(opts: RequestOptions): Promise<T> {
       if (!snap.refreshToken) throw e;
 
       const refreshed = await refreshTokens(snap.refreshToken);
-      sessionStore.setTokens(refreshed.accessToken, refreshed.refreshToken);
+      const accessTokenExpiresAtMs =
+        Date.now() + refreshed.accessExpiresInSec * 1000;
+      sessionStore.setTokens(
+        refreshed.accessToken,
+        refreshed.refreshToken,
+        accessTokenExpiresAtMs,
+      );
 
       return await requestOnce<T>(opts);
     }
