@@ -1,5 +1,5 @@
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
@@ -41,7 +41,7 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
-  onOpenSettings: () => void;
+
   // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
@@ -289,7 +289,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   // Give the list enough bottom padding so the last message never hugs the composer.
   // (Even though the composer is below the list, this prevents "last row clipped" edge-cases
   // on small screens + keyboard transitions.)
-  const listBottomPad = COMPOSER_VERTICAL_PADDING + composerHVal + LIST_BOTTOM_GAP;
+  const listBottomPad =
+    COMPOSER_VERTICAL_PADDING + composerHVal + LIST_BOTTOM_GAP;
   const keyboardVerticalOffset =
     Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
   const androidKeyboardCoveredByKav = Math.max(0, baseRootHeight - rootHeight);
@@ -394,7 +395,6 @@ export function ChatScreen(props: Props): React.ReactElement {
         >
           <ChatHeader
             status={props.connectionStatus}
-            onSettings={props.onOpenSettings}
             onCopy={() => void handleCopyChatId()}
             onPanic={() => {
               safeHapticSelection();
@@ -539,52 +539,52 @@ export function ChatScreen(props: Props): React.ReactElement {
 
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
-  composer: {
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-    padding: 12,
-    backgroundColor: C.bg,
-  },
-  inputShell: {
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    backgroundColor: C.panel,
-    overflow: "hidden",
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 16,
-    lineHeight: INPUT_LINE_HEIGHT,
-    color: C.fg,
-    fontFamily: fonts.regular,
-  },
-  waRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 10,
-  },
-  waCounter: {
-    position: "absolute",
-    right: 10,
-    bottom: 6,
-    fontSize: 12,
-    color: C.muted,
-    fontFamily: fonts.regular,
-  },
-  waSendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: C.fg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  waSendBtnDisabled: { opacity: 0.5 },
+    safe: { flex: 1, backgroundColor: C.bg },
+    root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
+    composer: {
+      borderTopWidth: 1,
+      borderTopColor: C.border,
+      padding: 12,
+      backgroundColor: C.bg,
+    },
+    inputShell: {
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 12,
+      backgroundColor: C.panel,
+      overflow: "hidden",
+    },
+    input: {
+      flex: 1,
+      paddingHorizontal: 12,
+      paddingTop: 10,
+      paddingBottom: 10,
+      fontSize: 16,
+      lineHeight: INPUT_LINE_HEIGHT,
+      color: C.fg,
+      fontFamily: fonts.regular,
+    },
+    waRow: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: 10,
+    },
+    waCounter: {
+      position: "absolute",
+      right: 10,
+      bottom: 6,
+      fontSize: 12,
+      color: C.muted,
+      fontFamily: fonts.regular,
+    },
+    waSendBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 999,
+      backgroundColor: C.fg,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    waSendBtnDisabled: { opacity: 0.5 },
   });
 }

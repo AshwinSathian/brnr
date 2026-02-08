@@ -17,10 +17,16 @@ function readString(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+}
+
 async function getOrCreateDeviceId(): Promise<string> {
   try {
     const existing = await SecureStore.getItemAsync(SECURESTORE_KEYS.deviceId);
-    if (existing) return existing;
+    if (existing && isUuid(existing)) return existing;
 
     const id = Crypto.randomUUID();
     await SecureStore.setItemAsync(SECURESTORE_KEYS.deviceId, id);

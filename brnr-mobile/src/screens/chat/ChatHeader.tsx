@@ -3,14 +3,13 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { StatusPill } from "../../components/StatusPill";
-import { fonts, type MatrixColors } from "../../styles/theme";
 import type { ConnectionStatus } from "../../state/session";
+import { fonts, type MatrixColors } from "../../styles/theme";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
   status: ConnectionStatus;
   onCopy: () => void;
-  onSettings: () => void;
   onPanic: () => void;
   onDisconnect: () => void;
 }>;
@@ -28,20 +27,15 @@ export function ChatHeader(props: Props): React.ReactElement {
 
       <View style={styles.headerActions}>
         <PressableScale
-          accessibilityLabel="Open settings"
-          accessibilityRole="button"
-          onPress={props.onSettings}
-          style={styles.headerIconBtn}
-        >
-          <MaterialIcons name="settings" size={20} style={styles.copyText} />
-        </PressableScale>
-
-        <PressableScale
           accessibilityRole="button"
           onPress={props.onCopy}
           style={styles.headerIconBtn}
         >
-          <MaterialIcons name="content-copy" size={20} style={styles.copyText} />
+          <MaterialIcons
+            name="content-copy"
+            size={20}
+            style={styles.copyText}
+          />
         </PressableScale>
 
         <PressableScale
