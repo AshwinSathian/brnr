@@ -7,7 +7,9 @@ import * as Haptics from "expo-haptics";
 import React, { useMemo, useRef, useState } from "react";
 import {
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
+  KeyboardEvent,
   LayoutAnimation,
   Platform,
   StyleSheet,
@@ -61,6 +63,9 @@ const C = matrixTheme.colors;
 
 const COMPOSER_MIN_H = 44;
 const COMPOSER_MAX_H = 140;
+const COMPOSER_PADDING = 12;
+const COMPOSER_VERTICAL_PADDING = COMPOSER_PADDING * 2;
+const LIST_BOTTOM_GAP = 12;
 
 // NEW: line-snapped growth (must match styles.input)
 const INPUT_LINE_HEIGHT = 20;
@@ -122,6 +127,11 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   // TextInput ref (for caret visibility once scrolling starts)
   const inputRef = useRef<TextInput | null>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [keyboardShown, setKeyboardShown] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [rootHeight, setRootHeight] = useState(0);
+  const [baseRootHeight, setBaseRootHeight] = useState(0);
 
   function setComposerHeight(next: number): void {
     const clamped = clamp(next, COMPOSER_MIN_H, COMPOSER_MAX_H);
@@ -225,6 +235,28 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }, [pending, props.messages, props.chatId]);
 
+  React.useEffect(() => {
+    if (Platform.OS !== "android") return;
+
+    function onKeyboardDidShow(e: KeyboardEvent): void {
+      setKeyboardShown(true);
+      setKeyboardHeight(e.endCoordinates.height);
+    }
+
+    function onKeyboardDidHide(): void {
+      setKeyboardShown(false);
+      setKeyboardHeight(0);
+    }
+
+    const showSub = Keyboard.addListener("keyboardDidShow", onKeyboardDidShow);
+    const hideSub = Keyboard.addListener("keyboardDidHide", onKeyboardDidHide);
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();
     for (const l of pending) localByClientId.set(l.clientMessageId, l);
@@ -255,8 +287,14 @@ export function ChatScreen(props: Props): React.ReactElement {
   // Give the list enough bottom padding so the last message never hugs the composer.
   // (Even though the composer is below the list, this prevents "last row clipped" edge-cases
   // on small screens + keyboard transitions.)
-  const composerPadV = 24; // styles.composer paddingTop+Bottom (12+12)
-  const listBottomPad = composerPadV + composerHVal + 12;
+  const listBottomPad = COMPOSER_VERTICAL_PADDING + composerHVal + LIST_BOTTOM_GAP;
+  const keyboardVerticalOffset =
+    Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
+  const androidKeyboardCoveredByKav = Math.max(0, baseRootHeight - rootHeight);
+  const androidComposerKeyboardInset =
+    Platform.OS === "android" && keyboardShown
+      ? Math.max(0, keyboardHeight - androidKeyboardCoveredByKav)
+      : 0;
 
   type ConfirmKind = "delete" | "panic" | "disconnect" | "retry_failed";
 
@@ -337,22 +375,34 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        // Avoid over-shifting content on iOS when SafeAreaView already applies insets.
-        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={keyboardVerticalOffset}
+        onLayout={(e) => {
+          const { height } = e.nativeEvent.layout;
+          setRootHeight(height);
+          if (!keyboardShown) {
+            setBaseRootHeight(height);
+          }
+        }}
       >
-        <ChatHeader
-          status={props.connectionStatus}
-          onCopy={() => void handleCopyChatId()}
-          onPanic={() => {
-            safeHapticSelection();
-            openConfirmPanic();
+        <View
+          onLayout={(e) => {
+            setHeaderHeight(e.nativeEvent.layout.height);
           }}
-          onDisconnect={() => {
-            safeHapticSelection();
-            openConfirmDisconnect();
-          }}
-        />
+        >
+          <ChatHeader
+            status={props.connectionStatus}
+            onCopy={() => void handleCopyChatId()}
+            onPanic={() => {
+              safeHapticSelection();
+              openConfirmPanic();
+            }}
+            onDisconnect={() => {
+              safeHapticSelection();
+              openConfirmDisconnect();
+            }}
+          />
+        </View>
 
         <ChatMessageList
           rows={merged}
@@ -365,7 +415,14 @@ export function ChatScreen(props: Props): React.ReactElement {
         />
 
         {/* WhatsApp-style composer with line-snapped growth */}
-        <View style={styles.composer}>
+        <View
+          style={[
+            styles.composer,
+            Platform.OS === "android"
+              ? { marginBottom: androidComposerKeyboardInset }
+              : null,
+          ]}
+        >
           <View style={styles.waRow}>
             <Animated.View
               style={[styles.inputShell, { height: composerH, flex: 1 }]}
