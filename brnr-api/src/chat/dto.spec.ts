@@ -10,7 +10,7 @@ describe('SendMessageDto validation', () => {
   });
 
   const basePayload = {
-    chatId: '00000000-0000-4000-8000-000000000000',
+    chatId: 'a1b2c3d4e5f6',
     createdAt: new Date().toISOString(),
     bodyType: MessageBodyType.Plaintext,
   };
@@ -54,6 +54,21 @@ describe('SendMessageDto validation', () => {
 
     await expect(
       pipe.transform(longPayload, {
+        type: 'body',
+        metatype: SendMessageDto,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects UUID chat ids', async () => {
+    const payload = {
+      ...basePayload,
+      chatId: '00000000-0000-4000-8000-000000000000',
+      body: 'hello',
+    };
+
+    await expect(
+      pipe.transform(payload, {
         type: 'body',
         metatype: SendMessageDto,
       }),

@@ -1,4 +1,5 @@
 import type { DevicePlatform } from "../rest/devices.dto";
+import type { ChatId } from "../chat-id";
 
 export type UUID = string;
 export type ISODate = string;
@@ -12,7 +13,7 @@ export type MessageBodyType =
 
 export type MessageEnvelope = Readonly<{
   messageId: UUID;
-  chatId: UUID;
+  chatId: ChatId;
   senderDeviceId: UUID;
   createdAt: ISODate;
   ttlSec: number;
@@ -31,7 +32,7 @@ export type MessageEnvelope = Readonly<{
 
 export type DeleteEnvelope = Readonly<{
   messageId: UUID;
-  chatId: UUID;
+  chatId: ChatId;
   requesterDeviceId: UUID;
   deletedAt: ISODate;
 }>;
@@ -39,7 +40,7 @@ export type DeleteEnvelope = Readonly<{
 export type ClientHelloPayload = Readonly<{
   accessToken: string;
   deviceId: UUID;
-  chatId: UUID;
+  chatId: ChatId;
   since?: ISODate;
 }>;
 
@@ -89,7 +90,7 @@ export type ErrorPayload = Readonly<{
 }>;
 
 export type SendMessagePayload = Readonly<{
-  chatId: UUID;
+  chatId: ChatId;
   clientMessageId?: UUID;
   createdAt: ISODate;
   plaintextLen: number;
@@ -105,7 +106,7 @@ export type SendMessageAck = Readonly<{
 }>;
 
 export type DeleteMessagePayload = Readonly<{
-  chatId: UUID;
+  chatId: ChatId;
   messageId: UUID;
 }>;
 

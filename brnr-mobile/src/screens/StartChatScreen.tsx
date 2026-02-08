@@ -1,23 +1,19 @@
-import * as Crypto from "expo-crypto";
+import type { ChatId } from "@brnr/contracts";
+import { isValidChatId } from "@brnr/contracts";
 import * as Haptics from "expo-haptics";
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { fonts, matrixTheme } from "../styles/theme";
+import { generateChatId } from "../utils/chatId";
 import { StartChatForm } from "./start/StartChatForm";
 
 type Props = Readonly<{
   initialChatId?: string;
-  onConnect: (chatId: string) => void;
+  onConnect: (chatId: ChatId) => void;
   actionsDisabled?: boolean;
   statusText?: string;
 }>;
-
-function looksLikeUuid(v: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    v.trim(),
-  );
-}
 
 function safeHapticImpact(): void {
   try {
@@ -33,21 +29,27 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const [chatId, setChatId] = useState(props.initialChatId ?? "");
   const [touched, setTouched] = useState(false);
 
-  const isValid = useMemo(() => looksLikeUuid(chatId), [chatId]);
+  const normalizedChatId = useMemo(() => chatId.trim().toLowerCase(), [chatId]);
+  const isValid = useMemo(
+    () => isValidChatId(normalizedChatId),
+    [normalizedChatId],
+  );
+  const hasInvalidInput = touched && normalizedChatId.length > 0 && !isValid;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
+  const statusText = hasInvalidInput ? "Invalid Chat ID" : props.statusText;
 
   function handleCreate(): void {
     if (createDisabled) return;
     safeHapticImpact();
-    const id = Crypto.randomUUID();
+    const id = generateChatId();
     props.onConnect(id);
   }
 
   function handleJoin(): void {
     if (joinDisabled) return;
     safeHapticImpact();
-    props.onConnect(chatId.trim());
+    props.onConnect(normalizedChatId);
   }
 
   return (
@@ -55,21 +57,21 @@ export function StartChatScreen(props: Props): React.ReactElement {
       <View style={styles.root}>
         <Text style={styles.h1}>BRNR</Text>
 
-      <StartChatForm
-        chatId={chatId}
-        touched={touched}
-        isValid={isValid}
-        actionsDisabled={Boolean(props.actionsDisabled)}
-        joinDisabled={joinDisabled}
-        createDisabled={createDisabled}
-        statusText={props.statusText}
-        onChatIdChange={(value) => {
-          setChatId(value);
-          setTouched(true);
-        }}
-        onJoin={handleJoin}
-        onCreate={handleCreate}
-      />
+        <StartChatForm
+          chatId={chatId}
+          touched={touched}
+          isValid={isValid}
+          actionsDisabled={Boolean(props.actionsDisabled)}
+          joinDisabled={joinDisabled}
+          createDisabled={createDisabled}
+          statusText={statusText}
+          onChatIdChange={(value) => {
+            setChatId(value.toLowerCase());
+            setTouched(true);
+          }}
+          onJoin={handleJoin}
+          onCreate={handleCreate}
+        />
       </View>
     </SafeAreaView>
   );

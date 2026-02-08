@@ -1,4 +1,5 @@
 import type {
+  ChatId,
   DeleteEnvelope,
   ErrorPayload,
   MessageEnvelope,
@@ -42,10 +43,10 @@ export default function App(): React.ReactElement {
 
   const [screen, setScreen] = useState<Screen>("start");
   const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingChatIdRef = useRef<UUID | null>(null);
+  const pendingChatIdRef = useRef<ChatId | null>(null);
   const intentionalDisconnectRef = useRef(false);
   const wasBackgroundedRef = useRef(false);
-  const activeChatIdRef = useRef<UUID | null>(null);
+  const activeChatIdRef = useRef<ChatId | null>(null);
   const hasEverConnectedForThisChatRef = useRef(false);
   const unauthRetryAttemptedRef = useRef(false);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -87,7 +88,7 @@ export default function App(): React.ReactElement {
   }
 
   async function connectChat(
-    chatId: string,
+    chatId: ChatId,
     opts: ConnectChatOptions = {},
   ): Promise<void> {
     const latest = sessionStore.getSnapshot();
@@ -96,10 +97,8 @@ export default function App(): React.ReactElement {
       return;
     }
 
-    const chatIdAsUuid = chatId as UUID;
-
-    if (activeChatIdRef.current !== chatIdAsUuid) {
-      activeChatIdRef.current = chatIdAsUuid;
+    if (activeChatIdRef.current !== chatId) {
+      activeChatIdRef.current = chatId;
       hasEverConnectedForThisChatRef.current = false;
       unauthRetryAttemptedRef.current = false;
     }
@@ -110,10 +109,10 @@ export default function App(): React.ReactElement {
 
     clearConnectTimer();
 
-    pendingChatIdRef.current = chatIdAsUuid;
+    pendingChatIdRef.current = chatId;
     intentionalDisconnectRef.current = false;
 
-    sessionStore.setChatId(chatIdAsUuid);
+    sessionStore.setChatId(chatId);
     sessionStore.setConnectionStatus("connecting");
     setBanner({
       kind: "info",
@@ -141,7 +140,7 @@ export default function App(): React.ReactElement {
     socket.clientHello({
       accessToken: snapAfterRefresh.accessToken,
       deviceId: snapAfterRefresh.deviceId,
-      chatId: chatIdAsUuid,
+      chatId,
       since,
     });
 
@@ -156,7 +155,7 @@ export default function App(): React.ReactElement {
     connectTimerRef.current = setTimeout(() => {
       const snapNow = sessionStore.getSnapshot();
       if (snapNow.connectionStatus === "connected") return;
-      if (pendingChatIdRef.current !== chatIdAsUuid) return;
+      if (pendingChatIdRef.current !== chatId) return;
 
       try {
         socketRef.current?.disconnect();
@@ -175,7 +174,7 @@ export default function App(): React.ReactElement {
     }, 7000);
   }
 
-  async function reconnectAfterUnauth(chatId: UUID): Promise<void> {
+  async function reconnectAfterUnauth(chatId: ChatId): Promise<void> {
     const refreshResult = await ensureFreshAccessToken({ minTtlMs: 60_000 });
 
     if (!refreshResult.ok) {

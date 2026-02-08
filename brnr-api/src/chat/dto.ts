@@ -1,4 +1,8 @@
-import { MAX_MESSAGE_LEN, MessageBodyType } from '@brnr/contracts';
+import {
+  CHAT_ID_REGEX,
+  MAX_MESSAGE_LEN,
+  MessageBodyType,
+} from '@brnr/contracts';
 import {
   IsEnum,
   IsISO8601,
@@ -19,7 +23,8 @@ export class ClientHelloDto {
   @IsUUID()
   deviceId!: string;
 
-  @IsUUID()
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
   @IsOptional()
@@ -28,7 +33,8 @@ export class ClientHelloDto {
 }
 
 export class SendMessageDto {
-  @IsUUID()
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
   @IsUUID()
@@ -54,7 +60,8 @@ export class SendMessageDto {
 }
 
 export class DeleteMessageDto {
-  @IsUUID()
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
   @IsUUID()

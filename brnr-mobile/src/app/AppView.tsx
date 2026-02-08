@@ -1,4 +1,4 @@
-import type { UUID } from "@brnr/contracts";
+import type { ChatId, UUID } from "@brnr/contracts";
 import React from "react";
 import { Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -16,7 +16,7 @@ type Props = Readonly<{
   snap: SessionState;
   retryBootstrap: () => void;
   onBannerDismiss: () => void;
-  onConnect: (chatId: string) => void;
+  onConnect: (chatId: ChatId) => void;
   onSend: (text: string, clientMessageId: UUID) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;

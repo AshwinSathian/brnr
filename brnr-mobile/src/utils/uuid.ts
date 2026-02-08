@@ -1,4 +1,5 @@
-import { v4 as uuidv4, validate as uuidValidate } from "uuid";
+import { isValidChatId as isValidShortChatId } from "@brnr/contracts";
+import { generateChatId as generateShortChatId } from "./chatId";
 
-export const generateChatId = () => uuidv4();
-export const isValidChatId = (value: string) => uuidValidate(value);
+export const generateChatId = () => generateShortChatId();
+export const isValidChatId = (value: string) => isValidShortChatId(value);

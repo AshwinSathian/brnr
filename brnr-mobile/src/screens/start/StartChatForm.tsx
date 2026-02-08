@@ -25,7 +25,7 @@ export function StartChatForm(props: Props): React.ReactElement {
       <TextInput
         value={props.chatId}
         onChangeText={(t) => props.onChatIdChange(t)}
-        placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+        placeholder="12-char lowercase chat id"
         placeholderTextColor={C.muted}
         autoCapitalize="none"
         autoCorrect={false}

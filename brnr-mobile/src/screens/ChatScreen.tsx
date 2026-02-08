@@ -1,4 +1,4 @@
-import type { MessageEnvelope, UUID } from "@brnr/contracts";
+import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
 import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -32,7 +32,7 @@ import { ChatMessageList } from "./chat/ChatMessageList";
 import type { LocalPending, Row } from "./chat/types";
 
 type Props = Readonly<{
-  chatId: UUID;
+  chatId: ChatId;
   deviceId: UUID;
   connectionStatus: "disconnected" | "connecting" | "connected" | "error";
   messages: ReadonlyArray<MessageEnvelope>;

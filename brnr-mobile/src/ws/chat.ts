@@ -1,4 +1,5 @@
 import type {
+  ChatId,
   ClientHelloPayload,
   DeleteEnvelope,
   DeleteMessageAck,
@@ -8,7 +9,6 @@ import type {
   SendMessageAck,
   SendMessagePayload,
   ServerHelloPayload,
-  UUID,
 } from "@brnr/contracts";
 import { ChatEvents } from "@brnr/contracts";
 import { io, type Socket } from "socket.io-client";
@@ -19,7 +19,7 @@ type Handlers = Readonly<{
   onMessageCreated: (env: MessageEnvelope) => void;
   onMessageDeleted: (payload: DeleteEnvelope) => void;
   onError: (payload: ErrorPayload) => void;
-  onChatWiped: (payload: { chatId: UUID }) => void;
+  onChatWiped: (payload: { chatId: ChatId }) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -57,7 +57,7 @@ export type ChatSocketClient = Readonly<{
   clientHello: (payload: ClientHelloPayload) => void;
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
-  panicWipe: (payload: { chatId: UUID }) => Promise<void>;
+  panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {

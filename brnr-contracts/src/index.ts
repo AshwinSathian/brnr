@@ -1,3 +1,4 @@
+export * from "./chat-id";
 export * from "./limits";
 export * from "./rest/auth.dto";
 export * from "./rest/devices.dto";

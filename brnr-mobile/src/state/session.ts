@@ -1,4 +1,4 @@
-import type { MessageEnvelope, UUID } from "@brnr/contracts";
+import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
 import {
   DevicePlatform,
   MESSAGE_TTL_SEC,
@@ -18,7 +18,7 @@ export type SessionState = Readonly<{
   refreshToken: string | null;
   accessTokenExpiresAtMs: number | null;
 
-  chatId: UUID | null;
+  chatId: ChatId | null;
 
   connectionStatus: ConnectionStatus;
 
@@ -158,7 +158,7 @@ class SessionStore {
     this.emit();
   }
 
-  setChatId(chatId: UUID | null): void {
+  setChatId(chatId: ChatId | null): void {
     // Any chat transition is a hard boundary: wipe all message body caches.
     if (this.state.chatId !== chatId) {
       this.clearMessageContentCaches();
