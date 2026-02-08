@@ -1,10 +1,13 @@
+import { MaterialIcons } from "@expo/vector-icons";
 import type { ChatId } from "@brnr/contracts";
 import { isValidChatId } from "@brnr/contracts";
 import * as Haptics from "expo-haptics";
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { fonts, matrixTheme } from "../styles/theme";
+import { PressableScale } from "../components/PressableScale";
+import { fonts, type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
 import { generateChatId } from "../utils/chatId";
 import { StartChatForm } from "./start/StartChatForm";
 
@@ -13,6 +16,8 @@ type Props = Readonly<{
   onConnect: (chatId: ChatId) => void;
   actionsDisabled?: boolean;
   statusText?: string;
+  onOpenOnboardingInfo: () => void;
+  onOpenSettings: () => void;
 }>;
 
 function safeHapticImpact(): void {
@@ -23,9 +28,9 @@ function safeHapticImpact(): void {
   }
 }
 
-const C = matrixTheme.colors;
-
 export function StartChatScreen(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
   const [chatId, setChatId] = useState(props.initialChatId ?? "");
   const [touched, setTouched] = useState(false);
 
@@ -55,6 +60,24 @@ export function StartChatScreen(props: Props): React.ReactElement {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
+        <View style={styles.topRow}>
+          <PressableScale
+            accessibilityRole="button"
+            onPress={props.onOpenOnboardingInfo}
+            style={styles.helpBtn}
+          >
+            <Text style={styles.helpBtnText}>How it works</Text>
+          </PressableScale>
+
+          <PressableScale
+            accessibilityRole="button"
+            onPress={props.onOpenSettings}
+            style={styles.iconBtn}
+          >
+            <MaterialIcons name="settings" size={20} color={C.fg} />
+          </PressableScale>
+        </View>
+
         <Text style={styles.h1}>BRNR</Text>
 
         <StartChatForm
@@ -77,22 +100,58 @@ export function StartChatScreen(props: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  root: {
-    flex: 1,
-    padding: 16,
-    justifyContent: "center",
-    backgroundColor: C.bg,
-  },
-  h1: {
-    fontSize: 36,
-    fontWeight: "600",
-    marginBottom: 6,
-    color: C.fg,
-    letterSpacing: 5,
-    alignItems: "center",
-    textAlign: "center",
-    fontFamily: fonts.semibold,
-  },
-});
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: C.bg },
+    root: {
+      flex: 1,
+      padding: 16,
+      justifyContent: "center",
+      backgroundColor: C.bg,
+    },
+    topRow: {
+      position: "absolute",
+      top: 12,
+      left: 16,
+      right: 16,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    helpBtn: {
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 999,
+      backgroundColor: C.panel,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    helpBtnText: {
+      color: C.fg,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+      fontFamily: fonts.semibold,
+    },
+    iconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel,
+    },
+    h1: {
+      fontSize: 36,
+      fontWeight: "600",
+      marginBottom: 6,
+      color: C.fg,
+      letterSpacing: 5,
+      alignItems: "center",
+      textAlign: "center",
+      fontFamily: fonts.semibold,
+    },
+  });
+}

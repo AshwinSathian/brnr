@@ -22,8 +22,19 @@ export const theme = {
   },
 } as const;
 
-// BRNR "Matrix" theme (used by chat surfaces)
-export const matrixTheme = {
+export type MatrixColors = Readonly<{
+  bg: string;
+  fg: string;
+  muted: string;
+  border: string;
+  panel: string;
+  panel2: string;
+  danger: string;
+  olive: string;
+}>;
+
+// BRNR default dark "Matrix" theme.
+export const matrixDarkTheme = {
   colors: {
     bg: "#000000",
     fg: "#B6FF00",
@@ -47,6 +58,24 @@ export const matrixTheme = {
     pill: 999,
   },
 } as const;
+
+// BRNR light mode: daylight-readable while preserving black/green identity.
+export const matrixLightTheme = {
+  colors: {
+    bg: "#F5F9F2",
+    fg: "#16300F",
+    muted: "#58704C",
+    border: "#B9D2B0",
+    panel: "#EAF4E6",
+    panel2: "#E2EDE0",
+    danger: "#B42318",
+    olive: "#8DA889",
+  },
+  spacing: matrixDarkTheme.spacing,
+  radius: matrixDarkTheme.radius,
+} as const;
+
+export const matrixTheme = matrixDarkTheme;
 
 export const fonts = {
   regular: "OpenSans_400Regular",

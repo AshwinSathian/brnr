@@ -5,11 +5,10 @@ import React, { useEffect, useRef } from "react";
 import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { sessionStore } from "../../state/session";
-import { fonts, matrixTheme } from "../../styles/theme";
+import { fonts, type MatrixColors } from "../../styles/theme";
+import { useAppTheme } from "../../theme/AppThemeContext";
 import { ChatEmptyState } from "./ChatEmptyState";
 import type { Row } from "./types";
-
-const C = matrixTheme.colors;
 
 type Props = Readonly<{
   rows: ReadonlyArray<Row>;
@@ -19,6 +18,8 @@ type Props = Readonly<{
 }>;
 
 export function ChatMessageList(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
   const listRef = useRef<FlatList<Row> | null>(null);
 
   useEffect(() => {
@@ -121,7 +122,8 @@ export function ChatMessageList(props: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
   list: {
     flex: 1,
     backgroundColor: C.bg,
@@ -169,4 +171,5 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontFamily: fonts.semibold,
   },
-});
+  });
+}

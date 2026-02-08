@@ -26,7 +26,8 @@ import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { Toast, type ToastState } from "../components/Toast";
 import { sessionStore } from "../state/session";
-import { fonts, matrixTheme } from "../styles/theme";
+import { fonts, type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import type { LocalPending, Row } from "./chat/types";
@@ -40,6 +41,7 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
+  onOpenSettings: () => void;
   // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
@@ -58,8 +60,6 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   const v = maybe["clientMessageId"];
   return typeof v === "string" && v.length > 0 ? v : null;
 }
-
-const C = matrixTheme.colors;
 
 const COMPOSER_MIN_H = 44;
 const COMPOSER_MAX_H = 140;
@@ -110,6 +110,8 @@ function safeHapticSelection(): void {
 }
 
 export function ChatScreen(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
   enableLayoutAnimationsIfNeeded();
 
   const insets = useSafeAreaInsets();
@@ -392,6 +394,7 @@ export function ChatScreen(props: Props): React.ReactElement {
         >
           <ChatHeader
             status={props.connectionStatus}
+            onSettings={props.onOpenSettings}
             onCopy={() => void handleCopyChatId()}
             onPanic={() => {
               safeHapticSelection();
@@ -534,7 +537,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
   composer: {
@@ -582,4 +586,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   waSendBtnDisabled: { opacity: 0.5 },
-});
+  });
+}

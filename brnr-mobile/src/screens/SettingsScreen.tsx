@@ -1,0 +1,290 @@
+import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
+import React from "react";
+import { ActivityIndicator, StyleSheet, Switch, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { PressableScale } from "../components/PressableScale";
+import {
+  THEME_MODE_DARK,
+  THEME_MODE_LIGHT,
+  THEME_MODE_SYSTEM,
+  type ThemeMode,
+} from "../state/preferences";
+import { fonts, type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
+
+type Props = Readonly<{
+  themeMode: ThemeMode;
+  onThemeModeChange: (mode: ThemeMode) => void;
+  captureProtectionEnabled: boolean;
+  onCaptureProtectionChange: (enabled: boolean) => void;
+  onResetOnboarding: () => void;
+  onBack: () => void;
+}>;
+
+type NotificationState = "granted" | "denied" | "undetermined" | "unknown";
+
+function formatNotificationStatus(status: NotificationState): string {
+  if (status === "granted") return "Granted";
+  if (status === "denied") return "Denied";
+  if (status === "undetermined") return "Undetermined";
+  return "Unknown";
+}
+
+function readVersionLabel(): string {
+  const version = Constants.expoConfig?.version ?? "unknown";
+  const iosBuild = Constants.expoConfig?.ios?.buildNumber;
+  const androidBuild = Constants.expoConfig?.android?.versionCode;
+  const build = iosBuild ?? (androidBuild ? String(androidBuild) : null);
+  return build ? `${version} (${build})` : version;
+}
+
+export function SettingsScreen(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
+  const [notificationState, setNotificationState] =
+    React.useState<NotificationState>("unknown");
+  const [requestingNotifications, setRequestingNotifications] =
+    React.useState(false);
+
+  React.useEffect(() => {
+    void (async () => {
+      try {
+        const perms = await Notifications.getPermissionsAsync();
+        setNotificationState(perms.status ?? "unknown");
+      } catch {
+        setNotificationState("unknown");
+      }
+    })();
+  }, []);
+
+  async function requestNotifications(): Promise<void> {
+    if (requestingNotifications) return;
+    setRequestingNotifications(true);
+    try {
+      const updated = await Notifications.requestPermissionsAsync();
+      setNotificationState(updated.status ?? "unknown");
+    } catch {
+      setNotificationState("unknown");
+    } finally {
+      setRequestingNotifications(false);
+    }
+  }
+
+  const versionLabel = React.useMemo(readVersionLabel, []);
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <View style={styles.root}>
+        <View style={styles.topRow}>
+          <PressableScale
+            accessibilityRole="button"
+            onPress={props.onBack}
+            style={styles.ghostBtn}
+          >
+            <Text style={styles.ghostBtnText}>Back</Text>
+          </PressableScale>
+          <Text style={styles.title}>Settings</Text>
+          <View style={styles.rightSpacer} />
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Theme</Text>
+          <View style={styles.segmentRow}>
+            {([THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const).map((mode) => {
+              const selected = props.themeMode === mode;
+              return (
+                <PressableScale
+                  key={mode}
+                  accessibilityRole="button"
+                  onPress={() => props.onThemeModeChange(mode)}
+                  style={[styles.segmentBtn, selected ? styles.segmentBtnActive : null]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentBtnText,
+                      selected ? styles.segmentBtnTextActive : null,
+                    ]}
+                  >
+                    {mode}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Privacy</Text>
+          <View style={styles.row}>
+            <Text style={styles.rowText}>Screenshot protection</Text>
+            <Switch
+              value={props.captureProtectionEnabled}
+              onValueChange={props.onCaptureProtectionChange}
+              trackColor={{ false: C.olive, true: C.fg }}
+              thumbColor={C.bg}
+            />
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Notifications</Text>
+          <Text style={styles.metaText}>
+            Permission: {formatNotificationStatus(notificationState)}
+          </Text>
+          <PressableScale
+            accessibilityRole="button"
+            onPress={() => void requestNotifications()}
+            disabled={requestingNotifications}
+            style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
+          >
+            {requestingNotifications ? (
+              <ActivityIndicator color={C.fg} />
+            ) : (
+              <Text style={styles.inlineBtnText}>Request permission</Text>
+            )}
+          </PressableScale>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>App</Text>
+          <Text style={styles.metaText}>Version: {versionLabel}</Text>
+          <PressableScale
+            accessibilityRole="button"
+            onPress={props.onResetOnboarding}
+            style={styles.inlineBtn}
+          >
+            <Text style={styles.inlineBtnText}>Reset onboarding</Text>
+          </PressableScale>
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    safe: {
+      flex: 1,
+      backgroundColor: C.bg,
+    },
+    root: {
+      flex: 1,
+      backgroundColor: C.bg,
+      paddingHorizontal: 16,
+      paddingBottom: 16,
+      gap: 12,
+    },
+    topRow: {
+      marginTop: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    title: {
+      color: C.fg,
+      fontFamily: fonts.bold,
+      fontSize: 18,
+      textTransform: "uppercase",
+      letterSpacing: 1,
+    },
+    rightSpacer: {
+      width: 58,
+    },
+    ghostBtn: {
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: C.panel,
+      minWidth: 58,
+      alignItems: "center",
+    },
+    ghostBtnText: {
+      color: C.fg,
+      textTransform: "uppercase",
+      fontSize: 12,
+      fontFamily: fonts.semibold,
+      letterSpacing: 0.5,
+    },
+    card: {
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 14,
+      backgroundColor: C.panel,
+      padding: 12,
+      gap: 8,
+    },
+    sectionTitle: {
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+    },
+    segmentRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    segmentBtn: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 999,
+      paddingVertical: 9,
+      alignItems: "center",
+      backgroundColor: C.panel2,
+    },
+    segmentBtnActive: {
+      backgroundColor: C.fg,
+      borderColor: C.fg,
+    },
+    segmentBtnText: {
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      textTransform: "uppercase",
+    },
+    segmentBtnTextActive: {
+      color: C.bg,
+    },
+    row: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    rowText: {
+      color: C.fg,
+      fontFamily: fonts.regular,
+      fontSize: 14,
+    },
+    metaText: {
+      color: C.muted,
+      fontFamily: fonts.regular,
+      fontSize: 13,
+    },
+    inlineBtn: {
+      alignSelf: "flex-start",
+      marginTop: 2,
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: C.panel2,
+      minWidth: 160,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    inlineBtnText: {
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      textTransform: "uppercase",
+    },
+    dim: {
+      opacity: 0.65,
+    },
+  });
+}

@@ -1,18 +1,31 @@
 import type { ChatId, UUID } from "@brnr/contracts";
 import React from "react";
-import { Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  SafeAreaView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Banner } from "../components/Banner";
+import { OnboardingScreen } from "../screens/OnboardingScreen";
+import { SettingsScreen } from "../screens/SettingsScreen";
 import { ChatScreen } from "../screens/ChatScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
-import type { BannerState, BootstrapState, Screen } from "./types";
+import type { ThemeMode } from "../state/preferences";
 import type { SessionState } from "../state/session";
+import { type MatrixColors, fonts } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
+import type { BannerState, BootstrapState, Screen } from "./types";
 
 type Props = Readonly<{
   banner: BannerState | null;
   bootstrapState: BootstrapState;
   fontsLoaded: boolean;
   screen: Screen;
+  onboardingInfoMode: boolean;
   snap: SessionState;
   retryBootstrap: () => void;
   onBannerDismiss: () => void;
@@ -21,20 +34,36 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
+  onOpenOnboardingInfo: () => void;
+  onCompleteOnboarding: () => void;
+  onSkipOnboarding: () => void;
+  onExitOnboardingInfo: () => void;
+  onOpenSettingsFromStart: () => void;
+  onOpenSettingsFromChat: () => void;
+  onCloseSettings: () => void;
+  onThemeModeChange: (mode: ThemeMode) => void;
+  themeMode: ThemeMode;
+  captureProtectionEnabled: boolean;
+  onCaptureProtectionChange: (enabled: boolean) => void;
+  onResetOnboarding: () => void;
 }>;
 
 export function AppView(props: Props): React.ReactElement {
+  const { colors: C, resolved } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
+
   const startActionsDisabled = props.bootstrapState === "loading";
-  const startStatusText = props.bootstrapState === "loading"
-    ? "Initializing…"
-    : props.bootstrapState === "error"
-      ? "Tap Retry above"
-      : undefined;
+  const startStatusText =
+    props.bootstrapState === "loading"
+      ? "Initializing…"
+      : props.bootstrapState === "error"
+        ? "Tap Retry above"
+        : undefined;
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle={resolved === "light" ? "dark-content" : "light-content"} />
         {props.banner ? (
           <Banner
             kind={props.banner.kind}
@@ -61,6 +90,30 @@ export function AppView(props: Props): React.ReactElement {
 
         {props.fontsLoaded ? (
           <View style={styles.body}>
+            {props.screen === "onboarding" ? (
+              <OnboardingScreen
+                infoMode={props.onboardingInfoMode}
+                onContinue={
+                  props.onboardingInfoMode
+                    ? props.onExitOnboardingInfo
+                    : props.onCompleteOnboarding
+                }
+                onSkip={props.onboardingInfoMode ? undefined : props.onSkipOnboarding}
+                onBack={props.onboardingInfoMode ? props.onExitOnboardingInfo : undefined}
+              />
+            ) : null}
+
+            {props.screen === "settings" ? (
+              <SettingsScreen
+                onBack={props.onCloseSettings}
+                themeMode={props.themeMode}
+                onThemeModeChange={props.onThemeModeChange}
+                captureProtectionEnabled={props.captureProtectionEnabled}
+                onCaptureProtectionChange={props.onCaptureProtectionChange}
+                onResetOnboarding={props.onResetOnboarding}
+              />
+            ) : null}
+
             {props.screen === "chat" && props.snap.chatId && props.snap.deviceId ? (
               <ChatScreen
                 chatId={props.snap.chatId}
@@ -71,15 +124,20 @@ export function AppView(props: Props): React.ReactElement {
                 onDelete={props.onDelete}
                 onDisconnect={props.onDisconnect}
                 onPanicWipe={props.onPanicWipe}
+                onOpenSettings={props.onOpenSettingsFromChat}
               />
-            ) : (
+            ) : null}
+
+            {props.screen === "start" ? (
               <StartChatScreen
                 initialChatId={props.snap.chatId ?? undefined}
                 onConnect={props.onConnect}
                 actionsDisabled={startActionsDisabled}
                 statusText={startStatusText}
+                onOpenOnboardingInfo={props.onOpenOnboardingInfo}
+                onOpenSettings={props.onOpenSettingsFromStart}
               />
-            )}
+            ) : null}
           </View>
         ) : null}
       </SafeAreaView>
@@ -87,62 +145,64 @@ export function AppView(props: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#000000" },
-  body: { flex: 1, backgroundColor: "#000000" },
-  splash: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "#000000",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  splashTitle: {
-    color: "#00ff66",
-    fontSize: 28,
-    fontFamily: "OpenSans_800ExtraBold",
-    letterSpacing: 2,
-  },
-  splashSub: {
-    color: "#9cffc2",
-    marginTop: 10,
-    fontSize: 12,
-    fontFamily: "OpenSans_600SemiBold",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  retryRow: {
-    position: "absolute",
-    top: 55,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    alignItems: "center",
-  },
-  retryText: {
-    color: "#9cffc2",
-    fontFamily: "OpenSans_600SemiBold",
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    marginBottom: 10,
-  },
-  retryBtn: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "rgba(0,255,102,0.35)",
-    backgroundColor: "rgba(0,0,0,0.6)",
-  },
-  retryBtnText: {
-    color: "#00ff66",
-    fontFamily: "OpenSans_700Bold",
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-  },
-});
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: C.bg },
+    body: { flex: 1, backgroundColor: C.bg },
+    splash: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: C.bg,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    splashTitle: {
+      color: C.fg,
+      fontSize: 28,
+      fontFamily: fonts.extrabold,
+      letterSpacing: 2,
+    },
+    splashSub: {
+      color: C.muted,
+      marginTop: 10,
+      fontSize: 12,
+      fontFamily: fonts.semibold,
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
+    },
+    retryRow: {
+      position: "absolute",
+      top: 55,
+      left: 0,
+      right: 0,
+      paddingHorizontal: 16,
+      alignItems: "center",
+    },
+    retryText: {
+      color: C.muted,
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
+      marginBottom: 10,
+    },
+    retryBtn: {
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel2,
+    },
+    retryBtnText: {
+      color: C.fg,
+      fontFamily: fonts.bold,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.8,
+    },
+  });
+}

@@ -22,7 +22,17 @@ import { ensureFreshAccessToken } from "./src/auth/tokenManager";
 import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
+import {
+  DEFAULT_CAPTURE_PROTECTION_ENABLED,
+  DEFAULT_THEME_MODE,
+  loadPreferences,
+  setCaptureProtectionEnabled,
+  setOnboardingCompleted,
+  setThemeMode,
+  type ThemeMode,
+} from "./src/state/preferences";
 import { computeSinceISO, sessionStore } from "./src/state/session";
+import { AppThemeProvider } from "./src/theme/AppThemeContext";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
 
 type ConnectChatOptions = Readonly<{
@@ -41,7 +51,15 @@ export default function App(): React.ReactElement {
 
   const { bootstrapState, banner, runBootstrap, setBanner } = useAppBootstrap();
 
-  const [screen, setScreen] = useState<Screen>("start");
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
+  const [captureProtectionEnabled, setCaptureProtectionEnabledState] =
+    useState(DEFAULT_CAPTURE_PROTECTION_ENABLED);
+  const [onboardingCompleted, setOnboardingCompletedState] = useState(false);
+
+  const [screen, setScreen] = useState<Screen>("onboarding");
+  const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
+  const settingsReturnScreenRef = useRef<"start" | "chat">("start");
   const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingChatIdRef = useRef<ChatId | null>(null);
   const intentionalDisconnectRef = useRef(false);
@@ -57,7 +75,85 @@ export default function App(): React.ReactElement {
     [],
   );
 
+  useEffect(() => {
+    let mounted = true;
+
+    void (async () => {
+      const prefs = await loadPreferences();
+      if (!mounted) return;
+      setThemeModeState(prefs.themeMode);
+      setCaptureProtectionEnabledState(prefs.captureProtectionEnabled);
+      setOnboardingCompletedState(prefs.onboardingCompleted);
+      setOnboardingInfoMode(false);
+      setScreen(prefs.onboardingCompleted ? "start" : "onboarding");
+      setSettingsLoaded(true);
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const socketRef = useRef<ChatSocketClient | null>(null);
+
+  function handleOpenOnboardingInfo(): void {
+    setOnboardingInfoMode(true);
+    setScreen("onboarding");
+  }
+
+  function handleExitOnboardingInfo(): void {
+    setOnboardingInfoMode(false);
+    setScreen("start");
+  }
+
+  async function handleCompleteOnboarding(): Promise<void> {
+    setOnboardingCompletedState(true);
+    setOnboardingInfoMode(false);
+    setScreen("start");
+    try {
+      await setOnboardingCompleted(true);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  async function handleResetOnboarding(): Promise<void> {
+    setOnboardingCompletedState(false);
+    setOnboardingInfoMode(false);
+    setScreen("onboarding");
+    try {
+      await setOnboardingCompleted(false);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  async function handleThemeModeChange(mode: ThemeMode): Promise<void> {
+    setThemeModeState(mode);
+    try {
+      await setThemeMode(mode);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  async function handleCaptureProtectionChange(enabled: boolean): Promise<void> {
+    setCaptureProtectionEnabledState(enabled);
+    try {
+      await setCaptureProtectionEnabled(enabled);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  function openSettings(from: "start" | "chat"): void {
+    settingsReturnScreenRef.current = from;
+    setScreen("settings");
+  }
+
+  function closeSettings(): void {
+    setScreen(settingsReturnScreenRef.current);
+  }
 
   function clearConnectTimer(): void {
     if (connectTimerRef.current) {
@@ -217,7 +313,11 @@ export default function App(): React.ReactElement {
   });
 
   useCaptureProtection({
-    enabled: true,
+    enabled:
+      settingsLoaded &&
+      captureProtectionEnabled &&
+      screen === "chat" &&
+      onboardingCompleted,
     onScreenshot: () => {
       setBanner({ kind: "warn", text: "Screenshot detected." });
     },
@@ -454,19 +554,41 @@ export default function App(): React.ReactElement {
   }
 
   return (
-    <AppView
-      banner={banner}
-      bootstrapState={bootstrapState}
-      fontsLoaded={fontsLoaded}
-      screen={screen}
-      snap={snap}
-      retryBootstrap={runBootstrap}
-      onBannerDismiss={() => setBanner(null)}
-      onConnect={(chatId) => void connectChat(chatId)}
-      onSend={(text, clientMessageId) => sendMessage(text, clientMessageId)}
-      onDelete={(id) => deleteMessage(id)}
-      onDisconnect={() => void disconnectChat()}
-      onPanicWipe={panicWipe}
-    />
+    <AppThemeProvider
+      mode={themeMode}
+      setMode={(mode) => {
+        void handleThemeModeChange(mode);
+      }}
+    >
+      <AppView
+        banner={banner}
+        bootstrapState={bootstrapState}
+        fontsLoaded={fontsLoaded}
+        screen={screen}
+        onboardingInfoMode={onboardingInfoMode}
+        snap={snap}
+        retryBootstrap={runBootstrap}
+        onBannerDismiss={() => setBanner(null)}
+        onConnect={(chatId) => void connectChat(chatId)}
+        onSend={(text, clientMessageId) => sendMessage(text, clientMessageId)}
+        onDelete={(id) => deleteMessage(id)}
+        onDisconnect={() => void disconnectChat()}
+        onPanicWipe={panicWipe}
+        onOpenOnboardingInfo={handleOpenOnboardingInfo}
+        onCompleteOnboarding={() => void handleCompleteOnboarding()}
+        onSkipOnboarding={() => void handleCompleteOnboarding()}
+        onExitOnboardingInfo={handleExitOnboardingInfo}
+        onOpenSettingsFromStart={() => openSettings("start")}
+        onOpenSettingsFromChat={() => openSettings("chat")}
+        onCloseSettings={closeSettings}
+        onThemeModeChange={(mode) => void handleThemeModeChange(mode)}
+        themeMode={themeMode}
+        captureProtectionEnabled={captureProtectionEnabled}
+        onCaptureProtectionChange={(enabled) =>
+          void handleCaptureProtectionChange(enabled)
+        }
+        onResetOnboarding={() => void handleResetOnboarding()}
+      />
+    </AppThemeProvider>
   );
 }

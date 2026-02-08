@@ -8,7 +8,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fonts, matrixTheme } from "../styles/theme";
+import { fonts, type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
   visible: boolean;
@@ -21,8 +22,6 @@ type Props = Readonly<{
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }>;
-
-const C = matrixTheme.colors;
 
 function ScaleButton(
   props: React.PropsWithChildren<
@@ -67,6 +66,8 @@ function ScaleButton(
 }
 
 export function ConfirmSheet(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = useMemo(() => createStyles(C), [C]);
   const insets = useSafeAreaInsets();
 
   const {
@@ -202,127 +203,130 @@ export function ConfirmSheet(props: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    justifyContent: "flex-end",
-    textTransform: "uppercase",
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  sheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.panel2,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 14,
-    shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: -6 },
-    elevation: 10,
-    textTransform: "uppercase",
-  },
-  grabber: {
-    alignSelf: "center",
-    width: 44,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: C.border,
-    marginBottom: 10,
-  },
-  title: {
-    fontSize: 15,
-    color: C.fg,
-    fontWeight: "900",
-    fontFamily: fonts.bold,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  message: {
-    marginTop: 8,
-    fontSize: 14,
-    color: C.fg,
-    lineHeight: 16,
-    fontFamily: fonts.regular,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  row: {
-    marginTop: 14,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(0,255,0,0.15)",
-    flexDirection: "row",
-    gap: 10,
-  },
-  btn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingTop: 1,
-    paddingBottom: 1,
-    paddingHorizontal: 10, // give text room + reduce edge clipping
-  },
-  btnCancel: {
-    borderWidth: 0,
-  },
-  btnConfirm: {
-    borderWidth: 1,
-    borderColor: "rgba(0,255,0,0.95)",
-  },
-  btnCancelText: {
-    color: C.fg,
-    fontFamily: fonts.bold,
-    fontWeight: "normal", // avoid iOS metric weirdness when using a bold font file
-    fontSize: 14,
-    lineHeight: 18,
-    letterSpacing: 0.2, // reduce width pressure; still looks "techy"
-    textTransform: "uppercase",
-    includeFontPadding: false, // Android: reduces odd cropping
-  },
-  btnConfirmText: {
-    color: "rgba(0,255,0,0.95)",
-    fontFamily: fonts.bold,
-    fontWeight: "normal",
-    fontSize: 14,
-    lineHeight: 18,
-    letterSpacing: 0.2,
-    textTransform: "uppercase",
-    includeFontPadding: false,
-  },
-  btnDanger: {
-    borderWidth: 1,
-    borderColor: "rgba(180,0,0,0.9)",
-  },
-  btnDangerText: {
-    color: "rgba(180,0,0,0.9)",
-    letterSpacing: 0.2,
-    textTransform: "uppercase",
-    includeFontPadding: false,
-  },
-  btnElevated: {
-    shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  btnInset: {
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  dim: {
-    opacity: 0.55,
-  },
-});
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    root: {
+      flex: 1,
+      justifyContent: "flex-end",
+      textTransform: "uppercase",
+    },
+    backdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.55)",
+    },
+    sheet: {
+      borderTopLeftRadius: 18,
+      borderTopRightRadius: 18,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel2,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 14,
+      shadowColor: "#000",
+      shadowOpacity: 0.35,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: -6 },
+      elevation: 10,
+      textTransform: "uppercase",
+    },
+    grabber: {
+      alignSelf: "center",
+      width: 44,
+      height: 4,
+      borderRadius: 999,
+      backgroundColor: C.border,
+      marginBottom: 10,
+    },
+    title: {
+      fontSize: 15,
+      color: C.fg,
+      fontWeight: "900",
+      fontFamily: fonts.bold,
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
+    message: {
+      marginTop: 8,
+      fontSize: 14,
+      color: C.fg,
+      lineHeight: 16,
+      fontFamily: fonts.regular,
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
+    row: {
+      marginTop: 14,
+      paddingTop: 14,
+      borderTopWidth: 1,
+      borderTopColor: C.border,
+      flexDirection: "row",
+      gap: 10,
+    },
+    btn: {
+      flex: 1,
+      minHeight: 46,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingTop: 1,
+      paddingBottom: 1,
+      paddingHorizontal: 10,
+    },
+    btnCancel: {
+      borderWidth: 0,
+    },
+    btnConfirm: {
+      borderWidth: 1,
+      borderColor: C.fg,
+    },
+    btnCancelText: {
+      color: C.fg,
+      fontFamily: fonts.bold,
+      fontWeight: "normal",
+      fontSize: 14,
+      lineHeight: 18,
+      letterSpacing: 0.2,
+      textTransform: "uppercase",
+      includeFontPadding: false,
+    },
+    btnConfirmText: {
+      color: C.fg,
+      fontFamily: fonts.bold,
+      fontWeight: "normal",
+      fontSize: 14,
+      lineHeight: 18,
+      letterSpacing: 0.2,
+      textTransform: "uppercase",
+      includeFontPadding: false,
+    },
+    btnDanger: {
+      borderWidth: 1,
+      borderColor: C.danger,
+      backgroundColor: "rgba(180,35,24,0.08)",
+    },
+    btnDangerText: {
+      color: C.danger,
+      letterSpacing: 0.2,
+      textTransform: "uppercase",
+      includeFontPadding: false,
+    },
+    btnElevated: {
+      shadowColor: "#000",
+      shadowOpacity: 0.35,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 6,
+    },
+    btnInset: {
+      shadowColor: "#000",
+      shadowOpacity: 0.2,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    },
+    dim: {
+      opacity: 0.55,
+    },
+  });
+}

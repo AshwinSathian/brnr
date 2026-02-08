@@ -1,5 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
   kind: "info" | "warn" | "error";
@@ -8,22 +9,25 @@ type Props = Readonly<{
 }>;
 
 export function Banner(props: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
+
   const bg =
     props.kind === "info"
-      ? THEME.infoBg
+      ? C.panel
       : props.kind === "warn"
-        ? THEME.warnBg
-        : THEME.errorBg;
+        ? C.panel2
+        : "rgba(180,35,24,0.14)";
   const fg =
     props.kind === "info"
-      ? THEME.infoFg
+      ? C.fg
       : props.kind === "warn"
-        ? THEME.warnFg
-        : THEME.errorFg;
+        ? C.fg
+        : C.danger;
 
   return (
     <View
-      style={[styles.root, { backgroundColor: bg, borderColor: THEME.border }]}
+      style={[styles.root, { backgroundColor: bg, borderColor: C.border }]}
     >
       <Text style={[styles.text, { color: fg }]} numberOfLines={2}>
         {props.text}
@@ -37,35 +41,28 @@ export function Banner(props: Props): React.ReactElement {
   );
 }
 
-const THEME = {
-  border: "#173A14",
-  infoBg: "#071007",
-  infoFg: "#B6FF00",
-  warnBg: "#0F0B00",
-  warnFg: "#B6FF00",
-  errorBg: "#160000",
-  errorFg: "#FF3B30",
-} as const;
-
-const styles = StyleSheet.create({
-  root: {
-    width: "100%",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-  },
-  text: {
-    flex: 1,
-    fontSize: 13,
-    marginRight: 12,
-    fontWeight: "700",
-  },
-  dismiss: {
-    fontSize: 13,
-    textDecorationLine: "underline",
-    fontWeight: "800",
-  },
-});
+function createStyles(C: { fg: string }): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    root: {
+      width: "100%",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      borderBottomWidth: 1,
+    },
+    text: {
+      flex: 1,
+      fontSize: 13,
+      marginRight: 12,
+      fontWeight: "700",
+    },
+    dismiss: {
+      fontSize: 13,
+      textDecorationLine: "underline",
+      fontWeight: "800",
+      color: C.fg,
+    },
+  });
+}

@@ -1,11 +1,13 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { fonts, matrixTheme } from "../../styles/theme";
-
-const C = matrixTheme.colors;
+import { fonts, type MatrixColors } from "../../styles/theme";
+import { useAppTheme } from "../../theme/AppThemeContext";
 
 export function ChatEmptyState(): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C), [C]);
+
   return (
     <View style={styles.empty}>
       <Text style={styles.emptyTitle}>No messages yet</Text>
@@ -31,7 +33,8 @@ export function ChatEmptyState(): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
   empty: {
     paddingTop: 44,
     paddingHorizontal: 16,
@@ -82,4 +85,5 @@ const styles = StyleSheet.create({
     color: C.fg,
     textTransform: "uppercase",
   },
-});
+  });
+}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
-import { fonts, matrixTheme } from "../styles/theme";
+import { fonts, type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
 
 export type Status = "disconnected" | "connecting" | "connected" | "error";
 
@@ -8,9 +9,9 @@ type Props = Readonly<{
   status: Status;
 }>;
 
-const C = matrixTheme.colors;
-
 export function StatusPill({ status }: Props): React.ReactElement {
+  const { colors: C } = useAppTheme();
+  const styles = useMemo(() => createStyles(C), [C]);
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -77,14 +78,15 @@ export function StatusPill({ status }: Props): React.ReactElement {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: matrixTheme.radius.pill,
+    borderRadius: 999,
     borderWidth: 1,
     overflow: "hidden",
   },
@@ -133,4 +135,5 @@ const styles = StyleSheet.create({
     backgroundColor: C.panel2,
     borderColor: C.danger,
   },
-});
+  });
+}

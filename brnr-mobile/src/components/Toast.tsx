@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { matrixTheme } from "../styles/theme";
+import { type MatrixColors } from "../styles/theme";
+import { useAppTheme } from "../theme/AppThemeContext";
 
 export type ToastKind = "info" | "success" | "warning" | "error";
 
@@ -18,9 +19,9 @@ type Props = Readonly<{
   durationMs?: number;
 }>;
 
-const C = matrixTheme.colors;
-
 export function Toast(props: Props): React.ReactElement | null {
+  const { colors: C } = useAppTheme();
+  const styles = useMemo(() => createStyles(C), [C]);
   const { toast, durationMs = 1800, position = "top", onHidden } = props;
 
   const visible = Boolean(toast && toast.message);
@@ -111,28 +112,30 @@ export function Toast(props: Props): React.ReactElement | null {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    zIndex: 50,
-    paddingHorizontal: 12,
-  },
-  top: { top: 0 },
-  bottom: { bottom: 0 },
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+  return StyleSheet.create({
+    safe: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      zIndex: 50,
+      paddingHorizontal: 12,
+    },
+    top: { top: 0 },
+    bottom: { bottom: 0 },
 
-  toast: {
-    alignSelf: "center",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    maxWidth: "96%",
-  },
-  text: {
-    color: C.fg,
-    fontWeight: "800",
-    fontSize: 13,
-  },
-});
+    toast: {
+      alignSelf: "center",
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      maxWidth: "96%",
+    },
+    text: {
+      color: C.fg,
+      fontWeight: "800",
+      fontSize: 13,
+    },
+  });
+}
