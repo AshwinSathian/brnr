@@ -1,5 +1,6 @@
 import type { UUID } from "@brnr/contracts";
 import { MessageBodyType } from "@brnr/contracts";
+import { MaterialIcons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
 import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
@@ -79,14 +80,31 @@ export function ChatMessageList(props: Props): React.ReactElement {
                   }
                 : undefined
             }
-            style={[styles.msg, mine ? styles.msgMine : styles.msgOther]}
+            style={[
+              styles.msg,
+              mine ? styles.msgMine : styles.msgOther,
+              deletable ? styles.msgWithDelete : null,
+            ]}
           >
+            {deletable ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Delete this message"
+                hitSlop={8}
+                onPress={() => {
+                  props.onRequestDelete(m.messageId);
+                }}
+                style={styles.deleteButton}
+              >
+                <MaterialIcons name="more-horiz" size={16} color={C.muted} />
+              </PressableScale>
+            ) : null}
+
             <Text style={styles.msgMeta}>
               {mine ? "You" : "Them"} · {new Date(m.createdAt).toLocaleTimeString([], {
                 hour: "2-digit",
                 minute: "2-digit",
               })}
-              {deletable ? " · hold to delete" : ""}
             </Text>
 
             <Text style={styles.msgBody}>
@@ -128,6 +146,15 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     borderColor: C.border,
     backgroundColor: C.panel2,
+  },
+  msgWithDelete: {
+    paddingRight: 30,
+  },
+  deleteButton: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    opacity: 0.6,
   },
   msgFailed: { borderColor: C.danger },
   msgMeta: {
