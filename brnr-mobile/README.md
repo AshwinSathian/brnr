@@ -84,3 +84,10 @@ docker run -d --name brnr-redis -p 6379:6379 redis:7
 - **Real devices** must use your machine LAN IP.
 
 Update `brnr-mobile/src/config.ts` accordingly.
+
+### Preview build
+
+```bash
+cd brnr-mobile
+npx eas build -p android --profile preview
+```

@@ -156,6 +156,11 @@ export function ChatScreen(props: Props): React.ReactElement {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasShownSecureMomentRef = useRef(false);
   const prevConnectionStatusRef = useRef(props.connectionStatus);
+  const resetAndroidKeyboardState = useCallback((): void => {
+    if (Platform.OS !== "android") return;
+    setKeyboardShown(false);
+    setKeyboardHeight(0);
+  }, []);
 
   function startWipeAnimation(): void {
     if (reduceMotion) return;
@@ -427,8 +432,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
 
     function onKeyboardDidHide(): void {
-      setKeyboardShown(false);
-      setKeyboardHeight(0);
+      resetAndroidKeyboardState();
     }
 
     const showSub = Keyboard.addListener("keyboardDidShow", onKeyboardDidShow);
@@ -438,7 +442,13 @@ export function ChatScreen(props: Props): React.ReactElement {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [resetAndroidKeyboardState]);
+
+  React.useEffect(() => {
+    if (Platform.OS !== "android") return;
+    if (isComposerFocused || !keyboardShown) return;
+    resetAndroidKeyboardState();
+  }, [isComposerFocused, keyboardShown, resetAndroidKeyboardState]);
 
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();
@@ -711,7 +721,10 @@ export function ChatScreen(props: Props): React.ReactElement {
                     });
                   }}
                   onFocus={() => setIsComposerFocused(true)}
-                  onBlur={() => setIsComposerFocused(false)}
+                  onBlur={() => {
+                    setIsComposerFocused(false);
+                    resetAndroidKeyboardState();
+                  }}
                   style={styles.input}
                 />
 

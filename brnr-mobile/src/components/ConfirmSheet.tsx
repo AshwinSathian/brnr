@@ -208,7 +208,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     root: {
       flex: 1,
       justifyContent: "flex-end",
-      textTransform: "uppercase",
     },
     backdrop: {
       flex: 1,
@@ -228,7 +227,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       shadowRadius: 18,
       shadowOffset: { width: 0, height: -6 },
       elevation: 10,
-      textTransform: "uppercase",
     },
     grabber: {
       alignSelf: "center",
@@ -244,7 +242,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontWeight: "900",
       fontFamily: fonts.bold,
       textAlign: "center",
-      textTransform: "uppercase",
     },
     message: {
       marginTop: 8,
@@ -252,8 +249,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       color: C.fg,
       lineHeight: 16,
       fontFamily: fonts.regular,
-      textAlign: "center",
-      textTransform: "uppercase",
     },
     row: {
       marginTop: 14,
@@ -272,13 +267,13 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingTop: 1,
       paddingBottom: 1,
       paddingHorizontal: 10,
+      borderWidth: 0,
     },
     btnCancel: {
       borderWidth: 0,
     },
     btnConfirm: {
-      borderWidth: 1,
-      borderColor: C.fg,
+      borderWidth: 0,
     },
     btnCancelText: {
       color: C.fg,
@@ -287,7 +282,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontSize: 14,
       lineHeight: 18,
       letterSpacing: 0.2,
-      textTransform: "uppercase",
       includeFontPadding: false,
     },
     btnConfirmText: {
@@ -296,19 +290,15 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontWeight: "normal",
       fontSize: 14,
       lineHeight: 18,
-      letterSpacing: 0.2,
-      textTransform: "uppercase",
+      letterSpacing: 0.2,,
       includeFontPadding: false,
     },
     btnDanger: {
-      borderWidth: 1,
-      borderColor: C.danger,
-      backgroundColor: "rgba(180,35,24,0.08)",
+      borderWidth: 0,
     },
     btnDangerText: {
       color: C.danger,
-      letterSpacing: 0.2,
-      textTransform: "uppercase",
+      letterSpacing: 0.2,,
       includeFontPadding: false,
     },
     btnElevated: {

@@ -117,3 +117,15 @@ Use your machine LAN IP (example):
 - `http://192.168.0.10:3000`
 
 In BRNR Mobile, this is configured in `brnr-mobile/src/config.ts`.
+
+### Re-deployment steps
+
+```bash
+NODE_OPTIONS="--max_old_space_size=2048" npm ci
+NODE_OPTIONS="--max_old_space_size=2048" npm -w @brnr/contracts run build
+NODE_OPTIONS="--max_old_space_size=2048" npm -w brnr-api run build
+
+sudo systemctl restart brnr-api
+sudo systemctl status brnr-api --no-pager
+sudo journalctl -u brnr-api -n 200 --no-pager
+```
