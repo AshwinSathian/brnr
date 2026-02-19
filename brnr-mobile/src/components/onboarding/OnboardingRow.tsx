@@ -1,9 +1,9 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { IconSizes } from "../../styles/icons";
 import { S } from "../../styles/spacing";
-import { type MatrixColors } from "../../styles/theme";
+import { type MatrixColors, type SemanticTokens } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
@@ -11,18 +11,20 @@ type Props = Readonly<{
   iconName: React.ComponentProps<typeof MaterialIcons>["name"];
   title: string;
   body: string;
+  style?: StyleProp<ViewStyle>;
 }>;
 
 export function OnboardingRow({
   iconName,
   title,
   body,
+  style,
 }: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const { colors: C, tokens } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, style]}>
       <View style={styles.iconWrap}>
         <MaterialIcons name={iconName} size={IconSizes.sm} color={C.fg} />
       </View>
@@ -35,7 +37,10 @@ export function OnboardingRow({
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  tokens: SemanticTokens,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     row: {
       flexDirection: "row",
@@ -63,7 +68,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     body: {
       ...T.body(C),
-      opacity: 0.92,
+      color: tokens.textMuted,
     },
   });
 }

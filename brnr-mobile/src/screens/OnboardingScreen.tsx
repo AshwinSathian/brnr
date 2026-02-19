@@ -1,7 +1,6 @@
 import React from "react";
 import {
   Animated,
-  Easing,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,8 +12,9 @@ import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
+import { MotionCurves, MotionDurations, getDuration } from "../styles/motion";
 import { S } from "../styles/spacing";
-import { type MatrixColors } from "../styles/theme";
+import { type MatrixColors, type SemanticTokens } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
@@ -25,39 +25,119 @@ type Props = Readonly<{
   onBack?: () => void;
 }>;
 
+const ROW_STAGGER_MS = 56;
+const ROW_START_Y = 12;
+const ROW_START_SCALE = 0.985;
+const CTA_HAPTIC = "light" as const;
+const CTA_GLOW = "soft" as const;
+
 export function OnboardingScreen(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const opacity = React.useRef(new Animated.Value(0)).current;
   const translateY = React.useRef(new Animated.Value(8)).current;
+  const hasRunEntrance = React.useRef(false);
+  const rowOpacities = React.useRef(
+    Array.from({ length: 4 }, () => new Animated.Value(0)),
+  ).current;
+  const rowTranslateY = React.useRef(
+    Array.from({ length: 4 }, () => new Animated.Value(ROW_START_Y)),
+  ).current;
+  const rowScale = React.useRef(
+    Array.from({ length: 4 }, () => new Animated.Value(ROW_START_SCALE)),
+  ).current;
 
   React.useEffect(() => {
+    const contentDuration = getDuration(MotionDurations.standard, reduceMotion);
+    const rowDuration = getDuration(MotionDurations.slow, reduceMotion);
+
     if (reduceMotion) {
       opacity.stopAnimation();
       translateY.stopAnimation();
       opacity.setValue(1);
       translateY.setValue(0);
+      rowOpacities.forEach((value) => {
+        value.stopAnimation();
+        value.setValue(1);
+      });
+      rowTranslateY.forEach((value) => {
+        value.stopAnimation();
+        value.setValue(0);
+      });
+      rowScale.forEach((value) => {
+        value.stopAnimation();
+        value.setValue(1);
+      });
       return;
     }
 
+    if (hasRunEntrance.current) {
+      return;
+    }
+    hasRunEntrance.current = true;
+
     opacity.setValue(0);
     translateY.setValue(8);
+    rowOpacities.forEach((value) => value.setValue(0));
+    rowTranslateY.forEach((value) => value.setValue(ROW_START_Y));
+    rowScale.forEach((value) => value.setValue(ROW_START_SCALE));
+
+    const rowAnimations = rowOpacities.map((rowOpacity, index) =>
+      Animated.parallel([
+        Animated.timing(rowOpacity, {
+          toValue: 1,
+          duration: rowDuration,
+          easing: MotionCurves.out,
+          useNativeDriver: true,
+        }),
+        Animated.timing(rowTranslateY[index], {
+          toValue: 0,
+          duration: rowDuration,
+          easing: MotionCurves.out,
+          useNativeDriver: true,
+        }),
+        Animated.timing(rowScale[index], {
+          toValue: 1,
+          duration: rowDuration,
+          easing: MotionCurves.out,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 190,
-        easing: Easing.out(Easing.quad),
+        duration: contentDuration,
+        easing: MotionCurves.out,
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 190,
-        easing: Easing.out(Easing.quad),
+        duration: contentDuration,
+        easing: MotionCurves.out,
         useNativeDriver: true,
       }),
+      Animated.stagger(ROW_STAGGER_MS, rowAnimations),
     ]).start();
-  }, [opacity, reduceMotion, translateY]);
+  }, [
+    opacity,
+    reduceMotion,
+    rowOpacities,
+    rowScale,
+    rowTranslateY,
+    translateY,
+  ]);
+
+  const rowAnimations = React.useMemo(
+    () =>
+      rowOpacities.map((rowOpacity, index) => ({
+        opacity: rowOpacity,
+        transform: [{ translateY: rowTranslateY[index] }, { scale: rowScale[index] }],
+      })),
+    [rowOpacities, rowScale, rowTranslateY],
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -86,31 +166,42 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             <Text style={styles.h1}>{Copy.onboarding.title}</Text>
 
             <View style={styles.card}>
-              <OnboardingRow
-                iconName="timer-off"
-                title={Copy.onboarding.rows.ephemeralTitle}
-                body={Copy.onboarding.rows.ephemeralBody}
-              />
-              <OnboardingRow
-                iconName="vpn-key"
-                title={Copy.onboarding.rows.safetyTitle}
-                body={Copy.onboarding.rows.safetyBody}
-              />
-              <OnboardingRow
-                iconName="warning"
-                title={Copy.onboarding.rows.panicTitle}
-                body={Copy.onboarding.rows.panicBody}
-              />
-              <OnboardingRow
-                iconName="devices"
-                title={Copy.onboarding.rows.rejoinTitle}
-                body={Copy.onboarding.rows.rejoinBody}
-              />
+              <Animated.View style={rowAnimations[0]}>
+                <OnboardingRow
+                  iconName="timer-off"
+                  title={Copy.onboarding.rows.ephemeralTitle}
+                  body={Copy.onboarding.rows.ephemeralBody}
+                />
+              </Animated.View>
+              <Animated.View style={rowAnimations[1]}>
+                <OnboardingRow
+                  iconName="vpn-key"
+                  title={Copy.onboarding.rows.safetyTitle}
+                  body={Copy.onboarding.rows.safetyBody}
+                />
+              </Animated.View>
+              <Animated.View style={rowAnimations[2]}>
+                <OnboardingRow
+                  iconName="warning"
+                  title={Copy.onboarding.rows.panicTitle}
+                  body={Copy.onboarding.rows.panicBody}
+                />
+              </Animated.View>
+              <Animated.View style={rowAnimations[3]}>
+                <OnboardingRow
+                  iconName="devices"
+                  title={Copy.onboarding.rows.rejoinTitle}
+                  body={Copy.onboarding.rows.rejoinBody}
+                />
+              </Animated.View>
             </View>
 
             <PressableScale
               accessibilityRole="button"
               onPress={props.onContinue}
+              haptic={CTA_HAPTIC}
+              enableGlow
+              glowStyle={CTA_GLOW}
               style={styles.primaryBtn}
             >
               <Text style={styles.primaryBtnText}>
@@ -134,7 +225,10 @@ export function OnboardingScreen(props: Props): React.ReactElement {
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  tokens: SemanticTokens,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     safe: {
       flex: 1,
@@ -162,25 +256,29 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     h1: {
       ...T.h2(C),
+      fontSize: 30,
+      lineHeight: 36,
       textTransform: "none",
-      letterSpacing: 0.4,
-      marginBottom: S.S3,
+      letterSpacing: 0.9,
+      marginBottom: S.S4,
       textAlign: "center",
     },
     card: {
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: tokens.dividerSubtle,
       borderRadius: 14,
       backgroundColor: C.panel,
       padding: S.S3,
-      gap: S.S2,
+      gap: S.S3,
     },
     primaryBtn: {
       marginTop: S.S4,
       borderRadius: 12,
       backgroundColor: C.fg,
       alignItems: "center",
+      justifyContent: "center",
       paddingVertical: 12,
+      minHeight: 48,
     },
     primaryBtnText: {
       ...T.button(C),
@@ -189,10 +287,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       marginTop: 10,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: tokens.dividerSubtle,
       backgroundColor: C.panel2,
       alignItems: "center",
+      justifyContent: "center",
       paddingVertical: 10,
+      minHeight: 44,
     },
     secondaryBtnText: {
       ...T.bodyStrong(C),
@@ -200,11 +300,13 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     ghostBtn: {
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: tokens.dividerSubtle,
       borderRadius: 999,
       paddingHorizontal: 12,
       paddingVertical: 8,
       backgroundColor: C.panel,
+      minHeight: 44,
+      justifyContent: "center",
     },
     ghostBtnText: {
       ...T.labelCaps(C),

@@ -18,12 +18,11 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>Nothing here yet.</Text>
+      <Text style={styles.emptyTitle}>Nothing here yet</Text>
       <Text style={styles.emptySub}>
-        This room is ephemeral. Messages disappear after a short time.
+        This room is ephemeral. Messages disappear after a short time. Share
+        your Chat ID to start
       </Text>
-
-      <Text style={styles.emptyHint}>Share your Chat ID with someone you trust to start.</Text>
 
       <View style={styles.actionsRow}>
         <PressableScale
