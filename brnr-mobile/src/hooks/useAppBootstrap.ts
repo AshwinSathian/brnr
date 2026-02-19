@@ -180,6 +180,7 @@ export function useAppBootstrap(): {
         if (runIdRef.current !== runId) return;
         clearBootstrapTimeout();
         setBootstrapState("ready");
+        setBanner(null);
       } catch {
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;

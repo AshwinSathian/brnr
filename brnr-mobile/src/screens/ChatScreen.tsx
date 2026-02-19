@@ -315,7 +315,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       sessionStore.markPendingFailed(clientMessageId);
       animateMessageLayout(reduceMotion);
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
-      setToast({ message: "Send failed. Check connection and retry.", kind: "error" });
+      setToast({ message: "Send failed. Check connection.", kind: "error" });
     }
   }
 
@@ -550,7 +550,12 @@ export function ChatScreen(props: Props): React.ReactElement {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]}>
       <AmbientBackground />
-      <Toast toast={toast} onHidden={() => setToast(null)} position="top" />
+      <Toast
+        toast={toast}
+        onHidden={() => setToast(null)}
+        position="top"
+        topOffset={headerHeight + 4}
+      />
 
       <KeyboardAvoidingView
         style={styles.root}

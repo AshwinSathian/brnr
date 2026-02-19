@@ -108,7 +108,9 @@ export function ChatHeader(props: Props): React.ReactElement {
             />
             <View style={[styles.statusPill, statusContainerStyle]}>
               <View style={[styles.statusDot, statusDotStyle]} />
-              <Text style={styles.statusText}>{statusLabel(headerStatus)}</Text>
+              <Text style={styles.statusText} numberOfLines={1} ellipsizeMode="tail">
+                {statusLabel(headerStatus)}
+              </Text>
             </View>
           </View>
         </View>
@@ -151,7 +153,6 @@ export function ChatHeader(props: Props): React.ReactElement {
             size={IconSizes.md}
             style={styles.panicText}
           />
-          <Text style={styles.panicLabel}>Panic</Text>
         </PressableScale>
 
         <PressableScale
@@ -219,11 +220,14 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingHorizontal: S.S2,
       paddingVertical: 5,
       minHeight: 24,
+      minWidth: 0,
+      maxWidth: 108,
     },
     statusText: {
       ...T.labelCaps(C),
       fontSize: 11,
       letterSpacing: 0.6,
+      flexShrink: 1,
     },
     statusDot: {
       width: 7,
@@ -278,9 +282,10 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S1,
+      gap: 2,
       marginLeft: S.S1,
       paddingTop: 2,
+      flexShrink: 0,
     },
     headerActionBtn: {
       minWidth: ICON_TOUCH_TARGET,
@@ -295,11 +300,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     shareText: { color: C.fg, fontWeight: "900" },
     panicBtn: {
       backgroundColor: C.panel2,
-      paddingHorizontal: S.S2,
-      flexDirection: "row",
-      gap: S.S1,
     },
-    panicLabel: { ...T.labelCaps(C), color: C.danger, fontSize: 11 },
     panicText: { fontWeight: "900", color: C.danger },
     discText: { color: C.fg, fontWeight: "900" },
     h1: {

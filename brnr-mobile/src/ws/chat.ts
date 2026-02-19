@@ -47,11 +47,21 @@ function ackOk(ack: unknown): boolean {
 function asErrorPayload(raw: unknown): ErrorPayload | null {
   if (!raw || typeof raw !== "object") return null;
   const candidate = raw as Record<string, unknown>;
-  const code = candidate.code;
-  if (typeof code !== "string") return null;
+  const codeValue = candidate.code ?? candidate.errorCode;
+  if (typeof codeValue !== "string") {
+    const ok = candidate.ok;
+    if (ok === false) {
+      const message =
+        typeof candidate.message === "string"
+          ? candidate.message
+          : "Send failed. Check connection and retry.";
+      return { code: "INTERNAL", message };
+    }
+    return null;
+  }
   const message =
     typeof candidate.message === "string" ? candidate.message : undefined;
-  return { code: code as ErrorPayload["code"], message };
+  return { code: codeValue as ErrorPayload["code"], message };
 }
 
 export type ChatSocketClient = Readonly<{
@@ -117,17 +127,37 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     sendMessage(payload) {
       return new Promise((resolve, reject) => {
-        socket.emit(ChatEvents.SendMessage, payload, (ack: unknown) => {
-          if (ackOk(ack)) {
-            resolve(ack as SendMessageAck);
-            return;
-          }
-          const errorPayload = asErrorPayload(ack);
-          if (errorPayload?.code === "CHAT_WIPED") {
-            handlers.onChatWiped({ chatId: payload.chatId });
-          }
-          reject(errorPayload ?? new Error("SEND_FAILED"));
-        });
+        socket
+          .timeout(6000)
+          .emit(ChatEvents.SendMessage, payload, (err: unknown, ack: unknown) => {
+            if (err) {
+              const timeoutPayload: ErrorPayload = {
+                code: "INTERNAL",
+                message: "Send timed out. Reconnect and retry.",
+              };
+              handlers.onError(timeoutPayload);
+              reject(timeoutPayload);
+              return;
+            }
+
+            if (ackOk(ack)) {
+              resolve(ack as SendMessageAck);
+              return;
+            }
+
+            const errorPayload =
+              asErrorPayload(ack) ??
+              ({
+                code: "INTERNAL",
+                message: "Send failed. Reconnect and retry.",
+              } satisfies ErrorPayload);
+
+            if (errorPayload.code === "CHAT_WIPED") {
+              handlers.onChatWiped({ chatId: payload.chatId });
+            }
+            handlers.onError(errorPayload);
+            reject(errorPayload);
+          });
       });
     },
     deleteMessage(payload) {

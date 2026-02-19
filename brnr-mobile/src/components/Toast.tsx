@@ -15,6 +15,7 @@ type Props = Readonly<{
   toast: ToastState | null;
   position?: "top" | "bottom";
   onHidden?: () => void;
+  topOffset?: number;
   // default: 1800
   durationMs?: number;
 }>;
@@ -22,7 +23,13 @@ type Props = Readonly<{
 export function Toast(props: Props): React.ReactElement | null {
   const { colors: C } = useAppTheme();
   const styles = useMemo(() => createStyles(C), [C]);
-  const { toast, durationMs = 1800, position = "top", onHidden } = props;
+  const {
+    toast,
+    durationMs = 1800,
+    position = "top",
+    onHidden,
+    topOffset = 0,
+  } = props;
 
   const visible = Boolean(toast && toast.message);
 
@@ -95,7 +102,11 @@ export function Toast(props: Props): React.ReactElement | null {
   return (
     <SafeAreaView
       pointerEvents="none"
-      style={[styles.safe, position === "top" ? styles.top : styles.bottom]}
+      style={[
+        styles.safe,
+        position === "top" ? styles.top : styles.bottom,
+        position === "top" && topOffset > 0 ? { top: topOffset } : null,
+      ]}
     >
       <Animated.View
         style={[

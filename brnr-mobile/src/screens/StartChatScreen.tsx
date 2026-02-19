@@ -68,33 +68,32 @@ export function StartChatScreen(props: Props): React.ReactElement {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
         <AmbientBackground />
+        <View style={styles.topRow}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="How BRNR works"
+            onPress={props.onOpenOnboardingInfo}
+            hitSlop={IconHitSlop.comfortable}
+            style={styles.helpBtn}
+          >
+            <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
+          </PressableScale>
+
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            onPress={props.onOpenSettings}
+            hitSlop={IconHitSlop.comfortable}
+            style={styles.iconBtn}
+          >
+            <MaterialIcons name="settings" size={IconSizes.md} color={C.fg} />
+          </PressableScale>
+        </View>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.topRow}>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="How BRNR works"
-              onPress={props.onOpenOnboardingInfo}
-              hitSlop={IconHitSlop.comfortable}
-              style={styles.helpBtn}
-            >
-              <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
-            </PressableScale>
-
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Open settings"
-              onPress={props.onOpenSettings}
-              hitSlop={IconHitSlop.comfortable}
-              style={styles.iconBtn}
-            >
-              <MaterialIcons name="settings" size={IconSizes.md} color={C.fg} />
-            </PressableScale>
-          </View>
-
           <Text style={styles.h1}>BRNR</Text>
           <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
 
@@ -132,15 +131,19 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     scrollContent: {
       flexGrow: 1,
       paddingHorizontal: S.S4,
-      paddingTop: S.S3,
+      paddingTop: S.S7 + S.S4,
       paddingBottom: S.S4,
       justifyContent: "center",
     },
     topRow: {
+      position: "absolute",
+      top: S.S3,
+      left: S.S4,
+      right: S.S4,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
-      marginBottom: S.S5,
+      zIndex: 2,
     },
     helpBtn: {
       minHeight: 44,
