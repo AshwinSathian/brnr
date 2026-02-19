@@ -1,17 +1,26 @@
 import type { UUID } from "@brnr/contracts";
 import { MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useRef } from "react";
-import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
-import { PressableScale } from "../../components/PressableScale";
-import { sessionStore } from "../../state/session";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconHitSlop,
-  IconSizes,
-  ICON_TOUCH_TARGET,
-} from "../../styles/icons";
+  ActionSheetIOS,
+  Animated,
+  FlatList,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { PressableScale } from "../../components/PressableScale";
+import { useReduceMotion } from "../../hooks/useReduceMotion";
+import { sessionStore } from "../../state/session";
+import { IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
+import { MotionCurves, MotionDurations, getDuration } from "../../styles/motion";
 import { S } from "../../styles/spacing";
+import type { SemanticTokens } from "../../styles/tokens";
 import { fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
@@ -66,11 +75,31 @@ function canDeleteMessage(senderDeviceId: UUID, deviceId: UUID): boolean {
 type RowCellProps = Readonly<{
   item: DecoratedRow;
   deviceId: UUID;
-  dangerColor: string;
   styles: ReturnType<typeof createStyles>;
-  onRequestDelete: (messageId: UUID) => void;
+  failedBadgeColor: string;
+  failedHintColor: string;
+  onOpenActions: (
+    payload: Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }>,
+  ) => void;
   onCopyFailedMessage: (messageText: string) => void;
 }>;
+
+type ActionKey = "copy" | "delete" | "cancel";
+type AndroidActionOption = Readonly<{
+  key: ActionKey;
+  label: string;
+  destructive?: boolean;
+}>;
+
+const ACTION_COPY: ActionKey = "copy";
+const ACTION_DELETE: ActionKey = "delete";
+const ACTION_CANCEL: ActionKey = "cancel";
+
+const ACTION_LABELS: Readonly<Record<ActionKey, string>> = {
+  copy: "Copy message",
+  delete: "Delete message",
+  cancel: "Cancel",
+};
 
 const ChatMessageRow = React.memo(
   function ChatMessageRow(props: RowCellProps): React.ReactElement {
@@ -78,22 +107,35 @@ const ChatMessageRow = React.memo(
     if (row.kind === "local") {
       const l = row.l;
       const isFailed = l.status === "failed";
+      const canOpenActions = Boolean(isFailed);
       const statusText =
         l.status === "pending"
           ? Copy.chat.sending
           : isFailed
             ? Copy.chat.failedToSend
             : null;
+      const localText = l.text;
+      const handlePress = isFailed ? () => props.onCopyFailedMessage(localText) : undefined;
+      const handleLongPress = canOpenActions
+        ? () => {
+            props.onOpenActions({
+              messageId: null,
+              messageText: localText,
+              deletable: false,
+            });
+          }
+        : undefined;
 
       return (
         <PressableScale
-          accessibilityRole={isFailed ? "button" : undefined}
+          accessibilityRole={isFailed || canOpenActions ? "button" : undefined}
           accessibilityLabel={
-            isFailed ? `${Copy.chat.failedToSend}. ${Copy.chat.tapToCopy}.` : undefined
+            isFailed ? "Failed message. Double tap to copy. Long press for actions." : undefined
           }
           accessibilityHint={isFailed ? "Copies this message text." : undefined}
-          disabled={!isFailed}
-          onPress={isFailed ? () => props.onCopyFailedMessage(l.text) : undefined}
+          disabled={!isFailed && !canOpenActions}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
           style={[
             props.styles.msg,
             props.styles.msgMine,
@@ -101,16 +143,28 @@ const ChatMessageRow = React.memo(
             isFailed ? props.styles.msgFailed : null,
           ]}
         >
-          {props.item.showLabel || props.item.showTimestamp || statusText ? (
-            <Text style={props.styles.msgMeta}>
-              {props.item.showLabel ? "You" : null}
-              {props.item.showTimestamp
-                ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
-                : null}
-              {statusText
-                ? `${props.item.showLabel || props.item.showTimestamp ? " · " : ""}${statusText}`
-                : null}
-            </Text>
+          {props.item.showLabel || props.item.showTimestamp || statusText || isFailed ? (
+            <View style={props.styles.metaRow}>
+              <Text style={props.styles.msgMeta}>
+                {props.item.showLabel ? "You" : null}
+                {props.item.showTimestamp
+                  ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
+                  : null}
+                {statusText
+                  ? `${props.item.showLabel || props.item.showTimestamp ? " · " : ""}${statusText}`
+                  : null}
+              </Text>
+              {isFailed ? (
+                <View style={props.styles.failedBadge}>
+                  <MaterialIcons
+                    name="warning-amber"
+                    size={IconSizes.sm}
+                    color={props.failedBadgeColor}
+                  />
+                  <Text style={props.styles.failedBadgeText}>Failed</Text>
+                </View>
+              ) : null}
+            </View>
           ) : null}
           <Text
             style={props.styles.msgBody}
@@ -122,11 +176,11 @@ const ChatMessageRow = React.memo(
           {isFailed ? (
             <View style={props.styles.failedHintRow}>
               <MaterialIcons
-                name="error-outline"
+                name="content-copy"
                 size={IconSizes.sm}
-                color={props.dangerColor}
+                color={props.failedHintColor}
               />
-              <Text style={props.styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
+              <Text style={props.styles.failedHintText}>Tap to copy</Text>
             </View>
           ) : null}
         </PressableScale>
@@ -138,37 +192,30 @@ const ChatMessageRow = React.memo(
     const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
     const cached = sessionStore.getPlaintextSync(m.messageId);
     const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
+    const messageText =
+      cached ??
+      fallback ??
+      (m.bodyType === MessageBodyType.E2EEv1
+        ? "Encrypted message (waiting for keys...)"
+        : "Message content unavailable");
 
     return (
       <PressableScale
         accessibilityRole="button"
-        onLongPress={deletable ? () => props.onRequestDelete(m.messageId) : undefined}
+        accessibilityLabel="Message. Long press for actions."
+        onLongPress={() => {
+          props.onOpenActions({
+            messageId: m.messageId,
+            messageText,
+            deletable,
+          });
+        }}
         style={[
           props.styles.msg,
           mine ? props.styles.msgMine : props.styles.msgOther,
           props.item.compact ? props.styles.msgCompact : props.styles.msgSpaced,
         ]}
       >
-        {deletable ? (
-          <View style={props.styles.deleteButtonRow}>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Delete message"
-              accessibilityHint="Destructive action. Opens a confirmation before deleting."
-              hitSlop={IconHitSlop.comfortable}
-              onPress={() => props.onRequestDelete(m.messageId)}
-              style={props.styles.deleteButton}
-            >
-              <MaterialIcons
-                name="delete-outline"
-                size={IconSizes.sm}
-                color={props.dangerColor}
-              />
-              <Text style={props.styles.deleteButtonText}>Delete</Text>
-            </PressableScale>
-          </View>
-        ) : null}
-
         {props.item.showLabel || props.item.showTimestamp ? (
           <Text style={props.styles.msgMeta}>
             {props.item.showLabel ? (mine ? "You" : "Them") : null}
@@ -183,11 +230,7 @@ const ChatMessageRow = React.memo(
           lineBreakStrategyIOS="push-out"
           android_hyphenationFrequency="normal"
         >
-          {cached ??
-            fallback ??
-            (m.bodyType === MessageBodyType.E2EEv1
-              ? "Encrypted message (waiting for keys...)"
-              : "Message content unavailable")}
+          {messageText}
         </Text>
       </PressableScale>
     );
@@ -195,18 +238,26 @@ const ChatMessageRow = React.memo(
   (prev, next) =>
     prev.item === next.item &&
     prev.deviceId === next.deviceId &&
-    prev.dangerColor === next.dangerColor &&
     prev.styles === next.styles &&
-    prev.onRequestDelete === next.onRequestDelete &&
+    prev.onOpenActions === next.onOpenActions &&
     prev.onCopyFailedMessage === next.onCopyFailedMessage,
 );
 
 export function ChatMessageList(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const { colors: C, tokens } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
+  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const listRef = useRef<FlatList<DecoratedRow> | null>(null);
   const onRequestDeleteRef = useRef(props.onRequestDelete);
   const onCopyFailedMessageRef = useRef(props.onCopyFailedMessage);
+  const [androidMenuVisible, setAndroidMenuVisible] = useState(false);
+  const [androidActionOptions, setAndroidActionOptions] = useState<ReadonlyArray<AndroidActionOption>>(
+    [],
+  );
+  const [androidActionPayload, setAndroidActionPayload] = useState<
+    Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }> | null
+  >(null);
+  const androidMenuAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     onRequestDeleteRef.current = props.onRequestDelete;
@@ -216,13 +267,95 @@ export function ChatMessageList(props: Props): React.ReactElement {
     onCopyFailedMessageRef.current = props.onCopyFailedMessage;
   }, [props.onCopyFailedMessage]);
 
-  const stableOnRequestDelete = useCallback((messageId: UUID) => {
-    onRequestDeleteRef.current(messageId);
-  }, []);
-
   const stableOnCopyFailedMessage = useCallback((messageText: string) => {
     onCopyFailedMessageRef.current(messageText);
   }, []);
+
+  const runAction = useCallback(
+    (action: ActionKey, payload: Readonly<{ messageId: UUID | null; messageText: string }>) => {
+      if (action === ACTION_COPY) {
+        onCopyFailedMessageRef.current(payload.messageText);
+        return;
+      }
+      if (action === ACTION_DELETE && payload.messageId) {
+        onRequestDeleteRef.current(payload.messageId);
+      }
+    },
+    [],
+  );
+
+  const closeAndroidActionMenu = useCallback(() => {
+    if (reduceMotion) {
+      setAndroidMenuVisible(false);
+      setAndroidActionOptions([]);
+      setAndroidActionPayload(null);
+      return;
+    }
+    Animated.timing(androidMenuAnim, {
+      toValue: 0,
+      duration: getDuration(MotionDurations.fast, reduceMotion),
+      easing: MotionCurves.inOut,
+      useNativeDriver: true,
+    }).start(() => {
+      setAndroidMenuVisible(false);
+      setAndroidActionOptions([]);
+      setAndroidActionPayload(null);
+    });
+  }, [androidMenuAnim, reduceMotion]);
+
+  const openActionMenu = useCallback(
+    (payload: Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }>) => {
+      const options: AndroidActionOption[] = [
+        { key: ACTION_COPY, label: ACTION_LABELS[ACTION_COPY] },
+      ];
+      if (payload.deletable && payload.messageId) {
+        options.push({
+          key: ACTION_DELETE,
+          label: ACTION_LABELS[ACTION_DELETE],
+          destructive: true,
+        });
+      }
+      options.push({ key: ACTION_CANCEL, label: ACTION_LABELS[ACTION_CANCEL] });
+
+      if (Platform.OS === "ios") {
+        const labels = options.map((x) => x.label);
+        const cancelButtonIndex = options.findIndex((x) => x.key === ACTION_CANCEL);
+        const destructiveButtonIndex = options.findIndex((x) => x.destructive === true);
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            options: labels,
+            cancelButtonIndex,
+            destructiveButtonIndex:
+              destructiveButtonIndex >= 0 ? destructiveButtonIndex : undefined,
+            userInterfaceStyle: undefined,
+          },
+          (selectedIndex: number) => {
+            const selected = options[selectedIndex];
+            if (!selected || selected.key === ACTION_CANCEL) return;
+            runAction(selected.key, payload);
+          },
+        );
+        return;
+      }
+
+      setAndroidActionPayload(payload);
+      setAndroidActionOptions(options);
+      setAndroidMenuVisible(true);
+      androidMenuAnim.stopAnimation();
+      if (reduceMotion) {
+        androidMenuAnim.setValue(1);
+        return;
+      }
+      androidMenuAnim.setValue(0);
+      Animated.timing(androidMenuAnim, {
+        toValue: 1,
+        duration: getDuration(MotionDurations.standard, reduceMotion),
+        easing: MotionCurves.out,
+        useNativeDriver: true,
+      }).start();
+    },
+    [androidMenuAnim, reduceMotion, runAction],
+  );
   const decoratedRows = React.useMemo<ReadonlyArray<DecoratedRow>>(() => {
     const out: DecoratedRow[] = [];
     let prev: Row | null = null;
@@ -277,14 +410,15 @@ export function ChatMessageList(props: Props): React.ReactElement {
         <ChatMessageRow
           item={item}
           deviceId={props.deviceId}
-          dangerColor={C.danger}
           styles={styles}
-          onRequestDelete={stableOnRequestDelete}
+          failedBadgeColor={tokens.textSecondary}
+          failedHintColor={tokens.textMuted}
+          onOpenActions={openActionMenu}
           onCopyFailedMessage={stableOnCopyFailedMessage}
         />
       );
     },
-    [C.danger, props.deviceId, stableOnCopyFailedMessage, stableOnRequestDelete, styles],
+    [openActionMenu, props.deviceId, stableOnCopyFailedMessage, styles, tokens.textMuted, tokens.textSecondary],
   );
 
   const onContentSizeChange = useCallback(() => {
@@ -300,110 +434,222 @@ export function ChatMessageList(props: Props): React.ReactElement {
     [props.onShareChatId],
   );
 
+  const androidBackdropOpacity = useMemo(
+    () => androidMenuAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+    [androidMenuAnim],
+  );
+  const androidSheetScale = useMemo(
+    () => androidMenuAnim.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }),
+    [androidMenuAnim],
+  );
+  const androidSheetOpacity = useMemo(
+    () => androidMenuAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+    [androidMenuAnim],
+  );
+
   return (
-    <FlatList
-      ref={(r) => {
-        listRef.current = r;
-      }}
-      style={styles.list}
-      contentContainerStyle={[styles.listContent, { paddingBottom: props.listPaddingBottom }]}
-      data={decoratedRows}
-      keyExtractor={keyExtractor}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      renderItem={renderItem}
-      ListEmptyComponent={renderEmpty}
-      onContentSizeChange={onContentSizeChange}
-      initialNumToRender={16}
-      maxToRenderPerBatch={24}
-      updateCellsBatchingPeriod={16}
-      windowSize={9}
-      removeClippedSubviews={Platform.OS === "android"}
-    />
+    <>
+      <FlatList
+        ref={(r) => {
+          listRef.current = r;
+        }}
+        style={styles.list}
+        contentContainerStyle={[styles.listContent, { paddingBottom: props.listPaddingBottom }]}
+        data={decoratedRows}
+        keyExtractor={keyExtractor}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+        renderItem={renderItem}
+        ListEmptyComponent={renderEmpty}
+        onContentSizeChange={onContentSizeChange}
+        initialNumToRender={16}
+        maxToRenderPerBatch={24}
+        updateCellsBatchingPeriod={16}
+        windowSize={9}
+        removeClippedSubviews={Platform.OS === "android"}
+      />
+      {Platform.OS === "android" ? (
+        <Modal
+          visible={androidMenuVisible}
+          transparent
+          animationType="none"
+          statusBarTranslucent
+          onRequestClose={closeAndroidActionMenu}
+        >
+          <Pressable style={styles.actionBackdropPressable} onPress={closeAndroidActionMenu}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.actionBackdrop, { opacity: androidBackdropOpacity }]}
+            />
+          </Pressable>
+          <View pointerEvents="box-none" style={styles.actionSheetContainer}>
+            <Animated.View
+              style={[
+                styles.actionSheet,
+                {
+                  opacity: androidSheetOpacity,
+                  transform: [{ scale: androidSheetScale }],
+                },
+              ]}
+            >
+              {androidActionOptions.map((option) => (
+                <PressableScale
+                  key={option.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.label}
+                  onPress={() => {
+                    if (option.key !== ACTION_CANCEL && androidActionPayload) {
+                      runAction(option.key, androidActionPayload);
+                    }
+                    closeAndroidActionMenu();
+                  }}
+                  style={[
+                    styles.actionOption,
+                    option.destructive ? styles.actionOptionDestructive : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionOptionText,
+                      option.destructive ? styles.actionOptionTextDestructive : null,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </PressableScale>
+              ))}
+            </Animated.View>
+          </View>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  tokens: SemanticTokens,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-  list: {
-    flex: 1,
-    backgroundColor: C.bg,
-  },
-  listContent: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-  },
-  msg: {
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    maxWidth: "92%",
-    minWidth: 0,
-  },
-  msgSpaced: {
-    marginTop: 10,
-  },
-  msgCompact: {
-    marginTop: 4,
-  },
-  msgMine: {
-    alignSelf: "flex-end",
-    borderColor: C.border,
-    backgroundColor: C.panel,
-  },
-  msgOther: {
-    alignSelf: "flex-start",
-    borderColor: C.border,
-    backgroundColor: C.panel2,
-  },
-  deleteButtonRow: {
-    alignItems: "flex-end",
-    marginBottom: S.S1,
-  },
-  deleteButton: {
-    minHeight: ICON_TOUCH_TARGET,
-    minWidth: ICON_TOUCH_TARGET,
-    borderRadius: 999,
-    paddingHorizontal: S.S3,
-    paddingVertical: S.S2,
-    borderWidth: 1,
-    borderColor: C.danger,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: S.S1,
-  },
-  deleteButtonText: {
-    ...T.metaStrong(C),
-    color: C.danger,
-  },
-  msgFailed: { borderColor: C.danger },
-  failedHintRow: {
-    marginTop: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  failedHintText: {
-    fontSize: 12,
-    color: C.danger,
-    fontFamily: fonts.regular,
-  },
-  msgMeta: {
-    fontSize: 12,
-    color: C.muted,
-    marginBottom: 6,
-    fontFamily: fonts.regular,
-    flexShrink: 1,
-  },
-  msgBody: {
-    fontSize: 14,
-    color: C.fg,
-    fontWeight: "700",
-    fontFamily: fonts.semibold,
-    lineHeight: 20,
-    flexShrink: 1,
-    textTransform: "none",
-  },
+    list: {
+      flex: 1,
+      backgroundColor: C.bg,
+    },
+    listContent: {
+      paddingHorizontal: 12,
+      paddingTop: 10,
+    },
+    msg: {
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      borderRadius: 12,
+      borderWidth: 1,
+      maxWidth: "92%",
+      minWidth: 0,
+    },
+    msgSpaced: {
+      marginTop: 10,
+    },
+    msgCompact: {
+      marginTop: 4,
+    },
+    msgMine: {
+      alignSelf: "flex-end",
+      borderColor: C.border,
+      backgroundColor: C.panel,
+    },
+    msgOther: {
+      alignSelf: "flex-start",
+      borderColor: C.border,
+      backgroundColor: C.panel2,
+    },
+    msgFailed: {
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.warningSubtle,
+    },
+    metaRow: {
+      marginBottom: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    failedBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      backgroundColor: tokens.dangerSubtle,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    },
+    failedBadgeText: {
+      ...T.metaStrong(C),
+      color: tokens.textSecondary,
+      fontSize: 11,
+    },
+    failedHintRow: {
+      marginTop: 7,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    failedHintText: {
+      ...T.meta(C),
+      color: tokens.textMuted,
+    },
+    msgMeta: {
+      ...T.meta(C),
+      flexShrink: 1,
+    },
+    msgBody: {
+      fontSize: 14,
+      color: C.fg,
+      fontFamily: fonts.regular,
+      lineHeight: Platform.OS === "android" ? 21 : 20,
+      flexShrink: 1,
+      textTransform: "none",
+    },
+    actionBackdropPressable: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: "flex-end",
+    },
+    actionBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: C.overlay,
+    },
+    actionSheetContainer: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: "flex-end",
+      padding: S.S3,
+      paddingBottom: S.S4,
+    },
+    actionSheet: {
+      backgroundColor: tokens.surface1,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      overflow: "hidden",
+    },
+    actionOption: {
+      paddingHorizontal: S.S4,
+      paddingVertical: S.S3,
+      borderBottomWidth: 1,
+      borderBottomColor: tokens.dividerSubtle,
+    },
+    actionOptionDestructive: {
+      backgroundColor: tokens.dangerSubtle,
+    },
+    actionOptionText: {
+      ...T.body(C),
+      color: C.fg,
+      textAlign: "left",
+    },
+    actionOptionTextDestructive: {
+      color: C.danger,
+      fontFamily: fonts.semibold,
+    },
   });
 }
