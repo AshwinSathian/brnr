@@ -24,6 +24,9 @@ import {
 } from "react-native-safe-area-context";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
+import { S } from "../styles/spacing";
+import { Copy } from "../styles/microcopy";
+import { T } from "../styles/typography";
 import { Toast, type ToastState } from "../components/Toast";
 import { sessionStore } from "../state/session";
 import { fonts, type MatrixColors } from "../styles/theme";
@@ -47,10 +50,6 @@ type Props = Readonly<{
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
 
-function canDeleteMessage(msg: MessageEnvelope, deviceId: UUID): boolean {
-  return msg.senderDeviceId === deviceId;
-}
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
@@ -64,13 +63,12 @@ function getClientMessageId(env: MessageEnvelope): string | null {
 
 const COMPOSER_MIN_H = 44;
 const COMPOSER_MAX_H = 140;
-const COMPOSER_PADDING = 12;
-const COMPOSER_VERTICAL_PADDING = COMPOSER_PADDING * 2;
 const LIST_BOTTOM_GAP = 12;
 
 // NEW: line-snapped growth (must match styles.input)
 const INPUT_LINE_HEIGHT = 20;
 const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
+const COUNTER_WARNING_REMAINING = 20;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -85,6 +83,23 @@ function enableLayoutAnimationsIfNeeded(): void {
   }
 }
 
+function animateMessageLayout(): void {
+  LayoutAnimation.configureNext({
+    duration: 170,
+    create: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+      property: LayoutAnimation.Properties.opacity,
+    },
+    update: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+    },
+    delete: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+      property: LayoutAnimation.Properties.opacity,
+    },
+  });
+}
+
 export function ChatScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
@@ -93,18 +108,25 @@ export function ChatScreen(props: Props): React.ReactElement {
   const insets = useSafeAreaInsets();
 
   const [text, setText] = useState("");
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
+  const canSend = text.trim().length > 0;
+  const showCounter =
+    isComposerFocused || remaining <= COUNTER_WARNING_REMAINING;
 
   // Composer autogrow (Animated height)
   const composerH = useRef(new Animated.Value(COMPOSER_MIN_H)).current;
   const [composerHVal, setComposerHVal] = useState(COMPOSER_MIN_H);
 
   // TextInput ref (for caret visibility once scrolling starts)
-  const inputRef = useRef<TextInput | null>(null);
+  type ScrollableInputRef = TextInput & {
+    scrollToEnd?: (options?: Readonly<{ animated?: boolean }>) => void;
+  };
+  const inputRef = useRef<ScrollableInputRef | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [keyboardShown, setKeyboardShown] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -170,7 +192,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     sessionStore.setPendingPlaintext(clientMessageId, trimmed, createdAt);
 
     // Animate insertion
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateMessageLayout();
     pendingByLocalId.current.set(localId, local);
     setPending((p) => [...p, local]);
 
@@ -180,9 +202,19 @@ export function ChatScreen(props: Props): React.ReactElement {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
       sessionStore.markPendingFailed(clientMessageId);
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      animateMessageLayout();
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
       setToast({ message: "Send failed", kind: "error" });
+    }
+  }
+
+  async function handleCopyFailedMessage(messageText: string): Promise<void> {
+    feedback.selection();
+    try {
+      await Clipboard.setStringAsync(messageText);
+      setToast({ message: "Message copied", kind: "success" });
+    } catch {
+      setToast({ message: "Couldn't copy message", kind: "error" });
     }
   }
 
@@ -219,7 +251,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
 
     if (changed) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      animateMessageLayout();
       setPending(nextPending);
     }
   }, [pending, props.messages, props.chatId]);
@@ -310,13 +342,6 @@ export function ChatScreen(props: Props): React.ReactElement {
     setConfirmOpen(true);
   }
 
-  function openConfirmRetryFailed(clientMessageId: UUID): void {
-    setConfirmKind("retry_failed");
-    setConfirmFailedClientId(clientMessageId);
-    setConfirmDeleteId(null);
-    setConfirmOpen(true);
-  }
-
   async function runConfirm(): Promise<void> {
     if (confirmBusy) return;
     setConfirmBusy(true);
@@ -403,6 +428,9 @@ export function ChatScreen(props: Props): React.ReactElement {
             feedback.selection();
             openConfirmDelete(messageId);
           }}
+          onCopyFailedMessage={(messageText) => {
+            void handleCopyFailedMessage(messageText);
+          }}
         />
 
         {/* WhatsApp-style composer with line-snapped growth */}
@@ -428,6 +456,8 @@ export function ChatScreen(props: Props): React.ReactElement {
                 autoCapitalize="sentences"
                 multiline
                 textAlignVertical="top"
+                placeholder={Copy.chat.composerPlaceholder}
+                placeholderTextColor={C.muted}
                 onContentSizeChange={(e) => {
                   const contentHeight = e.nativeEvent.contentSize.height;
 
@@ -449,28 +479,30 @@ export function ChatScreen(props: Props): React.ReactElement {
                   // Keep caret visible once we start scrolling (helps on Android).
                   if (composerHVal < COMPOSER_MAX_H) return;
                   requestAnimationFrame(() => {
-                    (inputRef.current as any)?.scrollToEnd?.({
+                    inputRef.current?.scrollToEnd?.({
                       animated: false,
                     });
                   });
                 }}
+                onFocus={() => setIsComposerFocused(true)}
+                onBlur={() => setIsComposerFocused(false)}
                 style={styles.input}
               />
 
               {/* Inline remaining counter */}
-              <Text style={styles.waCounter}>{remaining}</Text>
+              {showCounter ? <Text style={styles.waCounter}>{remaining}</Text> : null}
             </Animated.View>
 
             <PressableScale
               accessibilityRole="button"
               onPress={() => void handleSend()}
-              disabled={text.trim().length === 0}
+              disabled={!canSend}
               style={[
                 styles.waSendBtn,
-                text.trim().length === 0 ? styles.waSendBtnDisabled : null,
+                canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
               ]}
             >
-              <MaterialIcons name="send" size={20} color={C.bg} />
+              <MaterialIcons name="send" size={20} color={canSend ? C.bg : C.muted} />
             </PressableScale>
           </View>
         </View>
@@ -532,7 +564,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     composer: {
       borderTopWidth: 1,
       borderTopColor: C.border,
-      padding: 12,
+      padding: S.S3,
       backgroundColor: C.bg,
     },
     inputShell: {
@@ -555,24 +587,29 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     waRow: {
       flexDirection: "row",
       alignItems: "flex-end",
-      gap: 10,
+      gap: S.S2,
     },
     waCounter: {
+      ...T.meta(C),
       position: "absolute",
       right: 10,
       bottom: 6,
-      fontSize: 12,
-      color: C.muted,
-      fontFamily: fonts.regular,
     },
     waSendBtn: {
       width: 44,
       height: 44,
       borderRadius: 999,
-      backgroundColor: C.fg,
+      borderWidth: 1,
       alignItems: "center",
       justifyContent: "center",
     },
-    waSendBtnDisabled: { opacity: 0.5 },
+    waSendBtnEnabled: {
+      backgroundColor: C.fg,
+      borderColor: C.fg,
+    },
+    waSendBtnDisabled: {
+      backgroundColor: C.panel2,
+      borderColor: C.border,
+    },
   });
 }

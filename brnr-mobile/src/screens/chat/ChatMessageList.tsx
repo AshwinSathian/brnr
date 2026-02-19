@@ -5,6 +5,7 @@ import React, { useEffect, useRef } from "react";
 import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { sessionStore } from "../../state/session";
+import { Copy } from "../../styles/microcopy";
 import { fonts, type MatrixColors } from "../../styles/theme";
 import { useAppTheme } from "../../theme/AppThemeContext";
 import { ChatEmptyState } from "./ChatEmptyState";
@@ -17,6 +18,7 @@ type Props = Readonly<{
   onRequestDelete: (messageId: UUID) => void;
   onCopyChatId: () => void;
   onShareChatId: () => void;
+  onCopyFailedMessage: (messageText: string) => void;
 }>;
 
 const GROUP_WINDOW_SEC = 60;
@@ -116,30 +118,55 @@ export function ChatMessageList(props: Props): React.ReactElement {
         const row = item.row;
         if (row.kind === "local") {
           const l = row.l;
+          const isFailed = l.status === "failed";
+          const statusText =
+            l.status === "pending"
+              ? Copy.chat.sending
+              : isFailed
+                ? Copy.chat.failedToSend
+                : null;
+
           return (
-            <View
+            <PressableScale
+              accessibilityRole={isFailed ? "button" : undefined}
+              accessibilityLabel={
+                isFailed ? `${Copy.chat.failedToSend}. ${Copy.chat.tapToCopy}.` : undefined
+              }
+              accessibilityHint={isFailed ? "Copies this message text." : undefined}
+              disabled={!isFailed}
+              onPress={
+                isFailed
+                  ? () => {
+                      props.onCopyFailedMessage(l.text);
+                    }
+                  : undefined
+              }
               style={[
                 styles.msg,
                 styles.msgMine,
                 item.compact ? styles.msgCompact : styles.msgSpaced,
-                l.status === "failed" ? styles.msgFailed : null,
+                isFailed ? styles.msgFailed : null,
               ]}
             >
-              {item.showLabel || item.showTimestamp || l.status !== "sent" ? (
+              {item.showLabel || item.showTimestamp || statusText ? (
                 <Text style={styles.msgMeta}>
                   {item.showLabel ? "You" : null}
                   {item.showTimestamp
                     ? `${item.showLabel ? " · " : ""}${item.timestampText}`
                     : null}
-                  {l.status === "sent"
-                    ? null
-                    : `${item.showLabel || item.showTimestamp ? " · " : ""}${
-                        l.status === "pending" ? "sending" : "failed"
-                      }`}
+                  {statusText
+                    ? `${item.showLabel || item.showTimestamp ? " · " : ""}${statusText}`
+                    : null}
                 </Text>
               ) : null}
               <Text style={styles.msgBody}>{l.text}</Text>
-            </View>
+              {isFailed ? (
+                <View style={styles.failedHintRow}>
+                  <MaterialIcons name="error-outline" size={13} color={C.danger} />
+                  <Text style={styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
+                </View>
+              ) : null}
+            </PressableScale>
           );
         }
 
@@ -255,6 +282,17 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     opacity: 0.6,
   },
   msgFailed: { borderColor: C.danger },
+  failedHintRow: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  failedHintText: {
+    fontSize: 12,
+    color: C.danger,
+    fontFamily: fonts.regular,
+  },
   msgMeta: {
     fontSize: 12,
     color: C.muted,

@@ -42,4 +42,10 @@ export const Copy = {
     chatIdValidHint: "Looks valid",
     chatIdInvalidHint: "Use 12 letters and numbers only",
   },
+  chat: {
+    composerPlaceholder: "Write a private message",
+    sending: "Sending…",
+    failedToSend: "Failed to send",
+    tapToCopy: "Tap to copy",
+  },
 } as const;
