@@ -1,7 +1,7 @@
 import type { UUID } from "@brnr/contracts";
 import { MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { sessionStore } from "../../state/session";
@@ -64,10 +64,156 @@ function canDeleteMessage(senderDeviceId: UUID, deviceId: UUID): boolean {
   return senderDeviceId === deviceId;
 }
 
+type RowCellProps = Readonly<{
+  item: DecoratedRow;
+  deviceId: UUID;
+  dangerColor: string;
+  styles: ReturnType<typeof createStyles>;
+  onRequestDelete: (messageId: UUID) => void;
+  onCopyFailedMessage: (messageText: string) => void;
+}>;
+
+const ChatMessageRow = React.memo(
+  function ChatMessageRow(props: RowCellProps): React.ReactElement {
+    const row = props.item.row;
+    if (row.kind === "local") {
+      const l = row.l;
+      const isFailed = l.status === "failed";
+      const statusText =
+        l.status === "pending"
+          ? Copy.chat.sending
+          : isFailed
+            ? Copy.chat.failedToSend
+            : null;
+
+      return (
+        <PressableScale
+          accessibilityRole={isFailed ? "button" : undefined}
+          accessibilityLabel={
+            isFailed ? `${Copy.chat.failedToSend}. ${Copy.chat.tapToCopy}.` : undefined
+          }
+          accessibilityHint={isFailed ? "Copies this message text." : undefined}
+          disabled={!isFailed}
+          onPress={isFailed ? () => props.onCopyFailedMessage(l.text) : undefined}
+          style={[
+            props.styles.msg,
+            props.styles.msgMine,
+            props.item.compact ? props.styles.msgCompact : props.styles.msgSpaced,
+            isFailed ? props.styles.msgFailed : null,
+          ]}
+        >
+          {props.item.showLabel || props.item.showTimestamp || statusText ? (
+            <Text style={props.styles.msgMeta}>
+              {props.item.showLabel ? "You" : null}
+              {props.item.showTimestamp
+                ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
+                : null}
+              {statusText
+                ? `${props.item.showLabel || props.item.showTimestamp ? " · " : ""}${statusText}`
+                : null}
+            </Text>
+          ) : null}
+          <Text style={props.styles.msgBody}>{l.text}</Text>
+          {isFailed ? (
+            <View style={props.styles.failedHintRow}>
+              <MaterialIcons
+                name="error-outline"
+                size={IconSizes.sm}
+                color={props.dangerColor}
+              />
+              <Text style={props.styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
+            </View>
+          ) : null}
+        </PressableScale>
+      );
+    }
+
+    const m = row.m;
+    const mine = m.senderDeviceId === props.deviceId;
+    const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
+    const cached = sessionStore.getPlaintextSync(m.messageId);
+    const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
+
+    return (
+      <PressableScale
+        accessibilityRole="button"
+        onLongPress={deletable ? () => props.onRequestDelete(m.messageId) : undefined}
+        style={[
+          props.styles.msg,
+          mine ? props.styles.msgMine : props.styles.msgOther,
+          props.item.compact ? props.styles.msgCompact : props.styles.msgSpaced,
+        ]}
+      >
+        {deletable ? (
+          <View style={props.styles.deleteButtonRow}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Delete message"
+              accessibilityHint="Destructive action. Opens a confirmation before deleting."
+              hitSlop={IconHitSlop.comfortable}
+              onPress={() => props.onRequestDelete(m.messageId)}
+              style={props.styles.deleteButton}
+            >
+              <MaterialIcons
+                name="delete-outline"
+                size={IconSizes.sm}
+                color={props.dangerColor}
+              />
+              <Text style={props.styles.deleteButtonText}>Delete</Text>
+            </PressableScale>
+          </View>
+        ) : null}
+
+        {props.item.showLabel || props.item.showTimestamp ? (
+          <Text style={props.styles.msgMeta}>
+            {props.item.showLabel ? (mine ? "You" : "Them") : null}
+            {props.item.showTimestamp
+              ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
+              : null}
+          </Text>
+        ) : null}
+
+        <Text style={props.styles.msgBody}>
+          {cached ??
+            fallback ??
+            (m.bodyType === MessageBodyType.E2EEv1
+              ? "Encrypted message (waiting for keys...)"
+              : "Message content unavailable")}
+        </Text>
+      </PressableScale>
+    );
+  },
+  (prev, next) =>
+    prev.item === next.item &&
+    prev.deviceId === next.deviceId &&
+    prev.dangerColor === next.dangerColor &&
+    prev.styles === next.styles &&
+    prev.onRequestDelete === next.onRequestDelete &&
+    prev.onCopyFailedMessage === next.onCopyFailedMessage,
+);
+
 export function ChatMessageList(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
   const listRef = useRef<FlatList<DecoratedRow> | null>(null);
+  const onRequestDeleteRef = useRef(props.onRequestDelete);
+  const onCopyFailedMessageRef = useRef(props.onCopyFailedMessage);
+
+  useEffect(() => {
+    onRequestDeleteRef.current = props.onRequestDelete;
+  }, [props.onRequestDelete]);
+
+  useEffect(() => {
+    onCopyFailedMessageRef.current = props.onCopyFailedMessage;
+  }, [props.onCopyFailedMessage]);
+
+  const stableOnRequestDelete = useCallback((messageId: UUID) => {
+    onRequestDeleteRef.current(messageId);
+  }, []);
+
+  const stableOnCopyFailedMessage = useCallback((messageText: string) => {
+    onCopyFailedMessageRef.current(messageText);
+  }, []);
   const decoratedRows = React.useMemo<ReadonlyArray<DecoratedRow>>(() => {
     const out: DecoratedRow[] = [];
     let prev: Row | null = null;
@@ -112,6 +258,40 @@ export function ChatMessageList(props: Props): React.ReactElement {
     });
   }, [decoratedRows.length]);
 
+  const keyExtractor = useCallback((item: DecoratedRow): string => {
+    return item.row.kind === "local" ? item.row.l.localId : item.row.m.messageId;
+  }, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: DecoratedRow }) => {
+      return (
+        <ChatMessageRow
+          item={item}
+          deviceId={props.deviceId}
+          dangerColor={C.danger}
+          styles={styles}
+          onRequestDelete={stableOnRequestDelete}
+          onCopyFailedMessage={stableOnCopyFailedMessage}
+        />
+      );
+    },
+    [C.danger, props.deviceId, stableOnCopyFailedMessage, stableOnRequestDelete, styles],
+  );
+
+  const onContentSizeChange = useCallback(() => {
+    listRef.current?.scrollToEnd({ animated: false });
+  }, []);
+
+  const renderEmpty = useCallback(
+    () => (
+      <ChatEmptyState
+        onCopyChatId={props.onCopyChatId}
+        onShareChatId={props.onShareChatId}
+      />
+    ),
+    [props.onCopyChatId, props.onShareChatId],
+  );
+
   return (
     <FlatList
       ref={(r) => {
@@ -120,144 +300,17 @@ export function ChatMessageList(props: Props): React.ReactElement {
       style={styles.list}
       contentContainerStyle={[styles.listContent, { paddingBottom: props.listPaddingBottom }]}
       data={decoratedRows}
-      keyExtractor={(it) =>
-        it.row.kind === "local" ? it.row.l.localId : it.row.m.messageId
-      }
+      keyExtractor={keyExtractor}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      renderItem={({ item }) => {
-        const row = item.row;
-        if (row.kind === "local") {
-          const l = row.l;
-          const isFailed = l.status === "failed";
-          const statusText =
-            l.status === "pending"
-              ? Copy.chat.sending
-              : isFailed
-                ? Copy.chat.failedToSend
-                : null;
-
-          return (
-            <PressableScale
-              accessibilityRole={isFailed ? "button" : undefined}
-              accessibilityLabel={
-                isFailed ? `${Copy.chat.failedToSend}. ${Copy.chat.tapToCopy}.` : undefined
-              }
-              accessibilityHint={isFailed ? "Copies this message text." : undefined}
-              disabled={!isFailed}
-              onPress={
-                isFailed
-                  ? () => {
-                      props.onCopyFailedMessage(l.text);
-                    }
-                  : undefined
-              }
-              style={[
-                styles.msg,
-                styles.msgMine,
-                item.compact ? styles.msgCompact : styles.msgSpaced,
-                isFailed ? styles.msgFailed : null,
-              ]}
-            >
-              {item.showLabel || item.showTimestamp || statusText ? (
-                <Text style={styles.msgMeta}>
-                  {item.showLabel ? "You" : null}
-                  {item.showTimestamp
-                    ? `${item.showLabel ? " · " : ""}${item.timestampText}`
-                    : null}
-                  {statusText
-                    ? `${item.showLabel || item.showTimestamp ? " · " : ""}${statusText}`
-                    : null}
-                </Text>
-              ) : null}
-              <Text style={styles.msgBody}>{l.text}</Text>
-              {isFailed ? (
-                <View style={styles.failedHintRow}>
-                  <MaterialIcons
-                    name="error-outline"
-                    size={IconSizes.sm}
-                    color={C.danger}
-                  />
-                  <Text style={styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
-                </View>
-              ) : null}
-            </PressableScale>
-          );
-        }
-
-        const m = row.m;
-        const mine = m.senderDeviceId === props.deviceId;
-        const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
-
-        const cached = sessionStore.getPlaintextSync(m.messageId);
-        const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
-
-        return (
-          <PressableScale
-            accessibilityRole="button"
-            onLongPress={
-              deletable
-                ? () => {
-                    props.onRequestDelete(m.messageId);
-                  }
-                : undefined
-            }
-            style={[
-              styles.msg,
-              mine ? styles.msgMine : styles.msgOther,
-              item.compact ? styles.msgCompact : styles.msgSpaced,
-            ]}
-          >
-            {deletable ? (
-              <View style={styles.deleteButtonRow}>
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete message"
-                  accessibilityHint="Destructive action. Opens a confirmation before deleting."
-                  hitSlop={IconHitSlop.comfortable}
-                  onPress={() => {
-                    props.onRequestDelete(m.messageId);
-                  }}
-                  style={styles.deleteButton}
-                >
-                  <MaterialIcons
-                    name="delete-outline"
-                    size={IconSizes.sm}
-                    color={C.danger}
-                  />
-                  <Text style={styles.deleteButtonText}>Delete</Text>
-                </PressableScale>
-              </View>
-            ) : null}
-
-            {item.showLabel || item.showTimestamp ? (
-              <Text style={styles.msgMeta}>
-                {item.showLabel ? (mine ? "You" : "Them") : null}
-                {item.showTimestamp
-                  ? `${item.showLabel ? " · " : ""}${item.timestampText}`
-                  : null}
-              </Text>
-            ) : null}
-
-            <Text style={styles.msgBody}>
-              {cached ??
-                fallback ??
-                (m.bodyType === MessageBodyType.E2EEv1
-                  ? "Encrypted message (waiting for keys...)"
-                  : "Message content unavailable")}
-            </Text>
-          </PressableScale>
-        );
-      }}
-      ListEmptyComponent={() => (
-        <ChatEmptyState
-          onCopyChatId={props.onCopyChatId}
-          onShareChatId={props.onShareChatId}
-        />
-      )}
-      onContentSizeChange={() => {
-        listRef.current?.scrollToEnd({ animated: false });
-      }}
+      renderItem={renderItem}
+      ListEmptyComponent={renderEmpty}
+      onContentSizeChange={onContentSizeChange}
+      initialNumToRender={16}
+      maxToRenderPerBatch={24}
+      updateCellsBatchingPeriod={16}
+      windowSize={9}
+      removeClippedSubviews={Platform.OS === "android"}
     />
   );
 }

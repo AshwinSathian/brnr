@@ -36,7 +36,7 @@ function chatNamespaceUrl(): string {
 function ackOk(ack: unknown): boolean {
   if (ack === true) return true;
   if (!ack || typeof ack !== "object") return false;
-  const a = ack as any;
+  const a = ack as Record<string, unknown>;
   if (a.ok === true) return true;
   if (a.success === true) return true;
   if (typeof a.status === "string" && a.status.toLowerCase() === "ok")
@@ -57,6 +57,7 @@ function asErrorPayload(raw: unknown): ErrorPayload | null {
 export type ChatSocketClient = Readonly<{
   connect: () => void;
   disconnect: () => void;
+  destroy: () => void;
   isConnected: () => boolean;
   clientHello: (payload: ClientHelloPayload) => void;
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
@@ -98,6 +99,10 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
       }
     },
     disconnect() {
+      socket.disconnect();
+    },
+    destroy() {
+      socket.removeAllListeners();
       socket.disconnect();
     },
     isConnected() {

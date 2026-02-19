@@ -72,6 +72,18 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
+function sameEnvelope(a: MessageEnvelope, b: MessageEnvelope): boolean {
+  return (
+    a.messageId === b.messageId &&
+    a.createdAt === b.createdAt &&
+    a.senderDeviceId === b.senderDeviceId &&
+    a.bodyType === b.bodyType &&
+    a.body === b.body &&
+    a.plaintextLen === b.plaintextLen &&
+    getClientMessageId(a) === getClientMessageId(b)
+  );
+}
+
 function isExpired(createdAtIso: string): boolean {
   const createdAtMs = Date.parse(createdAtIso);
   if (!Number.isFinite(createdAtMs)) return false;
@@ -182,6 +194,7 @@ class SessionStore {
   }
 
   setConnectionStatus(connectionStatus: ConnectionStatus): void {
+    if (this.state.connectionStatus === connectionStatus) return;
     this.state = { ...this.state, connectionStatus };
     this.emit();
   }
@@ -237,6 +250,66 @@ class SessionStore {
       );
     }
 
+    this.emit();
+  }
+
+  upsertMessages(envelopes: ReadonlyArray<MessageEnvelope>): void {
+    if (envelopes.length === 0) return;
+
+    const nextMsgs = this.state.messages.slice();
+    const indexByMessageId = new Map<string, number>();
+    for (let i = 0; i < nextMsgs.length; i += 1) {
+      indexByMessageId.set(nextMsgs[i].messageId, i);
+    }
+
+    const nextMap = new Map(this.state.clientIdToServerId);
+    let mapChanged = false;
+    let messagesChanged = false;
+
+    for (const env of envelopes) {
+      if (this.state.tombstones.has(env.messageId)) continue;
+
+      const clientId = getClientMessageId(env);
+      if (clientId) {
+        if (nextMap.get(clientId) !== env.messageId) {
+          mapChanged = true;
+        }
+        nextMap.set(clientId, env.messageId);
+      }
+
+      const existingIdx = indexByMessageId.get(env.messageId);
+      if (existingIdx === undefined) {
+        nextMsgs.push(env);
+        indexByMessageId.set(env.messageId, nextMsgs.length - 1);
+        messagesChanged = true;
+        this.cachePlaintextFromEnvelope(env);
+        if (clientId) {
+          this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
+        }
+        continue;
+      }
+
+      const existing = nextMsgs[existingIdx];
+      if (sameEnvelope(existing, env)) continue;
+
+      nextMsgs[existingIdx] = env;
+      messagesChanged = true;
+      this.cachePlaintextFromEnvelope(env);
+      if (clientId) {
+        this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
+      }
+    }
+
+    if (!messagesChanged && !mapChanged) return;
+    if (messagesChanged) {
+      nextMsgs.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    this.state = {
+      ...this.state,
+      messages: nextMsgs,
+      clientIdToServerId: nextMap,
+    };
     this.emit();
   }
 

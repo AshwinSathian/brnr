@@ -30,7 +30,7 @@ export function usePanicWipe(params: Params): () => void {
       }
 
       try {
-        params.socketRef.current?.disconnect();
+        params.socketRef.current?.destroy();
       } catch {
         // ignore
       } finally {

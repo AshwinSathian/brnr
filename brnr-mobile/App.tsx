@@ -60,6 +60,7 @@ type ConnectChatOptions = Readonly<{
 }>;
 
 type BundleByDevice = Record<string, DeviceKeyBundleV1>;
+const MESSAGE_FLUSH_MS = 24;
 
 function upsertBundle(
   map: React.MutableRefObject<Record<string, BundleByDevice>>,
@@ -117,6 +118,10 @@ export default function App(): React.ReactElement {
   const rosterBundlesRef = useRef<Record<string, BundleByDevice>>({});
   const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
   const requestedKeyshareRef = useRef<Set<string>>(new Set());
+  const messageQueueRef = useRef<Map<string, MessageEnvelope>>(new Map());
+  const messageFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const reconnectCountRef = useRef(0);
 
   const [snap, setSnap] = useState(() => sessionStore.getSnapshot());
   const prevConnectionStatusRef = useRef(snap.connectionStatus);
@@ -241,12 +246,58 @@ export default function App(): React.ReactElement {
     }
   }
 
+  function clearMessageFlushTimer(): void {
+    if (messageFlushTimerRef.current) {
+      clearTimeout(messageFlushTimerRef.current);
+      messageFlushTimerRef.current = null;
+    }
+  }
+
+  function clearQueuedMessages(): void {
+    clearMessageFlushTimer();
+    messageQueueRef.current.clear();
+  }
+
   function resetActiveChatTracking(): void {
     activeChatIdRef.current = null;
     hasEverConnectedForThisChatRef.current = false;
     unauthRetryAttemptedRef.current = false;
     pendingDecryptRef.current.clear();
     requestedKeyshareRef.current.clear();
+    seenMessageIdsRef.current.clear();
+    clearQueuedMessages();
+  }
+
+  function flushMessageQueue(): void {
+    clearMessageFlushTimer();
+
+    const queued = Array.from(messageQueueRef.current.values());
+    messageQueueRef.current.clear();
+    if (queued.length === 0) return;
+
+    for (const env of queued) {
+      seenMessageIdsRef.current.add(env.messageId);
+    }
+    sessionStore.upsertMessages(queued);
+
+    if (__DEV__ && queued.length > 1) {
+      console.debug(`[chat-perf] flushed message burst size=${queued.length}`);
+    }
+  }
+
+  function scheduleMessageFlush(): void {
+    if (messageFlushTimerRef.current) return;
+    messageFlushTimerRef.current = setTimeout(() => {
+      flushMessageQueue();
+    }, MESSAGE_FLUSH_MS);
+  }
+
+  function enqueueIncomingMessage(env: MessageEnvelope): boolean {
+    if (seenMessageIdsRef.current.has(env.messageId)) return false;
+    if (messageQueueRef.current.has(env.messageId)) return false;
+    messageQueueRef.current.set(env.messageId, env);
+    scheduleMessageFlush();
+    return true;
   }
 
   function shouldTreatAsFatalFailure(fatalOnFailure?: boolean): boolean {
@@ -256,6 +307,7 @@ export default function App(): React.ReactElement {
 
   function handleFatalJoinFailure(message: string): void {
     clearConnectTimer();
+    clearQueuedMessages();
     pendingChatIdRef.current = null;
     sessionStore.setChatId(null);
     sessionStore.setConnectionStatus("error");
@@ -397,6 +449,7 @@ export default function App(): React.ReactElement {
     onAfterWipe: () => {
       pendingChatIdRef.current = null;
       clearConnectTimer();
+      clearQueuedMessages();
       resetActiveChatTracking();
       setScreen("start");
       setBanner({
@@ -415,10 +468,33 @@ export default function App(): React.ReactElement {
   });
 
   const handlers = useMemo(() => {
+    function processIncomingE2EE(chatId: ChatId, env: MessageEnvelope): void {
+      if (env.bodyType !== MessageBodyType.E2EEv1) return;
+
+      pendingDecryptRef.current.set(env.messageId, env);
+      void (async () => {
+        const plaintext = await tryDecryptIncoming(chatId, env);
+        if (plaintext !== null) {
+          sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
+          pendingDecryptRef.current.delete(env.messageId);
+          return;
+        }
+
+        const req = await buildKeyShareRequestFromEnvelope(chatId, env);
+        if (!req) return;
+        const requestKey = `${env.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
+        if (requestedKeyshareRef.current.has(requestKey)) return;
+        requestedKeyshareRef.current.add(requestKey);
+        ensureSocket().keyShareRequest(req);
+      })();
+    }
+
     return {
       onServerHello: (payload: ServerHelloPayload) => {
         const msgs = payload.sync.messages ?? [];
         const tombs = payload.sync.tombstones ?? [];
+        clearQueuedMessages();
+        seenMessageIdsRef.current = new Set(msgs.map((msg) => msg.messageId));
 
         sessionStore.setMessages(msgs);
 
@@ -456,27 +532,7 @@ export default function App(): React.ReactElement {
         const chatIdForDecrypt = currentChatId;
         if (chatIdForDecrypt) {
           for (const msg of msgs) {
-            if (msg.bodyType !== MessageBodyType.E2EEv1) continue;
-            pendingDecryptRef.current.set(msg.messageId, msg);
-            void (async () => {
-              const plaintext = await tryDecryptIncoming(chatIdForDecrypt, msg);
-              if (plaintext !== null) {
-                sessionStore.cacheDecryptedPlaintext(
-                  msg.messageId,
-                  plaintext,
-                  msg.createdAt,
-                );
-                pendingDecryptRef.current.delete(msg.messageId);
-                return;
-              }
-
-              const req = await buildKeyShareRequestFromEnvelope(chatIdForDecrypt, msg);
-              if (!req) return;
-              const requestKey = `${msg.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
-              if (requestedKeyshareRef.current.has(requestKey)) return;
-              requestedKeyshareRef.current.add(requestKey);
-              ensureSocket().keyShareRequest(req);
-            })();
+            processIncomingE2EE(chatIdForDecrypt, msg);
           }
         }
 
@@ -495,12 +551,15 @@ export default function App(): React.ReactElement {
       onMessageDeleted: (payload: DeleteEnvelope) => {
         sessionStore.applyTombstone(payload.messageId);
         pendingDecryptRef.current.delete(payload.messageId);
+        seenMessageIdsRef.current.delete(payload.messageId);
+        messageQueueRef.current.delete(payload.messageId);
       },
 
       onError: (payload: ErrorPayload) => {
         if (payload.code === "CHAT_WIPED") {
           pendingChatIdRef.current = null;
           clearConnectTimer();
+          clearQueuedMessages();
           resetActiveChatTracking();
           sessionStore.clearChatState();
           setBanner({
@@ -549,27 +608,12 @@ export default function App(): React.ReactElement {
       },
 
       onMessageCreated: (env: MessageEnvelope) => {
-        sessionStore.upsertMessage(env);
+        const queued = enqueueIncomingMessage(env);
+        if (!queued) return;
 
         const chatId = sessionStore.getSnapshot().chatId;
-        if (!chatId || env.bodyType !== MessageBodyType.E2EEv1) return;
-
-        pendingDecryptRef.current.set(env.messageId, env);
-        void (async () => {
-          const plaintext = await tryDecryptIncoming(chatId, env);
-          if (plaintext !== null) {
-            sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
-            pendingDecryptRef.current.delete(env.messageId);
-            return;
-          }
-
-          const req = await buildKeyShareRequestFromEnvelope(chatId, env);
-          if (!req) return;
-          const requestKey = `${env.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
-          if (requestedKeyshareRef.current.has(requestKey)) return;
-          requestedKeyshareRef.current.add(requestKey);
-          ensureSocket().keyShareRequest(req);
-        })();
+        if (!chatId) return;
+        processIncomingE2EE(chatId, env);
       },
 
       onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => {
@@ -620,6 +664,7 @@ export default function App(): React.ReactElement {
       onChatWiped: () => {
         pendingChatIdRef.current = null;
         clearConnectTimer();
+        clearQueuedMessages();
         resetActiveChatTracking();
         sessionStore.clearChatState();
         setBanner({
@@ -630,10 +675,15 @@ export default function App(): React.ReactElement {
       },
 
       onConnect: () => {
+        reconnectCountRef.current += 1;
+        if (__DEV__) {
+          console.debug(`[chat-perf] socket connected count=${reconnectCountRef.current}`);
+        }
         sessionStore.setConnectionStatus("connecting");
       },
 
       onDisconnect: () => {
+        clearQueuedMessages();
         sessionStore.setConnectionStatus("disconnected");
 
         clearConnectTimer();
@@ -703,6 +753,15 @@ export default function App(): React.ReactElement {
 
   useEffect(() => {
     return () => {
+      clearConnectTimer();
+      clearQueuedMessages();
+      try {
+        socketRef.current?.destroy();
+      } catch {
+        // ignore
+      } finally {
+        socketRef.current = null;
+      }
       sound.cleanup();
     };
   }, []);
@@ -711,6 +770,7 @@ export default function App(): React.ReactElement {
     intentionalDisconnectRef.current = true;
     pendingChatIdRef.current = null;
     clearConnectTimer();
+    clearQueuedMessages();
     resetActiveChatTracking();
 
     try {
