@@ -1,0 +1,22 @@
+export const Copy = {
+  actions: {
+    back: "Back",
+    continue: "Continue",
+    backToStart: "Back to start",
+    skip: "Skip",
+    howItWorks: "How it works",
+    joinChat: "Join chat",
+    startNewChat: "Start new chat",
+  },
+  status: {
+    initializing: "Initializing…",
+    invalidChatId: "Invalid Chat ID",
+    connecting: "Connecting",
+    connected: "Connected",
+    disconnected: "Disconnected",
+    error: "Error",
+  },
+  onboarding: {
+    title: "How BRNR Works",
+  },
+} as const;

@@ -15,6 +15,7 @@ import { ChatScreen } from "../screens/ChatScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
 import type { ThemeMode } from "../state/preferences";
 import type { SessionState } from "../state/session";
+import { Copy } from "../styles/microcopy";
 import { type MatrixColors, fonts } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 import type { BannerState, BootstrapState, Screen } from "./types";
@@ -52,7 +53,7 @@ export function AppView(props: Props): React.ReactElement {
   const startActionsDisabled = props.bootstrapState === "loading";
   const startStatusText =
     props.bootstrapState === "loading"
-      ? "Initializing…"
+      ? Copy.status.initializing
       : props.bootstrapState === "error"
         ? "Tap Retry above"
         : undefined;

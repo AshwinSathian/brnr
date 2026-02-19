@@ -2,7 +2,10 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PressableScale } from "../components/PressableScale";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { Copy } from "../styles/microcopy";
+import { S } from "../styles/spacing";
+import { type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
@@ -26,12 +29,12 @@ export function OnboardingScreen(props: Props): React.ReactElement {
               onPress={props.onBack}
               style={styles.ghostBtn}
             >
-              <Text style={styles.ghostBtnText}>Back</Text>
+              <Text style={styles.ghostBtnText}>{Copy.actions.back}</Text>
             </PressableScale>
           </View>
         ) : null}
 
-        <Text style={styles.h1}>How BRNR Works</Text>
+        <Text style={styles.h1}>{Copy.onboarding.title}</Text>
 
         <View style={styles.card}>
           <Text style={styles.pointTitle}>Ephemeral by default</Text>
@@ -64,7 +67,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           style={styles.primaryBtn}
         >
           <Text style={styles.primaryBtnText}>
-            {props.infoMode ? "Back to start" : "Continue"}
+            {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
           </Text>
         </PressableScale>
 
@@ -74,7 +77,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             onPress={props.onSkip}
             style={styles.secondaryBtn}
           >
-            <Text style={styles.secondaryBtnText}>Skip</Text>
+            <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
           </PressableScale>
         ) : null}
       </View>
@@ -91,22 +94,20 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     root: {
       flex: 1,
       backgroundColor: C.bg,
-      paddingHorizontal: 16,
-      paddingBottom: 16,
+      paddingHorizontal: S.S4,
+      paddingBottom: S.S4,
       justifyContent: "center",
     },
     topRow: {
       position: "absolute",
-      top: 12,
-      left: 16,
+      top: S.S3,
+      left: S.S4,
     },
     h1: {
-      fontSize: 28,
-      color: C.fg,
-      fontFamily: fonts.bold,
+      ...T.h2(C),
       textTransform: "uppercase",
       letterSpacing: 1.2,
-      marginBottom: 12,
+      marginBottom: S.S3,
       textAlign: "center",
     },
     card: {
@@ -115,37 +116,28 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderRadius: 14,
       backgroundColor: C.panel,
       padding: 14,
-      gap: 4,
+      gap: S.S1,
     },
     pointTitle: {
-      color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 13,
+      ...T.bodyStrong(C),
       textTransform: "uppercase",
       letterSpacing: 0.4,
-      marginTop: 8,
+      marginTop: S.S2,
     },
     pointBody: {
-      color: C.fg,
+      ...T.body(C),
       opacity: 0.92,
-      fontFamily: fonts.regular,
-      fontSize: 13,
-      lineHeight: 18,
       marginBottom: 2,
     },
     primaryBtn: {
-      marginTop: 16,
+      marginTop: S.S4,
       borderRadius: 12,
       backgroundColor: C.fg,
       alignItems: "center",
       paddingVertical: 12,
     },
     primaryBtnText: {
-      color: C.bg,
-      fontFamily: fonts.bold,
-      fontSize: 14,
-      textTransform: "uppercase",
-      letterSpacing: 0.5,
+      ...T.button(C),
     },
     secondaryBtn: {
       marginTop: 10,
@@ -157,9 +149,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingVertical: 10,
     },
     secondaryBtnText: {
-      color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 13,
+      ...T.bodyStrong(C),
       textTransform: "uppercase",
     },
     ghostBtn: {
@@ -171,11 +161,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.panel,
     },
     ghostBtnText: {
-      color: C.fg,
-      textTransform: "uppercase",
-      fontSize: 12,
-      fontFamily: fonts.semibold,
-      letterSpacing: 0.5,
+      ...T.labelCaps(C),
     },
   });
 }

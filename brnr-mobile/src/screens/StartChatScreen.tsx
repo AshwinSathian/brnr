@@ -6,7 +6,10 @@ import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PressableScale } from "../components/PressableScale";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { Copy } from "../styles/microcopy";
+import { S } from "../styles/spacing";
+import { type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { generateChatId } from "../utils/chatId";
 import { StartChatForm } from "./start/StartChatForm";
@@ -42,7 +45,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const hasInvalidInput = touched && normalizedChatId.length > 0 && !isValid;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
-  const statusText = hasInvalidInput ? "Invalid Chat ID" : props.statusText;
+  const statusText = hasInvalidInput ? Copy.status.invalidChatId : props.statusText;
 
   function handleCreate(): void {
     if (createDisabled) return;
@@ -66,7 +69,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
             onPress={props.onOpenOnboardingInfo}
             style={styles.helpBtn}
           >
-            <Text style={styles.helpBtnText}>How it works</Text>
+            <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
           </PressableScale>
 
           <PressableScale
@@ -105,15 +108,15 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     safe: { flex: 1, backgroundColor: C.bg },
     root: {
       flex: 1,
-      padding: 16,
+      padding: S.S4,
       justifyContent: "center",
       backgroundColor: C.bg,
     },
     topRow: {
       position: "absolute",
-      top: 12,
-      left: 16,
-      right: 16,
+      top: S.S3,
+      left: S.S4,
+      right: S.S4,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
@@ -123,15 +126,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
       borderRadius: 999,
       backgroundColor: C.panel,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingHorizontal: S.S3,
+      paddingVertical: S.S2,
     },
     helpBtnText: {
-      color: C.fg,
-      fontSize: 12,
-      textTransform: "uppercase",
-      letterSpacing: 0.4,
-      fontFamily: fonts.semibold,
+      ...T.labelCaps(C),
     },
     iconBtn: {
       width: 36,
@@ -144,14 +143,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.panel,
     },
     h1: {
-      fontSize: 36,
-      fontWeight: "600",
-      marginBottom: 6,
-      color: C.fg,
+      ...T.h1(C),
+      marginBottom: S.S1 + 2,
       letterSpacing: 5,
       alignItems: "center",
       textAlign: "center",
-      fontFamily: fonts.semibold,
     },
   });
 }

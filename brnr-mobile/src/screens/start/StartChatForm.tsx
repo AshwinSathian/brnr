@@ -1,7 +1,11 @@
 import React from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
+import { sx } from "../../styles/compose";
+import { Copy } from "../../styles/microcopy";
+import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
+import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
@@ -23,7 +27,7 @@ export function StartChatForm(props: Props): React.ReactElement {
 
   return (
     <>
-      <Text style={styles.label}>Join chat (Chat ID)</Text>
+      <Text style={styles.label}>{Copy.actions.joinChat} (Chat ID)</Text>
       <TextInput
         value={props.chatId}
         onChangeText={(t) => props.onChatIdChange(t)}
@@ -32,35 +36,35 @@ export function StartChatForm(props: Props): React.ReactElement {
         autoCapitalize="none"
         autoCorrect={false}
         editable={!props.actionsDisabled}
-        style={[
+        style={sx(
           styles.input,
           props.touched && props.chatId.length > 0 && !props.isValid
             ? styles.inputBad
             : null,
           props.actionsDisabled ? styles.inputDisabled : null,
-        ]}
+        )}
       />
 
       <PressableScale
         accessibilityRole="button"
         onPress={props.onJoin}
         disabled={props.joinDisabled}
-        style={[styles.btn, props.joinDisabled ? styles.btnDisabled : null]}
+        style={sx(styles.btn, props.joinDisabled ? styles.btnDisabled : null)}
       >
         <Text style={styles.btnText}>{
-          props.actionsDisabled ? "Initializing…" : "Join chat"
+          props.actionsDisabled ? Copy.status.initializing : Copy.actions.joinChat
         }</Text>
       </PressableScale>
 
-      <View style={{ height: 12 }} />
+      <View style={{ height: S.S3 }} />
 
       <PressableScale
         accessibilityRole="button"
         onPress={props.onCreate}
         disabled={props.createDisabled}
-        style={[styles.btnAlt, props.createDisabled ? styles.btnDisabled : null]}
+        style={sx(styles.btnAlt, props.createDisabled ? styles.btnDisabled : null)}
       >
-        <Text style={styles.btnAltText}>Start new chat</Text>
+        <Text style={styles.btnAltText}>{Copy.actions.startNewChat}</Text>
       </PressableScale>
 
       {props.statusText && !props.actionsDisabled ? (
@@ -73,19 +77,17 @@ export function StartChatForm(props: Props): React.ReactElement {
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     label: {
-      fontSize: 13,
-      marginBottom: 8,
-      color: C.fg,
+      ...T.label(C),
+      marginBottom: S.S2,
       alignItems: "center",
       textAlign: "center",
-      fontFamily: fonts.regular,
       textTransform: "uppercase",
     },
     input: {
       borderWidth: 1,
       borderColor: C.border,
       borderRadius: 12,
-      paddingHorizontal: 12,
+      paddingHorizontal: S.S3,
       paddingVertical: 10,
       fontSize: 16,
       marginBottom: 14,
@@ -103,7 +105,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingVertical: 12,
       borderRadius: 12,
       alignItems: "center",
-      fontFamily: fonts.regular,
     },
     btnAlt: {
       backgroundColor: C.panel,
@@ -112,33 +113,29 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingVertical: 12,
       borderRadius: 12,
       alignItems: "center",
-      fontFamily: fonts.regular,
     },
-    btnDisabled: { opacity: 0.5, fontFamily: fonts.regular },
+    btnDisabled: { opacity: 0.5 },
     btnText: {
-      color: C.bg,
+      ...T.button(C),
       fontSize: 16,
       fontWeight: "800",
       fontFamily: fonts.bold,
       includeFontPadding: false,
-      textTransform: "uppercase",
     },
     btnAltText: {
+      ...T.button(C),
       color: C.fg,
       fontSize: 16,
       fontWeight: "800",
       fontFamily: fonts.bold,
       includeFontPadding: false,
-      textTransform: "uppercase",
     },
     note: {
-      marginTop: 16,
-      fontSize: 12,
-      color: C.muted,
-      lineHeight: 16,
+      ...T.meta(C),
+      marginTop: S.S4,
+      lineHeight: S.S4,
       alignItems: "center",
       textAlign: "center",
-      fontFamily: fonts.regular,
       textTransform: "uppercase",
     },
   });
