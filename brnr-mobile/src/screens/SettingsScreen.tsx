@@ -1,5 +1,4 @@
 import Constants from "expo-constants";
-import * as Notifications from "expo-notifications";
 import React from "react";
 import {
   ActivityIndicator,
@@ -25,6 +24,11 @@ import { S } from "../styles/spacing";
 import { fonts, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
 import { useAppTheme } from "../theme/AppThemeContext";
+import {
+  getNotificationPermissionStatus,
+  notificationsSupportedInCurrentRuntime,
+  requestNotificationPermissionStatus,
+} from "../utils/notifications";
 
 type Props = Readonly<{
   themeMode: ThemeMode;
@@ -75,12 +79,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
 
   React.useEffect(() => {
     void (async () => {
-      try {
-        const perms = await Notifications.getPermissionsAsync();
-        setNotificationState(perms.status ?? "unknown");
-      } catch {
-        setNotificationState("unknown");
-      }
+      const status = await getNotificationPermissionStatus();
+      setNotificationState(status);
     })();
   }, []);
 
@@ -112,8 +112,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
     if (requestingNotifications) return;
     setRequestingNotifications(true);
     try {
-      const updated = await Notifications.requestPermissionsAsync();
-      setNotificationState(updated.status ?? "unknown");
+      const status = await requestNotificationPermissionStatus();
+      setNotificationState(status);
     } catch {
       setNotificationState("unknown");
     } finally {
@@ -266,10 +266,15 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <Text style={styles.metaText}>
               Permission: {formatNotificationStatus(notificationState)}
             </Text>
+            {!notificationsSupportedInCurrentRuntime() ? (
+              <Text style={styles.metaText}>
+                Expo Go does not support remote push registration. Use a development build.
+              </Text>
+            ) : null}
             <PressableScale
               accessibilityRole="button"
               onPress={() => void requestNotifications()}
-              disabled={requestingNotifications}
+              disabled={requestingNotifications || !notificationsSupportedInCurrentRuntime()}
               haptic="light"
               sound="tap"
               enableGlow

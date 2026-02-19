@@ -1,6 +1,6 @@
+import { BRNR_AUTH_ROUTES, type BrnrRefreshResponseDto } from "@brnr/contracts";
 import { CONFIG } from "../config";
 import { sessionStore } from "../state/session";
-import { refreshTokens } from "./auth";
 
 type HttpMethod = "GET" | "POST";
 
@@ -57,6 +57,21 @@ async function requestOnce<T>(opts: RequestOptions): Promise<T> {
   }
 
   return json as T;
+}
+
+function authPath(...parts: string[]): string {
+  return [BRNR_AUTH_ROUTES.root, ...parts].join("/");
+}
+
+async function refreshTokens(
+  refreshToken: string,
+): Promise<BrnrRefreshResponseDto> {
+  return requestOnce<BrnrRefreshResponseDto>({
+    method: "POST",
+    path: authPath(BRNR_AUTH_ROUTES.refresh),
+    auth: false,
+    body: { refreshToken },
+  });
 }
 
 export async function apiRequest<T>(opts: RequestOptions): Promise<T> {

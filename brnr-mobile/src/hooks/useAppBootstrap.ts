@@ -1,5 +1,4 @@
 import * as Crypto from "expo-crypto";
-import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createBurner } from "../api/auth";
@@ -8,14 +7,7 @@ import { getHealth } from "../api/health";
 import { configIssues } from "../config";
 import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { BannerState, BootstrapState } from "../app/types";
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null;
-}
-
-function readString(v: unknown): string | null {
-  return typeof v === "string" && v.length > 0 ? v : null;
-}
+import { getNativePushToken } from "../utils/notifications";
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -33,30 +25,6 @@ async function getOrCreateDeviceId(): Promise<string> {
     return id;
   } catch {
     return Crypto.randomUUID();
-  }
-}
-
-async function tryGetNativePushToken(): Promise<string | null> {
-  try {
-    const perms = await Notifications.getPermissionsAsync();
-    const finalPerm = perms.granted
-      ? perms
-      : await Notifications.requestPermissionsAsync();
-    if (!finalPerm.granted) return null;
-
-    if (Notifications.setNotificationChannelAsync) {
-      await Notifications.setNotificationChannelAsync("default", {
-        name: "default",
-        importance: Notifications.AndroidImportance.DEFAULT,
-      });
-    }
-
-    const token = await Notifications.getDevicePushTokenAsync();
-    const tokenObj = isRecord(token) ? token : null;
-    const data = tokenObj ? tokenObj.data : null;
-    return readString(data);
-  } catch {
-    return null;
   }
 }
 
@@ -154,7 +122,7 @@ export function useAppBootstrap(): {
           accessTokenExpiresAtMs,
         );
 
-        const nativeToken = await tryGetNativePushToken();
+        const nativeToken = await getNativePushToken();
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;
 

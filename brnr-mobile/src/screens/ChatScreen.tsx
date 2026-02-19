@@ -72,6 +72,7 @@ function getClientMessageId(env: MessageEnvelope): string | null {
 const COMPOSER_MIN_H = 44;
 const COMPOSER_MAX_H = 140;
 const LIST_BOTTOM_GAP = 12;
+const COMPOSER_KEYBOARD_GAP = 8;
 
 // NEW: line-snapped growth (must match styles.input)
 const INPUT_LINE_HEIGHT = 20;
@@ -453,19 +454,27 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [pending, props.messages, props.chatId, reduceMotion]);
 
   React.useEffect(() => {
-    if (Platform.OS !== "android") return;
-
-    function onKeyboardDidShow(e: KeyboardEvent): void {
+    function onKeyboardShow(e: KeyboardEvent): void {
       setKeyboardShown(true);
-      setKeyboardHeight(e.endCoordinates.height);
+      if (Platform.OS === "android") {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
     }
 
-    function onKeyboardDidHide(): void {
-      resetAndroidKeyboardState();
+    function onKeyboardHide(): void {
+      if (Platform.OS === "android") {
+        resetAndroidKeyboardState();
+        return;
+      }
+      setKeyboardShown(false);
     }
 
-    const showSub = Keyboard.addListener("keyboardDidShow", onKeyboardDidShow);
-    const hideSub = Keyboard.addListener("keyboardDidHide", onKeyboardDidHide);
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, onKeyboardShow);
+    const hideSub = Keyboard.addListener(hideEvent, onKeyboardHide);
 
     return () => {
       showSub.remove();
@@ -506,8 +515,8 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
   }, [pending, props.messages]);
 
-  // Keep a small comfortable gap above the composer while respecting device insets.
-  const listBottomPad = insets.bottom + LIST_BOTTOM_GAP;
+  // Keep a small comfortable gap above the composer.
+  const listBottomPad = LIST_BOTTOM_GAP;
   const keyboardVerticalOffset =
     Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
   const androidKeyboardCoveredByKav = Math.max(0, baseRootHeight - rootHeight);
@@ -515,6 +524,9 @@ export function ChatScreen(props: Props): React.ReactElement {
     Platform.OS === "android" && keyboardShown
       ? Math.max(0, keyboardHeight - androidKeyboardCoveredByKav)
       : 0;
+  const composerBottomPadding = keyboardShown
+    ? COMPOSER_KEYBOARD_GAP
+    : Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
 
   type ConfirmKind = "delete" | "panic" | "disconnect" | "retry_failed";
 
@@ -611,7 +623,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [handleShareChatId]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       <AmbientBackground />
       <Toast
         toast={toast}
@@ -715,6 +727,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           <View
             style={[
               styles.composer,
+              { paddingBottom: composerBottomPadding },
               Platform.OS === "android"
                 ? { marginBottom: androidComposerKeyboardInset }
                 : null,
@@ -932,7 +945,8 @@ function createStyles(
     composer: {
       borderTopWidth: 1,
       borderTopColor: C.border,
-      padding: S.S3,
+      paddingTop: S.S2,
+      paddingHorizontal: S.S3,
       backgroundColor: C.bg,
     },
     inputShell: {
