@@ -378,9 +378,10 @@ export function ChatScreen(props: Props): React.ReactElement {
           }}
         >
           <ChatHeader
+            chatId={props.chatId}
             status={props.connectionStatus}
             onShare={() => void handleShareChatId()}
-            onCopySecondary={() => void handleCopyChatId()}
+            onCopy={() => void handleCopyChatId()}
             onPanic={() => {
               feedback.selection();
               openConfirmPanic();

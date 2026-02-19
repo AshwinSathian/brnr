@@ -2,28 +2,74 @@ import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
-import { StatusPill } from "../../components/StatusPill";
 import type { ConnectionStatus } from "../../state/session";
+import { Copy } from "../../styles/microcopy";
+import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
+import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
+  chatId: string;
   status: ConnectionStatus;
   onShare: () => void;
-  onCopySecondary: () => void;
+  onCopy: () => void;
   onPanic: () => void;
   onDisconnect: () => void;
 }>;
 
+type HeaderStatus = "connected" | "connecting" | "offline" | "error";
+
+function mapStatus(status: ConnectionStatus): HeaderStatus {
+  if (status === "connected") return "connected";
+  if (status === "connecting") return "connecting";
+  if (status === "error") return "error";
+  return "offline";
+}
+
+function statusLabel(status: HeaderStatus): string {
+  if (status === "connected") return Copy.status.connected;
+  if (status === "connecting") return `${Copy.status.connecting}…`;
+  if (status === "error") return Copy.status.error;
+  return "Offline";
+}
+
 export function ChatHeader(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
+  const [showCopyHint, setShowCopyHint] = React.useState(true);
+  const headerStatus = React.useMemo(
+    () => mapStatus(props.status),
+    [props.status],
+  );
+  const statusContainerStyle = React.useMemo(() => {
+    if (headerStatus === "connected") return styles.status_connected;
+    if (headerStatus === "connecting") return styles.status_connecting;
+    if (headerStatus === "error") return styles.status_error;
+    return styles.status_offline;
+  }, [headerStatus, styles]);
+  const statusDotStyle = React.useMemo(() => {
+    if (headerStatus === "connected") return styles.statusDot_connected;
+    if (headerStatus === "connecting") return styles.statusDot_connecting;
+    if (headerStatus === "error") return styles.statusDot_error;
+    return styles.statusDot_offline;
+  }, [headerStatus, styles]);
+
+  React.useEffect(() => {
+    const t = setTimeout(() => setShowCopyHint(false), 3500);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <View style={styles.header}>
       <View style={styles.headerLeft}>
-        <Text style={styles.h1}>BRNR</Text>
-        <StatusPill status={props.status} />
+        <View style={styles.titleRow}>
+          <Text style={styles.h1}>BRNR</Text>
+          <View style={[styles.statusPill, statusContainerStyle]}>
+            <View style={[styles.statusDot, statusDotStyle]} />
+            <Text style={styles.statusText}>{statusLabel(headerStatus)}</Text>
+          </View>
+        </View>
       </View>
 
       <View style={styles.headerActions}>
@@ -32,28 +78,36 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityLabel="Share Chat ID"
           accessibilityHint="Double tap to share. Long press to copy."
           onPress={props.onShare}
-          onLongPress={props.onCopySecondary}
-          style={styles.headerIconBtn}
+          onLongPress={props.onCopy}
+          hitSlop={6}
+          style={styles.headerActionBtn}
         >
           <MaterialIcons name="share" size={20} style={styles.shareText} />
         </PressableScale>
 
         <PressableScale
           accessibilityRole="button"
+          accessibilityLabel="Panic wipe chat"
+          accessibilityHint="Opens a confirmation before wiping this chat."
           onPress={props.onPanic}
-          style={[styles.headerIconBtn, styles.panicBtn]}
+          hitSlop={6}
+          style={[styles.headerActionBtn, styles.panicBtn]}
         >
           <MaterialIcons
-            name="power-settings-new"
-            size={20}
+            name="warning-amber"
+            size={18}
             style={styles.panicText}
           />
+          <Text style={styles.panicLabel}>Panic</Text>
         </PressableScale>
 
         <PressableScale
           accessibilityRole="button"
+          accessibilityLabel="Disconnect from chat"
+          accessibilityHint="Opens a confirmation before disconnecting."
           onPress={props.onDisconnect}
-          style={styles.headerIconBtn}
+          hitSlop={6}
+          style={styles.headerActionBtn}
         >
           <MaterialIcons name="logout" size={20} style={styles.discText} />
         </PressableScale>
@@ -65,49 +119,127 @@ export function ChatHeader(props: Props): React.ReactElement {
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     header: {
-      paddingHorizontal: 12,
-      paddingTop: 8,
-      paddingBottom: 10,
+      paddingHorizontal: S.S3,
+      paddingTop: S.S2,
+      paddingBottom: S.S3,
       borderBottomWidth: 1,
       borderBottomColor: C.border,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: 10,
+      gap: S.S2,
       backgroundColor: C.bg,
       fontFamily: fonts.regular,
     },
     headerLeft: {
+      flex: 1,
+      minWidth: 0,
+      gap: S.S1,
+    },
+    titleRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 2,
+      gap: S.S2,
       minWidth: 0,
+    },
+    statusPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: S.S1,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: S.S2,
+      paddingVertical: 5,
+      minHeight: 24,
+    },
+    statusText: {
+      ...T.labelCaps(C),
+      fontSize: 11,
+      letterSpacing: 0.6,
+    },
+    statusDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 999,
+    },
+    status_connected: {
+      borderColor: C.border,
+      backgroundColor: C.panel,
+    },
+    status_connecting: {
+      borderColor: C.border,
+      backgroundColor: C.panel,
+    },
+    status_offline: {
+      borderColor: C.olive,
+      backgroundColor: C.panel2,
+    },
+    status_error: {
+      borderColor: C.danger,
+      backgroundColor: C.panel2,
+    },
+    statusDot_connected: { backgroundColor: C.fg },
+    statusDot_connecting: { backgroundColor: C.fg },
+    statusDot_offline: { backgroundColor: C.olive },
+    statusDot_error: { backgroundColor: C.danger },
+    chatIdBtn: {
+      minHeight: 44,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel,
+      paddingHorizontal: S.S2,
+      paddingVertical: S.S1,
+      alignItems: "center",
+      gap: S.S1,
+      flexDirection: "row",
+      maxWidth: "100%",
+    },
+    chatIdIcon: { color: C.muted },
+    chatIdValue: {
+      ...T.metaStrong(C),
+      color: C.fg,
+      flexShrink: 1,
+      textTransform: "uppercase",
+    },
+    chatIdHint: {
+      ...T.meta(C),
+      fontSize: 11,
+      color: C.muted,
     },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
+      gap: S.S1,
+      marginLeft: S.S1,
+      paddingTop: 2,
     },
-    headerIconBtn: {
-      width: 40,
-      height: 40,
+    headerActionBtn: {
+      minWidth: 44,
+      height: 44,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: C.bg,
+      borderWidth: 1,
+      borderColor: C.border,
     },
     shareText: { color: C.fg, fontWeight: "900" },
     panicBtn: {
-      backgroundColor: C.bg,
+      backgroundColor: C.panel2,
+      paddingHorizontal: S.S2,
+      flexDirection: "row",
+      gap: S.S1,
     },
+    panicLabel: { ...T.labelCaps(C), color: C.danger, fontSize: 11 },
     panicText: { fontWeight: "900", color: C.danger },
     discText: { color: C.fg, fontWeight: "900" },
     h1: {
+      ...T.labelCaps(C),
       fontSize: 16,
       fontWeight: "600",
       color: C.fg,
       letterSpacing: 2,
-      fontFamily: fonts.semibold,
     },
   });
 }
