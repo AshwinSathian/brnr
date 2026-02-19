@@ -19,4 +19,11 @@ export const Copy = {
   onboarding: {
     title: "How BRNR Works",
   },
+  start: {
+    subtitle: "Private chats with people you trust.",
+    chatIdLabel: "Enter a chat ID",
+    chatIdPlaceholder: "Paste or type 12 letters and numbers",
+    chatIdValidHint: "Looks valid",
+    chatIdInvalidHint: "Use 12 letters and numbers only",
+  },
 } as const;

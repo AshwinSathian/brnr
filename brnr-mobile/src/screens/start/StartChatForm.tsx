@@ -11,6 +11,7 @@ import { useAppTheme } from "../../theme/AppThemeContext";
 type Props = Readonly<{
   chatId: string;
   touched: boolean;
+  hasInput: boolean;
   isValid: boolean;
   actionsDisabled: boolean;
   joinDisabled: boolean;
@@ -24,36 +25,55 @@ type Props = Readonly<{
 export function StartChatForm(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
+  const showValidationHint = props.hasInput && !props.actionsDisabled;
+  const isInputInvalid = props.touched && props.hasInput && !props.isValid;
+  const validationText = props.isValid
+    ? Copy.start.chatIdValidHint
+    : Copy.start.chatIdInvalidHint;
 
   return (
     <>
-      <Text style={styles.label}>{Copy.actions.joinChat} (Chat ID)</Text>
+      <Text style={styles.label}>{Copy.start.chatIdLabel}</Text>
       <TextInput
         value={props.chatId}
         onChangeText={(t) => props.onChatIdChange(t)}
-        placeholder="12-char lowercase chat id"
+        placeholder={Copy.start.chatIdPlaceholder}
         placeholderTextColor={C.muted}
         autoCapitalize="none"
         autoCorrect={false}
         editable={!props.actionsDisabled}
         style={sx(
           styles.input,
-          props.touched && props.chatId.length > 0 && !props.isValid
-            ? styles.inputBad
-            : null,
+          isInputInvalid ? styles.inputBad : null,
           props.actionsDisabled ? styles.inputDisabled : null,
         )}
       />
+      {showValidationHint ? (
+        <Text
+          style={sx(
+            styles.validationHint,
+            props.isValid ? styles.validationHintGood : styles.validationHintBad,
+          )}
+        >
+          {validationText}
+        </Text>
+      ) : null}
 
       <PressableScale
         accessibilityRole="button"
         onPress={props.onJoin}
         disabled={props.joinDisabled}
-        style={sx(styles.btn, props.joinDisabled ? styles.btnDisabled : null)}
+        style={sx(
+          styles.btn,
+          props.joinDisabled ? styles.btnDisabled : null,
+          props.joinDisabled ? styles.btnJoinDisabled : null,
+        )}
       >
-        <Text style={styles.btnText}>{
-          props.actionsDisabled ? Copy.status.initializing : Copy.actions.joinChat
-        }</Text>
+        <Text
+          style={sx(styles.btnText, props.joinDisabled ? styles.btnTextDisabled : null)}
+        >
+          {props.actionsDisabled ? Copy.status.initializing : Copy.actions.joinChat}
+        </Text>
       </PressableScale>
 
       <View style={{ height: S.S3 }} />
@@ -81,30 +101,45 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       marginBottom: S.S2,
       alignItems: "center",
       textAlign: "center",
-      textTransform: "uppercase",
+      textTransform: "none",
     },
     input: {
-      borderWidth: 1,
-      borderColor: C.border,
+      borderWidth: 2,
+      borderColor: C.olive,
       borderRadius: 12,
-      paddingHorizontal: S.S3,
-      paddingVertical: 10,
+      paddingHorizontal: S.S4,
+      paddingVertical: S.S3,
       fontSize: 16,
-      marginBottom: 14,
+      marginBottom: S.S2,
       backgroundColor: C.panel,
       color: C.fg,
       alignItems: "center",
       textAlign: "center",
       fontFamily: fonts.regular,
-      textTransform: "uppercase",
+      textTransform: "none",
     },
     inputBad: { borderColor: C.danger, fontFamily: fonts.regular },
     inputDisabled: { opacity: 0.7, fontFamily: fonts.regular },
+    validationHint: {
+      ...T.meta(C),
+      marginBottom: S.S3,
+      minHeight: S.S4,
+      textAlign: "center",
+      textTransform: "none",
+    },
+    validationHintGood: { color: C.olive },
+    validationHintBad: { color: C.danger },
     btn: {
       backgroundColor: C.fg,
+      borderWidth: 1,
+      borderColor: C.fg,
       paddingVertical: 12,
       borderRadius: 12,
       alignItems: "center",
+    },
+    btnJoinDisabled: {
+      backgroundColor: C.panel2,
+      borderColor: C.border,
     },
     btnAlt: {
       backgroundColor: C.panel,
@@ -122,6 +157,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontFamily: fonts.bold,
       includeFontPadding: false,
     },
+    btnTextDisabled: { color: C.muted },
     btnAltText: {
       ...T.button(C),
       color: C.fg,
@@ -136,7 +172,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       lineHeight: S.S4,
       alignItems: "center",
       textAlign: "center",
-      textTransform: "uppercase",
+      textTransform: "none",
     },
   });
 }

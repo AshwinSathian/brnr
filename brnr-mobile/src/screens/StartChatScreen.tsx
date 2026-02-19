@@ -42,10 +42,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
     () => isValidChatId(normalizedChatId),
     [normalizedChatId],
   );
-  const hasInvalidInput = touched && normalizedChatId.length > 0 && !isValid;
+  const hasInput = normalizedChatId.length > 0;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
-  const statusText = hasInvalidInput ? Copy.status.invalidChatId : props.statusText;
 
   function handleCreate(): void {
     if (createDisabled) return;
@@ -82,15 +81,17 @@ export function StartChatScreen(props: Props): React.ReactElement {
         </View>
 
         <Text style={styles.h1}>BRNR</Text>
+        <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
 
         <StartChatForm
           chatId={chatId}
           touched={touched}
+          hasInput={hasInput}
           isValid={isValid}
           actionsDisabled={Boolean(props.actionsDisabled)}
           joinDisabled={joinDisabled}
           createDisabled={createDisabled}
-          statusText={statusText}
+          statusText={props.statusText}
           onChatIdChange={(value) => {
             setChatId(value.toLowerCase());
             setTouched(true);
@@ -144,10 +145,17 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     h1: {
       ...T.h1(C),
-      marginBottom: S.S1 + 2,
+      marginBottom: S.S2,
       letterSpacing: 5,
       alignItems: "center",
       textAlign: "center",
+    },
+    subtitle: {
+      ...T.meta(C),
+      textAlign: "center",
+      marginBottom: S.S5,
+      paddingHorizontal: S.S6,
+      textTransform: "none",
     },
   });
 }
