@@ -1,6 +1,9 @@
 import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export const ONBOARDING_COMPLETED_KEY = "brnr:onboardingCompleted";
+export const ONBOARDING_COMPLETED_FALLBACK_KEY =
+  "brnr:onboardingCompleted:fallback";
 export const SETTINGS_THEME_MODE_KEY = "brnr:settingsThemeMode";
 
 export const THEME_MODE_SYSTEM = "system";
@@ -33,29 +36,41 @@ function parseThemeMode(raw: string | null): ThemeMode {
 }
 
 export async function loadPreferences(): Promise<AppPreferences> {
+  let onboardingRaw: string | null = null;
+  let themeModeRaw: string | null = null;
+
   try {
-    const [onboardingRaw, themeModeRaw] = await Promise.all([
+    [onboardingRaw, themeModeRaw] = await Promise.all([
       SecureStore.getItemAsync(ONBOARDING_COMPLETED_KEY),
       SecureStore.getItemAsync(SETTINGS_THEME_MODE_KEY),
     ]);
-
-    return {
-      onboardingCompleted: parseBoolean(onboardingRaw, false),
-      themeMode: parseThemeMode(themeModeRaw),
-    };
   } catch {
-    return {
-      onboardingCompleted: false,
-      themeMode: DEFAULT_THEME_MODE,
-    };
+    onboardingRaw = null;
+    themeModeRaw = null;
   }
+
+  if (onboardingRaw !== "true" && onboardingRaw !== "false") {
+    try {
+      onboardingRaw = await AsyncStorage.getItem(
+        ONBOARDING_COMPLETED_FALLBACK_KEY,
+      );
+    } catch {
+      onboardingRaw = null;
+    }
+  }
+
+  return {
+    onboardingCompleted: parseBoolean(onboardingRaw, false),
+    themeMode: parseThemeMode(themeModeRaw),
+  };
 }
 
 export async function setOnboardingCompleted(completed: boolean): Promise<void> {
-  await SecureStore.setItemAsync(
-    ONBOARDING_COMPLETED_KEY,
-    completed ? "true" : "false",
-  );
+  const value = completed ? "true" : "false";
+  await Promise.allSettled([
+    SecureStore.setItemAsync(ONBOARDING_COMPLETED_KEY, value),
+    AsyncStorage.setItem(ONBOARDING_COMPLETED_FALLBACK_KEY, value),
+  ]);
 }
 
 export async function setThemeMode(mode: ThemeMode): Promise<void> {
