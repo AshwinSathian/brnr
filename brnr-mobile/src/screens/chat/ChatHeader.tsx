@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import type { ConnectionStatus } from "../../state/session";
 import {
@@ -21,6 +21,8 @@ type Props = Readonly<{
   onCopy: () => void;
   onPanic: () => void;
   onDisconnect: () => void;
+  statusPulseKey?: number;
+  reduceMotion?: boolean;
 }>;
 
 type HeaderStatus = "connected" | "connecting" | "offline" | "error";
@@ -58,15 +60,56 @@ export function ChatHeader(props: Props): React.ReactElement {
     if (headerStatus === "error") return styles.statusDot_error;
     return styles.statusDot_offline;
   }, [headerStatus, styles]);
+  const pulseScale = React.useRef(new Animated.Value(1)).current;
+  const pulseOpacity = React.useRef(new Animated.Value(0)).current;
+  const hasMountedRef = React.useRef(false);
+  const statusPulseKey = props.statusPulseKey ?? 0;
+  const reduceMotion = props.reduceMotion ?? false;
+
+  React.useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (reduceMotion) return;
+
+    pulseScale.stopAnimation();
+    pulseOpacity.stopAnimation();
+    pulseScale.setValue(1);
+    pulseOpacity.setValue(0.32);
+    Animated.parallel([
+      Animated.timing(pulseScale, {
+        toValue: 1.12,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulseOpacity, {
+        toValue: 0,
+        duration: 210,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [pulseOpacity, pulseScale, reduceMotion, statusPulseKey]);
 
   return (
     <View style={styles.header}>
       <View style={styles.headerLeft}>
         <View style={styles.titleRow}>
           <Text style={styles.h1}>BRNR</Text>
-          <View style={[styles.statusPill, statusContainerStyle]}>
-            <View style={[styles.statusDot, statusDotStyle]} />
-            <Text style={styles.statusText}>{statusLabel(headerStatus)}</Text>
+          <View style={styles.statusPulseWrap}>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.statusPulseRing,
+                { opacity: pulseOpacity, transform: [{ scale: pulseScale }] },
+              ]}
+            />
+            <View style={[styles.statusPill, statusContainerStyle]}>
+              <View style={[styles.statusDot, statusDotStyle]} />
+              <Text style={styles.statusText}>{statusLabel(headerStatus)}</Text>
+            </View>
           </View>
         </View>
       </View>
@@ -151,6 +194,21 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       alignItems: "center",
       gap: S.S2,
       minWidth: 0,
+    },
+    statusPulseWrap: {
+      position: "relative",
+      borderRadius: 999,
+      overflow: "visible",
+    },
+    statusPulseRing: {
+      position: "absolute",
+      top: -2,
+      right: -2,
+      bottom: -2,
+      left: -2,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: C.fg,
     },
     statusPill: {
       flexDirection: "row",

@@ -3,9 +3,10 @@ import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  Easing,
   Keyboard,
   KeyboardAvoidingView,
   KeyboardEvent,
@@ -75,6 +76,8 @@ const INPUT_LINE_HEIGHT = 20;
 const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
 const COUNTER_WARNING_REMAINING = 20;
 const WIPE_ANIMATION_MS = 330;
+const SECURE_NOTICE_MS = 1200;
+const GOODBYE_FADE_MS = 120;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -120,6 +123,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [secureNoticeVisible, setSecureNoticeVisible] = useState(false);
+  const [headerPulseKey, setHeaderPulseKey] = useState(0);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
   const canSend = text.trim().length > 0;
@@ -143,6 +148,11 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [isWiping, setIsWiping] = useState(false);
   const [messageListHeight, setMessageListHeight] = useState(0);
   const wipeProgress = useRef(new Animated.Value(0)).current;
+  const secureNoticeOpacity = useRef(new Animated.Value(0)).current;
+  const chatOpacity = useRef(new Animated.Value(1)).current;
+  const secureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasShownSecureMomentRef = useRef(false);
+  const prevConnectionStatusRef = useRef(props.connectionStatus);
 
   function startWipeAnimation(): void {
     if (reduceMotion) return;
@@ -157,6 +167,68 @@ export function ChatScreen(props: Props): React.ReactElement {
       setIsWiping(false);
       wipeProgress.setValue(0);
     });
+  }
+
+  const pulseHeaderStatus = useCallback((): void => {
+    setHeaderPulseKey((x) => x + 1);
+  }, []);
+
+  const showSecureNotice = useCallback((): void => {
+    pulseHeaderStatus();
+    if (secureTimerRef.current) {
+      clearTimeout(secureTimerRef.current);
+      secureTimerRef.current = null;
+    }
+    setSecureNoticeVisible(true);
+
+    if (reduceMotion) {
+      secureNoticeOpacity.stopAnimation();
+      secureNoticeOpacity.setValue(1);
+      secureTimerRef.current = setTimeout(() => {
+        setSecureNoticeVisible(false);
+      }, SECURE_NOTICE_MS);
+      return;
+    }
+
+    secureNoticeOpacity.stopAnimation();
+    secureNoticeOpacity.setValue(0);
+    Animated.sequence([
+      Animated.timing(secureNoticeOpacity, {
+        toValue: 1,
+        duration: 120,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.delay(SECURE_NOTICE_MS),
+      Animated.timing(secureNoticeOpacity, {
+        toValue: 0,
+        duration: 140,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (!finished) return;
+      setSecureNoticeVisible(false);
+    });
+  }, [pulseHeaderStatus, reduceMotion, secureNoticeOpacity]);
+
+  async function runDisconnectWithGoodbye(): Promise<void> {
+    if (reduceMotion) {
+      props.onDisconnect();
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      chatOpacity.stopAnimation();
+      chatOpacity.setValue(1);
+      Animated.timing(chatOpacity, {
+        toValue: 0,
+        duration: GOODBYE_FADE_MS,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start(() => resolve());
+    });
+    props.onDisconnect();
   }
 
   function setComposerHeight(next: number): void {
@@ -177,6 +249,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   async function handleShareChatId(): Promise<void> {
     feedback.tap();
+    pulseHeaderStatus();
+    sound.playSendTick();
     try {
       await Share.share({
         message: `Join my BRNR chat: ${props.chatId}`,
@@ -188,6 +262,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   async function handleCopyChatId(): Promise<void> {
     feedback.tap();
+    pulseHeaderStatus();
+    sound.playSendTick();
     try {
       await Clipboard.setStringAsync(props.chatId);
       setToast({ message: "Chat ID copied", kind: "success" });
@@ -249,6 +325,32 @@ export function ChatScreen(props: Props): React.ReactElement {
       setToast({ message: "Couldn't copy message", kind: "error" });
     }
   }
+
+  React.useEffect(() => {
+    const prev = prevConnectionStatusRef.current;
+    const next = props.connectionStatus;
+    const becameSecure = prev !== "connected" && next === "connected";
+
+    if (becameSecure && !hasShownSecureMomentRef.current) {
+      hasShownSecureMomentRef.current = true;
+      feedback.success();
+      showSecureNotice();
+    }
+
+    if (next === "disconnected") {
+      hasShownSecureMomentRef.current = false;
+    }
+
+    prevConnectionStatusRef.current = next;
+  }, [props.connectionStatus, showSecureNotice]);
+
+  React.useEffect(() => {
+    return () => {
+      if (secureTimerRef.current) {
+        clearTimeout(secureTimerRef.current);
+      }
+    };
+  }, []);
 
   React.useEffect(() => {
     if (pending.length === 0) return;
@@ -397,7 +499,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
 
       if (confirmKind === "disconnect") {
-        props.onDisconnect();
+        await runDisconnectWithGoodbye();
         return;
       }
 
@@ -434,131 +536,149 @@ export function ChatScreen(props: Props): React.ReactElement {
           }
         }}
       >
-        <View
-          onLayout={(e) => {
-            setHeaderHeight(e.nativeEvent.layout.height);
-          }}
-        >
-          <ChatHeader
-            chatId={props.chatId}
-            status={props.connectionStatus}
-            onShare={() => void handleShareChatId()}
-            onCopy={() => void handleCopyChatId()}
-            onPanic={() => {
-              feedback.selection();
-              openConfirmPanic();
+        <Animated.View style={{ flex: 1, opacity: chatOpacity }}>
+          <View
+            onLayout={(e) => {
+              setHeaderHeight(e.nativeEvent.layout.height);
             }}
-            onDisconnect={() => {
-              feedback.selection();
-              openConfirmDisconnect();
-            }}
-          />
-        </View>
+          >
+            <ChatHeader
+              chatId={props.chatId}
+              status={props.connectionStatus}
+              onShare={() => void handleShareChatId()}
+              onCopy={() => void handleCopyChatId()}
+              onPanic={() => {
+                feedback.selection();
+                openConfirmPanic();
+              }}
+              onDisconnect={() => {
+                feedback.selection();
+                openConfirmDisconnect();
+              }}
+              statusPulseKey={headerPulseKey}
+              reduceMotion={reduceMotion}
+            />
+          </View>
 
-        <View
-          style={styles.messageListWrap}
-          onLayout={(e) => {
-            setMessageListHeight(e.nativeEvent.layout.height);
-          }}
-        >
-          <ChatMessageList
-            rows={merged}
-            deviceId={props.deviceId}
-            listPaddingBottom={listBottomPad}
-            onCopyChatId={() => void handleCopyChatId()}
-            onShareChatId={() => void handleShareChatId()}
-            onRequestDelete={(messageId) => {
-              feedback.selection();
-              openConfirmDelete(messageId);
-            }}
-            onCopyFailedMessage={(messageText) => {
-              void handleCopyFailedMessage(messageText);
-            }}
-          />
-
-          {!reduceMotion && isWiping && messageListHeight > 0 ? (
-            <ScanlineWipe progress={wipeProgress} height={messageListHeight} />
-          ) : null}
-        </View>
-
-        {/* WhatsApp-style composer with line-snapped growth */}
-        <View
-          style={[
-            styles.composer,
-            Platform.OS === "android"
-              ? { marginBottom: androidComposerKeyboardInset }
-              : null,
-          ]}
-        >
-          <View style={styles.waRow}>
+          {secureNoticeVisible ? (
             <Animated.View
-              style={[styles.inputShell, { height: composerH, flex: 1 }]}
-            >
-              <TextInput
-                ref={(r) => {
-                  inputRef.current = r;
-                }}
-                value={text}
-                onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
-                autoCorrect={true}
-                autoCapitalize="sentences"
-                multiline
-                textAlignVertical="top"
-                placeholder={Copy.chat.composerPlaceholder}
-                placeholderTextColor={C.muted}
-                onContentSizeChange={(e) => {
-                  const contentHeight = e.nativeEvent.contentSize.height;
-
-                  // Snap growth to whole lines (WhatsApp-like)
-                  const lines = Math.max(
-                    1,
-                    Math.ceil(
-                      (contentHeight - INPUT_PADDING_V) / INPUT_LINE_HEIGHT,
-                    ),
-                  );
-
-                  const nextHeight =
-                    lines * INPUT_LINE_HEIGHT + INPUT_PADDING_V;
-                  setComposerHeight(nextHeight);
-                }}
-                // Grow until max, then scroll inside.
-                scrollEnabled={composerHVal >= COMPOSER_MAX_H}
-                onSelectionChange={() => {
-                  // Keep caret visible once we start scrolling (helps on Android).
-                  if (composerHVal < COMPOSER_MAX_H) return;
-                  requestAnimationFrame(() => {
-                    inputRef.current?.scrollToEnd?.({
-                      animated: false,
-                    });
-                  });
-                }}
-                onFocus={() => setIsComposerFocused(true)}
-                onBlur={() => setIsComposerFocused(false)}
-                style={styles.input}
-              />
-
-              {/* Inline remaining counter */}
-              {showCounter ? <Text style={styles.waCounter}>{remaining}</Text> : null}
-            </Animated.View>
-
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              onPress={() => void handleSend()}
-              disabled={!canSend}
+              pointerEvents="none"
               style={[
-                styles.waSendBtn,
-                canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
+                styles.secureNoticeWrap,
+                { opacity: secureNoticeOpacity },
               ]}
             >
-              <MaterialIcons
-                name="send"
-                size={IconSizes.md}
-                color={canSend ? C.bg : C.muted}
-              />
-            </PressableScale>
+              <View style={styles.secureNoticePill}>
+                <Text style={styles.secureNoticeText}>Secure session established</Text>
+              </View>
+            </Animated.View>
+          ) : null}
+
+          <View
+            style={styles.messageListWrap}
+            onLayout={(e) => {
+              setMessageListHeight(e.nativeEvent.layout.height);
+            }}
+          >
+            <ChatMessageList
+              rows={merged}
+              deviceId={props.deviceId}
+              listPaddingBottom={listBottomPad}
+              onCopyChatId={() => void handleCopyChatId()}
+              onShareChatId={() => void handleShareChatId()}
+              onRequestDelete={(messageId) => {
+                feedback.selection();
+                openConfirmDelete(messageId);
+              }}
+              onCopyFailedMessage={(messageText) => {
+                void handleCopyFailedMessage(messageText);
+              }}
+            />
+
+            {!reduceMotion && isWiping && messageListHeight > 0 ? (
+              <ScanlineWipe progress={wipeProgress} height={messageListHeight} />
+            ) : null}
           </View>
-        </View>
+
+          {/* WhatsApp-style composer with line-snapped growth */}
+          <View
+            style={[
+              styles.composer,
+              Platform.OS === "android"
+                ? { marginBottom: androidComposerKeyboardInset }
+                : null,
+            ]}
+          >
+            <View style={styles.waRow}>
+              <Animated.View
+                style={[styles.inputShell, { height: composerH, flex: 1 }]}
+              >
+                <TextInput
+                  ref={(r) => {
+                    inputRef.current = r;
+                  }}
+                  value={text}
+                  onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
+                  autoCorrect={true}
+                  autoCapitalize="sentences"
+                  multiline
+                  textAlignVertical="top"
+                  placeholder={Copy.chat.composerPlaceholder}
+                  placeholderTextColor={C.muted}
+                  onContentSizeChange={(e) => {
+                    const contentHeight = e.nativeEvent.contentSize.height;
+
+                    // Snap growth to whole lines (WhatsApp-like)
+                    const lines = Math.max(
+                      1,
+                      Math.ceil(
+                        (contentHeight - INPUT_PADDING_V) / INPUT_LINE_HEIGHT,
+                      ),
+                    );
+
+                    const nextHeight =
+                      lines * INPUT_LINE_HEIGHT + INPUT_PADDING_V;
+                    setComposerHeight(nextHeight);
+                  }}
+                  // Grow until max, then scroll inside.
+                  scrollEnabled={composerHVal >= COMPOSER_MAX_H}
+                  onSelectionChange={() => {
+                    // Keep caret visible once we start scrolling (helps on Android).
+                    if (composerHVal < COMPOSER_MAX_H) return;
+                    requestAnimationFrame(() => {
+                      inputRef.current?.scrollToEnd?.({
+                        animated: false,
+                      });
+                    });
+                  }}
+                  onFocus={() => setIsComposerFocused(true)}
+                  onBlur={() => setIsComposerFocused(false)}
+                  style={styles.input}
+                />
+
+                {/* Inline remaining counter */}
+                {showCounter ? <Text style={styles.waCounter}>{remaining}</Text> : null}
+              </Animated.View>
+
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                onPress={() => void handleSend()}
+                disabled={!canSend}
+                style={[
+                  styles.waSendBtn,
+                  canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
+                ]}
+              >
+                <MaterialIcons
+                  name="send"
+                  size={IconSizes.md}
+                  color={canSend ? C.bg : C.muted}
+                />
+              </PressableScale>
+            </View>
+          </View>
+        </Animated.View>
       </KeyboardAvoidingView>
 
       <ConfirmSheet
@@ -617,6 +737,26 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     messageListWrap: {
       flex: 1,
       position: "relative",
+    },
+    secureNoticeWrap: {
+      alignItems: "center",
+      marginTop: 4,
+      marginBottom: 4,
+      zIndex: 5,
+    },
+    secureNoticePill: {
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel,
+      paddingHorizontal: S.S3,
+      paddingVertical: 7,
+    },
+    secureNoticeText: {
+      ...T.metaStrong(C),
+      color: C.fg,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
     },
     composer: {
       borderTopWidth: 1,
