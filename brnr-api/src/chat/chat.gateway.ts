@@ -786,7 +786,9 @@ export class ChatGateway {
     }
 
     const room = `chat:${dto.chatId}`;
-    client.to(room).emit(ChatEvents.KeyShareRequest, dto as KeyShareRequestPayloadV1);
+    client
+      .to(room)
+      .emit(ChatEvents.KeyShareRequest, dto as KeyShareRequestPayloadV1);
   }
 
   @SubscribeMessage(ChatEvents.KeyShare)
@@ -816,7 +818,10 @@ export class ChatGateway {
       return;
     }
 
-    if (dto.chatId !== client.data.chatId || dto.fromDeviceId !== client.data.deviceId) {
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.fromDeviceId !== client.data.deviceId
+    ) {
       this.emitBadPayload(client);
       return;
     }

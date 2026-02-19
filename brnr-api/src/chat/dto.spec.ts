@@ -1,9 +1,5 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import {
-  MAX_MESSAGE_BODY_LEN,
-  MAX_MESSAGE_LEN,
-  MessageBodyType,
-} from '@brnr/contracts';
+import { MAX_MESSAGE_BODY_LEN, MessageBodyType } from '@brnr/contracts';
 import { SendMessageDto } from './dto';
 
 describe('SendMessageDto validation', () => {

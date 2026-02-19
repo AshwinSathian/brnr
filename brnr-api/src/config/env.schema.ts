@@ -11,10 +11,10 @@ const zBool = (defaultValue: boolean) =>
   z.preprocess((v) => {
     if (typeof v === 'boolean') return v;
     if (typeof v === 'number') return v === 1;
+    if (v == null) return defaultValue;
+    if (typeof v !== 'string') return defaultValue;
 
-    const s = String(v ?? '')
-      .trim()
-      .toLowerCase();
+    const s = v.trim().toLowerCase();
     if (s === '') return defaultValue;
 
     if (['true', '1', 'yes', 'y', 'on'].includes(s)) return true;
