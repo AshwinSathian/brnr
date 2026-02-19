@@ -24,6 +24,7 @@ import {
 } from "react-native-safe-area-context";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
+import { ScanlineWipe } from "../components/ScanlineWipe";
 import { S } from "../styles/spacing";
 import { Copy } from "../styles/microcopy";
 import { T } from "../styles/typography";
@@ -69,6 +70,7 @@ const LIST_BOTTOM_GAP = 12;
 const INPUT_LINE_HEIGHT = 20;
 const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
 const COUNTER_WARNING_REMAINING = 20;
+const WIPE_ANIMATION_MS = 330;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -132,6 +134,23 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [rootHeight, setRootHeight] = useState(0);
   const [baseRootHeight, setBaseRootHeight] = useState(0);
+  const [isWiping, setIsWiping] = useState(false);
+  const [messageListHeight, setMessageListHeight] = useState(0);
+  const wipeProgress = useRef(new Animated.Value(0)).current;
+
+  function startWipeAnimation(): void {
+    wipeProgress.stopAnimation();
+    wipeProgress.setValue(0);
+    setIsWiping(true);
+    Animated.timing(wipeProgress, {
+      toValue: 1,
+      duration: WIPE_ANIMATION_MS,
+      useNativeDriver: true,
+    }).start(() => {
+      setIsWiping(false);
+      wipeProgress.setValue(0);
+    });
+  }
 
   function setComposerHeight(next: number): void {
     const clamped = clamp(next, COMPOSER_MIN_H, COMPOSER_MAX_H);
@@ -356,6 +375,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       if (confirmKind === "panic") {
         feedback.warning();
+        startWipeAnimation();
         props.onPanicWipe();
         return;
       }
@@ -418,20 +438,31 @@ export function ChatScreen(props: Props): React.ReactElement {
           />
         </View>
 
-        <ChatMessageList
-          rows={merged}
-          deviceId={props.deviceId}
-          listPaddingBottom={listBottomPad}
-          onCopyChatId={() => void handleCopyChatId()}
-          onShareChatId={() => void handleShareChatId()}
-          onRequestDelete={(messageId) => {
-            feedback.selection();
-            openConfirmDelete(messageId);
+        <View
+          style={styles.messageListWrap}
+          onLayout={(e) => {
+            setMessageListHeight(e.nativeEvent.layout.height);
           }}
-          onCopyFailedMessage={(messageText) => {
-            void handleCopyFailedMessage(messageText);
-          }}
-        />
+        >
+          <ChatMessageList
+            rows={merged}
+            deviceId={props.deviceId}
+            listPaddingBottom={listBottomPad}
+            onCopyChatId={() => void handleCopyChatId()}
+            onShareChatId={() => void handleShareChatId()}
+            onRequestDelete={(messageId) => {
+              feedback.selection();
+              openConfirmDelete(messageId);
+            }}
+            onCopyFailedMessage={(messageText) => {
+              void handleCopyFailedMessage(messageText);
+            }}
+          />
+
+          {isWiping && messageListHeight > 0 ? (
+            <ScanlineWipe progress={wipeProgress} height={messageListHeight} />
+          ) : null}
+        </View>
 
         {/* WhatsApp-style composer with line-snapped growth */}
         <View
@@ -516,7 +547,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           confirmKind === "delete"
             ? "Delete this message?"
             : confirmKind === "panic"
-              ? "Panic wipe this chat?"
+              ? "Wipe this chat for everyone?"
               : confirmKind === "disconnect"
                 ? "Disconnect?"
                 : "Retry sending?"
@@ -525,7 +556,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           confirmKind === "delete"
             ? "This removes the message from the chat."
             : confirmKind === "panic"
-              ? "This wipes the chat for everyone. You cannot undo this."
+              ? "This permanently removes all messages for everyone in this room. This cannot be undone."
               : confirmKind === "disconnect"
                 ? "You can reconnect using the same Chat ID."
                 : "This message failed to send."
@@ -535,7 +566,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           confirmKind === "delete"
             ? "Delete"
             : confirmKind === "panic"
-              ? "Panic wipe"
+              ? "Wipe chat"
               : confirmKind === "disconnect"
                 ? "Disconnect"
                 : "Retry"
@@ -561,6 +592,10 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: C.bg },
     root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
+    messageListWrap: {
+      flex: 1,
+      position: "relative",
+    },
     composer: {
       borderTopWidth: 1,
       borderTopColor: C.border,
