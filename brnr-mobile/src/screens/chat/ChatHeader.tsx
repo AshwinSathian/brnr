@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { Animated, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import type { ConnectionStatus } from "../../state/session";
 import {
@@ -11,6 +11,7 @@ import {
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
+import type { SemanticTokens } from "../../styles/tokens";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
@@ -18,7 +19,6 @@ type Props = Readonly<{
   chatId: string;
   status: ConnectionStatus;
   onShare: () => void;
-  onCopy: () => void;
   onPanic: () => void;
   onDisconnect: () => void;
   statusPulseKey?: number;
@@ -42,8 +42,8 @@ function statusLabel(status: HeaderStatus): string {
 }
 
 export function ChatHeader(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const { colors: C, tokens } = useAppTheme();
+  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const headerStatus = React.useMemo(
     () => mapStatus(props.status),
     [props.status],
@@ -60,38 +60,38 @@ export function ChatHeader(props: Props): React.ReactElement {
     if (headerStatus === "error") return styles.statusDot_error;
     return styles.statusDot_offline;
   }, [headerStatus, styles]);
-  const pulseScale = React.useRef(new Animated.Value(1)).current;
-  const pulseOpacity = React.useRef(new Animated.Value(0)).current;
-  const hasMountedRef = React.useRef(false);
-  const statusPulseKey = props.statusPulseKey ?? 0;
+  const connectingPulseOpacity = React.useRef(new Animated.Value(1)).current;
   const reduceMotion = props.reduceMotion ?? false;
 
   React.useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
+    if (reduceMotion || headerStatus !== "connecting") {
+      connectingPulseOpacity.stopAnimation();
+      connectingPulseOpacity.setValue(1);
       return;
     }
-    if (reduceMotion) return;
 
-    pulseScale.stopAnimation();
-    pulseOpacity.stopAnimation();
-    pulseScale.setValue(1);
-    pulseOpacity.setValue(0.32);
-    Animated.parallel([
-      Animated.timing(pulseScale, {
-        toValue: 1.12,
-        duration: 210,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(pulseOpacity, {
-        toValue: 0,
-        duration: 210,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [pulseOpacity, pulseScale, reduceMotion, statusPulseKey]);
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(connectingPulseOpacity, {
+          toValue: 0.55,
+          duration: 520,
+          useNativeDriver: true,
+        }),
+        Animated.timing(connectingPulseOpacity, {
+          toValue: 1,
+          duration: 520,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    animation.start();
+    return () => {
+      animation.stop();
+      connectingPulseOpacity.stopAnimation();
+      connectingPulseOpacity.setValue(1);
+    };
+  }, [connectingPulseOpacity, headerStatus, reduceMotion]);
 
   return (
     <View style={styles.header}>
@@ -99,15 +99,16 @@ export function ChatHeader(props: Props): React.ReactElement {
         <View style={styles.titleRow}>
           <Text style={styles.h1}>BRNR</Text>
           <View style={styles.statusPulseWrap}>
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.statusPulseRing,
-                { opacity: pulseOpacity, transform: [{ scale: pulseScale }] },
-              ]}
-            />
             <View style={[styles.statusPill, statusContainerStyle]}>
-              <View style={[styles.statusDot, statusDotStyle]} />
+              <Animated.View
+                style={
+                  headerStatus === "connecting"
+                    ? { opacity: connectingPulseOpacity }
+                    : styles.connectingDotStatic
+                }
+              >
+                <View style={[styles.statusDot, statusDotStyle]} />
+              </Animated.View>
               <Text style={styles.statusText} numberOfLines={1} ellipsizeMode="tail">
                 {statusLabel(headerStatus)}
               </Text>
@@ -120,11 +121,11 @@ export function ChatHeader(props: Props): React.ReactElement {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel="Share chat ID"
-          accessibilityHint="Double tap to share. Long press to copy."
+          accessibilityHint="Shares this chat ID."
           onPress={props.onShare}
-          onLongPress={props.onCopy}
           enableGlow
           glowStyle="soft"
+          haptic="light"
           hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
@@ -133,13 +134,14 @@ export function ChatHeader(props: Props): React.ReactElement {
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Copy chat ID"
-          accessibilityHint="Copies this chat ID to your clipboard."
-          onPress={props.onCopy}
+          accessibilityLabel="Disconnect from chat"
+          accessibilityHint="Opens a confirmation before disconnecting."
+          onPress={props.onDisconnect}
+          haptic="light"
           hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
-          <MaterialIcons name="content-copy" size={IconSizes.md} style={styles.shareText} />
+          <MaterialIcons name="logout" size={IconSizes.md} style={styles.discText} />
         </PressableScale>
 
         <PressableScale
@@ -156,23 +158,15 @@ export function ChatHeader(props: Props): React.ReactElement {
             style={styles.panicText}
           />
         </PressableScale>
-
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel="Disconnect from chat"
-          accessibilityHint="Opens a confirmation before disconnecting."
-          onPress={props.onDisconnect}
-          hitSlop={IconHitSlop.comfortable}
-          style={styles.headerActionBtn}
-        >
-          <MaterialIcons name="logout" size={IconSizes.md} style={styles.discText} />
-        </PressableScale>
       </View>
     </View>
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  tokens: SemanticTokens,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     header: {
       paddingHorizontal: S.S3,
@@ -203,16 +197,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderRadius: 999,
       overflow: "visible",
     },
-    statusPulseRing: {
-      position: "absolute",
-      top: -2,
-      right: -2,
-      bottom: -2,
-      left: -2,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: C.fg,
-    },
     statusPill: {
       flexDirection: "row",
       alignItems: "center",
@@ -230,6 +214,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontSize: 11,
       letterSpacing: 0.6,
       flexShrink: 1,
+      color: tokens.textMuted,
     },
     statusDot: {
       width: 7,
@@ -245,17 +230,18 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.panel,
     },
     status_offline: {
-      borderColor: C.olive,
-      backgroundColor: C.panel2,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.warningSubtle,
     },
     status_error: {
-      borderColor: C.danger,
-      backgroundColor: C.panel2,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.dangerSubtle,
     },
     statusDot_connected: { backgroundColor: C.fg },
     statusDot_connecting: { backgroundColor: C.fg },
-    statusDot_offline: { backgroundColor: C.olive },
+    statusDot_offline: { backgroundColor: tokens.textMuted },
     statusDot_error: { backgroundColor: C.danger },
+    connectingDotStatic: { opacity: 1 },
     chatIdBtn: {
       minHeight: 44,
       borderRadius: 12,
@@ -284,7 +270,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 2,
+      gap: S.S1,
       marginLeft: S.S1,
       paddingTop: 2,
       flexShrink: 0,
@@ -301,10 +287,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     shareText: { color: C.fg, fontWeight: "900" },
     panicBtn: {
-      backgroundColor: C.panel2,
+      backgroundColor: tokens.dangerSubtle,
+      borderColor: C.danger,
     },
     panicText: { fontWeight: "900", color: C.danger },
-    discText: { color: C.fg, fontWeight: "900" },
+    discText: { fontWeight: "900", color: C.fg },
     h1: {
       ...T.labelCaps(C),
       fontSize: 16,

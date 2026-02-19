@@ -268,18 +268,6 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }
 
-  async function handleCopyChatId(): Promise<void> {
-    feedback.tap();
-    pulseHeaderStatus();
-    sound.playSendTick();
-    try {
-      await Clipboard.setStringAsync(props.chatId);
-      setToast({ message: "Chat ID copied", kind: "success" });
-    } catch {
-      setToast({ message: "Couldn't copy Chat ID", kind: "error" });
-    }
-  }
-
   async function handleSend(): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -589,7 +577,6 @@ export function ChatScreen(props: Props): React.ReactElement {
               chatId={props.chatId}
               status={props.connectionStatus}
               onShare={() => void handleShareChatId()}
-              onCopy={() => void handleCopyChatId()}
               onPanic={() => {
                 feedback.selection();
                 openConfirmPanic();
@@ -653,7 +640,6 @@ export function ChatScreen(props: Props): React.ReactElement {
               rows={merged}
               deviceId={props.deviceId}
               listPaddingBottom={listBottomPad}
-              onCopyChatId={() => void handleCopyChatId()}
               onShareChatId={() => void handleShareChatId()}
               onRequestDelete={(messageId) => {
                 feedback.selection();

@@ -3,14 +3,12 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { IconHitSlop, IconSizes } from "../../styles/icons";
-import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
-  onCopyChatId: () => void;
   onShareChatId: () => void;
 }>;
 
@@ -30,25 +28,15 @@ export function ChatEmptyState(props: Props): React.ReactElement {
       <View style={styles.actionsRow}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Copy chat ID"
-          accessibilityHint="Copies this chat ID to your clipboard."
-          onPress={props.onCopyChatId}
-          hitSlop={IconHitSlop.compact}
-          style={styles.actionChip}
-        >
-          <MaterialIcons name="content-copy" size={IconSizes.sm} color={C.fg} />
-          <Text style={styles.actionText}>{Copy.actions.copyChatId}</Text>
-        </PressableScale>
-
-        <PressableScale
-          accessibilityRole="button"
           accessibilityLabel="Share chat ID"
+          accessibilityHint="Shares this chat ID."
           onPress={props.onShareChatId}
+          haptic="light"
           hitSlop={IconHitSlop.compact}
-          style={styles.actionChip}
+          style={[styles.actionChip, styles.primaryActionChip]}
         >
           <MaterialIcons name="share" size={IconSizes.sm} color={C.fg} />
-          <Text style={styles.actionText}>{Copy.actions.share}</Text>
+          <Text style={styles.actionText}>Share</Text>
         </PressableScale>
       </View>
     </View>
@@ -101,6 +89,10 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       gap: S.S1,
       paddingHorizontal: S.S3,
       paddingVertical: 6,
+    },
+    primaryActionChip: {
+      minWidth: 136,
+      justifyContent: "center",
     },
     actionText: {
       ...T.labelCaps(C),

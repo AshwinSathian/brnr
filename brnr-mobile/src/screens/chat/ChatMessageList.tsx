@@ -23,7 +23,6 @@ type Props = Readonly<{
   deviceId: UUID;
   listPaddingBottom: number;
   onRequestDelete: (messageId: UUID) => void;
-  onCopyChatId: () => void;
   onShareChatId: () => void;
   onCopyFailedMessage: (messageText: string) => void;
 }>;
@@ -295,11 +294,10 @@ export function ChatMessageList(props: Props): React.ReactElement {
   const renderEmpty = useCallback(
     () => (
       <ChatEmptyState
-        onCopyChatId={props.onCopyChatId}
         onShareChatId={props.onShareChatId}
       />
     ),
-    [props.onCopyChatId, props.onShareChatId],
+    [props.onShareChatId],
   );
 
   return (
