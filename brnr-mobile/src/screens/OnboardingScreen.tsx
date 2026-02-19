@@ -3,6 +3,7 @@ import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
+import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
 import { type MatrixColors } from "../styles/theme";
@@ -18,11 +19,22 @@ type Props = Readonly<{
 
 export function OnboardingScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C), [C]);
   const opacity = React.useRef(new Animated.Value(0)).current;
   const translateY = React.useRef(new Animated.Value(8)).current;
 
   React.useEffect(() => {
+    if (reduceMotion) {
+      opacity.stopAnimation();
+      translateY.stopAnimation();
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return;
+    }
+
+    opacity.setValue(0);
+    translateY.setValue(8);
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
@@ -37,7 +49,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [opacity, translateY]);
+  }, [opacity, reduceMotion, translateY]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>

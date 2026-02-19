@@ -25,6 +25,7 @@ import {
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
+import { useReduceMotion } from "../hooks/useReduceMotion";
 import { S } from "../styles/spacing";
 import { Copy } from "../styles/microcopy";
 import { T } from "../styles/typography";
@@ -85,7 +86,8 @@ function enableLayoutAnimationsIfNeeded(): void {
   }
 }
 
-function animateMessageLayout(): void {
+function animateMessageLayout(reduceMotion: boolean): void {
+  if (reduceMotion) return;
   LayoutAnimation.configureNext({
     duration: 170,
     create: {
@@ -104,6 +106,7 @@ function animateMessageLayout(): void {
 
 export function ChatScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C), [C]);
   enableLayoutAnimationsIfNeeded();
 
@@ -139,6 +142,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   const wipeProgress = useRef(new Animated.Value(0)).current;
 
   function startWipeAnimation(): void {
+    if (reduceMotion) return;
     wipeProgress.stopAnimation();
     wipeProgress.setValue(0);
     setIsWiping(true);
@@ -156,6 +160,11 @@ export function ChatScreen(props: Props): React.ReactElement {
     const clamped = clamp(next, COMPOSER_MIN_H, COMPOSER_MAX_H);
     if (clamped === composerHVal) return;
     setComposerHVal(clamped);
+    if (reduceMotion) {
+      composerH.stopAnimation();
+      composerH.setValue(clamped);
+      return;
+    }
     Animated.timing(composerH, {
       toValue: clamped,
       duration: 110,
@@ -211,7 +220,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     sessionStore.setPendingPlaintext(clientMessageId, trimmed, createdAt);
 
     // Animate insertion
-    animateMessageLayout();
+    animateMessageLayout(reduceMotion);
     pendingByLocalId.current.set(localId, local);
     setPending((p) => [...p, local]);
 
@@ -221,7 +230,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
       sessionStore.markPendingFailed(clientMessageId);
-      animateMessageLayout();
+      animateMessageLayout(reduceMotion);
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
       setToast({ message: "Send failed", kind: "error" });
     }
@@ -270,10 +279,10 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
 
     if (changed) {
-      animateMessageLayout();
+      animateMessageLayout(reduceMotion);
       setPending(nextPending);
     }
-  }, [pending, props.messages, props.chatId]);
+  }, [pending, props.messages, props.chatId, reduceMotion]);
 
   React.useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -375,7 +384,9 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       if (confirmKind === "panic") {
         feedback.warning();
-        startWipeAnimation();
+        if (!reduceMotion) {
+          startWipeAnimation();
+        }
         props.onPanicWipe();
         return;
       }
@@ -459,7 +470,7 @@ export function ChatScreen(props: Props): React.ReactElement {
             }}
           />
 
-          {isWiping && messageListHeight > 0 ? (
+          {!reduceMotion && isWiping && messageListHeight > 0 ? (
             <ScanlineWipe progress={wipeProgress} height={messageListHeight} />
           ) : null}
         </View>
@@ -526,6 +537,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel="Send message"
               onPress={() => void handleSend()}
               disabled={!canSend}
               style={[

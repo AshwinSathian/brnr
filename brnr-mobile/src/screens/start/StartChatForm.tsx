@@ -53,6 +53,7 @@ export function StartChatForm(props: Props): React.ReactElement {
       {props.showPasteAffordance && !props.actionsDisabled ? (
         <PressableScale
           accessibilityRole="button"
+          accessibilityLabel="Paste chat ID"
           onPress={props.onPasteChatId}
           style={styles.pasteChip}
         >
@@ -72,6 +73,7 @@ export function StartChatForm(props: Props): React.ReactElement {
 
       <PressableScale
         accessibilityRole="button"
+        accessibilityLabel="Join chat"
         onPress={props.onJoin}
         disabled={props.joinDisabled}
         style={sx(
@@ -91,6 +93,7 @@ export function StartChatForm(props: Props): React.ReactElement {
 
       <PressableScale
         accessibilityRole="button"
+        accessibilityLabel="Start new chat"
         onPress={props.onCreate}
         disabled={props.createDisabled}
         style={sx(styles.btnAlt, props.createDisabled ? styles.btnDisabled : null)}
@@ -157,6 +160,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     validationHintGood: { color: C.olive },
     validationHintBad: { color: C.danger },
     btn: {
+      minHeight: 44,
       backgroundColor: C.fg,
       borderWidth: 1,
       borderColor: C.fg,
@@ -169,6 +173,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
     },
     btnAlt: {
+      minHeight: 44,
       backgroundColor: C.panel,
       borderWidth: 1,
       borderColor: C.border,

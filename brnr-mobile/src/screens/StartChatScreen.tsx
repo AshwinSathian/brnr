@@ -68,7 +68,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
+            accessibilityLabel="How BRNR works"
             onPress={props.onOpenOnboardingInfo}
+            hitSlop={8}
             style={styles.helpBtn}
           >
             <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
@@ -76,7 +78,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
 
           <PressableScale
             accessibilityRole="button"
+            accessibilityLabel="Open settings"
             onPress={props.onOpenSettings}
+            hitSlop={8}
             style={styles.iconBtn}
           >
             <MaterialIcons name="settings" size={20} color={C.fg} />
@@ -128,6 +132,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       alignItems: "center",
     },
     helpBtn: {
+      minHeight: 44,
       borderWidth: 1,
       borderColor: C.border,
       borderRadius: 999,
@@ -139,8 +144,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.labelCaps(C),
     },
     iconBtn: {
-      width: 36,
-      height: 36,
+      width: 44,
+      height: 44,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",

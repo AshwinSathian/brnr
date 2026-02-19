@@ -37,7 +37,6 @@ function statusLabel(status: HeaderStatus): string {
 export function ChatHeader(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
-  const [showCopyHint, setShowCopyHint] = React.useState(true);
   const headerStatus = React.useMemo(
     () => mapStatus(props.status),
     [props.status],
@@ -55,11 +54,6 @@ export function ChatHeader(props: Props): React.ReactElement {
     return styles.statusDot_offline;
   }, [headerStatus, styles]);
 
-  React.useEffect(() => {
-    const t = setTimeout(() => setShowCopyHint(false), 3500);
-    return () => clearTimeout(t);
-  }, []);
-
   return (
     <View style={styles.header}>
       <View style={styles.headerLeft}>
@@ -75,11 +69,11 @@ export function ChatHeader(props: Props): React.ReactElement {
       <View style={styles.headerActions}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Share Chat ID"
+          accessibilityLabel="Share chat ID"
           accessibilityHint="Double tap to share. Long press to copy."
           onPress={props.onShare}
           onLongPress={props.onCopy}
-          hitSlop={6}
+          hitSlop={10}
           style={styles.headerActionBtn}
         >
           <MaterialIcons name="share" size={20} style={styles.shareText} />
@@ -88,9 +82,9 @@ export function ChatHeader(props: Props): React.ReactElement {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel="Panic wipe chat"
-          accessibilityHint="Opens a confirmation before wiping this chat."
+          accessibilityHint="Destructive action. Opens a confirmation before wiping this chat."
           onPress={props.onPanic}
-          hitSlop={6}
+          hitSlop={10}
           style={[styles.headerActionBtn, styles.panicBtn]}
         >
           <MaterialIcons
@@ -106,7 +100,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityLabel="Disconnect from chat"
           accessibilityHint="Opens a confirmation before disconnecting."
           onPress={props.onDisconnect}
-          hitSlop={6}
+          hitSlop={10}
           style={styles.headerActionBtn}
         >
           <MaterialIcons name="logout" size={20} style={styles.discText} />

@@ -29,8 +29,10 @@ export function ChatEmptyState(props: Props): React.ReactElement {
       <View style={styles.actionsRow}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={Copy.actions.copyChatId}
+          accessibilityLabel="Copy chat ID"
+          accessibilityHint="Copies this chat ID to your clipboard."
           onPress={props.onCopyChatId}
+          hitSlop={8}
           style={styles.actionChip}
         >
           <MaterialIcons name="content-copy" size={15} color={C.fg} />
@@ -39,8 +41,9 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={Copy.actions.share}
+          accessibilityLabel="Share chat ID"
           onPress={props.onShareChatId}
+          hitSlop={8}
           style={styles.actionChip}
         >
           <MaterialIcons name="share" size={15} color={C.fg} />
@@ -87,7 +90,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "center",
     },
     actionChip: {
-      minHeight: 36,
+      minHeight: 44,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: C.border,

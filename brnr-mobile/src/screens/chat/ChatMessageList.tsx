@@ -203,9 +203,9 @@ export function ChatMessageList(props: Props): React.ReactElement {
               <View style={styles.deleteButtonRow}>
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityLabel="Delete this message"
-                  accessibilityHint="Opens a confirmation before deleting."
-                  hitSlop={8}
+                  accessibilityLabel="Delete message"
+                  accessibilityHint="Destructive action. Opens a confirmation before deleting."
+                  hitSlop={10}
                   onPress={() => {
                     props.onRequestDelete(m.messageId);
                   }}
