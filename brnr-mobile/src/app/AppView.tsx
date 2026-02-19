@@ -2,13 +2,12 @@ import type { ChatId, UUID } from "@brnr/contracts";
 import React from "react";
 import {
   Pressable,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Banner } from "../components/Banner";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
@@ -62,14 +61,16 @@ export function AppView(props: Props): React.ReactElement {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
         <StatusBar barStyle={resolved === "light" ? "dark-content" : "light-content"} />
         {props.banner ? (
-          <Banner
-            kind={props.banner.kind}
-            text={props.banner.text}
-            onDismiss={props.onBannerDismiss}
-          />
+          <SafeAreaView edges={["top"]}>
+            <Banner
+              kind={props.banner.kind}
+              text={props.banner.text}
+              onDismiss={props.onBannerDismiss}
+            />
+          </SafeAreaView>
         ) : null}
 
         {!props.fontsLoaded ? (
@@ -89,7 +90,7 @@ export function AppView(props: Props): React.ReactElement {
         ) : null}
 
         {props.fontsLoaded ? (
-          <View style={styles.body}>
+          <SafeAreaView style={styles.body} edges={["bottom", "left", "right"]}>
             {props.screen === "onboarding" ? (
               <OnboardingScreen
                 infoMode={props.onboardingInfoMode}
@@ -137,9 +138,9 @@ export function AppView(props: Props): React.ReactElement {
                 onOpenSettings={props.onOpenSettingsFromStart}
               />
             ) : null}
-          </View>
+          </SafeAreaView>
         ) : null}
-      </SafeAreaView>
+      </View>
     </SafeAreaProvider>
   );
 }

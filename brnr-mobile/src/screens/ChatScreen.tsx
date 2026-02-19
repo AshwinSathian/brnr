@@ -286,11 +286,8 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
   }, [pending, props.messages]);
 
-  // Give the list enough bottom padding so the last message never hugs the composer.
-  // (Even though the composer is below the list, this prevents "last row clipped" edge-cases
-  // on small screens + keyboard transitions.)
-  const listBottomPad =
-    COMPOSER_VERTICAL_PADDING + composerHVal + LIST_BOTTOM_GAP;
+  // Keep a small comfortable gap above the composer while respecting device insets.
+  const listBottomPad = insets.bottom + LIST_BOTTOM_GAP;
   const keyboardVerticalOffset =
     Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
   const androidKeyboardCoveredByKav = Math.max(0, baseRootHeight - rootHeight);
