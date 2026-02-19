@@ -8,6 +8,8 @@ export const Copy = {
     paste: "Paste",
     joinChat: "Join chat",
     startNewChat: "Start new chat",
+    copyChatId: "Copy Chat ID",
+    share: "Share",
   },
   status: {
     initializing: "Initializing…",

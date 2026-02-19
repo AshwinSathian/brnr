@@ -1,33 +1,51 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { PressableScale } from "../../components/PressableScale";
+import { Copy } from "../../styles/microcopy";
+import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
+import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
-export function ChatEmptyState(): React.ReactElement {
+type Props = Readonly<{
+  onCopyChatId: () => void;
+  onShareChatId: () => void;
+}>;
+
+export function ChatEmptyState(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
 
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>No messages yet</Text>
-
+      <Text style={styles.emptyTitle}>Nothing here yet.</Text>
       <Text style={styles.emptySub}>
-        BRNR chats are invite-only. Share your Chat ID to connect.
+        This room is ephemeral. Messages disappear after a short time.
       </Text>
 
-      <View style={styles.steps}>
-        <Text style={styles.step}>
-          <Text style={styles.stepNum}>1.</Text> Tap <Text style={styles.stepAccent}>
-            <MaterialIcons name="content-copy" />
-          </Text> (top-right).
-        </Text>
-        <Text style={styles.step}>
-          <Text style={styles.stepNum}>2.</Text> Send the Chat ID to someone you trust.
-        </Text>
-        <Text style={styles.step}>
-          <Text style={styles.stepNum}>3.</Text> They paste it on the Start screen and tap <Text style={styles.stepAccent}>Join</Text>.
-        </Text>
+      <Text style={styles.emptyHint}>Share your Chat ID with someone you trust to start.</Text>
+
+      <View style={styles.actionsRow}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={Copy.actions.copyChatId}
+          onPress={props.onCopyChatId}
+          style={styles.actionChip}
+        >
+          <MaterialIcons name="content-copy" size={15} color={C.fg} />
+          <Text style={styles.actionText}>{Copy.actions.copyChatId}</Text>
+        </PressableScale>
+
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={Copy.actions.share}
+          onPress={props.onShareChatId}
+          style={styles.actionChip}
+        >
+          <MaterialIcons name="share" size={15} color={C.fg} />
+          <Text style={styles.actionText}>{Copy.actions.share}</Text>
+        </PressableScale>
       </View>
     </View>
   );
@@ -35,55 +53,56 @@ export function ChatEmptyState(): React.ReactElement {
 
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-  empty: {
-    paddingTop: 44,
-    paddingHorizontal: 16,
-    alignItems: "center",
-  },
-  emptyTitle: {
-    fontSize: 16,
-    color: C.fg,
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  emptySub: {
-    marginTop: 10,
-    fontSize: 12,
-    color: C.muted,
-    textAlign: "center",
-    lineHeight: 16,
-    fontFamily: fonts.regular,
-    maxWidth: 320,
-    textTransform: "uppercase",
-  },
-  steps: {
-    marginTop: 14,
-    width: "100%",
-    maxWidth: 360,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  step: {
-    fontSize: 10,
-    color: C.fg,
-    lineHeight: 18,
-    fontFamily: fonts.regular,
-    marginBottom: 6,
-    textTransform: "uppercase",
-  },
-  stepNum: {
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    color: C.fg,
-    textTransform: "uppercase",
-  },
-  stepAccent: {
-    fontWeight: "800",
-    fontFamily: fonts.bold,
-    color: C.fg,
-    textTransform: "uppercase",
-  },
+    empty: {
+      paddingTop: 44,
+      paddingHorizontal: S.S4,
+      alignItems: "center",
+      gap: S.S2,
+    },
+    emptyTitle: {
+      ...T.h3(C),
+      fontSize: 18,
+      textAlign: "center",
+    },
+    emptySub: {
+      ...T.meta(C),
+      textAlign: "center",
+      lineHeight: 18,
+      maxWidth: 320,
+    },
+    emptyHint: {
+      ...T.labelCaps(C),
+      color: C.muted,
+      textAlign: "center",
+      fontSize: 11,
+      letterSpacing: 0.6,
+      marginTop: S.S1,
+    },
+    actionsRow: {
+      marginTop: S.S3,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: S.S2,
+      flexWrap: "wrap",
+      justifyContent: "center",
+    },
+    actionChip: {
+      minHeight: 36,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: S.S1,
+      paddingHorizontal: S.S3,
+      paddingVertical: 6,
+    },
+    actionText: {
+      ...T.labelCaps(C),
+      fontSize: 11,
+      color: C.fg,
+      fontFamily: fonts.semibold,
+    },
   });
 }

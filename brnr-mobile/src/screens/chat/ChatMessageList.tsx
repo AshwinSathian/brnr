@@ -15,19 +15,89 @@ type Props = Readonly<{
   deviceId: UUID;
   listPaddingBottom: number;
   onRequestDelete: (messageId: UUID) => void;
+  onCopyChatId: () => void;
+  onShareChatId: () => void;
 }>;
+
+const GROUP_WINDOW_SEC = 60;
+
+const TIME_FORMATTER = new Intl.DateTimeFormat([], {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+type DecoratedRow = Readonly<{
+  row: Row;
+  groupStart: boolean;
+  showLabel: boolean;
+  showTimestamp: boolean;
+  compact: boolean;
+  timestampText: string;
+}>;
+
+function getCreatedAt(row: Row): string {
+  return row.kind === "local" ? row.l.createdAt : row.m.createdAt;
+}
+
+function isMineRow(row: Row, deviceId: UUID): boolean {
+  if (row.kind === "local") return true;
+  return row.m.senderDeviceId === deviceId;
+}
+
+function formatTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "--:--";
+  return TIME_FORMATTER.format(ms);
+}
 
 export function ChatMessageList(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
-  const listRef = useRef<FlatList<Row> | null>(null);
+  const listRef = useRef<FlatList<DecoratedRow> | null>(null);
+  const decoratedRows = React.useMemo<ReadonlyArray<DecoratedRow>>(() => {
+    const out: DecoratedRow[] = [];
+    let prev: Row | null = null;
+    let prevMs = Number.NaN;
+
+    for (const row of props.rows) {
+      const createdAt = getCreatedAt(row);
+      const currentMs = Date.parse(createdAt);
+      const mine = isMineRow(row, props.deviceId);
+
+      let groupedWithPrev = false;
+      if (prev && Number.isFinite(currentMs) && Number.isFinite(prevMs)) {
+        const prevMine = isMineRow(prev, props.deviceId);
+        const deltaSec = Math.abs(currentMs - prevMs) / 1000;
+        groupedWithPrev = prevMine === mine && deltaSec <= GROUP_WINDOW_SEC;
+      }
+
+      const groupStart = !groupedWithPrev;
+      const status = row.kind === "local" ? row.l.status : null;
+      const needsMeta = status === "pending" || status === "failed";
+
+      out.push({
+        row,
+        groupStart,
+        showLabel: groupStart,
+        showTimestamp: groupStart || needsMeta,
+        compact: !groupStart,
+        timestampText: formatTime(createdAt),
+      });
+
+      prev = row;
+      prevMs = currentMs;
+    }
+
+    return out;
+  }, [props.rows, props.deviceId]);
 
   useEffect(() => {
-    if (props.rows.length === 0) return;
+    if (decoratedRows.length === 0) return;
     requestAnimationFrame(() => {
       listRef.current?.scrollToEnd({ animated: false });
     });
-  }, [props.rows.length]);
+  }, [decoratedRows.length]);
 
   return (
     <FlatList
@@ -36,35 +106,44 @@ export function ChatMessageList(props: Props): React.ReactElement {
       }}
       style={styles.list}
       contentContainerStyle={[styles.listContent, { paddingBottom: props.listPaddingBottom }]}
-      data={props.rows}
-      keyExtractor={(it) => (it.kind === "local" ? it.l.localId : it.m.messageId)}
+      data={decoratedRows}
+      keyExtractor={(it) =>
+        it.row.kind === "local" ? it.row.l.localId : it.row.m.messageId
+      }
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       renderItem={({ item }) => {
-        if (item.kind === "local") {
-          const l = item.l;
+        const row = item.row;
+        if (row.kind === "local") {
+          const l = row.l;
           return (
             <View
               style={[
                 styles.msg,
                 styles.msgMine,
+                item.compact ? styles.msgCompact : styles.msgSpaced,
                 l.status === "failed" ? styles.msgFailed : null,
               ]}
             >
-            <Text style={styles.msgMeta}>
-              You · {new Date(l.createdAt).toLocaleTimeString()} ·{" "}
-              {l.status === "pending"
-                ? "sending"
-                : l.status === "sent"
-                  ? "sent"
-                  : "failed"}
-            </Text>
+              {item.showLabel || item.showTimestamp || l.status !== "sent" ? (
+                <Text style={styles.msgMeta}>
+                  {item.showLabel ? "You" : null}
+                  {item.showTimestamp
+                    ? `${item.showLabel ? " · " : ""}${item.timestampText}`
+                    : null}
+                  {l.status === "sent"
+                    ? null
+                    : `${item.showLabel || item.showTimestamp ? " · " : ""}${
+                        l.status === "pending" ? "sending" : "failed"
+                      }`}
+                </Text>
+              ) : null}
               <Text style={styles.msgBody}>{l.text}</Text>
             </View>
           );
         }
 
-        const m = item.m;
+        const m = row.m;
         const mine = m.senderDeviceId === props.deviceId;
         const deletable = m.senderDeviceId === props.deviceId;
 
@@ -84,6 +163,7 @@ export function ChatMessageList(props: Props): React.ReactElement {
             style={[
               styles.msg,
               mine ? styles.msgMine : styles.msgOther,
+              item.compact ? styles.msgCompact : styles.msgSpaced,
               deletable ? styles.msgWithDelete : null,
             ]}
           >
@@ -101,12 +181,14 @@ export function ChatMessageList(props: Props): React.ReactElement {
               </PressableScale>
             ) : null}
 
-            <Text style={styles.msgMeta}>
-              {mine ? "You" : "Them"} · {new Date(m.createdAt).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </Text>
+            {item.showLabel || item.showTimestamp ? (
+              <Text style={styles.msgMeta}>
+                {item.showLabel ? (mine ? "You" : "Them") : null}
+                {item.showTimestamp
+                  ? `${item.showLabel ? " · " : ""}${item.timestampText}`
+                  : null}
+              </Text>
+            ) : null}
 
             <Text style={styles.msgBody}>
               {cached ??
@@ -118,7 +200,12 @@ export function ChatMessageList(props: Props): React.ReactElement {
           </PressableScale>
         );
       }}
-      ListEmptyComponent={ChatEmptyState}
+      ListEmptyComponent={() => (
+        <ChatEmptyState
+          onCopyChatId={props.onCopyChatId}
+          onShareChatId={props.onShareChatId}
+        />
+      )}
       onContentSizeChange={() => {
         listRef.current?.scrollToEnd({ animated: false });
       }}
@@ -139,9 +226,14 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   msg: {
     padding: 10,
     borderRadius: 12,
-    marginBottom: 10,
     borderWidth: 1,
     maxWidth: "92%",
+  },
+  msgSpaced: {
+    marginTop: 10,
+  },
+  msgCompact: {
+    marginTop: 4,
   },
   msgMine: {
     alignSelf: "flex-end",

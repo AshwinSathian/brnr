@@ -397,6 +397,8 @@ export function ChatScreen(props: Props): React.ReactElement {
           rows={merged}
           deviceId={props.deviceId}
           listPaddingBottom={listBottomPad}
+          onCopyChatId={() => void handleCopyChatId()}
+          onShareChatId={() => void handleShareChatId()}
           onRequestDelete={(messageId) => {
             feedback.selection();
             openConfirmDelete(messageId);
