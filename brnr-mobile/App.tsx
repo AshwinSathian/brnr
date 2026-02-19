@@ -17,7 +17,7 @@ import {
   OpenSans_800ExtraBold,
 } from "@expo-google-fonts/open-sans";
 import { useFonts } from "expo-font";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
@@ -153,6 +153,16 @@ export default function App(): React.ReactElement {
   }, []);
 
   const socketRef = useRef<ChatSocketClient | null>(null);
+
+  const destroySocketClient = useCallback((): void => {
+    try {
+      socketRef.current?.destroy();
+    } catch {
+      // ignore
+    } finally {
+      socketRef.current = null;
+    }
+  }, []);
 
   function handleOpenOnboardingInfo(): void {
     setOnboardingInfoMode(true);
@@ -308,6 +318,7 @@ export default function App(): React.ReactElement {
   function handleFatalJoinFailure(message: string): void {
     clearConnectTimer();
     clearQueuedMessages();
+    destroySocketClient();
     pendingChatIdRef.current = null;
     sessionStore.setChatId(null);
     sessionStore.setConnectionStatus("error");
@@ -323,7 +334,11 @@ export default function App(): React.ReactElement {
     try {
       const latest = sessionStore.getSnapshot();
       if (!latest.deviceId) {
-        setBanner({ kind: "warn", text: "Still initializing. Try again." });
+        setBanner({
+          kind: "warn",
+          text: "Still initializing. Tap Retry to continue.",
+        });
+        runBootstrap({ clearBanner: false });
         return;
       }
 
@@ -410,7 +425,10 @@ export default function App(): React.ReactElement {
 
         pendingChatIdRef.current = null;
         sessionStore.setConnectionStatus("error");
-        setBanner({ kind: "error", text: "Reconnection failed. Try again." });
+        setBanner({
+          kind: "error",
+          text: "Reconnection failed. Tap Retry or disconnect.",
+        });
       }, 7000);
     } catch {
       handleFatalJoinFailure("Connection failed. Try again.");
@@ -560,6 +578,7 @@ export default function App(): React.ReactElement {
           pendingChatIdRef.current = null;
           clearConnectTimer();
           clearQueuedMessages();
+          destroySocketClient();
           resetActiveChatTracking();
           sessionStore.clearChatState();
           setBanner({
@@ -665,6 +684,7 @@ export default function App(): React.ReactElement {
         pendingChatIdRef.current = null;
         clearConnectTimer();
         clearQueuedMessages();
+        destroySocketClient();
         resetActiveChatTracking();
         sessionStore.clearChatState();
         setBanner({
@@ -699,11 +719,11 @@ export default function App(): React.ReactElement {
         }
 
         if (sessionStore.getSnapshot().chatId) {
-          setBanner({ kind: "warn", text: "Disconnected." });
+          setBanner({ kind: "warn", text: "Disconnected. Tap Retry to reconnect." });
         }
       },
     };
-  }, [setBanner, setScreen]);
+  }, [destroySocketClient, runBootstrap, setBanner, setScreen]);
 
   function ensureSocket(): ChatSocketClient {
     if (!socketRef.current) {
@@ -749,19 +769,13 @@ export default function App(): React.ReactElement {
     return () => {
       sub.remove();
     };
-  }, []);
+  }, [destroySocketClient]);
 
   useEffect(() => {
     return () => {
       clearConnectTimer();
       clearQueuedMessages();
-      try {
-        socketRef.current?.destroy();
-      } catch {
-        // ignore
-      } finally {
-        socketRef.current = null;
-      }
+      destroySocketClient();
       sound.cleanup();
     };
   }, []);
@@ -774,7 +788,7 @@ export default function App(): React.ReactElement {
     resetActiveChatTracking();
 
     try {
-      socketRef.current?.disconnect();
+      destroySocketClient();
     } catch {
       // ignore
     }
@@ -826,6 +840,15 @@ export default function App(): React.ReactElement {
     }
   }
 
+  function retryConnection(): void {
+    const currentChatId = sessionStore.getSnapshot().chatId;
+    if (!currentChatId) return;
+    void connectChat(currentChatId, {
+      preserveScreen: true,
+      fatalOnFailure: false,
+    });
+  }
+
   return (
     <AppThemeProvider
       mode={themeMode}
@@ -847,6 +870,7 @@ export default function App(): React.ReactElement {
         onDelete={(id) => deleteMessage(id)}
         onDisconnect={() => void disconnectChat()}
         onPanicWipe={panicWipe}
+        onRetryConnection={retryConnection}
         onOpenOnboardingInfo={handleOpenOnboardingInfo}
         onCompleteOnboarding={() => void handleCompleteOnboarding()}
         onSkipOnboarding={() => void handleCompleteOnboarding()}

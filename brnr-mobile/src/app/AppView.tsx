@@ -34,6 +34,7 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
+  onRetryConnection: () => void;
   onOpenOnboardingInfo: () => void;
   onCompleteOnboarding: () => void;
   onSkipOnboarding: () => void;
@@ -59,7 +60,7 @@ export function AppView(props: Props): React.ReactElement {
     props.bootstrapState === "loading"
       ? Copy.status.initializing
       : props.bootstrapState === "error"
-        ? "Tap Retry above"
+        ? "Initialization failed. Tap Retry."
         : undefined;
 
   return (
@@ -85,7 +86,7 @@ export function AppView(props: Props): React.ReactElement {
 
         {props.fontsLoaded && props.bootstrapState === "error" ? (
           <View style={styles.retryRow}>
-            <Text style={styles.retryText}>Our servers have gone cold</Text>
+            <Text style={styles.retryText}>Initialization didn't complete.</Text>
             <Pressable onPress={props.retryBootstrap} style={styles.retryBtn}>
               <Text style={styles.retryBtnText}>Retry</Text>
             </Pressable>
@@ -130,6 +131,7 @@ export function AppView(props: Props): React.ReactElement {
                 onDelete={props.onDelete}
                 onDisconnect={props.onDisconnect}
                 onPanicWipe={props.onPanicWipe}
+                onRetryConnection={props.onRetryConnection}
               />
             ) : null}
 
@@ -179,11 +181,9 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       textTransform: "uppercase",
     },
     retryRow: {
-      position: "absolute",
-      top: 55,
-      left: 0,
-      right: 0,
-      paddingHorizontal: 16,
+      marginHorizontal: 16,
+      marginTop: 10,
+      marginBottom: 4,
       alignItems: "center",
     },
     retryText: {

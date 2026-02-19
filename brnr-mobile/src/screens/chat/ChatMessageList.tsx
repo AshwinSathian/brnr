@@ -113,7 +113,13 @@ const ChatMessageRow = React.memo(
                 : null}
             </Text>
           ) : null}
-          <Text style={props.styles.msgBody}>{l.text}</Text>
+          <Text
+            style={props.styles.msgBody}
+            lineBreakStrategyIOS="push-out"
+            android_hyphenationFrequency="normal"
+          >
+            {l.text}
+          </Text>
           {isFailed ? (
             <View style={props.styles.failedHintRow}>
               <MaterialIcons
@@ -173,7 +179,11 @@ const ChatMessageRow = React.memo(
           </Text>
         ) : null}
 
-        <Text style={props.styles.msgBody}>
+        <Text
+          style={props.styles.msgBody}
+          lineBreakStrategyIOS="push-out"
+          android_hyphenationFrequency="normal"
+        >
           {cached ??
             fallback ??
             (m.bodyType === MessageBodyType.E2EEv1
@@ -330,6 +340,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     borderRadius: 12,
     borderWidth: 1,
     maxWidth: "92%",
+    minWidth: 0,
   },
   msgSpaced: {
     marginTop: 10,
@@ -385,12 +396,16 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     color: C.muted,
     marginBottom: 6,
     fontFamily: fonts.regular,
+    flexShrink: 1,
   },
   msgBody: {
     fontSize: 14,
     color: C.fg,
     fontWeight: "700",
     fontFamily: fonts.semibold,
+    lineHeight: 20,
+    flexShrink: 1,
+    textTransform: "none",
   },
   });
 }

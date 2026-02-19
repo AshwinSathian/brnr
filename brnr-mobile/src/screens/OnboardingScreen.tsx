@@ -1,5 +1,12 @@
 import React from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { OnboardingRow } from "../components/onboarding/OnboardingRow";
@@ -56,66 +63,72 @@ export function OnboardingScreen(props: Props): React.ReactElement {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
         <AmbientBackground />
-        {props.infoMode && props.onBack ? (
-          <View style={styles.topRow}>
-            <PressableScale
-              accessibilityRole="button"
-              onPress={props.onBack}
-              style={styles.ghostBtn}
-            >
-              <Text style={styles.ghostBtnText}>{Copy.actions.back}</Text>
-            </PressableScale>
-          </View>
-        ) : null}
-
-        <Animated.View
-          style={[styles.content, { opacity, transform: [{ translateY }] }]}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.h1}>{Copy.onboarding.title}</Text>
-
-          <View style={styles.card}>
-            <OnboardingRow
-              iconName="timer-off"
-              title={Copy.onboarding.rows.ephemeralTitle}
-              body={Copy.onboarding.rows.ephemeralBody}
-            />
-            <OnboardingRow
-              iconName="vpn-key"
-              title={Copy.onboarding.rows.safetyTitle}
-              body={Copy.onboarding.rows.safetyBody}
-            />
-            <OnboardingRow
-              iconName="warning"
-              title={Copy.onboarding.rows.panicTitle}
-              body={Copy.onboarding.rows.panicBody}
-            />
-            <OnboardingRow
-              iconName="devices"
-              title={Copy.onboarding.rows.rejoinTitle}
-              body={Copy.onboarding.rows.rejoinBody}
-            />
-          </View>
-
-          <PressableScale
-            accessibilityRole="button"
-            onPress={props.onContinue}
-            style={styles.primaryBtn}
+          {props.infoMode && props.onBack ? (
+            <View style={styles.topRow}>
+              <PressableScale
+                accessibilityRole="button"
+                onPress={props.onBack}
+                style={styles.ghostBtn}
+              >
+                <Text style={styles.ghostBtnText}>{Copy.actions.back}</Text>
+              </PressableScale>
+            </View>
+          ) : (
+            <View style={styles.topSpacer} />
+          )}
+          <Animated.View
+            style={[styles.content, { opacity, transform: [{ translateY }] }]}
           >
-            <Text style={styles.primaryBtnText}>
-              {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
-            </Text>
-          </PressableScale>
+            <Text style={styles.h1}>{Copy.onboarding.title}</Text>
 
-          {!props.infoMode && props.onSkip ? (
+            <View style={styles.card}>
+              <OnboardingRow
+                iconName="timer-off"
+                title={Copy.onboarding.rows.ephemeralTitle}
+                body={Copy.onboarding.rows.ephemeralBody}
+              />
+              <OnboardingRow
+                iconName="vpn-key"
+                title={Copy.onboarding.rows.safetyTitle}
+                body={Copy.onboarding.rows.safetyBody}
+              />
+              <OnboardingRow
+                iconName="warning"
+                title={Copy.onboarding.rows.panicTitle}
+                body={Copy.onboarding.rows.panicBody}
+              />
+              <OnboardingRow
+                iconName="devices"
+                title={Copy.onboarding.rows.rejoinTitle}
+                body={Copy.onboarding.rows.rejoinBody}
+              />
+            </View>
+
             <PressableScale
               accessibilityRole="button"
-              onPress={props.onSkip}
-              style={styles.secondaryBtn}
+              onPress={props.onContinue}
+              style={styles.primaryBtn}
             >
-              <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
+              <Text style={styles.primaryBtnText}>
+                {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+              </Text>
             </PressableScale>
-          ) : null}
-        </Animated.View>
+
+            {!props.infoMode && props.onSkip ? (
+              <PressableScale
+                accessibilityRole="button"
+                onPress={props.onSkip}
+                style={styles.secondaryBtn}
+              >
+                <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
+              </PressableScale>
+            ) : null}
+          </Animated.View>
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -132,15 +145,20 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.bg,
       paddingHorizontal: S.S4,
       paddingBottom: S.S4,
+    },
+    scrollContent: {
+      flexGrow: 1,
       justifyContent: "center",
+      paddingTop: S.S2,
     },
     content: {
       width: "100%",
     },
     topRow: {
-      position: "absolute",
-      top: S.S3,
-      left: S.S4,
+      marginBottom: S.S4,
+    },
+    topSpacer: {
+      height: 34 + S.S4,
     },
     h1: {
       ...T.h2(C),

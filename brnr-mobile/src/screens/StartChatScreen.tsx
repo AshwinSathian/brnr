@@ -2,7 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import type { ChatId } from "@brnr/contracts";
 import { isValidChatId } from "@brnr/contracts";
 import React, { useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
@@ -68,49 +68,55 @@ export function StartChatScreen(props: Props): React.ReactElement {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
         <AmbientBackground />
-        <View style={styles.topRow}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="How BRNR works"
-            onPress={props.onOpenOnboardingInfo}
-            hitSlop={IconHitSlop.comfortable}
-            style={styles.helpBtn}
-          >
-            <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
-          </PressableScale>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.topRow}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="How BRNR works"
+              onPress={props.onOpenOnboardingInfo}
+              hitSlop={IconHitSlop.comfortable}
+              style={styles.helpBtn}
+            >
+              <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
+            </PressableScale>
 
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            onPress={props.onOpenSettings}
-            hitSlop={IconHitSlop.comfortable}
-            style={styles.iconBtn}
-          >
-            <MaterialIcons name="settings" size={IconSizes.md} color={C.fg} />
-          </PressableScale>
-        </View>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              onPress={props.onOpenSettings}
+              hitSlop={IconHitSlop.comfortable}
+              style={styles.iconBtn}
+            >
+              <MaterialIcons name="settings" size={IconSizes.md} color={C.fg} />
+            </PressableScale>
+          </View>
 
-        <Text style={styles.h1}>BRNR</Text>
-        <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
+          <Text style={styles.h1}>BRNR</Text>
+          <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
 
-        <StartChatForm
-          chatId={chatId}
-          touched={touched}
-          hasInput={hasInput}
-          isValid={isValid}
-          actionsDisabled={Boolean(props.actionsDisabled)}
-          joinDisabled={joinDisabled}
-          createDisabled={createDisabled}
-          showPasteAffordance={showPasteAffordance}
-          statusText={props.statusText}
-          onPasteChatId={handlePasteChatId}
-          onChatIdChange={(value) => {
-            setChatId(value.toLowerCase());
-            setTouched(true);
-          }}
-          onJoin={handleJoin}
-          onCreate={handleCreate}
-        />
+          <StartChatForm
+            chatId={chatId}
+            touched={touched}
+            hasInput={hasInput}
+            isValid={isValid}
+            actionsDisabled={Boolean(props.actionsDisabled)}
+            joinDisabled={joinDisabled}
+            createDisabled={createDisabled}
+            showPasteAffordance={showPasteAffordance}
+            statusText={props.statusText}
+            onPasteChatId={handlePasteChatId}
+            onChatIdChange={(value) => {
+              setChatId(value.toLowerCase());
+              setTouched(true);
+            }}
+            onJoin={handleJoin}
+            onCreate={handleCreate}
+          />
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -121,18 +127,20 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     safe: { flex: 1, backgroundColor: C.bg },
     root: {
       flex: 1,
-      padding: S.S4,
-      justifyContent: "center",
       backgroundColor: C.bg,
     },
+    scrollContent: {
+      flexGrow: 1,
+      paddingHorizontal: S.S4,
+      paddingTop: S.S3,
+      paddingBottom: S.S4,
+      justifyContent: "center",
+    },
     topRow: {
-      position: "absolute",
-      top: S.S3,
-      left: S.S4,
-      right: S.S4,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
+      marginBottom: S.S5,
     },
     helpBtn: {
       minHeight: 44,
@@ -167,7 +175,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.meta(C),
       textAlign: "center",
       marginBottom: S.S5,
-      paddingHorizontal: S.S6,
+      paddingHorizontal: S.S4,
       textTransform: "none",
     },
   });

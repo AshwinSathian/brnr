@@ -1,7 +1,13 @@
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import React from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
@@ -93,120 +99,126 @@ export function SettingsScreen(props: Props): React.ReactElement {
           <View style={styles.rightSpacer} />
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Theme</Text>
-          <View style={styles.segmentRow}>
-            {([THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const).map((mode) => {
-              const selected = props.themeMode === mode;
-              return (
-                <PressableScale
-                  key={mode}
-                  accessibilityRole="button"
-                  onPress={() => props.onThemeModeChange(mode)}
-                  style={[styles.segmentBtn, selected ? styles.segmentBtnActive : null]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentBtnText,
-                      selected ? styles.segmentBtnTextActive : null,
-                    ]}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Theme</Text>
+            <View style={styles.segmentRow}>
+              {([THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const).map((mode) => {
+                const selected = props.themeMode === mode;
+                return (
+                  <PressableScale
+                    key={mode}
+                    accessibilityRole="button"
+                    onPress={() => props.onThemeModeChange(mode)}
+                    style={[styles.segmentBtn, selected ? styles.segmentBtnActive : null]}
                   >
-                    {mode}
-                  </Text>
-                </PressableScale>
-              );
-            })}
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        selected ? styles.segmentBtnTextActive : null,
+                      ]}
+                    >
+                      {mode}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
           </View>
-        </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Feedback</Text>
-          <PressableScale
-            accessibilityRole="switch"
-            accessibilityState={{ checked: props.hapticsEnabled }}
-            onPress={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
-            style={styles.toggleRow}
-          >
-            <Text style={styles.toggleLabel}>Haptics</Text>
-            <View
-              style={[
-                styles.togglePill,
-                props.hapticsEnabled ? styles.togglePillOn : null,
-              ]}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Feedback</Text>
+            <PressableScale
+              accessibilityRole="switch"
+              accessibilityState={{ checked: props.hapticsEnabled }}
+              onPress={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
+              style={styles.toggleRow}
             >
-              <Text
+              <Text style={styles.toggleLabel}>Haptics</Text>
+              <View
                 style={[
-                  styles.togglePillText,
-                  props.hapticsEnabled ? styles.togglePillTextOn : null,
+                  styles.togglePill,
+                  props.hapticsEnabled ? styles.togglePillOn : null,
                 ]}
               >
-                {props.hapticsEnabled ? "On" : "Off"}
-              </Text>
-            </View>
-          </PressableScale>
-          <PressableScale
-            accessibilityRole="switch"
-            accessibilityState={{ checked: props.soundsEnabled }}
-            onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
-            style={styles.toggleRow}
-          >
-            <View style={styles.toggleLabelCol}>
-              <Text style={styles.toggleLabel}>Sounds</Text>
-              <Text style={styles.metaText}>Sound effects (off by default)</Text>
-            </View>
-            <View
-              style={[
-                styles.togglePill,
-                props.soundsEnabled ? styles.togglePillOn : null,
-              ]}
+                <Text
+                  style={[
+                    styles.togglePillText,
+                    props.hapticsEnabled ? styles.togglePillTextOn : null,
+                  ]}
+                >
+                  {props.hapticsEnabled ? "On" : "Off"}
+                </Text>
+              </View>
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="switch"
+              accessibilityState={{ checked: props.soundsEnabled }}
+              onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
+              style={styles.toggleRow}
             >
-              <Text
+              <View style={styles.toggleLabelCol}>
+                <Text style={styles.toggleLabel}>Sounds</Text>
+                <Text style={styles.metaText}>Sound effects (off by default)</Text>
+              </View>
+              <View
                 style={[
-                  styles.togglePillText,
-                  props.soundsEnabled ? styles.togglePillTextOn : null,
+                  styles.togglePill,
+                  props.soundsEnabled ? styles.togglePillOn : null,
                 ]}
               >
-                {props.soundsEnabled ? "On" : "Off"}
-              </Text>
-            </View>
-          </PressableScale>
-        </View>
+                <Text
+                  style={[
+                    styles.togglePillText,
+                    props.soundsEnabled ? styles.togglePillTextOn : null,
+                  ]}
+                >
+                  {props.soundsEnabled ? "On" : "Off"}
+                </Text>
+              </View>
+            </PressableScale>
+          </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Privacy</Text>
-          <Text style={styles.metaText}>Capture protection is always enabled in chat.</Text>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Privacy</Text>
+            <Text style={styles.metaText}>Capture protection is always enabled in chat.</Text>
+          </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Notifications</Text>
-          <Text style={styles.metaText}>
-            Permission: {formatNotificationStatus(notificationState)}
-          </Text>
-          <PressableScale
-            accessibilityRole="button"
-            onPress={() => void requestNotifications()}
-            disabled={requestingNotifications}
-            style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
-          >
-            {requestingNotifications ? (
-              <ActivityIndicator color={C.fg} />
-            ) : (
-              <Text style={styles.inlineBtnText}>Request permission</Text>
-            )}
-          </PressableScale>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Notifications</Text>
+            <Text style={styles.metaText}>
+              Permission: {formatNotificationStatus(notificationState)}
+            </Text>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => void requestNotifications()}
+              disabled={requestingNotifications}
+              style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
+            >
+              {requestingNotifications ? (
+                <ActivityIndicator color={C.fg} />
+              ) : (
+                <Text style={styles.inlineBtnText}>Request permission</Text>
+              )}
+            </PressableScale>
+          </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>App</Text>
-          <Text style={styles.metaText}>Version: {versionLabel}</Text>
-          <PressableScale
-            accessibilityRole="button"
-            onPress={props.onResetOnboarding}
-            style={styles.inlineBtn}
-          >
-            <Text style={styles.inlineBtnText}>Reset onboarding</Text>
-          </PressableScale>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>App</Text>
+            <Text style={styles.metaText}>Version: {versionLabel}</Text>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={props.onResetOnboarding}
+              style={styles.inlineBtn}
+            >
+              <Text style={styles.inlineBtnText}>Reset onboarding</Text>
+            </PressableScale>
+          </View>
+        </ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -222,8 +234,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       flex: 1,
       backgroundColor: C.bg,
       paddingHorizontal: S.S4,
-      paddingBottom: S.S4,
+      paddingTop: S.S1,
+    },
+    scroll: { flex: 1 },
+    scrollContent: {
       gap: S.S3,
+      paddingBottom: S.S4,
     },
     topRow: {
       marginTop: S.S1,
@@ -325,6 +341,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       color: C.fg,
       fontFamily: fonts.semibold,
       fontSize: 14,
+      flexShrink: 1,
     },
     togglePill: {
       minWidth: 56,

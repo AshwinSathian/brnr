@@ -160,26 +160,30 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     validationHintGood: { color: C.olive },
     validationHintBad: { color: C.danger },
     btn: {
-      minHeight: 44,
+      minHeight: 48,
       backgroundColor: C.fg,
       borderWidth: 1,
       borderColor: C.fg,
       paddingVertical: 12,
+      paddingHorizontal: S.S3,
       borderRadius: 12,
       alignItems: "center",
+      justifyContent: "center",
     },
     btnJoinDisabled: {
       backgroundColor: C.panel2,
       borderColor: C.border,
     },
     btnAlt: {
-      minHeight: 44,
+      minHeight: 48,
       backgroundColor: C.panel,
       borderWidth: 1,
       borderColor: C.border,
       paddingVertical: 12,
+      paddingHorizontal: S.S3,
       borderRadius: 12,
       alignItems: "center",
+      justifyContent: "center",
     },
     btnDisabled: { opacity: 0.5 },
     btnText: {
@@ -188,6 +192,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontWeight: "800",
       fontFamily: fonts.bold,
       includeFontPadding: false,
+      textAlign: "center",
     },
     btnTextDisabled: { color: C.muted },
     btnAltText: {
@@ -197,6 +202,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontWeight: "800",
       fontFamily: fonts.bold,
       includeFontPadding: false,
+      textAlign: "center",
     },
     note: {
       ...T.meta(C),

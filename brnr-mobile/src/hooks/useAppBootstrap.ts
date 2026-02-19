@@ -74,24 +74,51 @@ export function useAppBootstrap(): {
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [bootstrapState, setBootstrapState] = useState<BootstrapState>("idle");
   const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const BOOTSTRAP_TIMEOUT_MS = 12000;
+
+  function clearBootstrapTimeout(): void {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  }
 
   useEffect(() => {
     return () => {
       mountedRef.current = false;
+      clearBootstrapTimeout();
     };
   }, [setBanner]);
 
   const runBootstrap = useCallback((opts?: { clearBanner?: boolean }) => {
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
+
+    clearBootstrapTimeout();
     if (opts?.clearBanner ?? true) {
       setBanner(null);
     }
     setBootstrapState("loading");
+
+    timeoutRef.current = setTimeout(() => {
+      if (!mountedRef.current) return;
+      if (runIdRef.current !== runId) return;
+      setBootstrapState("error");
+      setBanner({
+        kind: "warn",
+        text: "Still initializing. Tap Retry to try again.",
+      });
+    }, BOOTSTRAP_TIMEOUT_MS);
 
     (async () => {
       try {
         const issues = configIssues();
         if (issues.length > 0) {
           if (!mountedRef.current) return;
+          if (runIdRef.current !== runId) return;
+          clearBootstrapTimeout();
           setBootstrapState("error");
           setBanner({ kind: "error", text: firstIssueMessage(issues) });
           return;
@@ -101,17 +128,24 @@ export function useAppBootstrap(): {
           await getHealth({ timeoutMs: 3500 });
         } catch {
           if (!mountedRef.current) return;
+          if (runIdRef.current !== runId) return;
+          clearBootstrapTimeout();
           setBootstrapState("error");
-          setBanner({ kind: "error", text: "Server unreachable." });
+          setBanner({
+            kind: "error",
+            text: "Can't reach server. Check network, then tap Retry.",
+          });
           return;
         }
 
         const deviceId = await getOrCreateDeviceId();
         if (!mountedRef.current) return;
+        if (runIdRef.current !== runId) return;
         sessionStore.setDeviceId(deviceId);
 
         const burner = await createBurner();
         if (!mountedRef.current) return;
+        if (runIdRef.current !== runId) return;
         const accessTokenExpiresAtMs =
           Date.now() + burner.accessExpiresInSec * 1000;
         sessionStore.setTokens(
@@ -122,6 +156,7 @@ export function useAppBootstrap(): {
 
         const nativeToken = await tryGetNativePushToken();
         if (!mountedRef.current) return;
+        if (runIdRef.current !== runId) return;
 
         try {
           await registerDevice({
@@ -131,20 +166,26 @@ export function useAppBootstrap(): {
           });
         } catch {
           if (!mountedRef.current) return;
+          if (runIdRef.current !== runId) return;
+          clearBootstrapTimeout();
           setBootstrapState("error");
           setBanner({
             kind: "error",
-            text: "Unable to register this device with the server.",
+            text: "Couldn't register this device. Tap Retry.",
           });
           return;
         }
 
         if (!mountedRef.current) return;
+        if (runIdRef.current !== runId) return;
+        clearBootstrapTimeout();
         setBootstrapState("ready");
       } catch {
         if (!mountedRef.current) return;
+        if (runIdRef.current !== runId) return;
+        clearBootstrapTimeout();
         setBootstrapState("error");
-        setBanner({ kind: "error", text: "Bootstrap failed." });
+        setBanner({ kind: "error", text: "Setup failed. Tap Retry." });
       }
     })();
   }, []);

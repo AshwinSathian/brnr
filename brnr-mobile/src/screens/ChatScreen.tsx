@@ -51,6 +51,7 @@ type Props = Readonly<{
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
+  onRetryConnection?: () => void;
 
   // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
@@ -125,6 +126,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [secureNoticeVisible, setSecureNoticeVisible] = useState(false);
   const [headerPulseKey, setHeaderPulseKey] = useState(0);
+  const [retryingConnection, setRetryingConnection] = useState(false);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
   const canSend = text.trim().length > 0;
@@ -151,6 +153,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   const secureNoticeOpacity = useRef(new Animated.Value(0)).current;
   const chatOpacity = useRef(new Animated.Value(1)).current;
   const secureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasShownSecureMomentRef = useRef(false);
   const prevConnectionStatusRef = useRef(props.connectionStatus);
 
@@ -312,7 +315,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       sessionStore.markPendingFailed(clientMessageId);
       animateMessageLayout(reduceMotion);
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
-      setToast({ message: "Send failed", kind: "error" });
+      setToast({ message: "Send failed. Check connection and retry.", kind: "error" });
     }
   }
 
@@ -324,6 +327,19 @@ export function ChatScreen(props: Props): React.ReactElement {
     } catch {
       setToast({ message: "Couldn't copy message", kind: "error" });
     }
+  }
+
+  function handleRetryConnection(): void {
+    if (!props.onRetryConnection || retryingConnection) return;
+    setRetryingConnection(true);
+    props.onRetryConnection();
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+    }
+    retryTimerRef.current = setTimeout(() => {
+      setRetryingConnection(false);
+      retryTimerRef.current = null;
+    }, 1200);
   }
 
   React.useEffect(() => {
@@ -345,9 +361,21 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [props.connectionStatus, showSecureNotice]);
 
   React.useEffect(() => {
+    if (props.connectionStatus !== "connected") return;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setRetryingConnection(false);
+  }, [props.connectionStatus]);
+
+  React.useEffect(() => {
     return () => {
       if (secureTimerRef.current) {
         clearTimeout(secureTimerRef.current);
+      }
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
       }
     };
   }, []);
@@ -520,7 +548,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]}>
       <AmbientBackground />
       <Toast toast={toast} onHidden={() => setToast(null)} position="top" />
 
@@ -559,6 +587,32 @@ export function ChatScreen(props: Props): React.ReactElement {
               reduceMotion={reduceMotion}
             />
           </View>
+
+          {props.connectionStatus !== "connected" ? (
+            <View style={styles.connectionBanner}>
+              <Text style={styles.connectionBannerText}>
+                {props.connectionStatus === "connecting"
+                  ? "Connecting... messages will sync once connected."
+                  : "You're offline. Retry connection or disconnect to return."}
+              </Text>
+              {props.connectionStatus !== "connecting" && props.onRetryConnection ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry connection"
+                  onPress={handleRetryConnection}
+                  disabled={retryingConnection}
+                  style={[
+                    styles.connectionRetryBtn,
+                    retryingConnection ? styles.connectionRetryBtnDisabled : null,
+                  ]}
+                >
+                  <Text style={styles.connectionRetryBtnText}>
+                    {retryingConnection ? "Retrying..." : "Retry"}
+                  </Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : null}
 
           {secureNoticeVisible ? (
             <Animated.View
@@ -757,6 +811,44 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       color: C.fg,
       textTransform: "uppercase",
       letterSpacing: 0.4,
+    },
+    connectionBanner: {
+      marginHorizontal: S.S3,
+      marginTop: S.S2,
+      marginBottom: S.S1,
+      paddingHorizontal: S.S3,
+      paddingVertical: S.S2,
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 10,
+      backgroundColor: C.panel,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: S.S2,
+    },
+    connectionBannerText: {
+      ...T.meta(C),
+      color: C.fg,
+      textTransform: "none",
+      flex: 1,
+    },
+    connectionRetryBtn: {
+      minHeight: 36,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel2,
+      paddingHorizontal: S.S3,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    connectionRetryBtnDisabled: {
+      opacity: 0.7,
+    },
+    connectionRetryBtnText: {
+      ...T.labelCaps(C),
+      textAlign: "center",
     },
     composer: {
       borderTopWidth: 1,
