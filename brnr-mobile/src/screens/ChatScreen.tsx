@@ -3,7 +3,6 @@ import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
-import * as Haptics from "expo-haptics";
 import React, { useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -29,6 +28,7 @@ import { Toast, type ToastState } from "../components/Toast";
 import { sessionStore } from "../state/session";
 import { fonts, type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
+import { feedback } from "../utils/feedback";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import type { LocalPending, Row } from "./chat/types";
@@ -85,31 +85,6 @@ function enableLayoutAnimationsIfNeeded(): void {
   }
 }
 
-function safeHapticImpact(): void {
-  // Never throw in environments where haptics aren't supported.
-  try {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  } catch {
-    // ignore
-  }
-}
-
-function safeHapticWarning(): void {
-  try {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  } catch {
-    // ignore
-  }
-}
-
-function safeHapticSelection(): void {
-  try {
-    void Haptics.selectionAsync();
-  } catch {
-    // ignore
-  }
-}
-
 export function ChatScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
@@ -148,7 +123,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   }
 
   async function handleShareChatId(): Promise<void> {
-    safeHapticImpact();
+    feedback.tap();
     try {
       await Share.share({
         message: `Join my BRNR chat: ${props.chatId}`,
@@ -159,7 +134,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   }
 
   async function handleCopyChatId(): Promise<void> {
-    safeHapticImpact();
+    feedback.tap();
     try {
       await Clipboard.setStringAsync(props.chatId);
       setToast({ message: "Chat ID copied", kind: "success" });
@@ -173,7 +148,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     if (!trimmed) return;
     if (trimmed.length > MAX_MESSAGE_LEN) return;
 
-    safeHapticImpact();
+    feedback.tap();
 
     const localId = `local:${Date.now()}:${Math.random().toString(16).slice(2)}`;
     const createdAt = new Date().toISOString();
@@ -355,7 +330,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
 
       if (confirmKind === "panic") {
-        safeHapticWarning();
+        feedback.warning();
         props.onPanicWipe();
         return;
       }
@@ -407,11 +382,11 @@ export function ChatScreen(props: Props): React.ReactElement {
             onShare={() => void handleShareChatId()}
             onCopySecondary={() => void handleCopyChatId()}
             onPanic={() => {
-              safeHapticSelection();
+              feedback.selection();
               openConfirmPanic();
             }}
             onDisconnect={() => {
-              safeHapticSelection();
+              feedback.selection();
               openConfirmDisconnect();
             }}
           />
@@ -422,7 +397,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           deviceId={props.deviceId}
           listPaddingBottom={listBottomPad}
           onRequestDelete={(messageId) => {
-            safeHapticSelection();
+            feedback.selection();
             openConfirmDelete(messageId);
           }}
         />

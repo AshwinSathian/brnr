@@ -1,7 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import type { ChatId } from "@brnr/contracts";
 import { isValidChatId } from "@brnr/contracts";
-import * as Haptics from "expo-haptics";
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,6 +11,7 @@ import { S } from "../styles/spacing";
 import { type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
+import { feedback } from "../utils/feedback";
 import { generateChatId } from "../utils/chatId";
 import { StartChatForm } from "./start/StartChatForm";
 
@@ -23,14 +23,6 @@ type Props = Readonly<{
   onOpenOnboardingInfo: () => void;
   onOpenSettings: () => void;
 }>;
-
-function safeHapticImpact(): void {
-  try {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  } catch {
-    // ignore
-  }
-}
 
 export function StartChatScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
@@ -52,20 +44,20 @@ export function StartChatScreen(props: Props): React.ReactElement {
 
   function handleCreate(): void {
     if (createDisabled) return;
-    safeHapticImpact();
+    feedback.tap();
     const id = generateChatId();
     props.onConnect(id);
   }
 
   function handleJoin(): void {
     if (joinDisabled) return;
-    safeHapticImpact();
+    feedback.tap();
     props.onConnect(normalizedChatId);
   }
 
   function handlePasteChatId(): void {
     if (!clipboardChatId || props.actionsDisabled) return;
-    safeHapticImpact();
+    feedback.tap();
     setChatId(clipboardChatId);
     setTouched(true);
   }
