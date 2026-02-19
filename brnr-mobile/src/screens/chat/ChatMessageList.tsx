@@ -6,7 +6,9 @@ import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { sessionStore } from "../../state/session";
 import { Copy } from "../../styles/microcopy";
+import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
+import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 import { ChatEmptyState } from "./ChatEmptyState";
 import type { Row } from "./types";
@@ -51,6 +53,10 @@ function formatTime(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "--:--";
   return TIME_FORMATTER.format(ms);
+}
+
+function canDeleteMessage(senderDeviceId: UUID, deviceId: UUID): boolean {
+  return senderDeviceId === deviceId;
 }
 
 export function ChatMessageList(props: Props): React.ReactElement {
@@ -172,7 +178,7 @@ export function ChatMessageList(props: Props): React.ReactElement {
 
         const m = row.m;
         const mine = m.senderDeviceId === props.deviceId;
-        const deletable = m.senderDeviceId === props.deviceId;
+        const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
 
         const cached = sessionStore.getPlaintextSync(m.messageId);
         const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
@@ -191,21 +197,24 @@ export function ChatMessageList(props: Props): React.ReactElement {
               styles.msg,
               mine ? styles.msgMine : styles.msgOther,
               item.compact ? styles.msgCompact : styles.msgSpaced,
-              deletable ? styles.msgWithDelete : null,
             ]}
           >
             {deletable ? (
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Delete this message"
-                hitSlop={8}
-                onPress={() => {
-                  props.onRequestDelete(m.messageId);
-                }}
-                style={styles.deleteButton}
-              >
-                <MaterialIcons name="more-horiz" size={16} color={C.muted} />
-              </PressableScale>
+              <View style={styles.deleteButtonRow}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete this message"
+                  accessibilityHint="Opens a confirmation before deleting."
+                  hitSlop={8}
+                  onPress={() => {
+                    props.onRequestDelete(m.messageId);
+                  }}
+                  style={styles.deleteButton}
+                >
+                  <MaterialIcons name="delete-outline" size={16} color={C.danger} />
+                  <Text style={styles.deleteButtonText}>Delete</Text>
+                </PressableScale>
+              </View>
             ) : null}
 
             {item.showLabel || item.showTimestamp ? (
@@ -272,14 +281,26 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     borderColor: C.border,
     backgroundColor: C.panel2,
   },
-  msgWithDelete: {
-    paddingRight: 30,
+  deleteButtonRow: {
+    alignItems: "flex-end",
+    marginBottom: S.S1,
   },
   deleteButton: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    opacity: 0.6,
+    minHeight: 44,
+    minWidth: 44,
+    borderRadius: 999,
+    paddingHorizontal: S.S3,
+    paddingVertical: S.S2,
+    borderWidth: 1,
+    borderColor: C.danger,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: S.S1,
+  },
+  deleteButtonText: {
+    ...T.metaStrong(C),
+    color: C.danger,
   },
   msgFailed: { borderColor: C.danger },
   failedHintRow: {
