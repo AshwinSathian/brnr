@@ -1,6 +1,7 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
@@ -18,6 +19,25 @@ type Props = Readonly<{
 export function OnboardingScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
+  const opacity = React.useRef(new Animated.Value(0)).current;
+  const translateY = React.useRef(new Animated.Value(8)).current;
+
+  React.useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 190,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 190,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [opacity, translateY]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -34,52 +54,54 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           </View>
         ) : null}
 
-        <Text style={styles.h1}>{Copy.onboarding.title}</Text>
-
-        <View style={styles.card}>
-          <Text style={styles.pointTitle}>Ephemeral by default</Text>
-          <Text style={styles.pointBody}>
-            Messages are temporary. Treat chats as short-lived and sensitive.
-          </Text>
-
-          <Text style={styles.pointTitle}>Chat IDs are the key</Text>
-          <Text style={styles.pointBody}>
-            Anyone with a Chat ID can join that room. Share only with people you
-            trust.
-          </Text>
-
-          <Text style={styles.pointTitle}>Panic wipe means global wipe</Text>
-          <Text style={styles.pointBody}>
-            Panic wipe clears the chat for everyone in that room and cannot be
-            undone.
-          </Text>
-
-          <Text style={styles.pointTitle}>Rejoin behavior</Text>
-          <Text style={styles.pointBody}>
-            You can disconnect and rejoin using the same Chat ID, unless the
-            chat has been wiped.
-          </Text>
-        </View>
-
-        <PressableScale
-          accessibilityRole="button"
-          onPress={props.onContinue}
-          style={styles.primaryBtn}
+        <Animated.View
+          style={[styles.content, { opacity, transform: [{ translateY }] }]}
         >
-          <Text style={styles.primaryBtnText}>
-            {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
-          </Text>
-        </PressableScale>
+          <Text style={styles.h1}>{Copy.onboarding.title}</Text>
 
-        {!props.infoMode && props.onSkip ? (
+          <View style={styles.card}>
+            <OnboardingRow
+              iconName="timer-off"
+              title={Copy.onboarding.rows.ephemeralTitle}
+              body={Copy.onboarding.rows.ephemeralBody}
+            />
+            <OnboardingRow
+              iconName="vpn-key"
+              title={Copy.onboarding.rows.safetyTitle}
+              body={Copy.onboarding.rows.safetyBody}
+            />
+            <OnboardingRow
+              iconName="warning"
+              title={Copy.onboarding.rows.panicTitle}
+              body={Copy.onboarding.rows.panicBody}
+            />
+            <OnboardingRow
+              iconName="devices"
+              title={Copy.onboarding.rows.rejoinTitle}
+              body={Copy.onboarding.rows.rejoinBody}
+            />
+          </View>
+
           <PressableScale
             accessibilityRole="button"
-            onPress={props.onSkip}
-            style={styles.secondaryBtn}
+            onPress={props.onContinue}
+            style={styles.primaryBtn}
           >
-            <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
+            <Text style={styles.primaryBtnText}>
+              {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+            </Text>
           </PressableScale>
-        ) : null}
+
+          {!props.infoMode && props.onSkip ? (
+            <PressableScale
+              accessibilityRole="button"
+              onPress={props.onSkip}
+              style={styles.secondaryBtn}
+            >
+              <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
+            </PressableScale>
+          ) : null}
+        </Animated.View>
       </View>
     </SafeAreaView>
   );
@@ -98,6 +120,9 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingBottom: S.S4,
       justifyContent: "center",
     },
+    content: {
+      width: "100%",
+    },
     topRow: {
       position: "absolute",
       top: S.S3,
@@ -105,8 +130,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     h1: {
       ...T.h2(C),
-      textTransform: "uppercase",
-      letterSpacing: 1.2,
+      textTransform: "none",
+      letterSpacing: 0.4,
       marginBottom: S.S3,
       textAlign: "center",
     },
@@ -115,19 +140,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
       borderRadius: 14,
       backgroundColor: C.panel,
-      padding: 14,
-      gap: S.S1,
-    },
-    pointTitle: {
-      ...T.bodyStrong(C),
-      textTransform: "uppercase",
-      letterSpacing: 0.4,
-      marginTop: S.S2,
-    },
-    pointBody: {
-      ...T.body(C),
-      opacity: 0.92,
-      marginBottom: 2,
+      padding: S.S3,
+      gap: S.S2,
     },
     primaryBtn: {
       marginTop: S.S4,
@@ -150,7 +164,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     secondaryBtnText: {
       ...T.bodyStrong(C),
-      textTransform: "uppercase",
+      textTransform: "none",
     },
     ghostBtn: {
       borderWidth: 1,

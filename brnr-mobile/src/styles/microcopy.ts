@@ -19,6 +19,19 @@ export const Copy = {
   },
   onboarding: {
     title: "How BRNR Works",
+    rows: {
+      ephemeralTitle: "Messages are short-lived",
+      ephemeralBody:
+        "Chats are designed to be temporary. Share only what you are okay losing.",
+      safetyTitle: "Safety tip",
+      safetyBody:
+        "Treat Chat IDs like passwords. Anyone with the ID can join the room.",
+      panicTitle: "Panic wipe is permanent",
+      panicBody: "It clears messages for everyone in the room and cannot be undone.",
+      rejoinTitle: "Rejoin with the same Chat ID",
+      rejoinBody:
+        "You can reconnect from the same or another device unless the chat was wiped.",
+    },
   },
   start: {
     subtitle: "Private chats with people you trust.",
