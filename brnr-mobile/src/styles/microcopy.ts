@@ -5,6 +5,7 @@ export const Copy = {
     backToStart: "Back to start",
     skip: "Skip",
     howItWorks: "How it works",
+    paste: "Paste",
     joinChat: "Join chat",
     startNewChat: "Start new chat",
   },

@@ -6,6 +6,7 @@ import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PressableScale } from "../components/PressableScale";
+import { useClipboardChatId } from "../hooks/useClipboardChatId";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
 import { type MatrixColors } from "../styles/theme";
@@ -36,6 +37,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const styles = React.useMemo(() => createStyles(C), [C]);
   const [chatId, setChatId] = useState(props.initialChatId ?? "");
   const [touched, setTouched] = useState(false);
+  const { clipboardChatId, hasValidClipboardChatId } = useClipboardChatId();
 
   const normalizedChatId = useMemo(() => chatId.trim().toLowerCase(), [chatId]);
   const isValid = useMemo(
@@ -43,6 +45,8 @@ export function StartChatScreen(props: Props): React.ReactElement {
     [normalizedChatId],
   );
   const hasInput = normalizedChatId.length > 0;
+  const showPasteAffordance =
+    hasValidClipboardChatId && !hasInput && clipboardChatId !== normalizedChatId;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
 
@@ -57,6 +61,13 @@ export function StartChatScreen(props: Props): React.ReactElement {
     if (joinDisabled) return;
     safeHapticImpact();
     props.onConnect(normalizedChatId);
+  }
+
+  function handlePasteChatId(): void {
+    if (!clipboardChatId || props.actionsDisabled) return;
+    safeHapticImpact();
+    setChatId(clipboardChatId);
+    setTouched(true);
   }
 
   return (
@@ -91,7 +102,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
           actionsDisabled={Boolean(props.actionsDisabled)}
           joinDisabled={joinDisabled}
           createDisabled={createDisabled}
+          showPasteAffordance={showPasteAffordance}
           statusText={props.statusText}
+          onPasteChatId={handlePasteChatId}
           onChatIdChange={(value) => {
             setChatId(value.toLowerCase());
             setTouched(true);

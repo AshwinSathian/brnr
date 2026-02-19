@@ -16,7 +16,9 @@ type Props = Readonly<{
   actionsDisabled: boolean;
   joinDisabled: boolean;
   createDisabled: boolean;
+  showPasteAffordance: boolean;
   statusText?: string;
+  onPasteChatId: () => void;
   onChatIdChange: (value: string) => void;
   onJoin: () => void;
   onCreate: () => void;
@@ -48,6 +50,15 @@ export function StartChatForm(props: Props): React.ReactElement {
           props.actionsDisabled ? styles.inputDisabled : null,
         )}
       />
+      {props.showPasteAffordance && !props.actionsDisabled ? (
+        <PressableScale
+          accessibilityRole="button"
+          onPress={props.onPasteChatId}
+          style={styles.pasteChip}
+        >
+          <Text style={styles.pasteChipText}>{Copy.actions.paste}</Text>
+        </PressableScale>
+      ) : null}
       {showValidationHint ? (
         <Text
           style={sx(
@@ -120,6 +131,22 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     inputBad: { borderColor: C.danger, fontFamily: fonts.regular },
     inputDisabled: { opacity: 0.7, fontFamily: fonts.regular },
+    pasteChip: {
+      minHeight: 44,
+      alignSelf: "center",
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 999,
+      backgroundColor: C.panel2,
+      paddingHorizontal: S.S3,
+      marginBottom: S.S2,
+    },
+    pasteChipText: {
+      ...T.labelCaps(C),
+      color: C.fg,
+    },
     validationHint: {
       ...T.meta(C),
       marginBottom: S.S3,
