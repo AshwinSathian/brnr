@@ -290,7 +290,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontWeight: "normal",
       fontSize: 14,
       lineHeight: 18,
-      letterSpacing: 0.2,,
+      letterSpacing: 0.2,
       includeFontPadding: false,
     },
     btnDanger: {
@@ -298,7 +298,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     btnDangerText: {
       color: C.danger,
-      letterSpacing: 0.2,,
+      letterSpacing: 0.2,
       includeFontPadding: false,
     },
     btnElevated: {
