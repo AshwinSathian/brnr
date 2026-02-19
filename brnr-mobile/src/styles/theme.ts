@@ -30,7 +30,9 @@ export type MatrixColors = Readonly<{
   panel: string;
   panel2: string;
   danger: string;
+  success: string;
   olive: string;
+  overlay: string;
 }>;
 
 // BRNR default dark "Matrix" theme.
@@ -38,12 +40,14 @@ export const matrixDarkTheme = {
   colors: {
     bg: "#000000",
     fg: "#B6FF00",
-    muted: "#5B7A2B",
-    border: "#173A14",
-    panel: "#070B07",
-    panel2: "#050805",
+    muted: "#6F8F3C",
+    border: "#1A3D16",
+    panel: "#080E08",
+    panel2: "#060A06",
     danger: "#FF3B30",
+    success: "#6BE675",
     olive: "#3E4F22",
+    overlay: "rgba(0, 0, 0, 0.58)",
   },
   spacing: {
     xs: 6,
@@ -62,14 +66,16 @@ export const matrixDarkTheme = {
 // BRNR light mode: daylight-readable while preserving black/green identity.
 export const matrixLightTheme = {
   colors: {
-    bg: "#F5F9F2",
-    fg: "#16300F",
-    muted: "#58704C",
-    border: "#B9D2B0",
-    panel: "#EAF4E6",
-    panel2: "#E2EDE0",
+    bg: "#F2F6ED",
+    fg: "#183210",
+    muted: "#4D6641",
+    border: "#A8C39A",
+    panel: "#E8F0E2",
+    panel2: "#DEE9D8",
     danger: "#B42318",
-    olive: "#8DA889",
+    success: "#257A2D",
+    olive: "#7B956D",
+    overlay: "rgba(11, 23, 8, 0.12)",
   },
   spacing: matrixDarkTheme.spacing,
   radius: matrixDarkTheme.radius,

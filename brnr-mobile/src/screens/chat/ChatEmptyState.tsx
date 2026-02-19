@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
+import { IconHitSlop, IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
@@ -32,10 +33,10 @@ export function ChatEmptyState(props: Props): React.ReactElement {
           accessibilityLabel="Copy chat ID"
           accessibilityHint="Copies this chat ID to your clipboard."
           onPress={props.onCopyChatId}
-          hitSlop={8}
+          hitSlop={IconHitSlop.compact}
           style={styles.actionChip}
         >
-          <MaterialIcons name="content-copy" size={15} color={C.fg} />
+          <MaterialIcons name="content-copy" size={IconSizes.sm} color={C.fg} />
           <Text style={styles.actionText}>{Copy.actions.copyChatId}</Text>
         </PressableScale>
 
@@ -43,10 +44,10 @@ export function ChatEmptyState(props: Props): React.ReactElement {
           accessibilityRole="button"
           accessibilityLabel="Share chat ID"
           onPress={props.onShareChatId}
-          hitSlop={8}
+          hitSlop={IconHitSlop.compact}
           style={styles.actionChip}
         >
-          <MaterialIcons name="share" size={15} color={C.fg} />
+          <MaterialIcons name="share" size={IconSizes.sm} color={C.fg} />
           <Text style={styles.actionText}>{Copy.actions.share}</Text>
         </PressableScale>
       </View>

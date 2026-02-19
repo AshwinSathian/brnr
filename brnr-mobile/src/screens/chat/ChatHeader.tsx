@@ -3,6 +3,11 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import type { ConnectionStatus } from "../../state/session";
+import {
+  IconHitSlop,
+  IconSizes,
+  ICON_TOUCH_TARGET,
+} from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
@@ -73,10 +78,21 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityHint="Double tap to share. Long press to copy."
           onPress={props.onShare}
           onLongPress={props.onCopy}
-          hitSlop={10}
+          hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
-          <MaterialIcons name="share" size={20} style={styles.shareText} />
+          <MaterialIcons name="share" size={IconSizes.md} style={styles.shareText} />
+        </PressableScale>
+
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Copy chat ID"
+          accessibilityHint="Copies this chat ID to your clipboard."
+          onPress={props.onCopy}
+          hitSlop={IconHitSlop.comfortable}
+          style={styles.headerActionBtn}
+        >
+          <MaterialIcons name="content-copy" size={IconSizes.md} style={styles.shareText} />
         </PressableScale>
 
         <PressableScale
@@ -84,12 +100,12 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityLabel="Panic wipe chat"
           accessibilityHint="Destructive action. Opens a confirmation before wiping this chat."
           onPress={props.onPanic}
-          hitSlop={10}
+          hitSlop={IconHitSlop.comfortable}
           style={[styles.headerActionBtn, styles.panicBtn]}
         >
           <MaterialIcons
             name="warning-amber"
-            size={18}
+            size={IconSizes.md}
             style={styles.panicText}
           />
           <Text style={styles.panicLabel}>Panic</Text>
@@ -100,10 +116,10 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityLabel="Disconnect from chat"
           accessibilityHint="Opens a confirmation before disconnecting."
           onPress={props.onDisconnect}
-          hitSlop={10}
+          hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
-          <MaterialIcons name="logout" size={20} style={styles.discText} />
+          <MaterialIcons name="logout" size={IconSizes.md} style={styles.discText} />
         </PressableScale>
       </View>
     </View>
@@ -209,8 +225,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingTop: 2,
     },
     headerActionBtn: {
-      minWidth: 44,
-      height: 44,
+      minWidth: ICON_TOUCH_TARGET,
+      height: ICON_TOUCH_TARGET,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",

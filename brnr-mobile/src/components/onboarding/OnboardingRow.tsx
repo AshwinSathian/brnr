@@ -1,6 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { IconSizes } from "../../styles/icons";
 import { S } from "../../styles/spacing";
 import { type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
@@ -23,7 +24,7 @@ export function OnboardingRow({
   return (
     <View style={styles.row}>
       <View style={styles.iconWrap}>
-        <MaterialIcons name={iconName} size={18} color={C.fg} />
+        <MaterialIcons name={iconName} size={IconSizes.sm} color={C.fg} />
       </View>
 
       <View style={styles.textCol}>

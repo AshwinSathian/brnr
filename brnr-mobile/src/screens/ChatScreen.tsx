@@ -22,10 +22,12 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { S } from "../styles/spacing";
 import { Copy } from "../styles/microcopy";
 import { T } from "../styles/typography";
@@ -417,6 +419,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <AmbientBackground />
       <Toast toast={toast} onHidden={() => setToast(null)} position="top" />
 
       <KeyboardAvoidingView
@@ -548,7 +551,11 @@ export function ChatScreen(props: Props): React.ReactElement {
                 canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
               ]}
             >
-              <MaterialIcons name="send" size={20} color={canSend ? C.bg : C.muted} />
+              <MaterialIcons
+                name="send"
+                size={IconSizes.md}
+                color={canSend ? C.bg : C.muted}
+              />
             </PressableScale>
           </View>
         </View>
@@ -646,8 +653,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       bottom: 6,
     },
     waSendBtn: {
-      width: 44,
-      height: 44,
+      width: ICON_TOUCH_TARGET,
+      height: ICON_TOUCH_TARGET,
       borderRadius: 999,
       borderWidth: 1,
       alignItems: "center",

@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import {
   THEME_MODE_DARK,
@@ -10,6 +11,7 @@ import {
   THEME_MODE_SYSTEM,
   type ThemeMode,
 } from "../state/preferences";
+import { S } from "../styles/spacing";
 import { fonts, type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 
@@ -78,6 +80,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
+        <AmbientBackground />
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
@@ -218,12 +221,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     root: {
       flex: 1,
       backgroundColor: C.bg,
-      paddingHorizontal: 16,
-      paddingBottom: 16,
-      gap: 12,
+      paddingHorizontal: S.S4,
+      paddingBottom: S.S4,
+      gap: S.S3,
     },
     topRow: {
-      marginTop: 6,
+      marginTop: S.S1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -242,8 +245,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderWidth: 1,
       borderColor: C.border,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingHorizontal: S.S3,
+      paddingVertical: S.S2,
       backgroundColor: C.panel,
       minWidth: 58,
       alignItems: "center",
@@ -260,8 +263,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
       borderRadius: 14,
       backgroundColor: C.panel,
-      padding: 12,
-      gap: 8,
+      padding: S.S3,
+      gap: S.S2,
     },
     sectionTitle: {
       color: C.fg,
@@ -272,7 +275,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     segmentRow: {
       flexDirection: "row",
-      gap: 8,
+      gap: S.S2,
     },
     segmentBtn: {
       flex: 1,
@@ -306,8 +309,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderWidth: 1,
       borderColor: C.border,
       borderRadius: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      paddingHorizontal: S.S3,
+      paddingVertical: S.S2,
       backgroundColor: C.panel2,
       flexDirection: "row",
       alignItems: "center",
@@ -329,7 +332,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
-      paddingHorizontal: 12,
+      paddingHorizontal: S.S3,
       paddingVertical: 6,
       alignItems: "center",
     },
@@ -353,7 +356,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderWidth: 1,
       borderColor: C.border,
       borderRadius: 10,
-      paddingHorizontal: 12,
+      paddingHorizontal: S.S3,
       paddingVertical: 8,
       backgroundColor: C.panel2,
       minWidth: 160,

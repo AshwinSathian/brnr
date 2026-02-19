@@ -5,6 +5,11 @@ import React, { useEffect, useRef } from "react";
 import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { sessionStore } from "../../state/session";
+import {
+  IconHitSlop,
+  IconSizes,
+  ICON_TOUCH_TARGET,
+} from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
@@ -168,7 +173,11 @@ export function ChatMessageList(props: Props): React.ReactElement {
               <Text style={styles.msgBody}>{l.text}</Text>
               {isFailed ? (
                 <View style={styles.failedHintRow}>
-                  <MaterialIcons name="error-outline" size={13} color={C.danger} />
+                  <MaterialIcons
+                    name="error-outline"
+                    size={IconSizes.sm}
+                    color={C.danger}
+                  />
                   <Text style={styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
                 </View>
               ) : null}
@@ -205,13 +214,17 @@ export function ChatMessageList(props: Props): React.ReactElement {
                   accessibilityRole="button"
                   accessibilityLabel="Delete message"
                   accessibilityHint="Destructive action. Opens a confirmation before deleting."
-                  hitSlop={10}
+                  hitSlop={IconHitSlop.comfortable}
                   onPress={() => {
                     props.onRequestDelete(m.messageId);
                   }}
                   style={styles.deleteButton}
                 >
-                  <MaterialIcons name="delete-outline" size={16} color={C.danger} />
+                  <MaterialIcons
+                    name="delete-outline"
+                    size={IconSizes.sm}
+                    color={C.danger}
+                  />
                   <Text style={styles.deleteButtonText}>Delete</Text>
                 </PressableScale>
               </View>
@@ -286,8 +299,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     marginBottom: S.S1,
   },
   deleteButton: {
-    minHeight: 44,
-    minWidth: 44,
+    minHeight: ICON_TOUCH_TARGET,
+    minWidth: ICON_TOUCH_TARGET,
     borderRadius: 999,
     paddingHorizontal: S.S3,
     paddingVertical: S.S2,

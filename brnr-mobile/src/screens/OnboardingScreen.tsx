@@ -1,6 +1,7 @@
 import React from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
@@ -54,6 +55,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
+        <AmbientBackground />
         {props.infoMode && props.onBack ? (
           <View style={styles.topRow}>
             <PressableScale

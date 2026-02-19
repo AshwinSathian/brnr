@@ -4,8 +4,10 @@ import { isValidChatId } from "@brnr/contracts";
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useClipboardChatId } from "../hooks/useClipboardChatId";
+import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
 import { type MatrixColors } from "../styles/theme";
@@ -65,12 +67,13 @@ export function StartChatScreen(props: Props): React.ReactElement {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.root}>
+        <AmbientBackground />
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="How BRNR works"
             onPress={props.onOpenOnboardingInfo}
-            hitSlop={8}
+            hitSlop={IconHitSlop.comfortable}
             style={styles.helpBtn}
           >
             <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
@@ -80,10 +83,10 @@ export function StartChatScreen(props: Props): React.ReactElement {
             accessibilityRole="button"
             accessibilityLabel="Open settings"
             onPress={props.onOpenSettings}
-            hitSlop={8}
+            hitSlop={IconHitSlop.comfortable}
             style={styles.iconBtn}
           >
-            <MaterialIcons name="settings" size={20} color={C.fg} />
+            <MaterialIcons name="settings" size={IconSizes.md} color={C.fg} />
           </PressableScale>
         </View>
 
@@ -144,8 +147,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.labelCaps(C),
     },
     iconBtn: {
-      width: 44,
-      height: 44,
+      width: ICON_TOUCH_TARGET,
+      height: ICON_TOUCH_TARGET,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
