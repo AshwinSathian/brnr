@@ -101,6 +101,7 @@ export class SendMessageDto {
 
   @IsString()
   @MinLength(1)
+  @Matches(/\S/, { message: 'body must contain at least one non-whitespace character' })
   @MaxLength(MAX_MESSAGE_BODY_LEN)
   body!: string;
 }
