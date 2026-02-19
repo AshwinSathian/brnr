@@ -812,18 +812,70 @@ export default function App(): React.ReactElement {
     if (trimmed.length > MAX_MESSAGE_LEN) throw new Error("TOO_LONG");
 
     const socket = ensureSocket();
-    const encrypted = await encryptOutgoing(latest.chatId, trimmed);
+    try {
+      if (__DEV__) {
+        console.debug("[chat-send] start", latest.chatId, trimmed.length);
+      }
 
-    const payload = {
-      chatId: latest.chatId,
-      clientMessageId,
-      createdAt: new Date().toISOString(),
-      plaintextLen: encrypted.plaintextLen,
-      bodyType: encrypted.bodyType,
-      body: encrypted.body,
-    } as const;
+      let payload: Readonly<{
+        chatId: ChatId;
+        clientMessageId: UUID;
+        createdAt: string;
+        plaintextLen: number;
+        bodyType: typeof MessageBodyType.E2EEv1 | typeof MessageBodyType.Plaintext;
+        body: string;
+      }>;
 
-    await socket.sendMessage(payload);
+      try {
+        const encrypted = await encryptOutgoing(latest.chatId, trimmed);
+
+        if (__DEV__) {
+          console.debug(
+            "[chat-send] encrypted",
+            latest.chatId,
+            encrypted.bodyType,
+            encrypted.plaintextLen,
+            encrypted.body.length,
+          );
+        }
+
+        payload = {
+          chatId: latest.chatId,
+          clientMessageId,
+          createdAt: new Date().toISOString(),
+          plaintextLen: encrypted.plaintextLen,
+          bodyType: encrypted.bodyType,
+          body: encrypted.body,
+        };
+      } catch (err) {
+        if (__DEV__) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.debug("[chat-send] encrypt_failed_fallback_plaintext", latest.chatId, msg);
+        }
+
+        // v1 compatibility: do not brick send if local E2EE state is unavailable/corrupt.
+        payload = {
+          chatId: latest.chatId,
+          clientMessageId,
+          createdAt: new Date().toISOString(),
+          plaintextLen: trimmed.length,
+          bodyType: MessageBodyType.Plaintext,
+          body: trimmed,
+        };
+      }
+
+      await socket.sendMessage(payload);
+
+      if (__DEV__) {
+        console.debug("[chat-send] ack_ok", latest.chatId);
+      }
+    } catch (err) {
+      if (__DEV__) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.debug("[chat-send] failed", latest.chatId, msg);
+      }
+      throw err;
+    }
   }
 
   async function deleteMessage(messageId: UUID): Promise<void> {

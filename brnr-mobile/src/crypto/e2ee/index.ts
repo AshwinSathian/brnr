@@ -15,20 +15,20 @@ import { sessionStore } from "../../state/session";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 const SECURE_KEYS = {
-  identitySignPkB64: "brnr:e2ee:identity:signPk",
-  identitySignSkB64: "brnr:e2ee:identity:signSk",
-  identityBoxPkB64: "brnr:e2ee:identity:boxPk",
-  identityBoxSkB64: "brnr:e2ee:identity:boxSk",
-  signedPrekeyBoxPkB64: "brnr:e2ee:identity:signedPrekeyPk",
-  signedPrekeyBoxSkB64: "brnr:e2ee:identity:signedPrekeySk",
-  signedPrekeySigB64: "brnr:e2ee:identity:signedPrekeySig",
-  signedPrekeyCreatedAt: "brnr:e2ee:identity:signedPrekeyCreatedAt",
+  identitySignPkB64: "brnr.e2ee.identity.signPk",
+  identitySignSkB64: "brnr.e2ee.identity.signSk",
+  identityBoxPkB64: "brnr.e2ee.identity.boxPk",
+  identityBoxSkB64: "brnr.e2ee.identity.boxSk",
+  signedPrekeyBoxPkB64: "brnr.e2ee.identity.signedPrekeyPk",
+  signedPrekeyBoxSkB64: "brnr.e2ee.identity.signedPrekeySk",
+  signedPrekeySigB64: "brnr.e2ee.identity.signedPrekeySig",
+  signedPrekeyCreatedAt: "brnr.e2ee.identity.signedPrekeyCreatedAt",
 } as const;
 
 const CHAT_KEYS = {
-  pins: (chatId: ChatId) => `brnr:e2ee:pins:${chatId}`,
-  sender: (chatId: ChatId) => `brnr:e2ee:sender:${chatId}`,
-  recv: (chatId: ChatId) => `brnr:e2ee:recv:${chatId}`,
+  pins: (chatId: ChatId) => `brnr.e2ee.pins.${chatId}`,
+  sender: (chatId: ChatId) => `brnr.e2ee.sender.${chatId}`,
+  recv: (chatId: ChatId) => `brnr.e2ee.recv.${chatId}`,
 } as const;
 
 type DeviceIdentity = Readonly<{

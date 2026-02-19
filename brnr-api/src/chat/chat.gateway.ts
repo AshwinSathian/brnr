@@ -7,10 +7,15 @@ import {
   MESSAGE_TTL_SEC,
   MessageBodyType,
 } from '@brnr/contracts';
-import { ArgumentMetadata, ValidationPipe } from '@nestjs/common';
+import {
+  ArgumentMetadata,
+  BadRequestException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
+  Ack,
   ConnectedSocket,
   MessageBody,
   SubscribeMessage,
@@ -46,6 +51,7 @@ type SocketData = {
   userId?: string;
   deviceId?: string;
   chatId?: string;
+  disconnectReason?: string;
 };
 
 type ChatSocket = Socket<
@@ -148,7 +154,65 @@ export class ChatGateway {
       nsp: client.nsp.name,
       chatId: client.data.chatId ?? null,
       deviceId: client.data.deviceId ?? null,
+      reason: client.data.disconnectReason ?? null,
     });
+  }
+
+  private summarizePayloadKeys(raw: unknown): string[] {
+    if (!isObject(raw)) return [];
+    return Object.keys(raw).sort();
+  }
+
+  private summarizeValidationError(err: unknown): {
+    error: string;
+    details: string[];
+  } {
+    const fallback = {
+      error: err instanceof Error ? err.message : 'validation_failed',
+      details: [] as string[],
+    };
+
+    if (!(err instanceof BadRequestException)) {
+      return fallback;
+    }
+
+    const response = err.getResponse();
+    if (!isObject(response)) {
+      return fallback;
+    }
+
+    const messageUnknown = response.message;
+    if (!Array.isArray(messageUnknown)) {
+      return fallback;
+    }
+
+    const details = messageUnknown
+      .filter((item): item is string => typeof item === 'string')
+      .slice(0, 10);
+
+    if (details.length === 0) {
+      return fallback;
+    }
+
+    return {
+      error: 'bad_payload',
+      details,
+    };
+  }
+
+  private disconnectWithReason(
+    client: ChatSocket,
+    reason: string,
+    context?: Record<string, unknown>,
+  ): void {
+    client.data.disconnectReason = reason;
+    this.logger.warn('ws_disconnect_initiated', {
+      sid: client.id,
+      nsp: client.nsp.name,
+      reason,
+      ...(context ?? {}),
+    });
+    client.disconnect(true);
   }
 
   private emitBadPayload(client: ChatSocket, ack?: (x: unknown) => void): void {
@@ -181,6 +245,15 @@ export class ChatGateway {
     ack?.(payload);
   }
 
+  private emitInternal(client: ChatSocket, ack?: (x: unknown) => void): void {
+    const payload: ErrorPayload = {
+      code: 'INTERNAL',
+      message: 'Internal error',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.(payload);
+  }
+
   private async validateDto<T>(raw: unknown, cls: new () => T): Promise<T> {
     const meta: ArgumentMetadata = {
       type: 'body',
@@ -202,23 +275,36 @@ export class ChatGateway {
         windowMs: 60_000,
       })
     ) {
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_rate_limited');
       return;
     }
 
     let dto: ClientHelloDto;
     try {
       dto = await this.validateDto(raw, ClientHelloDto);
-    } catch {
+    } catch (err) {
+      const v = this.summarizeValidationError(err);
+      this.logger.warn('ws_hello_bad_payload', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        error: v.error,
+        details: v.details,
+        payloadKeys: this.summarizePayloadKeys(raw),
+      });
       this.emitBadPayload(client);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_bad_payload');
       return;
     }
 
     const secretRaw: unknown = this.config.get('JWT_ACCESS_SECRET');
     if (typeof secretRaw !== 'string' || secretRaw.length === 0) {
+      this.logger.warn('ws_hello_unauth', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        reason: 'missing_jwt_secret',
+      });
       this.emitUnauth(client);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_missing_jwt_secret');
       return;
     }
 
@@ -226,21 +312,36 @@ export class ChatGateway {
     try {
       decodedUnknown = this.jwt.verify(dto.accessToken, { secret: secretRaw });
     } catch {
+      this.logger.warn('ws_hello_unauth', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        reason: 'jwt_verify_failed',
+      });
       this.emitUnauth(client);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_jwt_verify_failed');
       return;
     }
 
     if (!isObject(decodedUnknown)) {
+      this.logger.warn('ws_hello_bad_decoded_jwt', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        reason: 'decoded_not_object',
+      });
       this.emitUnauth(client);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_bad_decoded_jwt');
       return;
     }
 
     const sub: unknown = decodedUnknown.sub;
     if (typeof sub !== 'string') {
+      this.logger.warn('ws_hello_bad_decoded_jwt', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        reason: 'missing_sub',
+      });
       this.emitUnauth(client);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_missing_sub');
       return;
     }
 
@@ -256,12 +357,23 @@ export class ChatGateway {
       !('platform' in deviceUnknown) ||
       !isDevicePlatform(deviceUnknown.platform)
     ) {
+      this.logger.warn('ws_hello_device_not_registered', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        userId,
+        deviceId: dto.deviceId,
+        chatId: dto.chatId,
+      });
       const payload: ErrorPayload = {
         code: 'DEVICE_NOT_REGISTERED',
         message: 'Device not registered',
       };
       client.emit(ChatEvents.Error, payload);
-      client.disconnect(true);
+      this.disconnectWithReason(client, 'hello_device_not_registered', {
+        userId,
+        deviceId: dto.deviceId,
+        chatId: dto.chatId,
+      });
       return;
     }
 
@@ -292,8 +404,19 @@ export class ChatGateway {
       await this.store.ensureChatNotWiped(dto.chatId);
     } catch (err) {
       if (err instanceof ChatWipedError) {
+        this.logger.warn('ws_hello_chat_wiped', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          userId,
+          deviceId: dto.deviceId,
+          chatId: dto.chatId,
+        });
         this.emitChatWipedError(client);
-        client.disconnect(true);
+        this.disconnectWithReason(client, 'hello_chat_wiped', {
+          userId,
+          deviceId: dto.deviceId,
+          chatId: dto.chatId,
+        });
         return;
       }
       throw err;
@@ -328,131 +451,186 @@ export class ChatGateway {
   async onSendMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    ack?: (x: unknown) => void,
+    @Ack() ack?: (x: unknown) => void,
   ): Promise<void> {
-    const rawObj = isObject(raw) ? raw : null;
-    const providedClientMessageId =
-      rawObj && typeof rawObj.clientMessageId === 'string'
-        ? rawObj.clientMessageId
-        : undefined;
-
-    let dto: SendMessageDto;
     try {
-      dto = await this.validateDto(raw, SendMessageDto);
-    } catch {
-      this.emitBadPayload(client);
-      return;
-    }
+      const rawObj = isObject(raw) ? raw : null;
+      const providedClientMessageId =
+        rawObj && typeof rawObj.clientMessageId === 'string'
+          ? rawObj.clientMessageId
+          : undefined;
 
-    if (!client.data.userId || !client.data.deviceId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (dto.chatId !== client.data.chatId) {
-      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
-      return;
-    }
-
-    // Per-device send abuse protection (roughly: 1 msg / 2s sustained).
-    if (
-      !this.wsAllow(client, ChatEvents.SendMessage, {
-        limit: 30,
-        windowMs: 60_000,
-      })
-    ) {
-      ack?.({ ok: false, code: 'RATE_LIMITED' });
-      return;
-    }
-
-    const messageId = randomUUID();
-
-    const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
-    const body =
-      bodyType === MessageBodyType.E2EEv1 ? dto.body : dto.body.trim();
-    if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
-      this.emitBadPayload(client, ack);
-      return;
-    }
-
-    const announcedPlaintextLen =
-      dto.plaintextLen ??
-      (bodyType === MessageBodyType.Plaintext ? body.length : 0);
-
-    const env: MessageEnvelope = {
-      messageId,
-      chatId: dto.chatId,
-      senderDeviceId: client.data.deviceId,
-      createdAt: dto.createdAt,
-      ttlSec: 0,
-      bodyType,
-      body,
-      plaintextLen: announcedPlaintextLen,
-    };
-
-    try {
-      await this.store.putMessage(env);
-    } catch (err) {
-      if (err instanceof ChatWipedError) {
-        this.emitChatWipedError(client, ack);
+      let dto: SendMessageDto;
+      try {
+        dto = await this.validateDto(raw, SendMessageDto);
+      } catch (err) {
+        const v = this.summarizeValidationError(err);
+        this.logger.warn('ws_send_bad_payload', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          error: v.error,
+          details: v.details,
+          payloadKeys: this.summarizePayloadKeys(raw),
+        });
+        this.emitBadPayload(client, ack);
         return;
       }
-      throw err;
-    }
 
-    const room = `chat:${dto.chatId}`;
+      if (!client.data.userId || !client.data.deviceId || !client.data.chatId) {
+        this.logger.warn('ws_send_unauth', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          hasUserId: Boolean(client.data.userId),
+          hasDeviceId: Boolean(client.data.deviceId),
+          hasChatId: Boolean(client.data.chatId),
+        });
+        this.emitUnauth(client, ack);
+        return;
+      }
 
-    // Sender gets correlation id (if provided) so they can reconcile pending bubble.
-    if (providedClientMessageId) {
-      client.emit(ChatEvents.MessageCreated, {
-        ...env,
-        clientMessageId: providedClientMessageId,
-      });
-    } else {
-      client.emit(ChatEvents.MessageCreated, env);
-    }
+      if (dto.chatId !== client.data.chatId) {
+        this.logger.warn('ws_send_bad_chat_context', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          socketChatId: client.data.chatId,
+          payloadChatId: dto.chatId,
+          deviceId: client.data.deviceId,
+        });
+        ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
+        return;
+      }
 
-    // Everyone else in the room must not receive the correlation id.
-    client.to(room).emit(ChatEvents.MessageCreated, env);
+      // Per-device send abuse protection (roughly: 1 msg / 2s sustained).
+      if (
+        !this.wsAllow(client, ChatEvents.SendMessage, {
+          limit: 30,
+          windowMs: 60_000,
+        })
+      ) {
+        ack?.({ ok: false, code: 'RATE_LIMITED' });
+        return;
+      }
 
-    const offline = this.presence.getOfflineTargets(
-      dto.chatId,
-      client.data.deviceId,
-    );
+      const messageId = randomUUID();
 
-    if (offline.length > 0) {
-      void this.push.wakeUpOfflineTargets(
-        { chatId: dto.chatId, messageId },
-        offline.map((t) => ({
-          userId: t.userId,
-          deviceId: t.deviceId,
-          platform: t.platform,
-        })),
+      const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
+      const body =
+        bodyType === MessageBodyType.E2EEv1 ? dto.body : dto.body.trim();
+      if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
+        this.logger.warn('ws_send_bad_payload', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          error: 'empty_plaintext_after_trim',
+          payloadKeys: this.summarizePayloadKeys(raw),
+        });
+        this.emitBadPayload(client, ack);
+        return;
+      }
+
+      const announcedPlaintextLen =
+        dto.plaintextLen ??
+        (bodyType === MessageBodyType.Plaintext ? body.length : 0);
+
+      const env: MessageEnvelope = {
+        messageId,
+        chatId: dto.chatId,
+        senderDeviceId: client.data.deviceId,
+        createdAt: dto.createdAt,
+        ttlSec: 0,
+        bodyType,
+        body,
+        plaintextLen: announcedPlaintextLen,
+      };
+
+      try {
+        await this.store.putMessage(env);
+      } catch (err) {
+        if (err instanceof ChatWipedError) {
+          this.emitChatWipedError(client, ack);
+          return;
+        }
+        this.logger.error(
+          'ws_send_store_failed',
+          err instanceof Error ? err.stack : undefined,
+          {
+            sid: client.id,
+            nsp: client.nsp.name,
+            chatId: dto.chatId,
+            deviceId: client.data.deviceId,
+            bodyType,
+            plaintextLen: announcedPlaintextLen,
+          },
+        );
+        this.emitInternal(client, ack);
+        return;
+      }
+
+      const room = `chat:${dto.chatId}`;
+
+      // Sender gets correlation id (if provided) so they can reconcile pending bubble.
+      if (providedClientMessageId) {
+        client.emit(ChatEvents.MessageCreated, {
+          ...env,
+          clientMessageId: providedClientMessageId,
+        });
+      } else {
+        client.emit(ChatEvents.MessageCreated, env);
+      }
+
+      // Everyone else in the room must not receive the correlation id.
+      client.to(room).emit(ChatEvents.MessageCreated, env);
+
+      const offline = this.presence.getOfflineTargets(
+        dto.chatId,
+        client.data.deviceId,
       );
+
+      if (offline.length > 0) {
+        void this.push.wakeUpOfflineTargets(
+          { chatId: dto.chatId, messageId },
+          offline.map((t) => ({
+            userId: t.userId,
+            deviceId: t.deviceId,
+            platform: t.platform,
+          })),
+        );
+      }
+
+      ack?.({
+        ok: true,
+        messageId,
+        createdAt: env.createdAt,
+        ttlSec: MESSAGE_TTL_SEC,
+      });
+
+      this.logger.log('ws_message_stored_broadcast', {
+        chatId: dto.chatId,
+        messageId,
+        senderDeviceId: client.data.deviceId,
+        plaintextLen: announcedPlaintextLen,
+        bodyType,
+        offlineTargets: offline.length,
+      });
+    } catch (err) {
+      this.logger.error(
+        'ws_send_unexpected_failure',
+        err instanceof Error ? err.stack : undefined,
+        {
+          sid: client.id,
+          nsp: client.nsp.name,
+          payloadKeys: this.summarizePayloadKeys(raw),
+        },
+      );
+      this.emitInternal(client, ack);
+      return;
     }
-
-    ack?.({
-      ok: true,
-      messageId,
-      createdAt: env.createdAt,
-      ttlSec: MESSAGE_TTL_SEC,
-    });
-
-    this.logger.log('ws_message_stored_broadcast', {
-      chatId: dto.chatId,
-      messageId,
-      senderDeviceId: client.data.deviceId,
-      plaintextLen: announcedPlaintextLen,
-      bodyType,
-      offlineTargets: offline.length,
-    });
   }
 
   @SubscribeMessage(ChatEvents.PanicWipe)
   async onPanicWipe(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    ack?: (x: unknown) => void,
+    @Ack() ack?: (x: unknown) => void,
   ): Promise<void> {
     if (!client.data.chatId || !client.data.deviceId) {
       this.emitUnauth(client);
@@ -497,66 +675,79 @@ export class ChatGateway {
   async onDeleteMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    ack?: (x: unknown) => void,
+    @Ack() ack?: (x: unknown) => void,
   ): Promise<void> {
-    if (
-      !this.wsAllow(client, ChatEvents.DeleteMessage, {
-        limit: 60,
-        windowMs: 60_000,
-      })
-    ) {
-      ack?.({ ok: false, code: 'RATE_LIMITED' });
-      return;
-    }
-
-    let dto: DeleteMessageDto;
     try {
-      dto = await this.validateDto(raw, DeleteMessageDto);
-    } catch {
-      this.emitBadPayload(client);
-      return;
-    }
+      if (
+        !this.wsAllow(client, ChatEvents.DeleteMessage, {
+          limit: 60,
+          windowMs: 60_000,
+        })
+      ) {
+        ack?.({ ok: false, code: 'RATE_LIMITED' });
+        return;
+      }
 
-    if (!client.data.deviceId || !client.data.chatId) {
-      this.emitUnauth(client);
-      ack?.({ ok: false, code: 'UNAUTHENTICATED' });
-      return;
-    }
+      let dto: DeleteMessageDto;
+      try {
+        dto = await this.validateDto(raw, DeleteMessageDto);
+      } catch {
+        this.emitBadPayload(client, ack);
+        return;
+      }
 
-    if (dto.chatId !== client.data.chatId) {
-      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
-      return;
-    }
+      if (!client.data.deviceId || !client.data.chatId) {
+        this.emitUnauth(client, ack);
+        return;
+      }
 
-    let tomb: import('@brnr/contracts').DeleteEnvelope;
-    try {
-      tomb = await this.store.deleteMessage(
-        dto.chatId,
-        dto.messageId,
-        client.data.deviceId,
-      );
+      if (dto.chatId !== client.data.chatId) {
+        ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
+        return;
+      }
+
+      let tomb: import('@brnr/contracts').DeleteEnvelope;
+      try {
+        tomb = await this.store.deleteMessage(
+          dto.chatId,
+          dto.messageId,
+          client.data.deviceId,
+        );
+      } catch (err) {
+        if (err instanceof ChatWipedError) {
+          this.emitChatWipedError(client, ack);
+          return;
+        }
+        if (err instanceof DeleteForbiddenError) {
+          ack?.({ ok: false, code: 'FORBIDDEN' });
+          return;
+        }
+        throw err;
+      }
+
+      const room = `chat:${dto.chatId}`;
+      this.server.to(room).emit(ChatEvents.MessageDeleted, tomb);
+
+      ack?.({ ok: true });
+
+      this.logger.log('ws_message_deleted', {
+        chatId: dto.chatId,
+        messageId: dto.messageId,
+        requesterDeviceId: client.data.deviceId,
+      });
     } catch (err) {
-      if (err instanceof ChatWipedError) {
-        this.emitChatWipedError(client, ack);
-        return;
-      }
-      if (err instanceof DeleteForbiddenError) {
-        ack?.({ ok: false, code: 'FORBIDDEN' });
-        return;
-      }
-      throw err;
+      this.logger.error(
+        'ws_delete_unexpected_failure',
+        err instanceof Error ? err.stack : undefined,
+        {
+          sid: client.id,
+          nsp: client.nsp.name,
+          payloadKeys: this.summarizePayloadKeys(raw),
+        },
+      );
+      this.emitInternal(client, ack);
+      return;
     }
-
-    const room = `chat:${dto.chatId}`;
-    this.server.to(room).emit(ChatEvents.MessageDeleted, tomb);
-
-    ack?.({ ok: true });
-
-    this.logger.log('ws_message_deleted', {
-      chatId: dto.chatId,
-      messageId: dto.messageId,
-      requesterDeviceId: client.data.deviceId,
-    });
   }
 
   @SubscribeMessage(ChatEvents.KeyShareRequest)

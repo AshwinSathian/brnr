@@ -84,23 +84,43 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
   });
 
   let queuedHello: ClientHelloPayload | null = null;
+  let ready = false;
+
+  function notReadyError(): ErrorPayload {
+    return {
+      code: "UNAUTHENTICATED",
+      message: "Chat is not ready yet. Reconnect and retry.",
+    };
+  }
 
   socket.on("connect", () => {
+    ready = false;
     if (queuedHello) {
       socket.emit(ChatEvents.ClientHello, queuedHello);
       queuedHello = null;
     }
     handlers.onConnect();
   });
-  socket.on("disconnect", handlers.onDisconnect);
+  socket.on("disconnect", () => {
+    ready = false;
+    handlers.onDisconnect();
+  });
 
-  socket.on(ChatEvents.ServerHello, handlers.onServerHello);
+  socket.on(ChatEvents.ServerHello, (payload: ServerHelloPayload) => {
+    ready = true;
+    handlers.onServerHello(payload);
+  });
   socket.on(ChatEvents.MessageCreated, handlers.onMessageCreated);
   socket.on(ChatEvents.MessageDeleted, handlers.onMessageDeleted);
   socket.on(ChatEvents.ChatWiped, handlers.onChatWiped);
   socket.on(ChatEvents.KeyShareRequest, handlers.onKeyShareRequest);
   socket.on(ChatEvents.KeyShare, handlers.onKeyShare);
-  socket.on(ChatEvents.Error, handlers.onError);
+  socket.on(ChatEvents.Error, (payload: ErrorPayload) => {
+    if (__DEV__) {
+      console.debug("[chat-ws] server_error", payload.code, payload.message ?? "");
+    }
+    handlers.onError(payload);
+  });
 
   return {
     connect() {
@@ -119,6 +139,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
       return socket.connected;
     },
     clientHello(payload) {
+      ready = false;
       if (socket.connected) {
         socket.emit(ChatEvents.ClientHello, payload);
         return;
@@ -127,10 +148,38 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     sendMessage(payload) {
       return new Promise((resolve, reject) => {
+        if (!socket.connected || !ready) {
+          const errPayload = notReadyError();
+          if (__DEV__) {
+            console.debug(
+              "[chat-ws] send_blocked_not_ready",
+              socket.connected,
+              ready,
+              payload.chatId,
+            );
+          }
+          handlers.onError(errPayload);
+          reject(errPayload);
+          return;
+        }
+
+        if (__DEV__) {
+          console.debug(
+            "[chat-ws] send_emit",
+            payload.chatId,
+            payload.bodyType ?? "plaintext",
+            payload.plaintextLen,
+            payload.body.length,
+          );
+        }
+
         socket
           .timeout(6000)
           .emit(ChatEvents.SendMessage, payload, (err: unknown, ack: unknown) => {
             if (err) {
+              if (__DEV__) {
+                console.debug("[chat-ws] send_ack_timeout", payload.chatId);
+              }
               const timeoutPayload: ErrorPayload = {
                 code: "INTERNAL",
                 message: "Send timed out. Reconnect and retry.",
@@ -152,6 +201,14 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
                 message: "Send failed. Reconnect and retry.",
               } satisfies ErrorPayload);
 
+            if (__DEV__) {
+              console.debug(
+                "[chat-ws] send_ack_error",
+                errorPayload.code,
+                errorPayload.message ?? "",
+              );
+            }
+
             if (errorPayload.code === "CHAT_WIPED") {
               handlers.onChatWiped({ chatId: payload.chatId });
             }
@@ -162,6 +219,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     deleteMessage(payload) {
       return new Promise((resolve, reject) => {
+        if (!socket.connected || !ready) {
+          reject(new Error("DELETE_NOT_READY"));
+          return;
+        }
+
         socket.emit(ChatEvents.DeleteMessage, payload, (ack: unknown) => {
           if (ackOk(ack)) {
             resolve(ack as DeleteMessageAck);
@@ -173,6 +235,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     panicWipe(payload) {
       return new Promise((resolve, reject) => {
+        if (!socket.connected || !ready) {
+          reject(new Error("PANIC_NOT_READY"));
+          return;
+        }
+
         socket.emit(ChatEvents.PanicWipe, payload, (ack: unknown) => {
           if (ackOk(ack)) {
             resolve();
