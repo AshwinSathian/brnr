@@ -124,7 +124,6 @@ export function AppView(props: Props): React.ReactElement {
                 onDelete={props.onDelete}
                 onDisconnect={props.onDisconnect}
                 onPanicWipe={props.onPanicWipe}
-                onOpenSettings={props.onOpenSettingsFromChat}
               />
             ) : null}
 

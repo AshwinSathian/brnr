@@ -6,6 +6,7 @@ export type ISODate = string;
 
 export const MessageBodyType = {
   Plaintext: "plaintext",
+  E2EEv1: "e2ee_v1",
 } as const;
 
 export type MessageBodyType =
@@ -30,6 +31,33 @@ export type MessageEnvelope = Readonly<{
   clientMessageId?: UUID;
 }>;
 
+export const E2eeSuite = {
+  SenderKeyV1: "sender_key_v1",
+} as const;
+
+export type E2eeSuite = (typeof E2eeSuite)[keyof typeof E2eeSuite];
+
+export type DeviceKeyBundleV1 = Readonly<{
+  v: 1;
+  deviceId: UUID;
+  identitySignPkB64: string;
+  identityBoxPkB64: string;
+  signedPrekeyBoxPkB64: string;
+  signedPrekeySigB64: string;
+  createdAt: ISODate;
+}>;
+
+export type E2eeSenderKeyMessageV1 = Readonly<{
+  v: 1;
+  suite: typeof E2eeSuite.SenderKeyV1;
+  chatEpoch: number;
+  senderDeviceId: UUID;
+  senderKeyId: string;
+  counter: number;
+  nonceB64: string;
+  ciphertextB64: string;
+}>;
+
 export type DeleteEnvelope = Readonly<{
   messageId: UUID;
   chatId: ChatId;
@@ -42,6 +70,7 @@ export type ClientHelloPayload = Readonly<{
   deviceId: UUID;
   chatId: ChatId;
   since?: ISODate;
+  e2eeDeviceBundle?: DeviceKeyBundleV1;
 }>;
 
 export type SyncPayload = Readonly<{
@@ -53,6 +82,7 @@ export type DeviceHelloPayload = Readonly<{
   userId: UUID;
   deviceId: UUID;
   platform: DevicePlatform;
+  e2eeDeviceBundle?: DeviceKeyBundleV1;
 }>;
 
 /**
@@ -61,6 +91,7 @@ export type DeviceHelloPayload = Readonly<{
 export type ServerHelloPayload = Readonly<{
   ok: true;
   device: DeviceHelloPayload;
+  roster: DeviceHelloPayload[];
   sync: SyncPayload;
 }>;
 
@@ -94,7 +125,7 @@ export type SendMessagePayload = Readonly<{
   clientMessageId?: UUID;
   createdAt: ISODate;
   plaintextLen: number;
-  bodyType: MessageBodyType;
+  bodyType?: MessageBodyType;
   body: string;
 }>;
 
@@ -112,4 +143,33 @@ export type DeleteMessagePayload = Readonly<{
 
 export type DeleteMessageAck = Readonly<{
   ok: true;
+}>;
+
+export type KeyShareRequestPayloadV1 = Readonly<{
+  v: 1;
+  chatId: ChatId;
+  requesterDeviceId: UUID;
+  neededChatEpoch: number;
+  neededSenderDeviceId: UUID;
+  neededSenderKeyId: string;
+  requesterBundle?: DeviceKeyBundleV1;
+}>;
+
+export type WrappedSenderKeyV1 = Readonly<{
+  chatEpoch: number;
+  senderDeviceId: UUID;
+  senderKeyId: string;
+  nonceB64: string;
+  ciphertextB64: string;
+}>;
+
+export type KeySharePayloadV1 = Readonly<{
+  v: 1;
+  chatId: ChatId;
+  fromDeviceId: UUID;
+  toDeviceId: UUID;
+  senderIdentityBoxPkB64: string;
+  recipientSignedPrekeyBoxPkB64: string;
+  createdAt: ISODate;
+  items: WrappedSenderKeyV1[];
 }>;

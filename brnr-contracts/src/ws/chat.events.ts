@@ -11,6 +11,8 @@ export const ChatEvents = {
   SendMessage: "chat:send_message",
   DeleteMessage: "chat:delete_message",
   PanicWipe: "chat:panic_wipe",
+  KeyShareRequest: "chat:keyshare_request",
+  KeyShare: "chat:keyshare",
 
   // Server -> Client
   ServerHello: "chat:server_hello",

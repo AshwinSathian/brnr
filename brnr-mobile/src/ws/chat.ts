@@ -5,6 +5,8 @@ import type {
   DeleteMessageAck,
   DeleteMessagePayload,
   ErrorPayload,
+  KeySharePayloadV1,
+  KeyShareRequestPayloadV1,
   MessageEnvelope,
   SendMessageAck,
   SendMessagePayload,
@@ -20,6 +22,8 @@ type Handlers = Readonly<{
   onMessageDeleted: (payload: DeleteEnvelope) => void;
   onError: (payload: ErrorPayload) => void;
   onChatWiped: (payload: { chatId: ChatId }) => void;
+  onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => void;
+  onKeyShare: (payload: KeySharePayloadV1) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -58,6 +62,8 @@ export type ChatSocketClient = Readonly<{
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
   panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
+  keyShareRequest: (payload: KeyShareRequestPayloadV1) => void;
+  keyShare: (payload: KeySharePayloadV1) => void;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -81,6 +87,8 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
   socket.on(ChatEvents.MessageCreated, handlers.onMessageCreated);
   socket.on(ChatEvents.MessageDeleted, handlers.onMessageDeleted);
   socket.on(ChatEvents.ChatWiped, handlers.onChatWiped);
+  socket.on(ChatEvents.KeyShareRequest, handlers.onKeyShareRequest);
+  socket.on(ChatEvents.KeyShare, handlers.onKeyShare);
   socket.on(ChatEvents.Error, handlers.onError);
 
   return {
@@ -138,6 +146,12 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
           reject(new Error("PANIC_FAILED"));
         });
       });
+    },
+    keyShareRequest(payload) {
+      socket.emit(ChatEvents.KeyShareRequest, payload);
+    },
+    keyShare(payload) {
+      socket.emit(ChatEvents.KeyShare, payload);
     },
   };
 }

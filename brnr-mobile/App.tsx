@@ -1,7 +1,10 @@
 import type {
   ChatId,
+  DeviceKeyBundleV1,
   DeleteEnvelope,
   ErrorPayload,
+  KeySharePayloadV1,
+  KeyShareRequestPayloadV1,
   MessageEnvelope,
   ServerHelloPayload,
   UUID,
@@ -19,6 +22,17 @@ import { AppState, type AppStateStatus } from "react-native";
 import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
 import { ensureFreshAccessToken } from "./src/auth/tokenManager";
+import {
+  buildKeyShareForRecipient,
+  buildKeyShareRequestFromEnvelope,
+  encryptOutgoing,
+  getDeviceBundle,
+  handleKeyShare,
+  initDeviceIdentity,
+  pinOrWarnDevice,
+  rotateChatEpoch,
+  tryDecryptIncoming,
+} from "./src/crypto/e2ee";
 import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
@@ -40,6 +54,32 @@ type ConnectChatOptions = Readonly<{
   fatalOnFailure?: boolean;
   skipUnauthReset?: boolean;
 }>;
+
+type BundleByDevice = Record<string, DeviceKeyBundleV1>;
+
+function upsertBundle(
+  map: React.MutableRefObject<Record<string, BundleByDevice>>,
+  chatId: ChatId,
+  bundle: DeviceKeyBundleV1 | undefined,
+): void {
+  if (!bundle) return;
+  const existing = map.current[chatId] ?? {};
+  map.current[chatId] = {
+    ...existing,
+    [bundle.deviceId]: bundle,
+  };
+}
+
+function getBodySenderDeviceId(env: MessageEnvelope): string | null {
+  if (env.bodyType !== MessageBodyType.E2EEv1) return null;
+  try {
+    const parsed = JSON.parse(env.body) as Record<string, unknown>;
+    const deviceId = parsed.senderDeviceId;
+    return typeof deviceId === "string" ? deviceId : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App(): React.ReactElement {
   const [fontsLoaded] = useFonts({
@@ -68,6 +108,9 @@ export default function App(): React.ReactElement {
   const hasEverConnectedForThisChatRef = useRef(false);
   const unauthRetryAttemptedRef = useRef(false);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const rosterBundlesRef = useRef<Record<string, BundleByDevice>>({});
+  const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
+  const requestedKeyshareRef = useRef<Set<string>>(new Set());
 
   const [snap, setSnap] = useState(() => sessionStore.getSnapshot());
   useEffect(
@@ -166,6 +209,8 @@ export default function App(): React.ReactElement {
     activeChatIdRef.current = null;
     hasEverConnectedForThisChatRef.current = false;
     unauthRetryAttemptedRef.current = false;
+    pendingDecryptRef.current.clear();
+    requestedKeyshareRef.current.clear();
   }
 
   function shouldTreatAsFatalFailure(fatalOnFailure?: boolean): boolean {
@@ -187,87 +232,101 @@ export default function App(): React.ReactElement {
     chatId: ChatId,
     opts: ConnectChatOptions = {},
   ): Promise<void> {
-    const latest = sessionStore.getSnapshot();
-    if (!latest.deviceId) {
-      setBanner({ kind: "warn", text: "Still initializing. Try again." });
-      return;
-    }
-
-    if (activeChatIdRef.current !== chatId) {
-      activeChatIdRef.current = chatId;
-      hasEverConnectedForThisChatRef.current = false;
-      unauthRetryAttemptedRef.current = false;
-    }
-
-    if (!opts.skipUnauthReset) {
-      unauthRetryAttemptedRef.current = false;
-    }
-
-    clearConnectTimer();
-
-    pendingChatIdRef.current = chatId;
-    intentionalDisconnectRef.current = false;
-
-    sessionStore.setChatId(chatId);
-    sessionStore.setConnectionStatus("connecting");
-    setBanner({
-      kind: "info",
-      text: opts.preserveScreen ? "Reconnecting..." : "Connecting...",
-    });
-
-    const refreshResult = await ensureFreshAccessToken({ minTtlMs: 60_000 });
-    const snapAfterRefresh = sessionStore.getSnapshot();
-
-    if (!snapAfterRefresh.accessToken || !snapAfterRefresh.deviceId) {
-      handleFatalJoinFailure("Session unavailable. Try again.");
-      return;
-    }
-
-    if (!refreshResult.ok) {
-      setBanner({
-        kind: "warn",
-        text: "Session refresh failed. Retrying with current token...",
-      });
-    }
-
-    const socket = ensureSocket();
-    const since = computeSinceISO(snapAfterRefresh.messages);
-
-    socket.clientHello({
-      accessToken: snapAfterRefresh.accessToken,
-      deviceId: snapAfterRefresh.deviceId,
-      chatId,
-      since,
-    });
-
-    socket.connect();
-
-    if (opts.preserveScreen || hasEverConnectedForThisChatRef.current) {
-      setScreen("chat");
-    } else {
-      setScreen("start");
-    }
-
-    connectTimerRef.current = setTimeout(() => {
-      const snapNow = sessionStore.getSnapshot();
-      if (snapNow.connectionStatus === "connected") return;
-      if (pendingChatIdRef.current !== chatId) return;
-
-      try {
-        socketRef.current?.disconnect();
-      } catch {
-        // ignore
-      }
-
-      if (shouldTreatAsFatalFailure(opts.fatalOnFailure)) {
-        handleFatalJoinFailure("Connection failed. Try again.");
+    try {
+      const latest = sessionStore.getSnapshot();
+      if (!latest.deviceId) {
+        setBanner({ kind: "warn", text: "Still initializing. Try again." });
         return;
       }
 
-      pendingChatIdRef.current = null;
-      sessionStore.setConnectionStatus("error");
-      setBanner({ kind: "error", text: "Reconnection failed. Try again." });
-    }, 7000);
+      if (activeChatIdRef.current !== chatId) {
+        activeChatIdRef.current = chatId;
+        hasEverConnectedForThisChatRef.current = false;
+        unauthRetryAttemptedRef.current = false;
+      }
+
+      if (!opts.skipUnauthReset) {
+        unauthRetryAttemptedRef.current = false;
+      }
+
+      clearConnectTimer();
+
+      pendingChatIdRef.current = chatId;
+      intentionalDisconnectRef.current = false;
+
+      sessionStore.setChatId(chatId);
+      sessionStore.setConnectionStatus("connecting");
+      setBanner({
+        kind: "info",
+        text: opts.preserveScreen ? "Reconnecting..." : "Connecting...",
+      });
+
+      const refreshResult = await ensureFreshAccessToken({ minTtlMs: 60_000 });
+      const snapAfterRefresh = sessionStore.getSnapshot();
+
+      if (!snapAfterRefresh.accessToken || !snapAfterRefresh.deviceId) {
+        handleFatalJoinFailure("Session unavailable. Try again.");
+        return;
+      }
+
+      if (!refreshResult.ok) {
+        setBanner({
+          kind: "warn",
+          text: "Session refresh failed. Retrying with current token...",
+        });
+      }
+
+      const socket = ensureSocket();
+      const since = computeSinceISO(snapAfterRefresh.messages);
+
+      let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
+      try {
+        await initDeviceIdentity();
+        e2eeDeviceBundle = await getDeviceBundle();
+      } catch {
+        // Do not block chat join if local E2EE identity bootstrap fails.
+        e2eeDeviceBundle = undefined;
+      }
+
+      socket.clientHello({
+        accessToken: snapAfterRefresh.accessToken,
+        deviceId: snapAfterRefresh.deviceId,
+        chatId,
+        since,
+        e2eeDeviceBundle,
+      });
+
+      socket.connect();
+
+      if (opts.preserveScreen || hasEverConnectedForThisChatRef.current) {
+        setScreen("chat");
+      } else {
+        setScreen("start");
+      }
+
+      connectTimerRef.current = setTimeout(() => {
+        const snapNow = sessionStore.getSnapshot();
+        if (snapNow.connectionStatus === "connected") return;
+        if (pendingChatIdRef.current !== chatId) return;
+
+        try {
+          socketRef.current?.disconnect();
+        } catch {
+          // ignore
+        }
+
+        if (shouldTreatAsFatalFailure(opts.fatalOnFailure)) {
+          handleFatalJoinFailure("Connection failed. Try again.");
+          return;
+        }
+
+        pendingChatIdRef.current = null;
+        sessionStore.setConnectionStatus("error");
+        setBanner({ kind: "error", text: "Reconnection failed. Try again." });
+      }, 7000);
+    } catch {
+      handleFatalJoinFailure("Connection failed. Try again.");
+    }
   }
 
   async function reconnectAfterUnauth(chatId: ChatId): Promise<void> {
@@ -340,13 +399,62 @@ export default function App(): React.ReactElement {
         if (currentChatId) {
           activeChatIdRef.current = currentChatId;
           hasEverConnectedForThisChatRef.current = true;
+          requestedKeyshareRef.current.clear();
+          pendingDecryptRef.current.clear();
         }
 
+        const roster = payload.roster ?? [];
+        const identityWarnings: string[] = [];
+        if (currentChatId) {
+          for (const entry of roster) {
+            upsertBundle(rosterBundlesRef, currentChatId, entry.e2eeDeviceBundle);
+            const bundle = entry.e2eeDeviceBundle;
+            if (!bundle) continue;
+            void (async () => {
+              const pin = await pinOrWarnDevice(currentChatId, bundle);
+              if (!pin.ok && pin.warning) {
+                identityWarnings.push(pin.warning);
+                await rotateChatEpoch(currentChatId);
+                setBanner({ kind: "warn", text: pin.warning });
+              }
+            })();
+          }
+        }
+
+        const chatIdForDecrypt = currentChatId;
+        if (chatIdForDecrypt) {
+          for (const msg of msgs) {
+            if (msg.bodyType !== MessageBodyType.E2EEv1) continue;
+            pendingDecryptRef.current.set(msg.messageId, msg);
+            void (async () => {
+              const plaintext = await tryDecryptIncoming(chatIdForDecrypt, msg);
+              if (plaintext !== null) {
+                sessionStore.cacheDecryptedPlaintext(
+                  msg.messageId,
+                  plaintext,
+                  msg.createdAt,
+                );
+                pendingDecryptRef.current.delete(msg.messageId);
+                return;
+              }
+
+              const req = await buildKeyShareRequestFromEnvelope(chatIdForDecrypt, msg);
+              if (!req) return;
+              const requestKey = `${msg.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
+              if (requestedKeyshareRef.current.has(requestKey)) return;
+              requestedKeyshareRef.current.add(requestKey);
+              ensureSocket().keyShareRequest(req);
+            })();
+          }
+        }
+
+        if (identityWarnings.length === 0) {
+          setBanner(null);
+        }
         pendingChatIdRef.current = null;
         unauthRetryAttemptedRef.current = false;
 
         sessionStore.setConnectionStatus("connected");
-        setBanner(null);
         setScreen("chat");
 
         clearConnectTimer();
@@ -354,6 +462,7 @@ export default function App(): React.ReactElement {
 
       onMessageDeleted: (payload: DeleteEnvelope) => {
         sessionStore.applyTombstone(payload.messageId);
+        pendingDecryptRef.current.delete(payload.messageId);
       },
 
       onError: (payload: ErrorPayload) => {
@@ -409,6 +518,71 @@ export default function App(): React.ReactElement {
 
       onMessageCreated: (env: MessageEnvelope) => {
         sessionStore.upsertMessage(env);
+
+        const chatId = sessionStore.getSnapshot().chatId;
+        if (!chatId || env.bodyType !== MessageBodyType.E2EEv1) return;
+
+        pendingDecryptRef.current.set(env.messageId, env);
+        void (async () => {
+          const plaintext = await tryDecryptIncoming(chatId, env);
+          if (plaintext !== null) {
+            sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
+            pendingDecryptRef.current.delete(env.messageId);
+            return;
+          }
+
+          const req = await buildKeyShareRequestFromEnvelope(chatId, env);
+          if (!req) return;
+          const requestKey = `${env.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
+          if (requestedKeyshareRef.current.has(requestKey)) return;
+          requestedKeyshareRef.current.add(requestKey);
+          ensureSocket().keyShareRequest(req);
+        })();
+      },
+
+      onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => {
+        const currentChatId = sessionStore.getSnapshot().chatId;
+        if (!currentChatId || payload.chatId !== currentChatId) return;
+        const ownDeviceId = sessionStore.getSnapshot().deviceId;
+        if (!ownDeviceId || payload.requesterDeviceId === ownDeviceId) return;
+
+        const recipientBundle =
+          payload.requesterBundle ??
+          rosterBundlesRef.current[currentChatId]?.[payload.requesterDeviceId];
+        if (!recipientBundle) return;
+
+        void (async () => {
+          const share = await buildKeyShareForRecipient(currentChatId, recipientBundle, {
+            neededChatEpoch: payload.neededChatEpoch,
+            neededSenderDeviceId: payload.neededSenderDeviceId,
+            neededSenderKeyId: payload.neededSenderKeyId,
+          });
+          if (!share) return;
+          ensureSocket().keyShare(share);
+        })();
+      },
+
+      onKeyShare: (payload: KeySharePayloadV1) => {
+        const currentChatId = sessionStore.getSnapshot().chatId;
+        if (!currentChatId || payload.chatId !== currentChatId) return;
+
+        void (async () => {
+          await handleKeyShare(currentChatId, payload);
+          const pending = Array.from(pendingDecryptRef.current.values());
+          for (const msg of pending) {
+            const senderDeviceId = getBodySenderDeviceId(msg);
+            if (
+              senderDeviceId !== payload.fromDeviceId &&
+              senderDeviceId !== payload.toDeviceId
+            ) {
+              continue;
+            }
+            const plaintext = await tryDecryptIncoming(currentChatId, msg);
+            if (plaintext === null) continue;
+            sessionStore.cacheDecryptedPlaintext(msg.messageId, plaintext, msg.createdAt);
+            pendingDecryptRef.current.delete(msg.messageId);
+          }
+        })();
       },
 
       onChatWiped: () => {
@@ -526,14 +700,15 @@ export default function App(): React.ReactElement {
     if (trimmed.length > MAX_MESSAGE_LEN) throw new Error("TOO_LONG");
 
     const socket = ensureSocket();
+    const encrypted = await encryptOutgoing(latest.chatId, trimmed);
 
     const payload = {
       chatId: latest.chatId,
       clientMessageId,
       createdAt: new Date().toISOString(),
-      plaintextLen: trimmed.length,
-      bodyType: MessageBodyType.Plaintext,
-      body: trimmed,
+      plaintextLen: encrypted.plaintextLen,
+      bodyType: encrypted.bodyType,
+      body: encrypted.body,
     } as const;
 
     await socket.sendMessage(payload);

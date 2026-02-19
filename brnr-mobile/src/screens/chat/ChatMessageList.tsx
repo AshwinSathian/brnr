@@ -109,7 +109,11 @@ export function ChatMessageList(props: Props): React.ReactElement {
             </Text>
 
             <Text style={styles.msgBody}>
-              {cached ?? fallback ?? "Message content unavailable"}
+              {cached ??
+                fallback ??
+                (m.bodyType === MessageBodyType.E2EEv1
+                  ? "Encrypted message (waiting for keys...)"
+                  : "Message content unavailable")}
             </Text>
           </PressableScale>
         );

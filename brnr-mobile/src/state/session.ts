@@ -126,6 +126,20 @@ class SessionStore {
     this.plaintextByMessageId.set(env.messageId, entry);
   }
 
+  cacheDecryptedPlaintext(
+    messageId: UUID,
+    plaintext: string,
+    createdAtIso: string,
+  ): void {
+    const entry: PlaintextCacheEntry = {
+      plaintext,
+      createdAt: createdAtIso,
+    };
+    if (isExpired(entry.createdAt)) return;
+    this.plaintextByMessageId.set(messageId, entry);
+    this.emit();
+  }
+
   getSnapshot(): SessionState {
     return this.state;
   }

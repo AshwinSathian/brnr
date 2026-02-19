@@ -1,10 +1,11 @@
-import type { DevicePlatform } from '@brnr/contracts';
+import type { DeviceKeyBundleV1, DevicePlatform } from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 
 export type ChatRosterEntry = {
   userId: string;
   deviceId: string;
   platform: DevicePlatform;
+  e2eeDeviceBundle?: DeviceKeyBundleV1;
 };
 
 function rosterKey(userId: string, deviceId: string): string {

@@ -1,20 +1,59 @@
 import {
   CHAT_ID_REGEX,
+  MAX_MESSAGE_BODY_LEN,
   MAX_MESSAGE_LEN,
   MessageBodyType,
 } from '@brnr/contracts';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsISO8601,
   IsInt,
+  IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Max,
   Min,
+  MinLength,
   MaxLength,
   Matches,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+class DeviceKeyBundleDto {
+  @IsIn([1])
+  v!: 1;
+
+  @IsUUID()
+  deviceId!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  identitySignPkB64!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  identityBoxPkB64!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  signedPrekeyBoxPkB64!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  signedPrekeySigB64!: string;
+
+  @IsISO8601()
+  createdAt!: string;
+}
 
 export class ClientHelloDto {
   @IsString()
@@ -30,6 +69,12 @@ export class ClientHelloDto {
   @IsOptional()
   @IsISO8601()
   since?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DeviceKeyBundleDto)
+  e2eeDeviceBundle?: DeviceKeyBundleDto;
 }
 
 export class SendMessageDto {
@@ -50,12 +95,13 @@ export class SendMessageDto {
   @Max(MAX_MESSAGE_LEN)
   plaintextLen?: number;
 
+  @IsOptional()
   @IsEnum(MessageBodyType)
-  bodyType!: MessageBodyType;
+  bodyType?: MessageBodyType;
 
   @IsString()
-  @Matches(/\S/)
-  @MaxLength(MAX_MESSAGE_LEN)
+  @MinLength(1)
+  @MaxLength(MAX_MESSAGE_BODY_LEN)
   body!: string;
 }
 
@@ -66,4 +112,92 @@ export class DeleteMessageDto {
 
   @IsUUID()
   messageId!: string;
+}
+
+export class KeyShareRequestDto {
+  @IsIn([1])
+  v!: 1;
+
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsUUID()
+  requesterDeviceId!: string;
+
+  @IsInt()
+  @Min(1)
+  neededChatEpoch!: number;
+
+  @IsUUID()
+  neededSenderDeviceId!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  neededSenderKeyId!: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DeviceKeyBundleDto)
+  requesterBundle?: DeviceKeyBundleDto;
+}
+
+class WrappedSenderKeyDto {
+  @IsInt()
+  @Min(1)
+  chatEpoch!: number;
+
+  @IsUUID()
+  senderDeviceId!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  senderKeyId!: string;
+
+  @IsString()
+  @MinLength(16)
+  @MaxLength(256)
+  nonceB64!: string;
+
+  @IsString()
+  @MinLength(16)
+  @MaxLength(2048)
+  ciphertextB64!: string;
+}
+
+export class KeyShareDto {
+  @IsIn([1])
+  v!: 1;
+
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsUUID()
+  fromDeviceId!: string;
+
+  @IsUUID()
+  toDeviceId!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  senderIdentityBoxPkB64!: string;
+
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  recipientSignedPrekeyBoxPkB64!: string;
+
+  @IsISO8601()
+  createdAt!: string;
+
+  @IsArray()
+  @ArrayMaxSize(16)
+  @ValidateNested({ each: true })
+  @Type(() => WrappedSenderKeyDto)
+  items!: WrappedSenderKeyDto[];
 }

@@ -2,6 +2,8 @@ import type { ErrorPayload, MessageEnvelope } from '@brnr/contracts';
 import {
   ChatEvents,
   DevicePlatform,
+  type KeySharePayloadV1,
+  type KeyShareRequestPayloadV1,
   MESSAGE_TTL_SEC,
   MessageBodyType,
 } from '@brnr/contracts';
@@ -28,7 +30,13 @@ import {
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
-import { ClientHelloDto, DeleteMessageDto, SendMessageDto } from './dto';
+import {
+  ClientHelloDto,
+  DeleteMessageDto,
+  KeyShareDto,
+  KeyShareRequestDto,
+  SendMessageDto,
+} from './dto';
 
 function isDevicePlatform(v: unknown): v is DevicePlatform {
   return v === DevicePlatform.Android || v === DevicePlatform.Ios;
@@ -271,6 +279,7 @@ export class ChatGateway {
       userId,
       deviceId: dto.deviceId,
       platform,
+      e2eeDeviceBundle: dto.e2eeDeviceBundle,
     });
     this.presence.register({
       socketId: client.id,
@@ -298,7 +307,9 @@ export class ChatGateway {
         userId,
         deviceId: dto.deviceId,
         platform,
+        e2eeDeviceBundle: dto.e2eeDeviceBundle,
       },
+      roster: this.roster.list(dto.chatId),
       sync,
     });
 
@@ -356,8 +367,17 @@ export class ChatGateway {
 
     const messageId = randomUUID();
 
-    const trimmedBody = dto.body.trim();
-    const announcedPlaintextLen = dto.plaintextLen ?? trimmedBody.length;
+    const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
+    const body =
+      bodyType === MessageBodyType.E2EEv1 ? dto.body : dto.body.trim();
+    if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
+      this.emitBadPayload(client, ack);
+      return;
+    }
+
+    const announcedPlaintextLen =
+      dto.plaintextLen ??
+      (bodyType === MessageBodyType.Plaintext ? body.length : 0);
 
     const env: MessageEnvelope = {
       messageId,
@@ -365,8 +385,8 @@ export class ChatGateway {
       senderDeviceId: client.data.deviceId,
       createdAt: dto.createdAt,
       ttlSec: 0,
-      bodyType: MessageBodyType.Plaintext,
-      body: trimmedBody,
+      bodyType,
+      body,
       plaintextLen: announcedPlaintextLen,
     };
 
@@ -423,6 +443,7 @@ export class ChatGateway {
       messageId,
       senderDeviceId: client.data.deviceId,
       plaintextLen: announcedPlaintextLen,
+      bodyType,
       offlineTargets: offline.length,
     });
   }
@@ -536,5 +557,80 @@ export class ChatGateway {
       messageId: dto.messageId,
       requesterDeviceId: client.data.deviceId,
     });
+  }
+
+  @SubscribeMessage(ChatEvents.KeyShareRequest)
+  async onKeyShareRequest(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.KeyShareRequest, {
+        limit: 120,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: KeyShareRequestDto;
+    try {
+      dto = await this.validateDto(raw, KeyShareRequestDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.deviceId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.requesterDeviceId !== client.data.deviceId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    const room = `chat:${dto.chatId}`;
+    client.to(room).emit(ChatEvents.KeyShareRequest, dto as KeyShareRequestPayloadV1);
+  }
+
+  @SubscribeMessage(ChatEvents.KeyShare)
+  async onKeyShare(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.KeyShare, {
+        limit: 120,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: KeyShareDto;
+    try {
+      dto = await this.validateDto(raw, KeyShareDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.deviceId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (dto.chatId !== client.data.chatId || dto.fromDeviceId !== client.data.deviceId) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    const room = `chat:${dto.chatId}`;
+    this.server.to(room).emit(ChatEvents.KeyShare, dto as KeySharePayloadV1);
   }
 }

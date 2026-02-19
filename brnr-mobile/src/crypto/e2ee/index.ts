@@ -1,0 +1,647 @@
+import type {
+  ChatId,
+  DeviceKeyBundleV1,
+  E2eeSenderKeyMessageV1,
+  KeySharePayloadV1,
+  KeyShareRequestPayloadV1,
+  MessageEnvelope,
+} from "@brnr/contracts";
+import { E2eeSuite, MessageBodyType } from "@brnr/contracts";
+import * as SecureStore from "expo-secure-store";
+import nacl from "tweetnacl";
+import * as naclUtil from "tweetnacl-util";
+import { sessionStore } from "../../state/session";
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const SECURE_KEYS = {
+  identitySignPkB64: "brnr:e2ee:identity:signPk",
+  identitySignSkB64: "brnr:e2ee:identity:signSk",
+  identityBoxPkB64: "brnr:e2ee:identity:boxPk",
+  identityBoxSkB64: "brnr:e2ee:identity:boxSk",
+  signedPrekeyBoxPkB64: "brnr:e2ee:identity:signedPrekeyPk",
+  signedPrekeyBoxSkB64: "brnr:e2ee:identity:signedPrekeySk",
+  signedPrekeySigB64: "brnr:e2ee:identity:signedPrekeySig",
+  signedPrekeyCreatedAt: "brnr:e2ee:identity:signedPrekeyCreatedAt",
+} as const;
+
+const CHAT_KEYS = {
+  pins: (chatId: ChatId) => `brnr:e2ee:pins:${chatId}`,
+  sender: (chatId: ChatId) => `brnr:e2ee:sender:${chatId}`,
+  recv: (chatId: ChatId) => `brnr:e2ee:recv:${chatId}`,
+} as const;
+
+type DeviceIdentity = Readonly<{
+  deviceId: string;
+  identitySignPkB64: string;
+  identitySignSkB64: string;
+  identityBoxPkB64: string;
+  identityBoxSkB64: string;
+  signedPrekeyBoxPkB64: string;
+  signedPrekeyBoxSkB64: string;
+  signedPrekeySigB64: string;
+  signedPrekeyCreatedAt: string;
+}>;
+
+type PinEntry = Readonly<{
+  identitySignPkB64: string;
+  identityBoxPkB64: string;
+  status: "ok" | "identity_changed";
+}>;
+
+type PinsStore = Readonly<{
+  pins: Record<string, PinEntry>;
+}>;
+
+export type SenderState = Readonly<{
+  chatEpoch: number;
+  senderKeyB64: string;
+  senderChainKeyB64: string;
+  senderKeyId: string;
+  counter: number;
+}>;
+
+type RecvKeyEntry = Readonly<{
+  chatEpoch: number;
+  senderDeviceId: string;
+  senderKeyId: string;
+  senderKeyB64: string;
+}>;
+
+type RecvStore = Readonly<{
+  keys: Record<string, RecvKeyEntry>;
+}>;
+
+type RequestedKeyDescriptor = Readonly<{
+  neededChatEpoch: number;
+  neededSenderDeviceId: string;
+  neededSenderKeyId: string;
+}>;
+
+type ParsedKeyDescriptor = Readonly<{
+  chatEpoch: number;
+  senderDeviceId: string;
+  senderKeyId: string;
+}>;
+
+function readOwnDeviceId(): string {
+  const deviceId = sessionStore.getSnapshot().deviceId;
+  if (!deviceId) throw new Error("DEVICE_ID_UNAVAILABLE");
+  return deviceId;
+}
+
+function b64ToBytes(v: string): Uint8Array {
+  return naclUtil.decodeBase64(v);
+}
+
+function bytesToB64(v: Uint8Array): string {
+  return naclUtil.encodeBase64(v);
+}
+
+function utf8ToBytes(v: string): Uint8Array {
+  return naclUtil.decodeUTF8(v);
+}
+
+function bytesToUtf8(v: Uint8Array): string {
+  return naclUtil.encodeUTF8(v);
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function readCounterBytes(counter: number): Uint8Array {
+  const b = new Uint8Array(8);
+  let v = counter >>> 0;
+  for (let i = 7; i >= 4; i -= 1) {
+    b[i] = v & 0xff;
+    v >>>= 8;
+  }
+  return b;
+}
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+function hash32(input: Uint8Array): Uint8Array {
+  return nacl.hash(input).slice(0, 32);
+}
+
+function deriveBaseChain(senderKey: Uint8Array): Uint8Array {
+  return hash32(concatBytes(senderKey, utf8ToBytes("chain-v1")));
+}
+
+function advanceChain(chainKey: Uint8Array, counter: number): Uint8Array {
+  return hash32(concatBytes(chainKey, readCounterBytes(counter)));
+}
+
+function deriveMsgKey(chainKey: Uint8Array, counter: number): Uint8Array {
+  return hash32(concatBytes(concatBytes(chainKey, readCounterBytes(counter)), utf8ToBytes("msg-v1")));
+}
+
+function computeSenderKeyId(senderKey: Uint8Array): string {
+  return bytesToB64(senderKey.slice(0, 8));
+}
+
+async function readJson<T>(key: string, fallback: T): Promise<T> {
+  const raw = await SecureStore.getItemAsync(key);
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function writeJson<T>(key: string, value: T): Promise<void> {
+  await SecureStore.setItemAsync(key, JSON.stringify(value));
+}
+
+function isValidBundle(bundle: DeviceKeyBundleV1): boolean {
+  if (bundle.v !== 1) return false;
+  return nacl.sign.detached.verify(
+    b64ToBytes(bundle.signedPrekeyBoxPkB64),
+    b64ToBytes(bundle.signedPrekeySigB64),
+    b64ToBytes(bundle.identitySignPkB64),
+  );
+}
+
+async function maybeRotateSignedPrekey(identitySignSkB64: string): Promise<void> {
+  const createdAt = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt);
+  const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
+  const expired = !Number.isFinite(createdMs) || Date.now() - createdMs >= SEVEN_DAYS_MS;
+  if (!expired) return;
+
+  const signedPrekey = nacl.box.keyPair();
+  const sig = nacl.sign.detached(
+    signedPrekey.publicKey,
+    b64ToBytes(identitySignSkB64),
+  );
+
+  const created = nowIso();
+  await Promise.all([
+    SecureStore.setItemAsync(
+      SECURE_KEYS.signedPrekeyBoxPkB64,
+      bytesToB64(signedPrekey.publicKey),
+    ),
+    SecureStore.setItemAsync(
+      SECURE_KEYS.signedPrekeyBoxSkB64,
+      bytesToB64(signedPrekey.secretKey),
+    ),
+    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, bytesToB64(sig)),
+    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeyCreatedAt, created),
+  ]);
+}
+
+export async function initDeviceIdentity(): Promise<DeviceIdentity> {
+  const deviceId = readOwnDeviceId();
+
+  let identitySignPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identitySignPkB64);
+  let identitySignSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identitySignSkB64);
+  let identityBoxPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identityBoxPkB64);
+  let identityBoxSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identityBoxSkB64);
+
+  if (!identitySignPkB64 || !identitySignSkB64) {
+    const kp = nacl.sign.keyPair();
+    identitySignPkB64 = bytesToB64(kp.publicKey);
+    identitySignSkB64 = bytesToB64(kp.secretKey);
+    await Promise.all([
+      SecureStore.setItemAsync(SECURE_KEYS.identitySignPkB64, identitySignPkB64),
+      SecureStore.setItemAsync(SECURE_KEYS.identitySignSkB64, identitySignSkB64),
+    ]);
+  }
+
+  if (!identityBoxPkB64 || !identityBoxSkB64) {
+    const kp = nacl.box.keyPair();
+    identityBoxPkB64 = bytesToB64(kp.publicKey);
+    identityBoxSkB64 = bytesToB64(kp.secretKey);
+    await Promise.all([
+      SecureStore.setItemAsync(SECURE_KEYS.identityBoxPkB64, identityBoxPkB64),
+      SecureStore.setItemAsync(SECURE_KEYS.identityBoxSkB64, identityBoxSkB64),
+    ]);
+  }
+
+  await maybeRotateSignedPrekey(identitySignSkB64);
+
+  let signedPrekeyBoxPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64);
+  let signedPrekeyBoxSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64);
+  let signedPrekeySigB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeySigB64);
+  let signedPrekeyCreatedAt = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt);
+
+  if (
+    !signedPrekeyBoxPkB64 ||
+    !signedPrekeyBoxSkB64 ||
+    !signedPrekeySigB64 ||
+    !signedPrekeyCreatedAt
+  ) {
+    await maybeRotateSignedPrekey(identitySignSkB64);
+    signedPrekeyBoxPkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64)) ?? "";
+    signedPrekeyBoxSkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64)) ?? "";
+    signedPrekeySigB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeySigB64)) ?? "";
+    signedPrekeyCreatedAt =
+      (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt)) ?? nowIso();
+  }
+
+  return {
+    deviceId,
+    identitySignPkB64,
+    identitySignSkB64,
+    identityBoxPkB64,
+    identityBoxSkB64,
+    signedPrekeyBoxPkB64,
+    signedPrekeyBoxSkB64,
+    signedPrekeySigB64,
+    signedPrekeyCreatedAt,
+  };
+}
+
+export async function getDeviceBundle(): Promise<DeviceKeyBundleV1> {
+  const id = await initDeviceIdentity();
+  return {
+    v: 1,
+    deviceId: id.deviceId,
+    identitySignPkB64: id.identitySignPkB64,
+    identityBoxPkB64: id.identityBoxPkB64,
+    signedPrekeyBoxPkB64: id.signedPrekeyBoxPkB64,
+    signedPrekeySigB64: id.signedPrekeySigB64,
+    createdAt: id.signedPrekeyCreatedAt,
+  };
+}
+
+export async function pinOrWarnDevice(
+  chatId: ChatId,
+  deviceBundle: DeviceKeyBundleV1,
+): Promise<{ ok: boolean; warning?: string }> {
+  if (!isValidBundle(deviceBundle)) {
+    return { ok: false, warning: `Invalid device key bundle for ${deviceBundle.deviceId}` };
+  }
+
+  const store = await readJson<PinsStore>(CHAT_KEYS.pins(chatId), { pins: {} });
+  const existing = store.pins[deviceBundle.deviceId];
+
+  if (!existing) {
+    const next: PinsStore = {
+      pins: {
+        ...store.pins,
+        [deviceBundle.deviceId]: {
+          identitySignPkB64: deviceBundle.identitySignPkB64,
+          identityBoxPkB64: deviceBundle.identityBoxPkB64,
+          status: "ok",
+        },
+      },
+    };
+    await writeJson(CHAT_KEYS.pins(chatId), next);
+    return { ok: true };
+  }
+
+  if (existing.identitySignPkB64 !== deviceBundle.identitySignPkB64) {
+    const next: PinsStore = {
+      pins: {
+        ...store.pins,
+        [deviceBundle.deviceId]: {
+          identitySignPkB64: deviceBundle.identitySignPkB64,
+          identityBoxPkB64: deviceBundle.identityBoxPkB64,
+          status: "identity_changed",
+        },
+      },
+    };
+    await writeJson(CHAT_KEYS.pins(chatId), next);
+    return {
+      ok: false,
+      warning: `Device ${deviceBundle.deviceId} identity changed. Messages may be intercepted.`,
+    };
+  }
+
+  return { ok: true };
+}
+
+export async function ensureSenderState(chatId: ChatId): Promise<SenderState> {
+  const existing = await readJson<SenderState | null>(CHAT_KEYS.sender(chatId), null);
+  if (existing) return existing;
+
+  const senderKey = nacl.randomBytes(32);
+  const senderChainKey = deriveBaseChain(senderKey);
+  const state: SenderState = {
+    chatEpoch: 1,
+    senderKeyB64: bytesToB64(senderKey),
+    senderChainKeyB64: bytesToB64(senderChainKey),
+    senderKeyId: computeSenderKeyId(senderKey),
+    counter: 0,
+  };
+
+  await writeJson(CHAT_KEYS.sender(chatId), state);
+  return state;
+}
+
+export async function rotateChatEpoch(chatId: ChatId): Promise<SenderState> {
+  const current = await ensureSenderState(chatId);
+  const senderKey = nacl.randomBytes(32);
+  const senderChainKey = deriveBaseChain(senderKey);
+  const next: SenderState = {
+    chatEpoch: current.chatEpoch + 1,
+    senderKeyB64: bytesToB64(senderKey),
+    senderChainKeyB64: bytesToB64(senderChainKey),
+    senderKeyId: computeSenderKeyId(senderKey),
+    counter: 0,
+  };
+  await writeJson(CHAT_KEYS.sender(chatId), next);
+  return next;
+}
+
+export async function encryptOutgoing(
+  chatId: ChatId,
+  plaintext: string,
+): Promise<{
+  bodyType: typeof MessageBodyType.E2EEv1;
+  body: string;
+  plaintextLen: number;
+  pendingPlaintext: string;
+}> {
+  const sender = await ensureSenderState(chatId);
+
+  const nextCounter = sender.counter + 1;
+  const nextChainKey = advanceChain(
+    b64ToBytes(sender.senderChainKeyB64),
+    nextCounter,
+  );
+  const msgKey = deriveMsgKey(nextChainKey, nextCounter);
+
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+  const cipher = nacl.secretbox(utf8ToBytes(plaintext), nonce, msgKey);
+
+  const bodyObj: E2eeSenderKeyMessageV1 = {
+    v: 1,
+    suite: E2eeSuite.SenderKeyV1,
+    chatEpoch: sender.chatEpoch,
+    senderDeviceId: readOwnDeviceId(),
+    senderKeyId: sender.senderKeyId,
+    counter: nextCounter,
+    nonceB64: bytesToB64(nonce),
+    ciphertextB64: bytesToB64(cipher),
+  };
+
+  const nextState: SenderState = {
+    ...sender,
+    senderChainKeyB64: bytesToB64(nextChainKey),
+    counter: nextCounter,
+  };
+  await writeJson(CHAT_KEYS.sender(chatId), nextState);
+
+  return {
+    bodyType: MessageBodyType.E2EEv1,
+    body: JSON.stringify(bodyObj),
+    plaintextLen: plaintext.length,
+    pendingPlaintext: plaintext,
+  };
+}
+
+function parseE2eeBody(body: string): E2eeSenderKeyMessageV1 | null {
+  try {
+    const parsed = JSON.parse(body) as Partial<E2eeSenderKeyMessageV1>;
+    if (parsed.v !== 1) return null;
+    if (parsed.suite !== E2eeSuite.SenderKeyV1) return null;
+    if (typeof parsed.chatEpoch !== "number") return null;
+    if (typeof parsed.senderDeviceId !== "string") return null;
+    if (typeof parsed.senderKeyId !== "string") return null;
+    if (typeof parsed.counter !== "number") return null;
+    if (typeof parsed.nonceB64 !== "string") return null;
+    if (typeof parsed.ciphertextB64 !== "string") return null;
+    return parsed as E2eeSenderKeyMessageV1;
+  } catch {
+    return null;
+  }
+}
+
+function recvKeyComposite(
+  chatEpoch: number,
+  senderDeviceId: string,
+  senderKeyId: string,
+): string {
+  return `${chatEpoch}:${senderDeviceId}:${senderKeyId}`;
+}
+
+async function getSenderKeyForIncoming(
+  chatId: ChatId,
+  parsed: E2eeSenderKeyMessageV1,
+): Promise<Uint8Array | null> {
+  const own = readOwnDeviceId();
+  if (parsed.senderDeviceId === own) {
+    const sender = await ensureSenderState(chatId);
+    if (
+      sender.chatEpoch === parsed.chatEpoch &&
+      sender.senderKeyId === parsed.senderKeyId
+    ) {
+      return b64ToBytes(sender.senderKeyB64);
+    }
+    return null;
+  }
+
+  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  const key = recv.keys[
+    recvKeyComposite(parsed.chatEpoch, parsed.senderDeviceId, parsed.senderKeyId)
+  ];
+  if (!key) return null;
+  return b64ToBytes(key.senderKeyB64);
+}
+
+function deriveReceiverMsgKey(senderKey: Uint8Array, counter: number): Uint8Array {
+  let chain = deriveBaseChain(senderKey);
+  for (let i = 1; i <= counter; i += 1) {
+    chain = advanceChain(chain, i);
+  }
+  return deriveMsgKey(chain, counter);
+}
+
+export async function tryDecryptIncoming(
+  chatId: ChatId,
+  messageEnvelope: MessageEnvelope,
+): Promise<string | null> {
+  if (messageEnvelope.bodyType === MessageBodyType.Plaintext) {
+    return messageEnvelope.body;
+  }
+
+  if (messageEnvelope.bodyType !== MessageBodyType.E2EEv1) {
+    return null;
+  }
+
+  const parsed = parseE2eeBody(messageEnvelope.body);
+  if (!parsed) return null;
+
+  const senderKey = await getSenderKeyForIncoming(chatId, parsed);
+  if (!senderKey) return null;
+
+  const nonce = b64ToBytes(parsed.nonceB64);
+  const ciphertext = b64ToBytes(parsed.ciphertextB64);
+  const msgKey = deriveReceiverMsgKey(senderKey, parsed.counter);
+  const plain = nacl.secretbox.open(ciphertext, nonce, msgKey);
+  if (!plain) return null;
+
+  return bytesToUtf8(plain);
+}
+
+export async function handleKeyShare(
+  chatId: ChatId,
+  payload: KeySharePayloadV1,
+): Promise<void> {
+  const identity = await initDeviceIdentity();
+  if (payload.toDeviceId !== identity.deviceId) return;
+
+  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  const senderIdentityPk = b64ToBytes(payload.senderIdentityBoxPkB64);
+  const signedPrekeySk = b64ToBytes(identity.signedPrekeyBoxSkB64);
+
+  const nextKeys: Record<string, RecvKeyEntry> = { ...recv.keys };
+
+  for (const item of payload.items) {
+    const plain = nacl.box.open(
+      b64ToBytes(item.ciphertextB64),
+      b64ToBytes(item.nonceB64),
+      senderIdentityPk,
+      signedPrekeySk,
+    );
+    if (!plain || plain.length !== 32) continue;
+
+    const entry: RecvKeyEntry = {
+      chatEpoch: item.chatEpoch,
+      senderDeviceId: item.senderDeviceId,
+      senderKeyId: item.senderKeyId,
+      senderKeyB64: bytesToB64(plain),
+    };
+    nextKeys[recvKeyComposite(item.chatEpoch, item.senderDeviceId, item.senderKeyId)] =
+      entry;
+  }
+
+  await writeJson(CHAT_KEYS.recv(chatId), { keys: nextKeys });
+}
+
+async function lookupShareableKey(
+  chatId: ChatId,
+  needed: RequestedKeyDescriptor,
+): Promise<RecvKeyEntry | null> {
+  const own = await ensureSenderState(chatId);
+  const ownDeviceId = readOwnDeviceId();
+  if (
+    needed.neededSenderDeviceId === ownDeviceId &&
+    needed.neededChatEpoch === own.chatEpoch &&
+    needed.neededSenderKeyId === own.senderKeyId
+  ) {
+    return {
+      chatEpoch: own.chatEpoch,
+      senderDeviceId: ownDeviceId,
+      senderKeyId: own.senderKeyId,
+      senderKeyB64: own.senderKeyB64,
+    };
+  }
+
+  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  return (
+    recv.keys[
+      recvKeyComposite(
+        needed.neededChatEpoch,
+        needed.neededSenderDeviceId,
+        needed.neededSenderKeyId,
+      )
+    ] ?? null
+  );
+}
+
+export async function buildKeyShareForRecipient(
+  chatId: ChatId,
+  recipientBundle: DeviceKeyBundleV1,
+  requested?: RequestedKeyDescriptor,
+): Promise<KeySharePayloadV1 | null> {
+  if (!isValidBundle(recipientBundle)) return null;
+
+  const ownIdentity = await initDeviceIdentity();
+  const toShare: RecvKeyEntry[] = [];
+
+  if (requested) {
+    const item = await lookupShareableKey(chatId, requested);
+    if (!item) return null;
+    toShare.push(item);
+  } else {
+    const ownSender = await ensureSenderState(chatId);
+    toShare.push({
+      chatEpoch: ownSender.chatEpoch,
+      senderDeviceId: ownIdentity.deviceId,
+      senderKeyId: ownSender.senderKeyId,
+      senderKeyB64: ownSender.senderKeyB64,
+    });
+  }
+
+  const recipientPrekeyPk = b64ToBytes(recipientBundle.signedPrekeyBoxPkB64);
+  const senderIdentitySk = b64ToBytes(ownIdentity.identityBoxSkB64);
+
+  const items: KeySharePayloadV1["items"] = toShare.map((entry) => {
+    const nonce = nacl.randomBytes(nacl.box.nonceLength);
+    const ciphertext = nacl.box(
+      b64ToBytes(entry.senderKeyB64),
+      nonce,
+      recipientPrekeyPk,
+      senderIdentitySk,
+    );
+
+    return {
+      chatEpoch: entry.chatEpoch,
+      senderDeviceId: entry.senderDeviceId,
+      senderKeyId: entry.senderKeyId,
+      nonceB64: bytesToB64(nonce),
+      ciphertextB64: bytesToB64(ciphertext),
+    };
+  });
+
+  return {
+    v: 1,
+    chatId,
+    fromDeviceId: ownIdentity.deviceId,
+    toDeviceId: recipientBundle.deviceId,
+    senderIdentityBoxPkB64: ownIdentity.identityBoxPkB64,
+    recipientSignedPrekeyBoxPkB64: recipientBundle.signedPrekeyBoxPkB64,
+    createdAt: nowIso(),
+    items,
+  };
+}
+
+export function extractKeyDescriptorFromEnvelope(
+  env: MessageEnvelope,
+): ParsedKeyDescriptor | null {
+  if (env.bodyType !== MessageBodyType.E2EEv1) return null;
+  const parsed = parseE2eeBody(env.body);
+  if (!parsed) return null;
+  return {
+    chatEpoch: parsed.chatEpoch,
+    senderDeviceId: parsed.senderDeviceId,
+    senderKeyId: parsed.senderKeyId,
+  };
+}
+
+export async function buildKeyShareRequestFromEnvelope(
+  chatId: ChatId,
+  env: MessageEnvelope,
+): Promise<KeyShareRequestPayloadV1 | null> {
+  const needed = extractKeyDescriptorFromEnvelope(env);
+  if (!needed) return null;
+
+  const bundle = await getDeviceBundle();
+  return {
+    v: 1,
+    chatId,
+    requesterDeviceId: bundle.deviceId,
+    neededChatEpoch: needed.chatEpoch,
+    neededSenderDeviceId: needed.senderDeviceId,
+    neededSenderKeyId: needed.senderKeyId,
+    requesterBundle: bundle,
+  };
+}
+
+export async function clearChatSecrets(chatId: ChatId): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(CHAT_KEYS.pins(chatId)),
+    SecureStore.deleteItemAsync(CHAT_KEYS.sender(chatId)),
+    SecureStore.deleteItemAsync(CHAT_KEYS.recv(chatId)),
+  ]);
+}

@@ -1,5 +1,9 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { MessageBodyType, MAX_MESSAGE_LEN } from '@brnr/contracts';
+import {
+  MAX_MESSAGE_BODY_LEN,
+  MAX_MESSAGE_LEN,
+  MessageBodyType,
+} from '@brnr/contracts';
 import { SendMessageDto } from './dto';
 
 describe('SendMessageDto validation', () => {
@@ -49,7 +53,7 @@ describe('SendMessageDto validation', () => {
   it('rejects payloads that exceed the maximum length', async () => {
     const longPayload = {
       ...basePayload,
-      body: 'a'.repeat(MAX_MESSAGE_LEN + 1),
+      body: 'a'.repeat(MAX_MESSAGE_BODY_LEN + 1),
     };
 
     await expect(
