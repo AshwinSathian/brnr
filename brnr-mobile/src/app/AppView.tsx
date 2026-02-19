@@ -42,8 +42,6 @@ type Props = Readonly<{
   onCloseSettings: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   themeMode: ThemeMode;
-  captureProtectionEnabled: boolean;
-  onCaptureProtectionChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
 }>;
 
@@ -109,8 +107,6 @@ export function AppView(props: Props): React.ReactElement {
                 onBack={props.onCloseSettings}
                 themeMode={props.themeMode}
                 onThemeModeChange={props.onThemeModeChange}
-                captureProtectionEnabled={props.captureProtectionEnabled}
-                onCaptureProtectionChange={props.onCaptureProtectionChange}
                 onResetOnboarding={props.onResetOnboarding}
               />
             ) : null}

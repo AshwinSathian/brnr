@@ -1,7 +1,7 @@
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import React from "react";
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PressableScale } from "../components/PressableScale";
 import {
@@ -16,8 +16,6 @@ import { useAppTheme } from "../theme/AppThemeContext";
 type Props = Readonly<{
   themeMode: ThemeMode;
   onThemeModeChange: (mode: ThemeMode) => void;
-  captureProtectionEnabled: boolean;
-  onCaptureProtectionChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
   onBack: () => void;
 }>;
@@ -116,15 +114,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Privacy</Text>
-          <View style={styles.row}>
-            <Text style={styles.rowText}>Screenshot protection</Text>
-            <Switch
-              value={props.captureProtectionEnabled}
-              onValueChange={props.onCaptureProtectionChange}
-              trackColor={{ false: C.olive, true: C.fg }}
-              thumbColor={C.bg}
-            />
-          </View>
+          <Text style={styles.metaText}>Capture protection is always enabled in chat.</Text>
         </View>
 
         <View style={styles.card}>
@@ -248,16 +238,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     segmentBtnTextActive: {
       color: C.bg,
-    },
-    row: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-    },
-    rowText: {
-      color: C.fg,
-      fontFamily: fonts.regular,
-      fontSize: 14,
     },
     metaText: {
       color: C.muted,

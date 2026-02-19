@@ -37,10 +37,8 @@ import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
 import {
-  DEFAULT_CAPTURE_PROTECTION_ENABLED,
   DEFAULT_THEME_MODE,
   loadPreferences,
-  setCaptureProtectionEnabled,
   setOnboardingCompleted,
   setThemeMode,
   type ThemeMode,
@@ -93,8 +91,6 @@ export default function App(): React.ReactElement {
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
-  const [captureProtectionEnabled, setCaptureProtectionEnabledState] =
-    useState(DEFAULT_CAPTURE_PROTECTION_ENABLED);
   const [onboardingCompleted, setOnboardingCompletedState] = useState(false);
 
   const [screen, setScreen] = useState<Screen>("onboarding");
@@ -125,7 +121,6 @@ export default function App(): React.ReactElement {
       const prefs = await loadPreferences();
       if (!mounted) return;
       setThemeModeState(prefs.themeMode);
-      setCaptureProtectionEnabledState(prefs.captureProtectionEnabled);
       setOnboardingCompletedState(prefs.onboardingCompleted);
       setOnboardingInfoMode(false);
       setScreen(prefs.onboardingCompleted ? "start" : "onboarding");
@@ -175,15 +170,6 @@ export default function App(): React.ReactElement {
     setThemeModeState(mode);
     try {
       await setThemeMode(mode);
-    } catch {
-      // ignore persistence failures
-    }
-  }
-
-  async function handleCaptureProtectionChange(enabled: boolean): Promise<void> {
-    setCaptureProtectionEnabledState(enabled);
-    try {
-      await setCaptureProtectionEnabled(enabled);
     } catch {
       // ignore persistence failures
     }
@@ -372,11 +358,7 @@ export default function App(): React.ReactElement {
   });
 
   useCaptureProtection({
-    enabled:
-      settingsLoaded &&
-      captureProtectionEnabled &&
-      screen === "chat" &&
-      onboardingCompleted,
+    enabled: settingsLoaded && screen === "chat" && onboardingCompleted,
     onScreenshot: () => {
       setBanner({ kind: "warn", text: "Screenshot detected." });
     },
@@ -758,10 +740,6 @@ export default function App(): React.ReactElement {
         onCloseSettings={closeSettings}
         onThemeModeChange={(mode) => void handleThemeModeChange(mode)}
         themeMode={themeMode}
-        captureProtectionEnabled={captureProtectionEnabled}
-        onCaptureProtectionChange={(enabled) =>
-          void handleCaptureProtectionChange(enabled)
-        }
         onResetOnboarding={() => void handleResetOnboarding()}
       />
     </AppThemeProvider>
