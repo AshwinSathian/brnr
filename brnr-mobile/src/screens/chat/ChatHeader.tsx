@@ -9,7 +9,8 @@ import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
   status: ConnectionStatus;
-  onCopy: () => void;
+  onShare: () => void;
+  onCopySecondary: () => void;
   onPanic: () => void;
   onDisconnect: () => void;
 }>;
@@ -28,14 +29,13 @@ export function ChatHeader(props: Props): React.ReactElement {
       <View style={styles.headerActions}>
         <PressableScale
           accessibilityRole="button"
-          onPress={props.onCopy}
+          accessibilityLabel="Share Chat ID"
+          accessibilityHint="Double tap to share. Long press to copy."
+          onPress={props.onShare}
+          onLongPress={props.onCopySecondary}
           style={styles.headerIconBtn}
         >
-          <MaterialIcons
-            name="content-copy"
-            size={20}
-            style={styles.copyText}
-          />
+          <MaterialIcons name="share" size={20} style={styles.shareText} />
         </PressableScale>
 
         <PressableScale
@@ -96,7 +96,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "center",
       backgroundColor: C.bg,
     },
-    copyText: { color: C.fg, fontWeight: "900" },
+    shareText: { color: C.fg, fontWeight: "900" },
     panicBtn: {
       backgroundColor: C.bg,
     },

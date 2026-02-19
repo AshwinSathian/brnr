@@ -12,6 +12,7 @@ import {
   KeyboardEvent,
   LayoutAnimation,
   Platform,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -144,6 +145,17 @@ export function ChatScreen(props: Props): React.ReactElement {
       duration: 110,
       useNativeDriver: false,
     }).start();
+  }
+
+  async function handleShareChatId(): Promise<void> {
+    safeHapticImpact();
+    try {
+      await Share.share({
+        message: `Join my BRNR chat: ${props.chatId}`,
+      });
+    } catch {
+      setToast({ message: "Couldn't open share sheet", kind: "error" });
+    }
   }
 
   async function handleCopyChatId(): Promise<void> {
@@ -392,7 +404,8 @@ export function ChatScreen(props: Props): React.ReactElement {
         >
           <ChatHeader
             status={props.connectionStatus}
-            onCopy={() => void handleCopyChatId()}
+            onShare={() => void handleShareChatId()}
+            onCopySecondary={() => void handleCopyChatId()}
             onPanic={() => {
               safeHapticSelection();
               openConfirmPanic();
