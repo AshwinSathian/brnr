@@ -261,8 +261,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     }).start();
   }
 
-  async function handleShareChatId(): Promise<void> {
-    feedback.tap();
+  const handleShareChatId = useCallback(async (): Promise<void> => {
     pulseHeaderStatus();
     sound.playSendTick();
     try {
@@ -272,7 +271,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     } catch {
       setToast({ message: "Couldn't open share sheet", kind: "error" });
     }
-  }
+  }, [props.chatId, pulseHeaderStatus]);
 
   async function handleSend(): Promise<void> {
     const trimmed = text.trim();
@@ -318,7 +317,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }
 
-  async function handleCopyFailedMessage(messageText: string): Promise<void> {
+  const handleCopyFailedMessage = useCallback(async (messageText: string): Promise<void> => {
     feedback.selection();
     try {
       await Clipboard.setStringAsync(messageText);
@@ -326,7 +325,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     } catch {
       setToast({ message: "Couldn't copy message", kind: "error" });
     }
-  }
+  }, []);
 
   function handleRetryConnection(): void {
     if (!props.onRetryConnection || retryingConnection) return;
@@ -587,6 +586,30 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }
 
+  const handleHeaderPanicPress = useCallback((): void => {
+    openConfirmPanic();
+  }, []);
+
+  const handleHeaderDisconnectPress = useCallback((): void => {
+    openConfirmDisconnect();
+  }, []);
+
+  const handleRequestDelete = useCallback(
+    (messageId: UUID): void => {
+      feedback.selection();
+      openConfirmDelete(messageId);
+    },
+    [],
+  );
+
+  const handleCopyFailedFromList = useCallback((messageText: string): void => {
+    void handleCopyFailedMessage(messageText);
+  }, [handleCopyFailedMessage]);
+
+  const handleShareFromList = useCallback((): void => {
+    void handleShareChatId();
+  }, [handleShareChatId]);
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]}>
       <AmbientBackground />
@@ -619,14 +642,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               chatId={props.chatId}
               status={props.connectionStatus}
               onShare={() => void handleShareChatId()}
-              onPanic={() => {
-                feedback.selection();
-                openConfirmPanic();
-              }}
-              onDisconnect={() => {
-                feedback.selection();
-                openConfirmDisconnect();
-              }}
+              onPanic={handleHeaderPanicPress}
+              onDisconnect={handleHeaderDisconnectPress}
               statusPulseKey={headerPulseKey}
               reduceMotion={reduceMotion}
             />
@@ -636,8 +653,10 @@ export function ChatScreen(props: Props): React.ReactElement {
             <View style={styles.connectionBanner}>
               <Text style={styles.connectionBannerText}>
                 {props.connectionStatus === "connecting"
-                  ? "Connecting... messages will sync once connected."
-                  : "You're offline. Retry connection or disconnect to return."}
+                  ? "Connecting… Messages will sync when connected."
+                  : props.connectionStatus === "error"
+                    ? "Connection error. Retry or disconnect to return."
+                    : "You're offline. Retry or disconnect to return."}
               </Text>
               {props.connectionStatus !== "connecting" && props.onRetryConnection ? (
                 <PressableScale
@@ -682,14 +701,9 @@ export function ChatScreen(props: Props): React.ReactElement {
               rows={merged}
               deviceId={props.deviceId}
               listPaddingBottom={listBottomPad}
-              onShareChatId={() => void handleShareChatId()}
-              onRequestDelete={(messageId) => {
-                feedback.selection();
-                openConfirmDelete(messageId);
-              }}
-              onCopyFailedMessage={(messageText) => {
-                void handleCopyFailedMessage(messageText);
-              }}
+              onShareChatId={handleShareFromList}
+              onRequestDelete={handleRequestDelete}
+              onCopyFailedMessage={handleCopyFailedFromList}
             />
 
             {!reduceMotion && isWiping && messageListHeight > 0 ? (
@@ -803,11 +817,11 @@ export function ChatScreen(props: Props): React.ReactElement {
         disabled={confirmBusy}
         title={
           confirmKind === "delete"
-            ? "Delete this message?"
+            ? "Delete message?"
             : confirmKind === "panic"
-              ? "Wipe this chat for everyone?"
+              ? "Wipe chat for everyone?"
               : confirmKind === "disconnect"
-                ? "Disconnect?"
+                ? "End session?"
                 : "Retry sending?"
         }
         message={
@@ -816,13 +830,13 @@ export function ChatScreen(props: Props): React.ReactElement {
             : confirmKind === "panic"
               ? "This permanently removes all messages for everyone in this room. This cannot be undone."
               : confirmKind === "disconnect"
-                ? "You can reconnect using the same Chat ID."
+                ? "This ends this session on this device. You can reconnect using the same Chat ID."
                 : "This message failed to send."
         }
         cancelText={confirmKind === "retry_failed" ? "Cancel send" : "Cancel"}
         confirmText={
           confirmKind === "delete"
-            ? "Delete"
+            ? "Delete message"
             : confirmKind === "panic"
               ? "Wipe chat"
               : confirmKind === "disconnect"

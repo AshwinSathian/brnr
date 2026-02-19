@@ -243,7 +243,7 @@ const ChatMessageRow = React.memo(
     prev.onCopyFailedMessage === next.onCopyFailedMessage,
 );
 
-export function ChatMessageList(props: Props): React.ReactElement {
+function ChatMessageListImpl(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
@@ -570,13 +570,15 @@ function createStyles(
     metaRow: {
       marginBottom: 6,
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       justifyContent: "space-between",
       gap: 8,
     },
     failedBadge: {
       flexDirection: "row",
       alignItems: "center",
+      alignSelf: "flex-start",
+      flexShrink: 0,
       gap: 2,
       backgroundColor: tokens.dangerSubtle,
       borderRadius: 999,
@@ -602,6 +604,8 @@ function createStyles(
     },
     msgMeta: {
       ...T.meta(C),
+      flex: 1,
+      minWidth: 0,
       flexShrink: 1,
     },
     msgBody: {
@@ -653,3 +657,14 @@ function createStyles(
     },
   });
 }
+
+export const ChatMessageList = React.memo(
+  ChatMessageListImpl,
+  (prev, next) =>
+    prev.rows === next.rows &&
+    prev.deviceId === next.deviceId &&
+    prev.listPaddingBottom === next.listPaddingBottom &&
+    prev.onRequestDelete === next.onRequestDelete &&
+    prev.onShareChatId === next.onShareChatId &&
+    prev.onCopyFailedMessage === next.onCopyFailedMessage,
+);

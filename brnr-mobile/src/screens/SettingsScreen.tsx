@@ -253,10 +253,11 @@ export function SettingsScreen(props: Props): React.ReactElement {
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Privacy</Text>
             <Text style={styles.toggleLabel}>
-              Capture protection (always on in chat)
+              Capture protection (enabled in chat)
             </Text>
             <Text style={styles.metaText}>
-              Screen capture is limited while viewing chat.
+              Attempts to block screen capture while chat is open. Some devices
+              may still allow screenshots.
             </Text>
           </View>
 
@@ -412,6 +413,8 @@ function createStyles(
       color: T.textMuted,
       fontFamily: fonts.regular,
       fontSize: 13,
+      lineHeight: 18,
+      flexShrink: 1,
     },
     toggleRow: {
       minHeight: 48,

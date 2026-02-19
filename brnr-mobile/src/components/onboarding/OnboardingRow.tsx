@@ -61,6 +61,7 @@ function createStyles(
     },
     textCol: {
       flex: 1,
+      minWidth: 0,
       gap: 2,
     },
     title: {

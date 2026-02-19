@@ -6,10 +6,16 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useReduceMotion } from "../hooks/useReduceMotion";
+import { ICON_TOUCH_TARGET } from "../styles/icons";
+import { getDuration, MotionDurations } from "../styles/motion";
 import { fonts, type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
+import { PressableScale } from "./PressableScale";
 
 type Props = Readonly<{
   visible: boolean;
@@ -28,45 +34,32 @@ function ScaleButton(
     Readonly<{
       onPress?: () => void;
       disabled?: boolean;
-      style?: any;
+      style?: StyleProp<ViewStyle>;
       hitSlop?: number;
       accessibilityRole?: "button";
     }>
   >,
 ): React.ReactElement {
   const { onPress, disabled, style, children, hitSlop = 8 } = props;
-  const s = useRef(new Animated.Value(1)).current;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
-      onPress={disabled ? undefined : onPress}
+      onPress={onPress}
+      disabled={disabled}
       hitSlop={hitSlop}
-      onPressIn={() => {
-        Animated.timing(s, {
-          toValue: 0.98,
-          duration: 80,
-          useNativeDriver: true,
-        }).start();
-      }}
-      onPressOut={() => {
-        Animated.timing(s, {
-          toValue: 1,
-          duration: 80,
-          useNativeDriver: true,
-        }).start();
-      }}
-      style={({ pressed }) => [style, pressed ? { opacity: 0.92 } : null]}
+      pressedScale={0.98}
+      disabledOpacity={0.55}
+      style={style}
     >
-      <Animated.View style={{ transform: [{ scale: s }] }}>
-        {children}
-      </Animated.View>
-    </Pressable>
+      {children}
+    </PressableScale>
   );
 }
 
 export function ConfirmSheet(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
   const styles = useMemo(() => createStyles(C), [C]);
   const insets = useSafeAreaInsets();
 
@@ -98,12 +91,12 @@ export function ConfirmSheet(props: Props): React.ReactElement {
       Animated.parallel([
         Animated.timing(opacity, {
           toValue: 1,
-          duration: 140,
+          duration: getDuration(MotionDurations.fast, reduceMotion),
           useNativeDriver: true,
         }),
         Animated.timing(translateY, {
           toValue: 0,
-          duration: 160,
+          duration: getDuration(MotionDurations.standard, reduceMotion),
           useNativeDriver: true,
         }),
       ]).start();
@@ -113,18 +106,18 @@ export function ConfirmSheet(props: Props): React.ReactElement {
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 0,
-        duration: 120,
+        duration: getDuration(MotionDurations.fast, reduceMotion),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 18,
-        duration: 120,
+        duration: getDuration(MotionDurations.fast, reduceMotion),
         useNativeDriver: true,
       }),
     ]).start(({ finished }) => {
       if (finished) setMounted(false);
     });
-  }, [mounted, visible, opacity, translateY]);
+  }, [mounted, opacity, reduceMotion, translateY, visible]);
 
   const sheetStyle = useMemo(
     () => ({
@@ -260,7 +253,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     btn: {
       flex: 1,
-      minHeight: 46,
+      minHeight: ICON_TOUCH_TARGET,
       borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",

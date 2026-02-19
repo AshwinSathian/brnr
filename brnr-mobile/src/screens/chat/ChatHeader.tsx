@@ -38,7 +38,7 @@ function statusLabel(status: HeaderStatus): string {
   if (status === "connected") return Copy.status.connected;
   if (status === "connecting") return `${Copy.status.connecting}…`;
   if (status === "error") return Copy.status.error;
-  return "Offline";
+  return Copy.status.disconnected;
 }
 
 export function ChatHeader(props: Props): React.ReactElement {
@@ -149,6 +149,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityLabel="Panic wipe chat"
           accessibilityHint="Destructive action. Opens a confirmation before wiping this chat."
           onPress={props.onPanic}
+          haptic="medium"
           hitSlop={IconHitSlop.comfortable}
           style={[styles.headerActionBtn, styles.panicBtn]}
         >
@@ -276,7 +277,7 @@ function createStyles(
       flexShrink: 0,
     },
     headerActionBtn: {
-      minWidth: ICON_TOUCH_TARGET,
+      width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,
       borderRadius: 999,
       alignItems: "center",
