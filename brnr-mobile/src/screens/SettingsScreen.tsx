@@ -197,6 +197,10 @@ export function SettingsScreen(props: Props): React.ReactElement {
               accessibilityRole="button"
               onPress={() => void requestNotifications()}
               disabled={requestingNotifications}
+              haptic="light"
+              sound="tap"
+              enableGlow
+              glowStyle="soft"
               style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
             >
               {requestingNotifications ? (

@@ -53,7 +53,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
 
   function handleJoin(): void {
     if (joinDisabled) return;
-    feedback.tap();
     props.onConnect(normalizedChatId);
   }
 

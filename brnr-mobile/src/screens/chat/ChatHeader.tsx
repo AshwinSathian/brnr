@@ -123,6 +123,8 @@ export function ChatHeader(props: Props): React.ReactElement {
           accessibilityHint="Double tap to share. Long press to copy."
           onPress={props.onShare}
           onLongPress={props.onCopy}
+          enableGlow
+          glowStyle="soft"
           hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >

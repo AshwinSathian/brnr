@@ -5,6 +5,7 @@ import {
   matrixLightTheme,
   type MatrixColors,
 } from "../styles/theme";
+import { createSemanticTokens, type SemanticTokens } from "../styles/tokens";
 import {
   THEME_MODE_DARK,
   THEME_MODE_SYSTEM,
@@ -17,6 +18,7 @@ type AppThemeContextValue = Readonly<{
   mode: ThemeMode;
   resolved: ResolvedTheme;
   colors: MatrixColors;
+  tokens: SemanticTokens;
   setMode: (mode: ThemeMode) => void;
 }>;
 
@@ -43,10 +45,13 @@ export function AppThemeProvider(props: ProviderProps): React.ReactElement {
   const resolved = resolveThemeMode(props.mode, systemScheme);
 
   const value = useMemo<AppThemeContextValue>(() => {
+    const colors = resolved === "dark" ? matrixDarkTheme.colors : matrixLightTheme.colors;
+
     return {
       mode: props.mode,
       resolved,
-      colors: resolved === "dark" ? matrixDarkTheme.colors : matrixLightTheme.colors,
+      colors,
+      tokens: createSemanticTokens(colors),
       setMode: props.setMode,
     };
   }, [props.mode, resolved, props.setMode]);

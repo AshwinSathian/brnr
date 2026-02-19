@@ -89,3 +89,5 @@ export const fonts = {
   bold: "OpenSans_700Bold",
   extrabold: "OpenSans_800ExtraBold",
 } as const;
+
+export { createSemanticTokens, type SemanticTokens } from "./tokens";

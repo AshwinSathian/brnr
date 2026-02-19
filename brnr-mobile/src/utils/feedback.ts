@@ -35,6 +35,10 @@ export const feedback = {
     // Light impact for generic button taps.
     runSafely(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
   },
+  mediumTap(): void {
+    // Slightly stronger tap for more prominent actions.
+    runSafely(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
+  },
   success(): void {
     // Success notification for completed actions.
     runSafely(() =>

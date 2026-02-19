@@ -76,6 +76,10 @@ export function StartChatForm(props: Props): React.ReactElement {
         accessibilityLabel="Join chat"
         onPress={props.onJoin}
         disabled={props.joinDisabled}
+        haptic="light"
+        sound="tap"
+        enableGlow
+        glowStyle="soft"
         style={sx(
           styles.btn,
           props.joinDisabled ? styles.btnDisabled : null,

@@ -1,0 +1,88 @@
+import { Platform, type ViewStyle } from "react-native";
+import type { MatrixColors } from "./theme";
+
+type SemanticShadowSoft = Readonly<Pick<
+  ViewStyle,
+  "shadowColor" | "shadowOpacity" | "shadowRadius" | "shadowOffset" | "elevation"
+>>;
+
+export type SemanticTokens = Readonly<{
+  surface0: string;
+  surface1: string;
+  surface2: string;
+  dividerSubtle: string;
+  textMuted: string;
+  textSecondary: string;
+  dangerSubtle: string;
+  warningSubtle: string;
+  successSubtle: string;
+  shadowSoft: SemanticShadowSoft;
+  glowSoft: string;
+}>;
+
+type RGB = Readonly<{ r: number; g: number; b: number }>;
+
+function clamp01(value: number): number {
+  if (value < 0) return 0;
+  if (value > 1) return 1;
+  return value;
+}
+
+function parseHexColor(color: string): RGB | null {
+  const hex = color.trim();
+  if (!hex.startsWith("#")) return null;
+  const raw = hex.slice(1);
+  if (raw.length === 3) {
+    return {
+      r: Number.parseInt(raw[0] + raw[0], 16),
+      g: Number.parseInt(raw[1] + raw[1], 16),
+      b: Number.parseInt(raw[2] + raw[2], 16),
+    };
+  }
+  if (raw.length === 6) {
+    return {
+      r: Number.parseInt(raw.slice(0, 2), 16),
+      g: Number.parseInt(raw.slice(2, 4), 16),
+      b: Number.parseInt(raw.slice(4, 6), 16),
+    };
+  }
+  return null;
+}
+
+function alpha(color: string, opacity: number): string {
+  const rgb = parseHexColor(color);
+  const a = clamp01(opacity);
+  if (!rgb) return color;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${a})`;
+}
+
+export function createSemanticTokens(C: MatrixColors): SemanticTokens {
+  const shadowSoft = (Platform.select<SemanticShadowSoft>({
+    ios: {
+      shadowColor: C.fg,
+      shadowOpacity: 0.14,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+    },
+    android: {
+      shadowColor: C.fg,
+      elevation: 2,
+    },
+    default: {},
+  }) ?? {}) as SemanticShadowSoft;
+
+  return {
+    surface0: C.bg,
+    surface1: C.panel,
+    surface2: C.panel2,
+    dividerSubtle: alpha(C.border, 0.7),
+    textMuted: C.muted,
+    textSecondary: alpha(C.fg, 0.78),
+    dangerSubtle: alpha(C.danger, 0.16),
+    warningSubtle: alpha(C.olive, 0.18),
+    successSubtle: alpha(C.success, 0.16),
+    shadowSoft,
+    glowSoft: alpha(C.fg, 0.14),
+  };
+}
+
