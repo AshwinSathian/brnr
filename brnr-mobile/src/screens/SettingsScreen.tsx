@@ -1,24 +1,29 @@
-import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
 import React from "react";
 import {
   ActivityIndicator,
+  Animated,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
+import { useReduceMotion } from "../hooks/useReduceMotion";
 import {
   THEME_MODE_DARK,
   THEME_MODE_LIGHT,
   THEME_MODE_SYSTEM,
   type ThemeMode,
 } from "../state/preferences";
+import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { S } from "../styles/spacing";
 import { fonts, type MatrixColors } from "../styles/theme";
+import type { SemanticTokens } from "../styles/tokens";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
@@ -50,12 +55,23 @@ function readVersionLabel(): string {
 }
 
 export function SettingsScreen(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const { colors: C, tokens: T } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
+  const { width: windowWidth } = useWindowDimensions();
+  const themeSegmentWidth = React.useMemo(
+    () => Math.floor(windowWidth / 3),
+    [windowWidth],
+  );
+  const styles = React.useMemo(
+    () => createStyles(C, T, themeSegmentWidth),
+    [C, T, themeSegmentWidth],
+  );
   const [notificationState, setNotificationState] =
     React.useState<NotificationState>("unknown");
   const [requestingNotifications, setRequestingNotifications] =
     React.useState(false);
+  const segmentOpacity = React.useRef(new Animated.Value(1)).current;
+  const segmentShiftY = React.useRef(new Animated.Value(0)).current;
 
   React.useEffect(() => {
     void (async () => {
@@ -67,6 +83,30 @@ export function SettingsScreen(props: Props): React.ReactElement {
       }
     })();
   }, []);
+
+  React.useEffect(() => {
+    if (reduceMotion) {
+      segmentOpacity.setValue(1);
+      segmentShiftY.setValue(0);
+      return;
+    }
+    segmentOpacity.setValue(0.88);
+    segmentShiftY.setValue(2);
+    Animated.parallel([
+      Animated.timing(segmentOpacity, {
+        toValue: 1,
+        duration: getDuration(MotionDurations.standard, reduceMotion),
+        easing: MotionCurves.out,
+        useNativeDriver: true,
+      }),
+      Animated.timing(segmentShiftY, {
+        toValue: 0,
+        duration: getDuration(MotionDurations.standard, reduceMotion),
+        easing: MotionCurves.out,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [props.themeMode, reduceMotion, segmentOpacity, segmentShiftY]);
 
   async function requestNotifications(): Promise<void> {
     if (requestingNotifications) return;
@@ -106,15 +146,30 @@ export function SettingsScreen(props: Props): React.ReactElement {
         >
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Theme</Text>
-            <View style={styles.segmentRow}>
-              {([THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const).map((mode) => {
+            <Animated.View
+              style={[
+                styles.segmentRow,
+                {
+                  opacity: segmentOpacity,
+                  transform: [{ translateY: segmentShiftY }],
+                },
+              ]}
+            >
+              {(
+                [THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const
+              ).map((mode, index) => {
                 const selected = props.themeMode === mode;
                 return (
                   <PressableScale
                     key={mode}
                     accessibilityRole="button"
                     onPress={() => props.onThemeModeChange(mode)}
-                    style={[styles.segmentBtn, selected ? styles.segmentBtnActive : null]}
+                    haptic="light"
+                    style={[
+                      styles.segmentBtn,
+                      index > 0 ? styles.segmentBtnDivider : null,
+                      selected ? styles.segmentBtnActive : null,
+                    ]}
                   >
                     <Text
                       style={[
@@ -127,7 +182,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
                   </PressableScale>
                 );
               })}
-            </View>
+            </Animated.View>
           </View>
 
           <View style={styles.card}>
@@ -135,8 +190,14 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <PressableScale
               accessibilityRole="switch"
               accessibilityState={{ checked: props.hapticsEnabled }}
-              onPress={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
-              style={styles.toggleRow}
+              onPress={() =>
+                props.onHapticsEnabledChange(!props.hapticsEnabled)
+              }
+              haptic="light"
+              style={[
+                styles.toggleRow,
+                props.hapticsEnabled ? styles.toggleRowOn : null,
+              ]}
             >
               <Text style={styles.toggleLabel}>Haptics</Text>
               <View
@@ -159,11 +220,17 @@ export function SettingsScreen(props: Props): React.ReactElement {
               accessibilityRole="switch"
               accessibilityState={{ checked: props.soundsEnabled }}
               onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
-              style={styles.toggleRow}
+              haptic="light"
+              style={[
+                styles.toggleRow,
+                props.soundsEnabled ? styles.toggleRowOn : null,
+              ]}
             >
               <View style={styles.toggleLabelCol}>
                 <Text style={styles.toggleLabel}>Sounds</Text>
-                <Text style={styles.metaText}>Sound effects (off by default)</Text>
+                <Text style={styles.metaText}>
+                  Sound effects (off by default)
+                </Text>
               </View>
               <View
                 style={[
@@ -185,7 +252,12 @@ export function SettingsScreen(props: Props): React.ReactElement {
 
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Privacy</Text>
-            <Text style={styles.metaText}>Capture protection is always enabled in chat.</Text>
+            <Text style={styles.toggleLabel}>
+              Capture protection (always on in chat)
+            </Text>
+            <Text style={styles.metaText}>
+              Screen capture is limited while viewing chat.
+            </Text>
           </View>
 
           <View style={styles.card}>
@@ -201,7 +273,10 @@ export function SettingsScreen(props: Props): React.ReactElement {
               sound="tap"
               enableGlow
               glowStyle="soft"
-              style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
+              style={[
+                styles.inlineBtn,
+                requestingNotifications ? styles.dim : null,
+              ]}
             >
               {requestingNotifications ? (
                 <ActivityIndicator color={C.fg} />
@@ -217,6 +292,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <PressableScale
               accessibilityRole="button"
               onPress={props.onResetOnboarding}
+              haptic="light"
               style={styles.inlineBtn}
             >
               <Text style={styles.inlineBtnText}>Reset onboarding</Text>
@@ -228,7 +304,11 @@ export function SettingsScreen(props: Props): React.ReactElement {
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  T: SemanticTokens,
+  themeSegmentWidth: number,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     safe: {
       flex: 1,
@@ -263,13 +343,15 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     ghostBtn: {
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: T.dividerSubtle,
       borderRadius: 999,
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
-      backgroundColor: C.panel,
+      backgroundColor: T.surface1,
       minWidth: 58,
+      minHeight: 42,
       alignItems: "center",
+      justifyContent: "center",
     },
     ghostBtnText: {
       color: C.fg,
@@ -280,9 +362,9 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     card: {
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: T.dividerSubtle,
       borderRadius: 14,
-      backgroundColor: C.panel,
+      backgroundColor: T.surface1,
       padding: S.S3,
       gap: S.S2,
     },
@@ -295,16 +377,23 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     segmentRow: {
       flexDirection: "row",
-      gap: S.S2,
+      borderWidth: 1,
+      borderColor: T.dividerSubtle,
+      borderRadius: 6,
+      overflow: "hidden",
+      backgroundColor: T.surface2,
+      alignSelf: "center",
     },
     segmentBtn: {
-      flex: 1,
-      borderWidth: 1,
-      borderColor: C.border,
-      borderRadius: 999,
-      paddingVertical: 9,
+      width: themeSegmentWidth,
+      paddingVertical: 5,
       alignItems: "center",
-      backgroundColor: C.panel2,
+      justifyContent: "center",
+      backgroundColor: "transparent",
+    },
+    segmentBtnDivider: {
+      borderLeftWidth: 2,
+      borderLeftColor: T.dividerSubtle,
     },
     segmentBtnActive: {
       backgroundColor: C.fg,
@@ -320,22 +409,25 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       color: C.bg,
     },
     metaText: {
-      color: C.muted,
+      color: T.textMuted,
       fontFamily: fonts.regular,
       fontSize: 13,
     },
     toggleRow: {
-      minHeight: 44,
+      minHeight: 48,
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: T.dividerSubtle,
       borderRadius: 10,
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
-      backgroundColor: C.panel2,
+      backgroundColor: T.surface2,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
+    },
+    toggleRowOn: {
+      borderColor: C.fg,
     },
     toggleLabelCol: {
       flex: 1,
@@ -351,8 +443,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       minWidth: 56,
       borderRadius: 999,
       borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel,
+      borderColor: T.dividerSubtle,
+      backgroundColor: T.surface1,
       paddingHorizontal: S.S3,
       paddingVertical: 6,
       alignItems: "center",
@@ -375,11 +467,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       alignSelf: "flex-start",
       marginTop: 2,
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: T.dividerSubtle,
       borderRadius: 10,
       paddingHorizontal: S.S3,
       paddingVertical: 8,
-      backgroundColor: C.panel2,
+      backgroundColor: T.surface2,
+      minHeight: 44,
       minWidth: 160,
       alignItems: "center",
       justifyContent: "center",

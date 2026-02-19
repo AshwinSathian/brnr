@@ -26,7 +26,7 @@ export type AppPreferences = Readonly<{
 
 export const DEFAULT_THEME_MODE: ThemeMode = THEME_MODE_DARK;
 export const DEFAULT_HAPTICS_ENABLED = true;
-export const DEFAULT_SOUNDS_ENABLED = true;
+export const DEFAULT_SOUNDS_ENABLED = false;
 
 function parseBoolean(raw: string | null, fallback: boolean): boolean {
   if (raw === "true") return true;
