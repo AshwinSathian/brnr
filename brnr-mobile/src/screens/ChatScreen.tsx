@@ -30,6 +30,7 @@ import { ScanlineWipe } from "../components/ScanlineWipe";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { S } from "../styles/spacing";
+import type { SemanticTokens } from "../styles/tokens";
 import { Copy } from "../styles/microcopy";
 import { T } from "../styles/typography";
 import { Toast, type ToastState } from "../components/Toast";
@@ -75,6 +76,9 @@ const LIST_BOTTOM_GAP = 12;
 // NEW: line-snapped growth (must match styles.input)
 const INPUT_LINE_HEIGHT = 20;
 const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
+const INPUT_PADDING_H = 12;
+const COUNTER_SLOT_W = 42;
+const COUNTER_SLOT_GAP = 6;
 const COUNTER_WARNING_REMAINING = 20;
 const WIPE_ANIMATION_MS = 330;
 const SECURE_NOTICE_MS = 1200;
@@ -112,9 +116,9 @@ function animateMessageLayout(reduceMotion: boolean): void {
 }
 
 export function ChatScreen(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
-  const styles = React.useMemo(() => createStyles(C), [C]);
+  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   enableLayoutAnimationsIfNeeded();
 
   const insets = useSafeAreaInsets();
@@ -136,6 +140,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   // Composer autogrow (Animated height)
   const composerH = useRef(new Animated.Value(COMPOSER_MIN_H)).current;
   const [composerHVal, setComposerHVal] = useState(COMPOSER_MIN_H);
+  const sendReadyScale = useRef(new Animated.Value(1)).current;
+  const counterOpacity = useRef(new Animated.Value(showCounter ? 1 : 0)).current;
 
   // TextInput ref (for caret visibility once scrolling starts)
   type ScrollableInputRef = TextInput & {
@@ -372,6 +378,42 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
     };
   }, []);
+
+  React.useEffect(() => {
+    const toValue = showCounter ? 1 : 0;
+    if (reduceMotion) {
+      counterOpacity.stopAnimation();
+      counterOpacity.setValue(toValue);
+      return;
+    }
+    Animated.timing(counterOpacity, {
+      toValue,
+      duration: 120,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [counterOpacity, reduceMotion, showCounter]);
+
+  React.useEffect(() => {
+    if (reduceMotion) {
+      sendReadyScale.stopAnimation();
+      sendReadyScale.setValue(1);
+      return;
+    }
+    if (!canSend) {
+      sendReadyScale.stopAnimation();
+      sendReadyScale.setValue(1);
+      return;
+    }
+    sendReadyScale.stopAnimation();
+    sendReadyScale.setValue(0.97);
+    Animated.timing(sendReadyScale, {
+      toValue: 1,
+      duration: 130,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [canSend, reduceMotion, sendReadyScale]);
 
   React.useEffect(() => {
     if (pending.length === 0) return;
@@ -668,72 +710,88 @@ export function ChatScreen(props: Props): React.ReactElement {
               <Animated.View
                 style={[styles.inputShell, { height: composerH, flex: 1 }]}
               >
-                <TextInput
-                  ref={(r) => {
-                    inputRef.current = r;
-                  }}
-                  value={text}
-                  onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
-                  autoCorrect={true}
-                  autoCapitalize="sentences"
-                  multiline
-                  textAlignVertical="top"
-                  placeholder={Copy.chat.composerPlaceholder}
-                  placeholderTextColor={C.muted}
-                  onContentSizeChange={(e) => {
-                    const contentHeight = e.nativeEvent.contentSize.height;
+                <View style={styles.inputInnerRow}>
+                  <TextInput
+                    ref={(r) => {
+                      inputRef.current = r;
+                    }}
+                    value={text}
+                    onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
+                    autoCorrect={true}
+                    autoCapitalize="sentences"
+                    multiline
+                    textAlignVertical="top"
+                    placeholder={Copy.chat.composerPlaceholder}
+                    placeholderTextColor={C.muted}
+                    onContentSizeChange={(e) => {
+                      const contentHeight = e.nativeEvent.contentSize.height;
 
-                    // Snap growth to whole lines (WhatsApp-like)
-                    const lines = Math.max(
-                      1,
-                      Math.ceil(
-                        (contentHeight - INPUT_PADDING_V) / INPUT_LINE_HEIGHT,
-                      ),
-                    );
+                      // Snap growth to whole lines (WhatsApp-like)
+                      const lines = Math.max(
+                        1,
+                        Math.ceil(
+                          (contentHeight - INPUT_PADDING_V) / INPUT_LINE_HEIGHT,
+                        ),
+                      );
 
-                    const nextHeight =
-                      lines * INPUT_LINE_HEIGHT + INPUT_PADDING_V;
-                    setComposerHeight(nextHeight);
-                  }}
-                  // Grow until max, then scroll inside.
-                  scrollEnabled={composerHVal >= COMPOSER_MAX_H}
-                  onSelectionChange={() => {
-                    // Keep caret visible once we start scrolling (helps on Android).
-                    if (composerHVal < COMPOSER_MAX_H) return;
-                    requestAnimationFrame(() => {
-                      inputRef.current?.scrollToEnd?.({
-                        animated: false,
+                      const nextHeight =
+                        lines * INPUT_LINE_HEIGHT + INPUT_PADDING_V;
+                      setComposerHeight(nextHeight);
+                    }}
+                    // Grow until max, then scroll inside.
+                    scrollEnabled={composerHVal >= COMPOSER_MAX_H}
+                    onSelectionChange={() => {
+                      // Keep caret visible once we start scrolling (helps on Android).
+                      if (composerHVal < COMPOSER_MAX_H) return;
+                      requestAnimationFrame(() => {
+                        inputRef.current?.scrollToEnd?.({
+                          animated: false,
+                        });
                       });
-                    });
-                  }}
-                  onFocus={() => setIsComposerFocused(true)}
-                  onBlur={() => {
-                    setIsComposerFocused(false);
-                    resetAndroidKeyboardState();
-                  }}
-                  style={styles.input}
-                />
+                    }}
+                    onFocus={() => setIsComposerFocused(true)}
+                    onBlur={() => {
+                      setIsComposerFocused(false);
+                      resetAndroidKeyboardState();
+                    }}
+                    style={styles.input}
+                  />
 
-                {/* Inline remaining counter */}
-                {showCounter ? <Text style={styles.waCounter}>{remaining}</Text> : null}
+                  <View pointerEvents="none" style={styles.counterSlot}>
+                    <Animated.Text
+                      style={[
+                        styles.waCounter,
+                        { opacity: counterOpacity },
+                      ]}
+                    >
+                      {remaining}
+                    </Animated.Text>
+                  </View>
+                </View>
               </Animated.View>
 
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Send message"
-                onPress={() => void handleSend()}
-                disabled={!canSend}
-                style={[
-                  styles.waSendBtn,
-                  canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
-                ]}
+              <Animated.View
+                style={reduceMotion ? undefined : { transform: [{ scale: sendReadyScale }] }}
               >
-                <MaterialIcons
-                  name="send"
-                  size={IconSizes.md}
-                  color={canSend ? C.bg : C.muted}
-                />
-              </PressableScale>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Send message"
+                  onPress={() => void handleSend()}
+                  disabled={!canSend}
+                  enableGlow={canSend}
+                  glowStyle="soft"
+                  style={[
+                    styles.waSendBtn,
+                    canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
+                  ]}
+                >
+                  <MaterialIcons
+                    name="send"
+                    size={IconSizes.md}
+                    color={canSend ? C.fg : C.muted}
+                  />
+                </PressableScale>
+              </Animated.View>
             </View>
           </View>
         </Animated.View>
@@ -788,7 +846,10 @@ export function ChatScreen(props: Props): React.ReactElement {
   );
 }
 
-function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
+function createStyles(
+  C: MatrixColors,
+  tokens: SemanticTokens,
+): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: C.bg },
     root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
@@ -867,15 +928,28 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.panel,
       overflow: "hidden",
     },
+    inputInnerRow: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "stretch",
+    },
     input: {
       flex: 1,
-      paddingHorizontal: 12,
+      paddingLeft: INPUT_PADDING_H,
+      paddingRight: INPUT_PADDING_H + COUNTER_SLOT_GAP,
       paddingTop: 10,
       paddingBottom: 10,
       fontSize: 16,
       lineHeight: INPUT_LINE_HEIGHT,
       color: C.fg,
       fontFamily: fonts.regular,
+    },
+    counterSlot: {
+      width: COUNTER_SLOT_W,
+      paddingRight: INPUT_PADDING_H,
+      paddingBottom: 8,
+      justifyContent: "flex-end",
+      alignItems: "flex-end",
     },
     waRow: {
       flexDirection: "row",
@@ -884,9 +958,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     waCounter: {
       ...T.meta(C),
-      position: "absolute",
-      right: 10,
-      bottom: 6,
+      color: C.muted,
     },
     waSendBtn: {
       width: ICON_TOUCH_TARGET,
@@ -897,12 +969,14 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "center",
     },
     waSendBtnEnabled: {
-      backgroundColor: C.fg,
-      borderColor: C.fg,
+      backgroundColor: tokens.surface2,
+      borderColor: C.border,
+      ...tokens.shadowSoft,
     },
     waSendBtnDisabled: {
       backgroundColor: C.panel2,
       borderColor: C.border,
+      opacity: 0.62,
     },
   });
 }
