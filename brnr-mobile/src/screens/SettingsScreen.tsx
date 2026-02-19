@@ -15,7 +15,11 @@ import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
   themeMode: ThemeMode;
+  hapticsEnabled: boolean;
+  soundsEnabled: boolean;
   onThemeModeChange: (mode: ThemeMode) => void;
+  onHapticsEnabledChange: (enabled: boolean) => void;
+  onSoundsEnabledChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
   onBack: () => void;
 }>;
@@ -110,6 +114,59 @@ export function SettingsScreen(props: Props): React.ReactElement {
               );
             })}
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Feedback</Text>
+          <PressableScale
+            accessibilityRole="switch"
+            accessibilityState={{ checked: props.hapticsEnabled }}
+            onPress={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
+            style={styles.toggleRow}
+          >
+            <Text style={styles.toggleLabel}>Haptics</Text>
+            <View
+              style={[
+                styles.togglePill,
+                props.hapticsEnabled ? styles.togglePillOn : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.togglePillText,
+                  props.hapticsEnabled ? styles.togglePillTextOn : null,
+                ]}
+              >
+                {props.hapticsEnabled ? "On" : "Off"}
+              </Text>
+            </View>
+          </PressableScale>
+          <PressableScale
+            accessibilityRole="switch"
+            accessibilityState={{ checked: props.soundsEnabled }}
+            onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
+            style={styles.toggleRow}
+          >
+            <View style={styles.toggleLabelCol}>
+              <Text style={styles.toggleLabel}>Sounds</Text>
+              <Text style={styles.metaText}>Sound effects (off by default)</Text>
+            </View>
+            <View
+              style={[
+                styles.togglePill,
+                props.soundsEnabled ? styles.togglePillOn : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.togglePillText,
+                  props.soundsEnabled ? styles.togglePillTextOn : null,
+                ]}
+              >
+                {props.soundsEnabled ? "On" : "Off"}
+              </Text>
+            </View>
+          </PressableScale>
         </View>
 
         <View style={styles.card}>
@@ -243,6 +300,52 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       color: C.muted,
       fontFamily: fonts.regular,
       fontSize: 13,
+    },
+    toggleRow: {
+      minHeight: 44,
+      borderWidth: 1,
+      borderColor: C.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: C.panel2,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+    },
+    toggleLabelCol: {
+      flex: 1,
+      gap: 4,
+    },
+    toggleLabel: {
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+    },
+    togglePill: {
+      minWidth: 56,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.panel,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      alignItems: "center",
+    },
+    togglePillOn: {
+      borderColor: C.fg,
+      backgroundColor: C.fg,
+    },
+    togglePillText: {
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+    },
+    togglePillTextOn: {
+      color: C.bg,
     },
     inlineBtn: {
       alignSelf: "flex-start",

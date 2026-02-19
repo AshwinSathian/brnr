@@ -43,6 +43,10 @@ type Props = Readonly<{
   onCloseSettings: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   themeMode: ThemeMode;
+  hapticsEnabled: boolean;
+  soundsEnabled: boolean;
+  onHapticsEnabledChange: (enabled: boolean) => void;
+  onSoundsEnabledChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
 }>;
 
@@ -107,7 +111,11 @@ export function AppView(props: Props): React.ReactElement {
               <SettingsScreen
                 onBack={props.onCloseSettings}
                 themeMode={props.themeMode}
+                hapticsEnabled={props.hapticsEnabled}
+                soundsEnabled={props.soundsEnabled}
                 onThemeModeChange={props.onThemeModeChange}
+                onHapticsEnabledChange={props.onHapticsEnabledChange}
+                onSoundsEnabledChange={props.onSoundsEnabledChange}
                 onResetOnboarding={props.onResetOnboarding}
               />
             ) : null}

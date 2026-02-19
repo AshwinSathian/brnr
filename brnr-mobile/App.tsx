@@ -37,14 +37,19 @@ import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
 import {
+  DEFAULT_HAPTICS_ENABLED,
+  DEFAULT_SOUNDS_ENABLED,
   DEFAULT_THEME_MODE,
   loadPreferences,
+  setHapticsEnabled,
   setOnboardingCompleted,
+  setSoundsEnabled,
   setThemeMode,
   type ThemeMode,
 } from "./src/state/preferences";
 import { computeSinceISO, sessionStore } from "./src/state/session";
 import { AppThemeProvider } from "./src/theme/AppThemeContext";
+import { setFeedbackPrefs } from "./src/utils/feedback";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
 
 type ConnectChatOptions = Readonly<{
@@ -92,6 +97,10 @@ export default function App(): React.ReactElement {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [onboardingCompleted, setOnboardingCompletedState] = useState(false);
+  const [hapticsEnabled, setHapticsEnabledState] = useState(
+    DEFAULT_HAPTICS_ENABLED,
+  );
+  const [soundsEnabled, setSoundsEnabledState] = useState(DEFAULT_SOUNDS_ENABLED);
 
   const [screen, setScreen] = useState<Screen>("onboarding");
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
@@ -122,6 +131,9 @@ export default function App(): React.ReactElement {
       if (!mounted) return;
       setThemeModeState(prefs.themeMode);
       setOnboardingCompletedState(prefs.onboardingCompleted);
+      setHapticsEnabledState(prefs.hapticsEnabled);
+      setSoundsEnabledState(prefs.soundsEnabled);
+      setFeedbackPrefs({ hapticsEnabled: prefs.hapticsEnabled });
       setOnboardingInfoMode(false);
       setScreen(prefs.onboardingCompleted ? "start" : "onboarding");
       setSettingsLoaded(true);
@@ -170,6 +182,25 @@ export default function App(): React.ReactElement {
     setThemeModeState(mode);
     try {
       await setThemeMode(mode);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  async function handleHapticsEnabledChange(enabled: boolean): Promise<void> {
+    setHapticsEnabledState(enabled);
+    setFeedbackPrefs({ hapticsEnabled: enabled });
+    try {
+      await setHapticsEnabled(enabled);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
+  async function handleSoundsEnabledChange(enabled: boolean): Promise<void> {
+    setSoundsEnabledState(enabled);
+    try {
+      await setSoundsEnabled(enabled);
     } catch {
       // ignore persistence failures
     }
@@ -740,6 +771,10 @@ export default function App(): React.ReactElement {
         onCloseSettings={closeSettings}
         onThemeModeChange={(mode) => void handleThemeModeChange(mode)}
         themeMode={themeMode}
+        hapticsEnabled={hapticsEnabled}
+        soundsEnabled={soundsEnabled}
+        onHapticsEnabledChange={(enabled) => void handleHapticsEnabledChange(enabled)}
+        onSoundsEnabledChange={(enabled) => void handleSoundsEnabledChange(enabled)}
         onResetOnboarding={() => void handleResetOnboarding()}
       />
     </AppThemeProvider>

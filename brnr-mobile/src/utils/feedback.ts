@@ -1,15 +1,32 @@
 import * as Haptics from "expo-haptics";
 
 type FeedbackCall = () => Promise<unknown>;
+type FeedbackPreferences = {
+  hapticsEnabled: boolean;
+};
+
+const feedbackPreferences: FeedbackPreferences = {
+  hapticsEnabled: true,
+};
 
 function runSafely(call: FeedbackCall): void {
   // Never throw in unsupported environments; best-effort only.
+  if (!feedbackPreferences.hapticsEnabled) return;
+
   try {
     void call().catch(() => {
       // ignore
     });
   } catch {
     // ignore
+  }
+}
+
+export function setFeedbackPrefs(
+  next: Partial<FeedbackPreferences>,
+): void {
+  if (typeof next.hapticsEnabled === "boolean") {
+    feedbackPreferences.hapticsEnabled = next.hapticsEnabled;
   }
 }
 
