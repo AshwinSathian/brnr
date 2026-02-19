@@ -50,6 +50,7 @@ import {
 import { computeSinceISO, sessionStore } from "./src/state/session";
 import { AppThemeProvider } from "./src/theme/AppThemeContext";
 import { setFeedbackPrefs } from "./src/utils/feedback";
+import { setSoundPrefs, sound } from "./src/utils/sound";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
 
 type ConnectChatOptions = Readonly<{
@@ -118,6 +119,7 @@ export default function App(): React.ReactElement {
   const requestedKeyshareRef = useRef<Set<string>>(new Set());
 
   const [snap, setSnap] = useState(() => sessionStore.getSnapshot());
+  const prevConnectionStatusRef = useRef(snap.connectionStatus);
   useEffect(
     () => sessionStore.subscribe(() => setSnap(sessionStore.getSnapshot())),
     [],
@@ -134,6 +136,7 @@ export default function App(): React.ReactElement {
       setHapticsEnabledState(prefs.hapticsEnabled);
       setSoundsEnabledState(prefs.soundsEnabled);
       setFeedbackPrefs({ hapticsEnabled: prefs.hapticsEnabled });
+      setSoundPrefs({ soundsEnabled: prefs.soundsEnabled });
       setOnboardingInfoMode(false);
       setScreen(prefs.onboardingCompleted ? "start" : "onboarding");
       setSettingsLoaded(true);
@@ -199,12 +202,28 @@ export default function App(): React.ReactElement {
 
   async function handleSoundsEnabledChange(enabled: boolean): Promise<void> {
     setSoundsEnabledState(enabled);
+    setSoundPrefs({ soundsEnabled: enabled });
     try {
       await setSoundsEnabled(enabled);
     } catch {
       // ignore persistence failures
     }
   }
+
+  useEffect(() => {
+    setSoundPrefs({ soundsEnabled });
+    if (soundsEnabled) {
+      sound.preload();
+    }
+  }, [soundsEnabled]);
+
+  useEffect(() => {
+    const prev = prevConnectionStatusRef.current;
+    if (snap.connectionStatus === "connected" && prev !== "connected") {
+      sound.playJoinChime();
+    }
+    prevConnectionStatusRef.current = snap.connectionStatus;
+  }, [snap.connectionStatus]);
 
   function openSettings(from: "start" | "chat"): void {
     settingsReturnScreenRef.current = from;
@@ -679,6 +698,12 @@ export default function App(): React.ReactElement {
 
     return () => {
       sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      sound.cleanup();
     };
   }, []);
 

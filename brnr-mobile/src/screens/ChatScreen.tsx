@@ -34,6 +34,7 @@ import { sessionStore } from "../state/session";
 import { fonts, type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
+import { sound } from "../utils/sound";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import type { LocalPending, Row } from "./chat/types";
@@ -226,6 +227,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     try {
       await props.onSend(trimmed, clientMessageId);
+      sound.playSendTick();
     } catch {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
@@ -384,6 +386,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       if (confirmKind === "panic") {
         feedback.warning();
+        sound.playWipeTick();
         if (!reduceMotion) {
           startWipeAnimation();
         }
