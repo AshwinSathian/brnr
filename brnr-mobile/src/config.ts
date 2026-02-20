@@ -22,8 +22,8 @@ function normalizeUrl(u: string): string {
 
 // Dev defaults.
 // Simulator can use localhost. Real devices cannot; use your machine LAN IP (e.g. http://192.168.0.10:3000).
-const DEV_API_BASE_URL = "http://localhost:3000";
-const DEV_WS_BASE_URL = "http://localhost:3000";
+const DEV_API_BASE_URL = "http://127.0.0.1:3000";
+const DEV_WS_BASE_URL = "http://127.0.0.1:3000";
 
 const extra = readExtra();
 
@@ -34,7 +34,11 @@ const wsFromExtra = extra.WS_BASE_URL ? normalizeUrl(extra.WS_BASE_URL) : null;
 
 const api = apiFromExtra ?? (__DEV__ ? normalizeUrl(DEV_API_BASE_URL) : null);
 
-const ws = wsFromExtra ?? (__DEV__ ? normalizeUrl(DEV_WS_BASE_URL) : null);
+// Keep WS and API aligned by default; if WS isn't explicitly set, reuse API.
+const ws =
+  wsFromExtra ??
+  apiFromExtra ??
+  (__DEV__ ? normalizeUrl(DEV_WS_BASE_URL) : null);
 
 export const CONFIG = {
   API_BASE_URL: api ?? "",

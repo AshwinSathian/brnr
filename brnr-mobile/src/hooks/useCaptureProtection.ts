@@ -7,22 +7,23 @@ type Params = Readonly<{
 }>;
 
 export function useCaptureProtection(params: Params): void {
-  const enabledRef = useRef(params.enabled);
-  enabledRef.current = params.enabled;
+  const { enabled, onScreenshot } = params;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   useEffect(() => {
     let sub: ScreenCapture.Subscription | null = null;
     let didCancel = false;
 
     async function run(): Promise<void> {
-      if (!params.enabled) return;
+      if (!enabled) return;
 
       await ScreenCapture.preventScreenCaptureAsync();
 
       sub = ScreenCapture.addScreenshotListener(() => {
         if (didCancel) return;
         if (!enabledRef.current) return;
-        params.onScreenshot?.();
+        onScreenshot?.();
       });
     }
 
@@ -33,5 +34,5 @@ export function useCaptureProtection(params: Params): void {
       if (sub) sub.remove();
       void ScreenCapture.allowScreenCaptureAsync();
     };
-  }, [params.enabled, params.onScreenshot]);
+  }, [enabled, onScreenshot]);
 }

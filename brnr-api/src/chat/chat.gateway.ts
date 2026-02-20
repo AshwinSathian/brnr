@@ -583,9 +583,7 @@ export class ChatGateway {
 
       const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
       const body =
-        bodyType === MessageBodyType.E2EEv2
-          ? dto.body
-          : dto.body.trim();
+        bodyType === MessageBodyType.E2EEv2 ? dto.body : dto.body.trim();
       if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
         this.logger.warn('ws_send_bad_payload', {
           sid: client.id,
@@ -931,9 +929,7 @@ export class ChatGateway {
         dto.targetParticipantId,
       );
       for (const socketId of targetSocketIds) {
-        this.server
-          .to(socketId)
-          .emit(ChatEvents.PrekeyBundleRequest, dto);
+        this.server.to(socketId).emit(ChatEvents.PrekeyBundleRequest, dto);
       }
       client.emit(ChatEvents.PrekeyBundleResponse, response);
     }

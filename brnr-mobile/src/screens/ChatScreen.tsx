@@ -6,6 +6,8 @@ import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
+  ActionSheetIOS,
+  Alert,
   Animated,
   Easing,
   Keyboard,
@@ -36,7 +38,7 @@ import { Copy } from "../styles/microcopy";
 import { T } from "../styles/typography";
 import { Toast, type ToastState } from "../components/Toast";
 import { sessionStore } from "../state/session";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { R, fonts, type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
 import { sound } from "../utils/sound";
@@ -126,7 +128,9 @@ export function ChatScreen(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
-  enableLayoutAnimationsIfNeeded();
+  React.useEffect(() => {
+    enableLayoutAnimationsIfNeeded();
+  }, []);
 
   const insets = useSafeAreaInsets();
 
@@ -270,6 +274,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   const handleShareChatId = useCallback(async (): Promise<void> => {
     pulseHeaderStatus();
+    feedback.selection();
     sound.playSendTick();
     try {
       await Share.share({
@@ -547,28 +552,103 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [confirmDeleteId, setConfirmDeleteId] = useState<UUID | null>(null);
   const [confirmFailedClientId, setConfirmFailedClientId] =
     useState<UUID | null>(null);
+  const [panicConfirmStep, setPanicConfirmStep] = useState(0);
 
-  function openConfirmDelete(messageId: UUID): void {
+  const openConfirmDelete = useCallback((messageId: UUID): void => {
     setConfirmKind("delete");
     setConfirmDeleteId(messageId);
     setConfirmOpen(true);
-  }
+  }, []);
 
-  function openConfirmPanic(): void {
+  const openConfirmPanic = useCallback((): void => {
     setConfirmKind("panic");
     setConfirmDeleteId(null);
+    setPanicConfirmStep(0);
     setConfirmOpen(true);
-  }
+  }, []);
 
-  function openConfirmDisconnect(): void {
+  const openConfirmDisconnect = useCallback((): void => {
     setConfirmKind("disconnect");
     setConfirmDeleteId(null);
+    setPanicConfirmStep(0);
     setConfirmOpen(true);
-  }
+  }, []);
+
+  const handleOpenSecuritySheet = useCallback((): void => {
+    feedback.selection();
+    const verifyLabel = __DEV__ ? "Verify (coming soon)" : "Encryption details";
+    const options = ["Encryption: On", verifyLabel, "Cancel"];
+    const cancelButtonIndex = 2;
+
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options,
+          cancelButtonIndex,
+          title: "Security",
+          message: "Messages are end-to-end encrypted in this room.",
+        },
+        (selectedIndex) => {
+          if (selectedIndex === 1 && __DEV__) {
+            setToast({ message: "Verification UI coming soon", kind: "success" });
+          }
+        },
+      );
+      return;
+    }
+
+    Alert.alert(
+      "Security",
+      "Messages are end-to-end encrypted in this room.",
+      [
+        {
+          text: verifyLabel,
+          onPress: () => {
+            if (__DEV__) {
+              setToast({ message: "Verification UI coming soon", kind: "success" });
+            }
+          },
+        },
+        { text: "OK", style: "cancel" },
+      ],
+      { cancelable: true },
+    );
+  }, []);
+
+  const handleOpenOverflowMenu = useCallback((): void => {
+    feedback.selection();
+    if (Platform.OS === "ios") {
+      const options = ["Disconnect", "Panic wipe chat", "Cancel"];
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options,
+          cancelButtonIndex: 2,
+          destructiveButtonIndex: 1,
+          title: "Chat actions",
+        },
+        (selectedIndex) => {
+          if (selectedIndex === 0) {
+            openConfirmDisconnect();
+          }
+          if (selectedIndex === 1) {
+            openConfirmPanic();
+          }
+        },
+      );
+      return;
+    }
+
+    Alert.alert("Chat actions", "Choose an action for this chat.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Disconnect", onPress: openConfirmDisconnect },
+      { text: "Panic wipe chat", style: "destructive", onPress: openConfirmPanic },
+    ]);
+  }, [openConfirmDisconnect, openConfirmPanic]);
 
   async function runConfirm(): Promise<void> {
     if (confirmBusy) return;
     setConfirmBusy(true);
+    let shouldCloseSheet = true;
 
     try {
       if (confirmKind === "delete") {
@@ -579,6 +659,13 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
 
       if (confirmKind === "panic") {
+        if (panicConfirmStep === 0) {
+          feedback.mediumTap();
+          setPanicConfirmStep(1);
+          setToast({ message: "Tap Wipe chat again to confirm", kind: "error" });
+          shouldCloseSheet = false;
+          return;
+        }
         feedback.warning();
         sound.playWipeTick();
         if (!reduceMotion) {
@@ -609,26 +696,21 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
     } finally {
       setConfirmBusy(false);
-      setConfirmOpen(false);
-      setConfirmDeleteId(null);
-      setConfirmFailedClientId(null);
+      if (shouldCloseSheet) {
+        setConfirmOpen(false);
+        setConfirmDeleteId(null);
+        setConfirmFailedClientId(null);
+        setPanicConfirmStep(0);
+      }
     }
   }
-
-  const handleHeaderPanicPress = useCallback((): void => {
-    openConfirmPanic();
-  }, []);
-
-  const handleHeaderDisconnectPress = useCallback((): void => {
-    openConfirmDisconnect();
-  }, []);
 
   const handleRequestDelete = useCallback(
     (messageId: UUID): void => {
       feedback.selection();
       openConfirmDelete(messageId);
     },
-    [],
+    [openConfirmDelete],
   );
 
   const handleCopyFailedFromList = useCallback((messageText: string): void => {
@@ -638,6 +720,9 @@ export function ChatScreen(props: Props): React.ReactElement {
   const handleShareFromList = useCallback((): void => {
     void handleShareChatId();
   }, [handleShareChatId]);
+  const handleMessageInfoFromList = useCallback((infoText: string): void => {
+    setToast({ message: infoText, kind: "success" });
+  }, []);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -671,8 +756,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               chatId={props.chatId}
               status={props.connectionStatus}
               onShare={() => void handleShareChatId()}
-              onPanic={handleHeaderPanicPress}
-              onDisconnect={handleHeaderDisconnectPress}
+              onOpenSecuritySheet={handleOpenSecuritySheet}
+              onOpenOverflowMenu={handleOpenOverflowMenu}
               statusPulseKey={headerPulseKey}
               reduceMotion={reduceMotion}
               showE2eeV2Debug={hasE2eeV2Message}
@@ -734,6 +819,7 @@ export function ChatScreen(props: Props): React.ReactElement {
               onShareChatId={handleShareFromList}
               onRequestDelete={handleRequestDelete}
               onCopyFailedMessage={handleCopyFailedFromList}
+              onShowMessageInfo={handleMessageInfoFromList}
             />
 
             {!reduceMotion && isWiping && messageListHeight > 0 ? (
@@ -753,7 +839,11 @@ export function ChatScreen(props: Props): React.ReactElement {
           >
             <View style={styles.waRow}>
               <Animated.View
-                style={[styles.inputShell, { height: composerH, flex: 1 }]}
+                style={[
+                  styles.inputShell,
+                  isComposerFocused ? styles.inputShellFocused : null,
+                  { height: composerH, flex: 1 },
+                ]}
               >
                 <View style={styles.inputInnerRow}>
                   <TextInput
@@ -762,6 +852,8 @@ export function ChatScreen(props: Props): React.ReactElement {
                     }}
                     value={text}
                     onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
+                    accessibilityLabel="Message composer"
+                    accessibilityHint="Type a private message."
                     autoCorrect={true}
                     autoCapitalize="sentences"
                     multiline
@@ -821,6 +913,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel="Send message"
+                  accessibilityHint="Sends your message."
                   onPress={() => void handleSend()}
                   disabled={!canSend}
                   enableGlow={canSend}
@@ -859,7 +952,9 @@ export function ChatScreen(props: Props): React.ReactElement {
           confirmKind === "delete"
             ? "This removes the message from the chat."
             : confirmKind === "panic"
-              ? "This permanently removes all messages for everyone in this room. This cannot be undone."
+              ? panicConfirmStep === 0
+                ? "This permanently removes all messages for everyone in this room. Continue to review this action."
+                : "Final step: wiping is permanent for everyone in this room."
               : confirmKind === "disconnect"
                 ? "This ends this session on this device. You can reconnect using the same Chat ID."
                 : "This message failed to send."
@@ -869,7 +964,9 @@ export function ChatScreen(props: Props): React.ReactElement {
           confirmKind === "delete"
             ? "Delete message"
             : confirmKind === "panic"
-              ? "Wipe chat"
+              ? panicConfirmStep === 0
+                ? "Continue"
+                : "Wipe chat"
               : confirmKind === "disconnect"
                 ? "Disconnect"
                 : "Retry"
@@ -884,6 +981,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           setConfirmOpen(false);
           setConfirmDeleteId(null);
           setConfirmFailedClientId(null);
+          setPanicConfirmStep(0);
         }}
         onConfirm={() => void runConfirm()}
       />
@@ -929,9 +1027,9 @@ function createStyles(
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
       borderWidth: 1,
-      borderColor: C.border,
-      borderRadius: 10,
-      backgroundColor: C.panel,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.md,
+      backgroundColor: tokens.surfaceRaised,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -944,11 +1042,11 @@ function createStyles(
       flex: 1,
     },
     connectionRetryBtn: {
-      minHeight: 36,
-      borderRadius: 999,
+      minHeight: 44,
+      borderRadius: R.pill,
       borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel2,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surface2,
       paddingHorizontal: S.S3,
       alignItems: "center",
       justifyContent: "center",
@@ -962,17 +1060,21 @@ function createStyles(
     },
     composer: {
       borderTopWidth: 1,
-      borderTopColor: C.border,
+      borderTopColor: tokens.dividerSubtle,
       paddingTop: S.S2,
       paddingHorizontal: S.S3,
-      backgroundColor: C.bg,
+      backgroundColor: tokens.surfaceOverlay,
     },
     inputShell: {
       borderWidth: 1,
-      borderColor: C.border,
-      borderRadius: 12,
-      backgroundColor: C.panel,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.lg,
+      backgroundColor: tokens.surfaceRaised,
       overflow: "hidden",
+      ...tokens.shadowSoft,
+    },
+    inputShellFocused: {
+      borderColor: C.fg,
     },
     inputInnerRow: {
       flex: 1,

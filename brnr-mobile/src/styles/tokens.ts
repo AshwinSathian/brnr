@@ -10,6 +10,8 @@ export type SemanticTokens = Readonly<{
   surface0: string;
   surface1: string;
   surface2: string;
+  surfaceRaised: string;
+  surfaceOverlay: string;
   dividerSubtle: string;
   textMuted: string;
   textSecondary: string;
@@ -75,6 +77,8 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
     surface0: C.bg,
     surface1: C.panel,
     surface2: C.panel2,
+    surfaceRaised: alpha(C.panel, 0.94),
+    surfaceOverlay: alpha(C.panel2, 0.9),
     dividerSubtle: alpha(C.border, 0.7),
     textMuted: C.muted,
     textSecondary: alpha(C.fg, 0.78),
@@ -85,4 +89,3 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
     glowSoft: alpha(C.fg, 0.14),
   };
 }
-

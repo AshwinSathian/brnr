@@ -19,6 +19,11 @@ type Json =
   | boolean
   | null;
 
+type RequestError = Error & {
+  status?: number;
+  json?: unknown;
+};
+
 async function parseJsonSafe(res: Response): Promise<Json | null> {
   const text = await res.text();
   if (!text) return null;
@@ -50,9 +55,9 @@ async function requestOnce<T>(opts: RequestOptions): Promise<T> {
   const json = (await parseJsonSafe(res)) as unknown;
 
   if (!res.ok) {
-    const err = new Error(`HTTP_${res.status}`);
-    (err as any).status = res.status;
-    (err as any).json = json;
+    const err: RequestError = new Error(`HTTP_${res.status}`);
+    err.status = res.status;
+    err.json = json;
     throw err;
   }
 
@@ -78,7 +83,7 @@ export async function apiRequest<T>(opts: RequestOptions): Promise<T> {
   try {
     return await requestOnce<T>(opts);
   } catch (e) {
-    const status = (e as any)?.status as number | undefined;
+    const status = (e as RequestError).status;
 
     if (opts.auth && status === 401) {
       const snap = sessionStore.getSnapshot();

@@ -21,7 +21,7 @@ import { Copy } from "../../styles/microcopy";
 import { MotionCurves, MotionDurations, getDuration } from "../../styles/motion";
 import { S } from "../../styles/spacing";
 import type { SemanticTokens } from "../../styles/tokens";
-import { fonts, type MatrixColors } from "../../styles/theme";
+import { R, fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 import { ChatEmptyState } from "./ChatEmptyState";
@@ -34,6 +34,7 @@ type Props = Readonly<{
   onRequestDelete: (messageId: UUID) => void;
   onShareChatId: () => void;
   onCopyFailedMessage: (messageText: string) => void;
+  onShowMessageInfo: (messageInfo: string) => void;
 }>;
 
 const GROUP_WINDOW_SEC = 60;
@@ -79,12 +80,17 @@ type RowCellProps = Readonly<{
   failedBadgeColor: string;
   failedHintColor: string;
   onOpenActions: (
-    payload: Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }>,
+    payload: Readonly<{
+      messageId: UUID | null;
+      messageText: string;
+      infoText: string;
+      deletable: boolean;
+    }>,
   ) => void;
   onCopyFailedMessage: (messageText: string) => void;
 }>;
 
-type ActionKey = "copy" | "delete" | "cancel";
+type ActionKey = "copy" | "delete" | "info" | "cancel";
 type AndroidActionOption = Readonly<{
   key: ActionKey;
   label: string;
@@ -93,11 +99,13 @@ type AndroidActionOption = Readonly<{
 
 const ACTION_COPY: ActionKey = "copy";
 const ACTION_DELETE: ActionKey = "delete";
+const ACTION_INFO: ActionKey = "info";
 const ACTION_CANCEL: ActionKey = "cancel";
 
 const ACTION_LABELS: Readonly<Record<ActionKey, string>> = {
   copy: "Copy message",
   delete: "Delete message",
+  info: "Message info",
   cancel: "Cancel",
 };
 
@@ -121,6 +129,7 @@ const ChatMessageRow = React.memo(
             props.onOpenActions({
               messageId: null,
               messageText: localText,
+              infoText: `Status: ${l.status}. Time: ${props.item.timestampText}.`,
               deletable: false,
             });
           }
@@ -128,11 +137,14 @@ const ChatMessageRow = React.memo(
 
       return (
         <PressableScale
+          accessible
           accessibilityRole={isFailed || canOpenActions ? "button" : undefined}
           accessibilityLabel={
-            isFailed ? "Failed message. Double tap to copy. Long press for actions." : undefined
+            isFailed
+              ? `Failed message. ${localText}. Double tap to copy. Long press for actions.`
+              : `Your message. ${localText}`
           }
-          accessibilityHint={isFailed ? "Copies this message text." : undefined}
+          accessibilityHint={isFailed ? "Copies this message text." : "Long press for actions."}
           disabled={!isFailed && !canOpenActions}
           onPress={handlePress}
           onLongPress={handleLongPress}
@@ -201,12 +213,15 @@ const ChatMessageRow = React.memo(
 
     return (
       <PressableScale
+        accessible
         accessibilityRole="button"
-        accessibilityLabel="Message. Long press for actions."
+        accessibilityLabel={`${mine ? "Your" : "Their"} message. ${messageText}`}
+        accessibilityHint="Long press for actions."
         onLongPress={() => {
           props.onOpenActions({
             messageId: m.messageId,
             messageText,
+            infoText: `${mine ? "Sent" : "Received"} at ${props.item.timestampText}.`,
             deletable,
           });
         }}
@@ -250,12 +265,18 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   const listRef = useRef<FlatList<DecoratedRow> | null>(null);
   const onRequestDeleteRef = useRef(props.onRequestDelete);
   const onCopyFailedMessageRef = useRef(props.onCopyFailedMessage);
+  const onShowMessageInfoRef = useRef(props.onShowMessageInfo);
   const [androidMenuVisible, setAndroidMenuVisible] = useState(false);
   const [androidActionOptions, setAndroidActionOptions] = useState<ReadonlyArray<AndroidActionOption>>(
     [],
   );
   const [androidActionPayload, setAndroidActionPayload] = useState<
-    Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }> | null
+    Readonly<{
+      messageId: UUID | null;
+      messageText: string;
+      infoText: string;
+      deletable: boolean;
+    }> | null
   >(null);
   const androidMenuAnim = useRef(new Animated.Value(0)).current;
 
@@ -266,15 +287,25 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   useEffect(() => {
     onCopyFailedMessageRef.current = props.onCopyFailedMessage;
   }, [props.onCopyFailedMessage]);
+  useEffect(() => {
+    onShowMessageInfoRef.current = props.onShowMessageInfo;
+  }, [props.onShowMessageInfo]);
 
   const stableOnCopyFailedMessage = useCallback((messageText: string) => {
     onCopyFailedMessageRef.current(messageText);
   }, []);
 
   const runAction = useCallback(
-    (action: ActionKey, payload: Readonly<{ messageId: UUID | null; messageText: string }>) => {
+    (
+      action: ActionKey,
+      payload: Readonly<{ messageId: UUID | null; messageText: string; infoText: string }>,
+    ) => {
       if (action === ACTION_COPY) {
         onCopyFailedMessageRef.current(payload.messageText);
+        return;
+      }
+      if (action === ACTION_INFO) {
+        onShowMessageInfoRef.current(payload.infoText);
         return;
       }
       if (action === ACTION_DELETE && payload.messageId) {
@@ -304,9 +335,17 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   }, [androidMenuAnim, reduceMotion]);
 
   const openActionMenu = useCallback(
-    (payload: Readonly<{ messageId: UUID | null; messageText: string; deletable: boolean }>) => {
+    (
+      payload: Readonly<{
+        messageId: UUID | null;
+        messageText: string;
+        infoText: string;
+        deletable: boolean;
+      }>,
+    ) => {
       const options: AndroidActionOption[] = [
         { key: ACTION_COPY, label: ACTION_LABELS[ACTION_COPY] },
+        { key: ACTION_INFO, label: ACTION_LABELS[ACTION_INFO] },
       ];
       if (payload.deletable && payload.messageId) {
         options.push({
@@ -418,7 +457,14 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
         />
       );
     },
-    [openActionMenu, props.deviceId, stableOnCopyFailedMessage, styles, tokens.textMuted, tokens.textSecondary],
+    [
+      openActionMenu,
+      props.deviceId,
+      stableOnCopyFailedMessage,
+      styles,
+      tokens.textMuted,
+      tokens.textSecondary,
+    ],
   );
 
   const onContentSizeChange = useCallback(() => {
@@ -542,7 +588,7 @@ function createStyles(
     msg: {
       paddingHorizontal: 10,
       paddingVertical: 9,
-      borderRadius: 12,
+      borderRadius: R.md,
       borderWidth: 1,
       maxWidth: "92%",
       minWidth: 0,
@@ -555,13 +601,13 @@ function createStyles(
     },
     msgMine: {
       alignSelf: "flex-end",
-      borderColor: C.border,
-      backgroundColor: C.panel,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surfaceRaised,
     },
     msgOther: {
       alignSelf: "flex-start",
-      borderColor: C.border,
-      backgroundColor: C.panel2,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surface2,
     },
     msgFailed: {
       borderColor: tokens.dividerSubtle,
@@ -581,7 +627,7 @@ function createStyles(
       flexShrink: 0,
       gap: 2,
       backgroundColor: tokens.dangerSubtle,
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       paddingHorizontal: 6,
@@ -632,12 +678,14 @@ function createStyles(
     },
     actionSheet: {
       backgroundColor: tokens.surface1,
-      borderRadius: 14,
+      borderRadius: R.lg,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       overflow: "hidden",
+      ...tokens.shadowSoft,
     },
     actionOption: {
+      minHeight: 44,
       paddingHorizontal: S.S4,
       paddingVertical: S.S3,
       borderBottomWidth: 1,
@@ -666,5 +714,6 @@ export const ChatMessageList = React.memo(
     prev.listPaddingBottom === next.listPaddingBottom &&
     prev.onRequestDelete === next.onRequestDelete &&
     prev.onShareChatId === next.onShareChatId &&
-    prev.onCopyFailedMessage === next.onCopyFailedMessage,
+    prev.onCopyFailedMessage === next.onCopyFailedMessage &&
+    prev.onShowMessageInfo === next.onShowMessageInfo,
 );

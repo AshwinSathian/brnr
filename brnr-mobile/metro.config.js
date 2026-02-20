@@ -1,3 +1,5 @@
+/* global module, require, __dirname */
+/* eslint-disable @typescript-eslint/no-require-imports */
 // brnr-mobile/metro.config.js
 const path = require("path");
 const { getDefaultConfig } = require("expo/metro-config");

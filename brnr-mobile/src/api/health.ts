@@ -2,6 +2,11 @@ import { CONFIG } from "../config";
 
 type HealthResponse = Readonly<{ ok: true }>;
 
+function isHealthResponse(value: unknown): value is HealthResponse {
+  if (typeof value !== "object" || value === null) return false;
+  return "ok" in value && value.ok === true;
+}
+
 export async function getHealth(opts?: {
   timeoutMs?: number;
 }): Promise<HealthResponse> {
@@ -21,7 +26,7 @@ export async function getHealth(opts?: {
     if (!res.ok) throw new Error(`HTTP_${res.status}`);
 
     const json = (await res.json()) as unknown;
-    if (!json || typeof json !== "object" || (json as any).ok !== true) {
+    if (!isHealthResponse(json)) {
       throw new Error("BAD_HEALTH_RESPONSE");
     }
 

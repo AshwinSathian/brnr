@@ -21,8 +21,9 @@ import {
 } from "../state/preferences";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { S } from "../styles/spacing";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { R, fonts, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
+import { T as Ty } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import {
   getNotificationPermissionStatus,
@@ -59,7 +60,7 @@ function readVersionLabel(): string {
 }
 
 export function SettingsScreen(props: Props): React.ReactElement {
-  const { colors: C, tokens: T } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const { width: windowWidth } = useWindowDimensions();
   const themeSegmentWidth = React.useMemo(
@@ -67,8 +68,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
     [windowWidth],
   );
   const styles = React.useMemo(
-    () => createStyles(C, T, themeSegmentWidth),
-    [C, T, themeSegmentWidth],
+    () => createStyles(C, tokens, themeSegmentWidth),
+    [C, tokens, themeSegmentWidth],
   );
   const [notificationState, setNotificationState] =
     React.useState<NotificationState>("unknown");
@@ -130,6 +131,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
+            accessibilityLabel="Back"
+            accessibilityHint="Returns to the previous screen."
             onPress={props.onBack}
             style={styles.ghostBtn}
           >
@@ -163,6 +166,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
                   <PressableScale
                     key={mode}
                     accessibilityRole="button"
+                    accessibilityLabel={`Theme ${mode}`}
+                    accessibilityHint="Applies this appearance mode."
                     onPress={() => props.onThemeModeChange(mode)}
                     haptic="light"
                     style={[
@@ -189,6 +194,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <Text style={styles.sectionTitle}>Feedback</Text>
             <PressableScale
               accessibilityRole="switch"
+              accessibilityLabel="Haptics"
+              accessibilityHint="Turns haptic feedback on or off."
               accessibilityState={{ checked: props.hapticsEnabled }}
               onPress={() =>
                 props.onHapticsEnabledChange(!props.hapticsEnabled)
@@ -218,6 +225,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             </PressableScale>
             <PressableScale
               accessibilityRole="switch"
+              accessibilityLabel="Sounds"
+              accessibilityHint="Turns sound effects on or off."
               accessibilityState={{ checked: props.soundsEnabled }}
               onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
               haptic="light"
@@ -253,11 +262,11 @@ export function SettingsScreen(props: Props): React.ReactElement {
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Privacy</Text>
             <Text style={styles.toggleLabel}>
-              Capture protection (enabled in chat)
+              Capture protection
             </Text>
             <Text style={styles.metaText}>
-              Attempts to block screen capture while chat is open. Some devices
-              may still allow screenshots.
+              When chat is open, BRNR asks your device to block screenshots and
+              screen recording. Device limits can still apply.
             </Text>
           </View>
 
@@ -273,6 +282,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             ) : null}
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel="Request notification permission"
+              accessibilityHint="Opens the system prompt to allow notifications."
               onPress={() => void requestNotifications()}
               disabled={requestingNotifications || !notificationsSupportedInCurrentRuntime()}
               haptic="light"
@@ -297,6 +308,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <Text style={styles.metaText}>Version: {versionLabel}</Text>
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel="Reset onboarding"
+              accessibilityHint="Shows onboarding again on next launch."
               onPress={props.onResetOnboarding}
               haptic="light"
               style={styles.inlineBtn}
@@ -312,7 +325,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
 
 function createStyles(
   C: MatrixColors,
-  T: SemanticTokens,
+  tokens: SemanticTokens,
   themeSegmentWidth: number,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
@@ -338,56 +351,46 @@ function createStyles(
       justifyContent: "space-between",
     },
     title: {
-      color: C.fg,
-      fontFamily: fonts.bold,
-      fontSize: 18,
-      textTransform: "uppercase",
-      letterSpacing: 1,
+      ...Ty.headline(C),
     },
     rightSpacer: {
       width: 58,
     },
     ghostBtn: {
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      borderRadius: 999,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.pill,
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
-      backgroundColor: T.surface1,
+      backgroundColor: tokens.surfaceRaised,
       minWidth: 58,
       minHeight: 42,
       alignItems: "center",
       justifyContent: "center",
     },
     ghostBtnText: {
+      ...Ty.bodyStrong(C),
       color: C.fg,
-      textTransform: "uppercase",
-      fontSize: 12,
-      fontFamily: fonts.semibold,
-      letterSpacing: 0.5,
     },
     card: {
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      borderRadius: 14,
-      backgroundColor: T.surface1,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.lg,
+      backgroundColor: tokens.surfaceRaised,
       padding: S.S3,
       gap: S.S2,
+      ...tokens.shadowSoft,
     },
     sectionTitle: {
-      color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 12,
-      textTransform: "uppercase",
-      letterSpacing: 0.4,
+      ...Ty.labelCaps(C),
     },
     segmentRow: {
       flexDirection: "row",
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      borderRadius: 6,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.sm,
       overflow: "hidden",
-      backgroundColor: T.surface2,
+      backgroundColor: tokens.surface2,
       alignSelf: "center",
     },
     segmentBtn: {
@@ -399,7 +402,7 @@ function createStyles(
     },
     segmentBtnDivider: {
       borderLeftWidth: 2,
-      borderLeftColor: T.dividerSubtle,
+      borderLeftColor: tokens.dividerSubtle,
     },
     segmentBtnActive: {
       backgroundColor: C.fg,
@@ -415,20 +418,18 @@ function createStyles(
       color: C.bg,
     },
     metaText: {
-      color: T.textMuted,
-      fontFamily: fonts.regular,
-      fontSize: 13,
-      lineHeight: 18,
+      ...Ty.body(C),
+      color: tokens.textMuted,
       flexShrink: 1,
     },
     toggleRow: {
       minHeight: 48,
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      borderRadius: 10,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.md,
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
-      backgroundColor: T.surface2,
+      backgroundColor: tokens.surface2,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -442,17 +443,15 @@ function createStyles(
       gap: 4,
     },
     toggleLabel: {
-      color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 14,
+      ...Ty.bodyStrong(C),
       flexShrink: 1,
     },
     togglePill: {
       minWidth: 56,
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      backgroundColor: T.surface1,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surfaceRaised,
       paddingHorizontal: S.S3,
       paddingVertical: 6,
       alignItems: "center",
@@ -475,11 +474,11 @@ function createStyles(
       alignSelf: "flex-start",
       marginTop: 2,
       borderWidth: 1,
-      borderColor: T.dividerSubtle,
-      borderRadius: 10,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: R.md,
       paddingHorizontal: S.S3,
       paddingVertical: 8,
-      backgroundColor: T.surface2,
+      backgroundColor: tokens.surface2,
       minHeight: 44,
       minWidth: 160,
       alignItems: "center",

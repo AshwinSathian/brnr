@@ -73,6 +73,7 @@ type ConnectChatOptions = Readonly<{
 
 type BundleByParticipant = Record<string, DeviceKeyBundleV1>;
 const MESSAGE_FLUSH_MS = 24;
+const CONNECT_TIMEOUT_MS = 12_000;
 const DELETE_TOKEN_BYTE_LEN = 32;
 const DELETE_ACTION_ERROR_FAILED = "DELETE_FAILED" as const;
 
@@ -417,7 +418,13 @@ export default function App(): React.ReactElement {
 
       const socket = ensureSocket();
       const since = computeSinceISO(snapAfterRefresh.messages);
-      const participantId = await getOrCreateChatParticipantId(chatId);
+      let participantId: ParticipantId;
+      try {
+        participantId = await getOrCreateChatParticipantId(chatId);
+      } catch {
+        handleFatalJoinFailure("Unable to initialize chat identity. Try again.");
+        return;
+      }
       sessionStore.setChatParticipantId(participantId);
 
       let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
@@ -458,7 +465,7 @@ export default function App(): React.ReactElement {
         }
 
         if (shouldTreatAsFatalFailure(opts.fatalOnFailure)) {
-          handleFatalJoinFailure("Connection failed. Try again.");
+          handleFatalJoinFailure("Connection timed out. Try again.");
           return;
         }
 
@@ -466,11 +473,19 @@ export default function App(): React.ReactElement {
         sessionStore.setConnectionStatus("error");
         setBanner({
           kind: "error",
-          text: "Reconnection failed. Tap Retry or disconnect.",
+          text: "Reconnection timed out. Tap Retry or disconnect.",
         });
-      }, 7000);
-    } catch {
-      handleFatalJoinFailure("Connection failed. Try again.");
+      }, CONNECT_TIMEOUT_MS);
+    } catch (err) {
+      if (__DEV__) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.debug("[chat-connect] failed", msg);
+      }
+      const message =
+        err instanceof Error && err.message
+          ? `Connection failed: ${err.message}`
+          : "Connection failed. Try again.";
+      handleFatalJoinFailure(message);
     }
   }
 
@@ -802,6 +817,7 @@ export default function App(): React.ReactElement {
         }
       },
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destroySocketClient, runBootstrap, setBanner, setScreen]);
 
   function ensureSocket(): ChatSocketClient {
@@ -848,6 +864,7 @@ export default function App(): React.ReactElement {
     return () => {
       sub.remove();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destroySocketClient]);
 
   useEffect(() => {
@@ -857,6 +874,7 @@ export default function App(): React.ReactElement {
       destroySocketClient();
       sound.cleanup();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function disconnectChat(): Promise<void> {
@@ -896,7 +914,6 @@ export default function App(): React.ReactElement {
         console.debug("[chat-send] start", latest.chatId);
       }
 
-      let payload: SendMessagePayload;
       const createdAt = new Date().toISOString();
       let deleteTokenHash: string | undefined;
       let deleteToken: string | undefined;
@@ -953,7 +970,7 @@ export default function App(): React.ReactElement {
         );
       }
 
-      payload = {
+      const payload: SendMessagePayload = {
         chatId: latest.chatId,
         clientMessageId,
         createdAt,

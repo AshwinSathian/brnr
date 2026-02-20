@@ -58,12 +58,12 @@ export function StatusPill({ status }: Props): React.ReactElement {
       default:
         return styles.disconnected;
     }
-  }, [status]);
+  }, [status, styles.connected, styles.connecting, styles.disconnected, styles.error]);
 
   const glowStyle = useMemo(() => {
     if (status === "connected") return styles.glowGreen;
     return null;
-  }, [status]);
+  }, [status, styles.glowGreen]);
 
   return (
     <View style={[styles.pill, pillStyle]}>

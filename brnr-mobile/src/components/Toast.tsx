@@ -43,7 +43,7 @@ export function Toast(props: Props): React.ReactElement | null {
     if (kind === "warning") return "#0C1007";
     if (kind === "error") return "#120606";
     return C.panel;
-  }, [toast?.kind]);
+  }, [C.panel, toast?.kind]);
 
   const border = useMemo(() => {
     const kind = toast?.kind ?? "info";
@@ -51,7 +51,7 @@ export function Toast(props: Props): React.ReactElement | null {
     if (kind === "warning") return C.fg;
     if (kind === "error") return C.danger;
     return C.border;
-  }, [toast?.kind]);
+  }, [C.border, C.danger, C.fg, toast?.kind]);
 
   useEffect(() => {
     if (!visible) return;

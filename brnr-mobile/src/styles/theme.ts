@@ -82,6 +82,7 @@ export const matrixLightTheme = {
 } as const;
 
 export const matrixTheme = matrixDarkTheme;
+export const R = matrixDarkTheme.radius;
 
 export const fonts = {
   regular: "OpenSans_400Regular",

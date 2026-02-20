@@ -10,7 +10,7 @@ import { useClipboardChatId } from "../hooks/useClipboardChatId";
 import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
-import { type MatrixColors } from "../styles/theme";
+import { R, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
@@ -71,6 +71,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="How BRNR works"
+            accessibilityHint="Opens an overview of private chat basics."
             onPress={props.onOpenOnboardingInfo}
             hitSlop={IconHitSlop.comfortable}
             style={styles.helpBtn}
@@ -81,6 +82,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Open settings"
+            accessibilityHint="Opens app settings."
             onPress={props.onOpenSettings}
             hitSlop={IconHitSlop.comfortable}
             style={styles.iconBtn}
@@ -91,10 +93,13 @@ export function StartChatScreen(props: Props): React.ReactElement {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.h1}>BRNR</Text>
+          <Text style={styles.brandMark}>BRNR</Text>
+          <Text style={styles.h1}>Start a private chat</Text>
           <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
+          <Text style={styles.microcopy}>No accounts. Share a Chat ID and start talking.</Text>
 
           <StartChatForm
             chatId={chatId}
@@ -130,7 +135,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     scrollContent: {
       flexGrow: 1,
       paddingHorizontal: S.S4,
-      paddingTop: S.S7 + S.S4,
+      paddingTop: S.S7,
       paddingBottom: S.S4,
       justifyContent: "center",
     },
@@ -148,7 +153,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       minHeight: 44,
       borderWidth: 1,
       borderColor: C.border,
-      borderRadius: 999,
+      borderRadius: R.pill,
       backgroundColor: C.panel,
       paddingHorizontal: S.S3,
       paddingVertical: S.S2,
@@ -159,26 +164,36 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     iconBtn: {
       width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,
-      borderRadius: 999,
+      borderRadius: R.pill,
       alignItems: "center",
       justifyContent: "center",
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
     },
-    h1: {
-      ...T.h1(C),
+    brandMark: {
+      ...T.caption(C),
+      color: C.muted,
+      textAlign: "center",
       marginBottom: S.S2,
-      letterSpacing: 5,
-      alignItems: "center",
+      letterSpacing: 1.4,
+    },
+    h1: {
+      ...T.title(C),
+      marginBottom: S.S2,
       textAlign: "center",
     },
     subtitle: {
-      ...T.meta(C),
+      ...T.body(C),
+      textAlign: "center",
+      marginBottom: S.S2,
+      paddingHorizontal: S.S4,
+    },
+    microcopy: {
+      ...T.caption(C),
       textAlign: "center",
       marginBottom: S.S5,
-      paddingHorizontal: S.S4,
-      textTransform: "none",
+      paddingHorizontal: S.S5,
     },
   });
 }

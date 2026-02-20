@@ -73,6 +73,7 @@ async function loadNotificationsModule(): Promise<NotificationsModule | null> {
     return await import("expo-notifications");
   } catch {
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       return require("expo-notifications") as NotificationsModule;
     } catch {
       return null;

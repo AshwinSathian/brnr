@@ -3,14 +3,10 @@ import React from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import type { ConnectionStatus } from "../../state/session";
-import {
-  IconHitSlop,
-  IconSizes,
-  ICON_TOUCH_TARGET,
-} from "../../styles/icons";
+import { ICON_TOUCH_TARGET, IconHitSlop, IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
-import { fonts, type MatrixColors } from "../../styles/theme";
+import { R, fonts, type MatrixColors } from "../../styles/theme";
 import type { SemanticTokens } from "../../styles/tokens";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
@@ -19,8 +15,8 @@ type Props = Readonly<{
   chatId: string;
   status: ConnectionStatus;
   onShare: () => void;
-  onPanic: () => void;
-  onDisconnect: () => void;
+  onOpenSecuritySheet: () => void;
+  onOpenOverflowMenu: () => void;
   statusPulseKey?: number;
   reduceMotion?: boolean;
   showE2eeV2Debug?: boolean;
@@ -98,7 +94,6 @@ export function ChatHeader(props: Props): React.ReactElement {
     <View style={styles.header}>
       <View style={styles.headerLeft}>
         <View style={styles.titleRow}>
-          <Text style={styles.h1}>BRNR</Text>
           <View style={styles.statusPulseWrap}>
             <View style={[styles.statusPill, statusContainerStyle]}>
               <Animated.View
@@ -110,7 +105,11 @@ export function ChatHeader(props: Props): React.ReactElement {
               >
                 <View style={[styles.statusDot, statusDotStyle]} />
               </Animated.View>
-              <Text style={styles.statusText} numberOfLines={1} ellipsizeMode="tail">
+              <Text
+                style={styles.statusText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
                 {statusLabel(headerStatus)}
               </Text>
             </View>
@@ -135,34 +134,42 @@ export function ChatHeader(props: Props): React.ReactElement {
           hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
-          <MaterialIcons name="share" size={IconSizes.md} style={styles.shareText} />
+          <MaterialIcons
+            name="share"
+            size={IconSizes.md}
+            style={styles.shareText}
+          />
         </PressableScale>
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Disconnect from chat"
-          accessibilityHint="Opens a confirmation before disconnecting."
-          onPress={props.onDisconnect}
+          accessibilityLabel="Encryption details"
+          accessibilityHint="Shows encryption status and verification options."
+          onPress={props.onOpenSecuritySheet}
           haptic="light"
           hitSlop={IconHitSlop.comfortable}
           style={styles.headerActionBtn}
         >
-          <MaterialIcons name="logout" size={IconSizes.md} style={styles.discText} />
+          <MaterialIcons
+            name="shield"
+            size={IconSizes.md}
+            style={styles.discText}
+          />
         </PressableScale>
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Panic wipe chat"
-          accessibilityHint="Destructive action. Opens a confirmation before wiping this chat."
-          onPress={props.onPanic}
-          haptic="medium"
+          accessibilityLabel="Chat actions"
+          accessibilityHint="Opens more actions, including disconnect and panic wipe."
+          onPress={props.onOpenOverflowMenu}
+          haptic="light"
           hitSlop={IconHitSlop.comfortable}
-          style={[styles.headerActionBtn, styles.panicBtn]}
+          style={styles.headerActionBtn}
         >
           <MaterialIcons
-            name="warning-amber"
+            name="more-horiz"
             size={IconSizes.md}
-            style={styles.panicText}
+            style={styles.discText}
           />
         </PressableScale>
       </View>
@@ -180,13 +187,14 @@ function createStyles(
       paddingTop: S.S2,
       paddingBottom: S.S3,
       borderBottomWidth: 1,
-      borderBottomColor: C.border,
+      borderBottomColor: tokens.dividerSubtle,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: S.S2,
-      backgroundColor: C.bg,
+      backgroundColor: tokens.surfaceOverlay,
       fontFamily: fonts.regular,
+      ...tokens.shadowSoft,
     },
     headerLeft: {
       flex: 1,
@@ -201,14 +209,14 @@ function createStyles(
     },
     statusPulseWrap: {
       position: "relative",
-      borderRadius: 999,
+      borderRadius: R.pill,
       overflow: "visible",
     },
     statusPill: {
       flexDirection: "row",
       alignItems: "center",
       gap: S.S1,
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
       paddingHorizontal: S.S2,
       paddingVertical: 5,
@@ -226,7 +234,7 @@ function createStyles(
     statusDot: {
       width: 7,
       height: 7,
-      borderRadius: 999,
+      borderRadius: R.pill,
     },
     status_connected: {
       borderColor: C.border,
@@ -249,31 +257,6 @@ function createStyles(
     statusDot_offline: { backgroundColor: tokens.textMuted },
     statusDot_error: { backgroundColor: C.danger },
     connectingDotStatic: { opacity: 1 },
-    chatIdBtn: {
-      minHeight: 44,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel,
-      paddingHorizontal: S.S2,
-      paddingVertical: S.S1,
-      alignItems: "center",
-      gap: S.S1,
-      flexDirection: "row",
-      maxWidth: "100%",
-    },
-    chatIdIcon: { color: C.muted },
-    chatIdValue: {
-      ...T.metaStrong(C),
-      color: C.fg,
-      flexShrink: 1,
-      textTransform: "uppercase",
-    },
-    chatIdHint: {
-      ...T.meta(C),
-      fontSize: 11,
-      color: C.muted,
-    },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
@@ -285,26 +268,24 @@ function createStyles(
     headerActionBtn: {
       width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,
-      borderRadius: 999,
+      borderRadius: R.pill,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: C.bg,
+      backgroundColor: tokens.surface1,
       borderWidth: 1,
-      borderColor: C.border,
+      borderColor: tokens.dividerSubtle,
     },
     shareText: { color: C.fg, fontWeight: "900" },
-    panicBtn: {
-      backgroundColor: tokens.dangerSubtle,
-      borderColor: C.danger,
-    },
-    panicText: { fontWeight: "900", color: C.danger },
     discText: { fontWeight: "900", color: C.fg },
     h1: {
-      ...T.labelCaps(C),
-      fontSize: 16,
-      fontWeight: "600",
+      ...T.headline(C),
       color: C.fg,
-      letterSpacing: 2,
+    },
+    chatIdValue: {
+      ...T.mono(C),
+      color: tokens.textSecondary,
+      marginTop: S.S1,
+      flexShrink: 1,
     },
   });
 }

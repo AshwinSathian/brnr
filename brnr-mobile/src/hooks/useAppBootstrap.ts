@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createBurner } from "../api/auth";
 import { registerDevice } from "../api/devices";
 import { getHealth } from "../api/health";
-import { configIssues } from "../config";
+import { CONFIG, configIssues } from "../config";
 import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { BannerState, BootstrapState } from "../app/types";
 import { getNativePushToken, persistWakeToken } from "../utils/notifications";
@@ -90,6 +90,11 @@ export function useAppBootstrap(): {
           setBootstrapState("error");
           setBanner({ kind: "error", text: firstIssueMessage(issues) });
           return;
+        }
+
+        if (__DEV__) {
+          console.debug("[bootstrap] api_base_url", CONFIG.API_BASE_URL);
+          console.debug("[bootstrap] ws_base_url", CONFIG.WS_BASE_URL);
         }
 
         try {

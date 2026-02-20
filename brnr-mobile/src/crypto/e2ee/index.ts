@@ -7,6 +7,7 @@ import type {
 import {
   E2eeDeviceBundleSigPayloadVersion,
 } from "@brnr/contracts";
+import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
@@ -29,6 +30,8 @@ const CHAT_KEYS = {
   participantId: (chatId: ChatId) => `brnr.chat.participant.${chatId}`,
   pins: (chatId: ChatId) => `brnr.e2ee.pins.${chatId}`,
 } as const;
+
+const participantIdFallbackCache = new Map<ChatId, ParticipantId>();
 
 type DeviceIdentity = Readonly<{
   deviceId: string;
@@ -124,10 +127,29 @@ export async function getOrCreateChatParticipantId(
   chatId: ChatId,
 ): Promise<ParticipantId> {
   const key = CHAT_KEYS.participantId(chatId);
-  const existing = await SecureStore.getItemAsync(key);
-  if (existing) return existing;
-  const participantId = toBase64Url(bytesToB64(nacl.randomBytes(18)));
-  await SecureStore.setItemAsync(key, participantId);
+  const cached = participantIdFallbackCache.get(chatId);
+  if (cached) return cached;
+
+  try {
+    const existing = await SecureStore.getItemAsync(key);
+    if (existing) {
+      participantIdFallbackCache.set(chatId, existing);
+      return existing;
+    }
+  } catch {
+    // Continue with generated fallback.
+  }
+
+  // Avoid hard dependency on tweetnacl RNG availability for chat join.
+  const participantId = Crypto.randomUUID().replace(/-/g, "");
+  participantIdFallbackCache.set(chatId, participantId);
+
+  try {
+    await SecureStore.setItemAsync(key, participantId);
+  } catch {
+    // Non-fatal: keep in-memory id for this app session.
+  }
+
   return participantId;
 }
 
