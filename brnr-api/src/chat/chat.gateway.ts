@@ -54,6 +54,7 @@ function isDevicePlatform(v: unknown): v is DevicePlatform {
 type SocketData = {
   userId?: string;
   deviceId?: string;
+  participantId?: string;
   chatId?: string;
   disconnectReason?: string;
 };
@@ -105,11 +106,12 @@ export class ChatGateway {
   ) {}
 
   private wsKey(client: ChatSocket, event: string): string {
+    const participantId = client.data.participantId;
     const deviceId = client.data.deviceId;
     const userId = client.data.userId;
     const ip = client.handshake.address;
     // Prefer stable authenticated identity; fall back to socket/ip for hello.
-    return `${event}:${deviceId ?? userId ?? client.id}:${ip ?? 'unknown'}`;
+    return `${event}:${participantId ?? deviceId ?? userId ?? client.id}:${ip ?? 'unknown'}`;
   }
 
   private wsAllow(
@@ -157,7 +159,7 @@ export class ChatGateway {
       sid: client.id,
       nsp: client.nsp.name,
       chatId: client.data.chatId ?? null,
-      deviceId: client.data.deviceId ?? null,
+      participantId: client.data.participantId ?? null,
       reason: client.data.disconnectReason ?? null,
     });
   }
@@ -383,25 +385,48 @@ export class ChatGateway {
 
     const platform = deviceUnknown.platform;
 
+    const existingParticipant = this.roster.getByParticipantId(
+      dto.chatId,
+      dto.participantId,
+    );
+    if (
+      existingParticipant &&
+      (existingParticipant.userId !== userId ||
+        existingParticipant.deviceId !== dto.deviceId)
+    ) {
+      this.logger.warn('ws_hello_participant_conflict', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        chatId: dto.chatId,
+        participantId: dto.participantId,
+      });
+      this.emitBadPayload(client);
+      this.disconnectWithReason(client, 'hello_participant_conflict');
+      return;
+    }
+
     client.data.userId = userId;
     client.data.deviceId = dto.deviceId;
+    client.data.participantId = dto.participantId;
     client.data.chatId = dto.chatId;
 
     const room = `chat:${dto.chatId}`;
     await client.join(room);
 
     // Epic 4: roster + presence
+    const joinedAt = Date.now();
     this.roster.upsert(dto.chatId, {
+      participantId: dto.participantId,
+      joinedAt,
+      e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
       userId,
       deviceId: dto.deviceId,
       platform,
-      e2eeDeviceBundle: dto.e2eeDeviceBundle,
     });
     this.presence.register({
       socketId: client.id,
       chatId: dto.chatId,
-      userId,
-      deviceId: dto.deviceId,
+      participantId: dto.participantId,
     });
 
     try {
@@ -430,21 +455,18 @@ export class ChatGateway {
 
     client.emit(ChatEvents.ServerHello, {
       ok: true,
-      device: {
-        userId,
-        deviceId: dto.deviceId,
-        platform,
-        e2eeDeviceBundle: dto.e2eeDeviceBundle,
+      self: {
+        participantId: dto.participantId,
+        joinedAt,
+        e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
       },
-      roster: this.roster.list(dto.chatId),
+      roster: this.roster.listPublic(dto.chatId),
       sync,
     });
 
     this.logger.log('ws_hello_ok', {
-      userId,
-      deviceId: dto.deviceId,
       chatId: dto.chatId,
-      platform,
+      participantId: dto.participantId,
       sinceProvided: Boolean(dto.since),
       syncCount: sync.messages.length,
       tombCount: sync.tombstones.length,
@@ -480,12 +502,18 @@ export class ChatGateway {
         return;
       }
 
-      if (!client.data.userId || !client.data.deviceId || !client.data.chatId) {
+      if (
+        !client.data.userId ||
+        !client.data.deviceId ||
+        !client.data.participantId ||
+        !client.data.chatId
+      ) {
         this.logger.warn('ws_send_unauth', {
           sid: client.id,
           nsp: client.nsp.name,
           hasUserId: Boolean(client.data.userId),
           hasDeviceId: Boolean(client.data.deviceId),
+          hasParticipantId: Boolean(client.data.participantId),
           hasChatId: Boolean(client.data.chatId),
         });
         this.emitUnauth(client, ack);
@@ -598,7 +626,7 @@ export class ChatGateway {
 
       const offline = this.presence.getOfflineTargets(
         dto.chatId,
-        client.data.deviceId,
+        client.data.participantId,
       );
 
       if (offline.length > 0) {
@@ -798,14 +826,14 @@ export class ChatGateway {
       return;
     }
 
-    if (!client.data.deviceId || !client.data.chatId) {
+    if (!client.data.participantId || !client.data.chatId) {
       this.emitUnauth(client);
       return;
     }
 
     if (
       dto.chatId !== client.data.chatId ||
-      dto.requesterDeviceId !== client.data.deviceId
+      dto.requesterParticipantId !== client.data.participantId
     ) {
       this.emitBadPayload(client);
       return;
@@ -839,20 +867,25 @@ export class ChatGateway {
       return;
     }
 
-    if (!client.data.deviceId || !client.data.chatId) {
+    if (!client.data.participantId || !client.data.chatId) {
       this.emitUnauth(client);
       return;
     }
 
     if (
       dto.chatId !== client.data.chatId ||
-      dto.fromDeviceId !== client.data.deviceId
+      dto.fromParticipantId !== client.data.participantId
     ) {
       this.emitBadPayload(client);
       return;
     }
 
-    const room = `chat:${dto.chatId}`;
-    this.server.to(room).emit(ChatEvents.KeyShare, dto as KeySharePayloadV1);
+    const targetSocketIds = this.presence.getSocketIdsForParticipant(
+      dto.chatId,
+      dto.toParticipantId,
+    );
+    for (const socketId of targetSocketIds) {
+      this.server.to(socketId).emit(ChatEvents.KeyShare, dto as KeySharePayloadV1);
+    }
   }
 }

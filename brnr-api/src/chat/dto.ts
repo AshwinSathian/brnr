@@ -8,6 +8,7 @@ import {
   MAX_MESSAGE_BODY_LEN,
   MAX_MESSAGE_LEN,
   MessageBodyType,
+  PARTICIPANT_ID_REGEX,
 } from '@brnr/contracts';
 import {
   ArrayMaxSize,
@@ -83,6 +84,10 @@ export class ClientHelloDto {
   @IsString()
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
+
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  participantId!: string;
 
   @IsOptional()
   @IsISO8601()
@@ -160,8 +165,9 @@ export class KeyShareRequestDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @IsUUID()
-  requesterDeviceId!: string;
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  requesterParticipantId!: string;
 
   @IsInt()
   @Min(1)
@@ -214,11 +220,13 @@ export class KeyShareDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @IsUUID()
-  fromDeviceId!: string;
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  fromParticipantId!: string;
 
-  @IsUUID()
-  toDeviceId!: string;
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  toParticipantId!: string;
 
   @IsString()
   @MinLength(32)

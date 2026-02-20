@@ -29,6 +29,7 @@ async function main() {
   const accessToken = required('ACCESS_TOKEN');
   const deviceId = required('DEVICE_ID');
   const chatId = required('CHAT_ID');
+  const participantId = process.env.PARTICIPANT_ID ?? randomUUID().replace(/-/g, '');
 
   const socket = io(`${baseUrl}/chat`, { transports: ['websocket'] });
 
@@ -64,7 +65,12 @@ async function main() {
 
   await new Promise<void>((resolve) => socket.on('connect', () => resolve()));
 
-  socket.emit(ChatEvents.ClientHello, { accessToken, deviceId, chatId });
+  socket.emit(ChatEvents.ClientHello, {
+    accessToken,
+    deviceId,
+    chatId,
+    participantId,
+  });
 
   const bodyText = 'demo message';
 

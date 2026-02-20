@@ -9,6 +9,7 @@ import {
   type KeySharePayloadV1,
   type KeyShareRequestPayloadV1,
   type MessageEnvelope,
+  type ParticipantId,
   type SendMessagePayload,
   type ServerHelloPayload,
   type UUID,
@@ -33,6 +34,7 @@ import {
   buildKeyShareRequestFromEnvelope,
   encryptOutgoing,
   getDeviceBundle,
+  getOrCreateChatParticipantId,
   handleKeyShare,
   initDeviceIdentity,
   pinOrWarnDevice,
@@ -65,7 +67,7 @@ type ConnectChatOptions = Readonly<{
   skipUnauthReset?: boolean;
 }>;
 
-type BundleByDevice = Record<string, DeviceKeyBundleV1>;
+type BundleByParticipant = Record<string, DeviceKeyBundleV1>;
 const MESSAGE_FLUSH_MS = 24;
 const DELETE_TOKEN_BYTE_LEN = 32;
 const DELETE_ACTION_ERROR_FAILED = "DELETE_FAILED" as const;
@@ -98,27 +100,17 @@ async function hashDeleteToken(token: string): Promise<string> {
 }
 
 function upsertBundle(
-  map: React.MutableRefObject<Record<string, BundleByDevice>>,
+  map: React.MutableRefObject<Record<string, BundleByParticipant>>,
   chatId: ChatId,
+  participantId: ParticipantId,
   bundle: DeviceKeyBundleV1 | undefined,
 ): void {
   if (!bundle) return;
   const existing = map.current[chatId] ?? {};
   map.current[chatId] = {
     ...existing,
-    [bundle.deviceId]: bundle,
+    [participantId]: bundle,
   };
-}
-
-function getBodySenderDeviceId(env: MessageEnvelope): string | null {
-  if (env.bodyType !== MessageBodyType.E2EEv1) return null;
-  try {
-    const parsed = JSON.parse(env.body) as Record<string, unknown>;
-    const deviceId = parsed.senderDeviceId;
-    return typeof deviceId === "string" ? deviceId : null;
-  } catch {
-    return null;
-  }
 }
 
 export default function App(): React.ReactElement {
@@ -150,7 +142,7 @@ export default function App(): React.ReactElement {
   const hasEverConnectedForThisChatRef = useRef(false);
   const unauthRetryAttemptedRef = useRef(false);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-  const rosterBundlesRef = useRef<Record<string, BundleByDevice>>({});
+  const rosterBundlesRef = useRef<Record<string, BundleByParticipant>>({});
   const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
   const requestedKeyshareRef = useRef<Set<string>>(new Set());
   const messageQueueRef = useRef<Map<string, MessageEnvelope>>(new Map());
@@ -416,6 +408,8 @@ export default function App(): React.ReactElement {
 
       const socket = ensureSocket();
       const since = computeSinceISO(snapAfterRefresh.messages);
+      const participantId = await getOrCreateChatParticipantId(chatId);
+      sessionStore.setChatParticipantId(participantId);
 
       let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
       try {
@@ -430,6 +424,7 @@ export default function App(): React.ReactElement {
         accessToken: snapAfterRefresh.accessToken,
         deviceId: snapAfterRefresh.deviceId,
         chatId,
+        participantId,
         since,
         e2eeDeviceBundle,
       });
@@ -521,7 +516,11 @@ export default function App(): React.ReactElement {
   });
 
   const handlers = useMemo(() => {
-    function processIncomingE2EE(chatId: ChatId, env: MessageEnvelope): void {
+    function processIncomingE2EE(
+      chatId: ChatId,
+      ownParticipantId: ParticipantId,
+      env: MessageEnvelope,
+    ): void {
       if (env.bodyType !== MessageBodyType.E2EEv1) return;
 
       pendingDecryptRef.current.set(env.messageId, env);
@@ -533,7 +532,11 @@ export default function App(): React.ReactElement {
           return;
         }
 
-        const req = await buildKeyShareRequestFromEnvelope(chatId, env);
+        const req = await buildKeyShareRequestFromEnvelope(
+          chatId,
+          ownParticipantId,
+          env,
+        );
         if (!req) return;
         const requestKey = `${env.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
         if (requestedKeyshareRef.current.has(requestKey)) return;
@@ -557,6 +560,10 @@ export default function App(): React.ReactElement {
 
         const currentChatId =
           sessionStore.getSnapshot().chatId ?? pendingChatIdRef.current;
+        if (payload.self?.participantId) {
+          sessionStore.setChatParticipantId(payload.self.participantId);
+        }
+        const currentParticipantId = sessionStore.getSnapshot().chatParticipantId;
         if (currentChatId) {
           activeChatIdRef.current = currentChatId;
           hasEverConnectedForThisChatRef.current = true;
@@ -564,34 +571,13 @@ export default function App(): React.ReactElement {
           pendingDecryptRef.current.clear();
         }
 
-        const roster = payload.roster ?? [];
-        const identityWarnings: string[] = [];
-        if (currentChatId) {
-          for (const entry of roster) {
-            upsertBundle(rosterBundlesRef, currentChatId, entry.e2eeDeviceBundle);
-            const bundle = entry.e2eeDeviceBundle;
-            if (!bundle) continue;
-            void (async () => {
-              const pin = await pinOrWarnDevice(currentChatId, bundle);
-              if (!pin.ok && pin.warning) {
-                identityWarnings.push(pin.warning);
-                await rotateChatEpoch(currentChatId);
-                setBanner({ kind: "warn", text: pin.warning });
-              }
-            })();
-          }
-        }
-
         const chatIdForDecrypt = currentChatId;
-        if (chatIdForDecrypt) {
+        if (chatIdForDecrypt && currentParticipantId) {
           for (const msg of msgs) {
-            processIncomingE2EE(chatIdForDecrypt, msg);
+            processIncomingE2EE(chatIdForDecrypt, currentParticipantId, msg);
           }
         }
-
-        if (identityWarnings.length === 0) {
-          setBanner(null);
-        }
+        setBanner(null);
         pendingChatIdRef.current = null;
         unauthRetryAttemptedRef.current = false;
 
@@ -665,48 +651,67 @@ export default function App(): React.ReactElement {
         const queued = enqueueIncomingMessage(env);
         if (!queued) return;
 
-        const chatId = sessionStore.getSnapshot().chatId;
-        if (!chatId) return;
-        processIncomingE2EE(chatId, env);
+        const snapNow = sessionStore.getSnapshot();
+        if (!snapNow.chatId || !snapNow.chatParticipantId) return;
+        processIncomingE2EE(snapNow.chatId, snapNow.chatParticipantId, env);
       },
 
       onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => {
-        const currentChatId = sessionStore.getSnapshot().chatId;
+        const snapNow = sessionStore.getSnapshot();
+        const currentChatId = snapNow.chatId;
         if (!currentChatId || payload.chatId !== currentChatId) return;
-        const ownDeviceId = sessionStore.getSnapshot().deviceId;
-        if (!ownDeviceId || payload.requesterDeviceId === ownDeviceId) return;
+        const ownParticipantId = snapNow.chatParticipantId;
+        if (!ownParticipantId || payload.requesterParticipantId === ownParticipantId) return;
 
         const recipientBundle =
           payload.requesterBundle ??
-          rosterBundlesRef.current[currentChatId]?.[payload.requesterDeviceId];
+          rosterBundlesRef.current[currentChatId]?.[payload.requesterParticipantId];
         if (!recipientBundle) return;
 
         void (async () => {
-          const share = await buildKeyShareForRecipient(currentChatId, recipientBundle, {
+          upsertBundle(
+            rosterBundlesRef,
+            currentChatId,
+            payload.requesterParticipantId,
+            recipientBundle,
+          );
+          const pin = await pinOrWarnDevice(
+            currentChatId,
+            payload.requesterParticipantId,
+            recipientBundle,
+          );
+          if (!pin.ok && pin.warning) {
+            await rotateChatEpoch(currentChatId);
+            setBanner({ kind: "warn", text: pin.warning });
+          }
+
+          const share = await buildKeyShareForRecipient(
+            currentChatId,
+            ownParticipantId,
+            payload.requesterParticipantId,
+            recipientBundle,
+            {
             neededChatEpoch: payload.neededChatEpoch,
             neededSenderDeviceId: payload.neededSenderDeviceId,
             neededSenderKeyId: payload.neededSenderKeyId,
-          });
+            },
+          );
           if (!share) return;
           ensureSocket().keyShare(share);
         })();
       },
 
       onKeyShare: (payload: KeySharePayloadV1) => {
-        const currentChatId = sessionStore.getSnapshot().chatId;
+        const snapNow = sessionStore.getSnapshot();
+        const currentChatId = snapNow.chatId;
+        const ownParticipantId = snapNow.chatParticipantId;
         if (!currentChatId || payload.chatId !== currentChatId) return;
+        if (!ownParticipantId) return;
 
         void (async () => {
-          await handleKeyShare(currentChatId, payload);
+          await handleKeyShare(currentChatId, ownParticipantId, payload);
           const pending = Array.from(pendingDecryptRef.current.values());
           for (const msg of pending) {
-            const senderDeviceId = getBodySenderDeviceId(msg);
-            if (
-              senderDeviceId !== payload.fromDeviceId &&
-              senderDeviceId !== payload.toDeviceId
-            ) {
-              continue;
-            }
             const plaintext = await tryDecryptIncoming(currentChatId, msg);
             if (plaintext === null) continue;
             sessionStore.cacheDecryptedPlaintext(msg.messageId, plaintext, msg.createdAt);

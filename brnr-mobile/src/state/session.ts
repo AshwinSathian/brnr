@@ -19,6 +19,7 @@ export type SessionState = Readonly<{
   accessTokenExpiresAtMs: number | null;
 
   chatId: ChatId | null;
+  chatParticipantId: string | null;
 
   connectionStatus: ConnectionStatus;
 
@@ -36,6 +37,7 @@ const initialState: SessionState = {
   refreshToken: null,
   accessTokenExpiresAtMs: null,
   chatId: null,
+  chatParticipantId: null,
   connectionStatus: "disconnected",
   messages: [],
   tombstones: new Set<string>(),
@@ -125,6 +127,7 @@ class SessionStore {
     this.state = {
       ...this.state,
       chatId: null,
+      chatParticipantId: null,
       connectionStatus: "disconnected",
       messages: [],
       tombstones: new Set<string>(),
@@ -198,11 +201,22 @@ class SessionStore {
   }
 
   setChatId(chatId: ChatId | null): void {
+    const sameChat = this.state.chatId === chatId;
     // Any chat transition is a hard boundary: wipe all message body caches.
-    if (this.state.chatId !== chatId) {
+    if (!sameChat) {
       this.clearMessageContentCaches();
     }
-    this.state = { ...this.state, chatId };
+    this.state = {
+      ...this.state,
+      chatId,
+      chatParticipantId: sameChat ? this.state.chatParticipantId : null,
+    };
+    this.emit();
+  }
+
+  setChatParticipantId(participantId: string | null): void {
+    if (this.state.chatParticipantId === participantId) return;
+    this.state = { ...this.state, chatParticipantId: participantId };
     this.emit();
   }
 

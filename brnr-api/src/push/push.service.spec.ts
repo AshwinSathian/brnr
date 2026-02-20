@@ -97,10 +97,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
 
     const chatId = '11111111-1111-1111-1111-111111111111';
-    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const senderParticipantId = 'senderParticipantId123';
     const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
     const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const recipientParticipantId = 'recipientParticipant123';
 
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
@@ -108,6 +108,9 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     });
 
     roster.upsert(chatId, {
+      participantId: recipientParticipantId,
+      joinedAt: Date.now(),
+      e2eeBundleAvailable: false,
       userId: recipientUserId,
       deviceId: recipientDeviceId,
       platform: DevicePlatform.Android,
@@ -117,11 +120,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     presence.register({
       socketId: 'sock-sender',
       chatId,
-      userId: senderUserId,
-      deviceId: senderDeviceId,
+      participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(
@@ -177,10 +179,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
 
     const chatId = '11111111-1111-1111-1111-111111111111';
-    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const senderParticipantId = 'senderParticipantId123';
     const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
     const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const recipientParticipantId = 'recipientParticipant123';
 
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
@@ -188,6 +190,9 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     });
 
     roster.upsert(chatId, {
+      participantId: recipientParticipantId,
+      joinedAt: Date.now(),
+      e2eeBundleAvailable: false,
       userId: recipientUserId,
       deviceId: recipientDeviceId,
       platform: DevicePlatform.Android,
@@ -197,17 +202,15 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     presence.register({
       socketId: 'sock-sender',
       chatId,
-      userId: senderUserId,
-      deviceId: senderDeviceId,
+      participantId: senderParticipantId,
     });
     presence.register({
       socketId: 'sock-recipient',
       chatId,
-      userId: recipientUserId,
-      deviceId: recipientDeviceId,
+      participantId: recipientParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
     expect(offlineTargets).toHaveLength(0);
 
     await push.wakeUpOfflineTargets(
@@ -257,10 +260,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
 
     const chatId = '11111111-1111-1111-1111-111111111111';
-    const senderUserId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-    const senderDeviceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    const senderParticipantId = 'senderParticipantId123';
     const recipientUserId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
     const recipientDeviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const recipientParticipantId = 'recipientParticipant123';
 
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
@@ -268,6 +271,9 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     });
 
     roster.upsert(chatId, {
+      participantId: recipientParticipantId,
+      joinedAt: Date.now(),
+      e2eeBundleAvailable: false,
       userId: recipientUserId,
       deviceId: recipientDeviceId,
       platform: DevicePlatform.Android,
@@ -276,11 +282,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     presence.register({
       socketId: 'sock-sender',
       chatId,
-      userId: senderUserId,
-      deviceId: senderDeviceId,
+      participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderDeviceId);
+    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(

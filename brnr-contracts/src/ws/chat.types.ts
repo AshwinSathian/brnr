@@ -1,8 +1,10 @@
-import type { DevicePlatform } from "../rest/devices.dto";
 import type { ChatId } from "../chat-id";
 
 export type UUID = string;
 export type ISODate = string;
+export type ParticipantId = string;
+
+export const PARTICIPANT_ID_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const MESSAGE_LEN_BUCKET_UPPER_BOUNDS = [
   32,
@@ -131,6 +133,7 @@ export type ClientHelloPayload = Readonly<{
   accessToken: string;
   deviceId: UUID;
   chatId: ChatId;
+  participantId: ParticipantId;
   since?: ISODate;
   e2eeDeviceBundle?: DeviceKeyBundleV1;
 }>;
@@ -140,11 +143,11 @@ export type SyncPayload = Readonly<{
   tombstones: DeleteEnvelope[];
 }>;
 
-export type DeviceHelloPayload = Readonly<{
-  userId: UUID;
-  deviceId: UUID;
-  platform: DevicePlatform;
-  e2eeDeviceBundle?: DeviceKeyBundleV1;
+export type ChatParticipantPayload = Readonly<{
+  participantId: ParticipantId;
+  joinedAt: number;
+  lastSeenAt?: number;
+  e2eeBundleAvailable?: boolean;
 }>;
 
 /**
@@ -152,8 +155,8 @@ export type DeviceHelloPayload = Readonly<{
  */
 export type ServerHelloPayload = Readonly<{
   ok: true;
-  device: DeviceHelloPayload;
-  roster: DeviceHelloPayload[];
+  self: ChatParticipantPayload;
+  roster: ChatParticipantPayload[];
   sync: SyncPayload;
 }>;
 
@@ -214,7 +217,7 @@ export type DeleteMessageAck = Readonly<{
 export type KeyShareRequestPayloadV1 = Readonly<{
   v: 1;
   chatId: ChatId;
-  requesterDeviceId: UUID;
+  requesterParticipantId: ParticipantId;
   neededChatEpoch: number;
   neededSenderDeviceId: UUID;
   neededSenderKeyId: string;
@@ -232,8 +235,8 @@ export type WrappedSenderKeyV1 = Readonly<{
 export type KeySharePayloadV1 = Readonly<{
   v: 1;
   chatId: ChatId;
-  fromDeviceId: UUID;
-  toDeviceId: UUID;
+  fromParticipantId: ParticipantId;
+  toParticipantId: ParticipantId;
   senderIdentityBoxPkB64: string;
   recipientSignedPrekeyBoxPkB64: string;
   createdAt: ISODate;

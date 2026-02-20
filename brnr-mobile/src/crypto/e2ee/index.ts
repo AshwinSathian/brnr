@@ -7,6 +7,7 @@ import type {
   KeyShareRequestPayloadV1,
   MessageLenBucket,
   MessageEnvelope,
+  ParticipantId,
 } from "@brnr/contracts";
 import {
   E2eeDeviceBundleSigPayloadVersion,
@@ -33,6 +34,7 @@ const SECURE_KEYS = {
 } as const;
 
 const CHAT_KEYS = {
+  participantId: (chatId: ChatId) => `brnr.chat.participant.${chatId}`,
   pins: (chatId: ChatId) => `brnr.e2ee.pins.${chatId}`,
   sender: (chatId: ChatId) => `brnr.e2ee.sender.${chatId}`,
   recv: (chatId: ChatId) => `brnr.e2ee.recv.${chatId}`,
@@ -171,6 +173,10 @@ function bytesToUtf8(v: Uint8Array): string {
   return naclUtil.encodeUTF8(v);
 }
 
+function toBase64Url(b64: string): string {
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -224,6 +230,17 @@ async function readJson<T>(key: string, fallback: T): Promise<T> {
 
 async function writeJson<T>(key: string, value: T): Promise<void> {
   await SecureStore.setItemAsync(key, JSON.stringify(value));
+}
+
+export async function getOrCreateChatParticipantId(
+  chatId: ChatId,
+): Promise<ParticipantId> {
+  const key = CHAT_KEYS.participantId(chatId);
+  const existing = await SecureStore.getItemAsync(key);
+  if (existing) return existing;
+  const participantId = toBase64Url(bytesToB64(nacl.randomBytes(18)));
+  await SecureStore.setItemAsync(key, participantId);
+  return participantId;
 }
 
 function verifyLegacyBundleSignature(bundle: DeviceKeyBundleV1): boolean {
@@ -454,6 +471,7 @@ function migratePinsStore(
 
 export async function pinOrWarnDevice(
   chatId: ChatId,
+  participantId: ParticipantId,
   deviceBundle: DeviceKeyBundleV1,
 ): Promise<{ ok: boolean; warning?: string }> {
   if (!isValidBundle(deviceBundle)) {
@@ -467,13 +485,13 @@ export async function pinOrWarnDevice(
   if (migratedStore.migrated) {
     await writeJson(CHAT_KEYS.pins(chatId), store);
   }
-  const existing = store.pins[deviceBundle.deviceId];
+  const existing = store.pins[participantId];
 
   if (!existing) {
     const next: PinsStore = {
       pins: {
         ...store.pins,
-        [deviceBundle.deviceId]: {
+        [participantId]: {
           identitySignPkB64: deviceBundle.identitySignPkB64,
           identityBoxPkB64: deviceBundle.identityBoxPkB64,
           status: "ok",
@@ -491,7 +509,7 @@ export async function pinOrWarnDevice(
     const next: PinsStore = {
       pins: {
         ...store.pins,
-        [deviceBundle.deviceId]: {
+        [participantId]: {
           identitySignPkB64: deviceBundle.identitySignPkB64,
           identityBoxPkB64: deviceBundle.identityBoxPkB64,
           status: "ok",
@@ -509,7 +527,7 @@ export async function pinOrWarnDevice(
     const next: PinsStore = {
       pins: {
         ...store.pins,
-        [deviceBundle.deviceId]: {
+        [participantId]: {
           identitySignPkB64: deviceBundle.identitySignPkB64,
           identityBoxPkB64: deviceBundle.identityBoxPkB64,
           status: "identity_changed",
@@ -519,7 +537,7 @@ export async function pinOrWarnDevice(
     await writeJson(CHAT_KEYS.pins(chatId), next);
     return {
       ok: false,
-      warning: `Device ${deviceBundle.deviceId} identity changed. Messages may be intercepted.`,
+      warning: "A participant's security identity changed. Messages may be intercepted.",
     };
   }
 
@@ -856,10 +874,11 @@ export async function tryDecryptIncoming(
 
 export async function handleKeyShare(
   chatId: ChatId,
+  ownParticipantId: ParticipantId,
   payload: KeySharePayloadV1,
 ): Promise<void> {
+  if (payload.toParticipantId !== ownParticipantId) return;
   const identity = await initDeviceIdentity();
-  if (payload.toDeviceId !== identity.deviceId) return;
 
   const recv = await readRecvStore(chatId);
   const senderIdentityPk = b64ToBytes(payload.senderIdentityBoxPkB64);
@@ -927,6 +946,8 @@ async function lookupShareableKey(
 
 export async function buildKeyShareForRecipient(
   chatId: ChatId,
+  fromParticipantId: ParticipantId,
+  toParticipantId: ParticipantId,
   recipientBundle: DeviceKeyBundleV1,
   requested?: RequestedKeyDescriptor,
 ): Promise<KeySharePayloadV1 | null> {
@@ -973,8 +994,8 @@ export async function buildKeyShareForRecipient(
   return {
     v: 1,
     chatId,
-    fromDeviceId: ownIdentity.deviceId,
-    toDeviceId: recipientBundle.deviceId,
+    fromParticipantId,
+    toParticipantId,
     senderIdentityBoxPkB64: ownIdentity.identityBoxPkB64,
     recipientSignedPrekeyBoxPkB64: recipientBundle.signedPrekeyBoxPkB64,
     createdAt: nowIso(),
@@ -997,6 +1018,7 @@ export function extractKeyDescriptorFromEnvelope(
 
 export async function buildKeyShareRequestFromEnvelope(
   chatId: ChatId,
+  requesterParticipantId: ParticipantId,
   env: MessageEnvelope,
 ): Promise<KeyShareRequestPayloadV1 | null> {
   const needed = extractKeyDescriptorFromEnvelope(env);
@@ -1006,7 +1028,7 @@ export async function buildKeyShareRequestFromEnvelope(
   return {
     v: 1,
     chatId,
-    requesterDeviceId: bundle.deviceId,
+    requesterParticipantId,
     neededChatEpoch: needed.chatEpoch,
     neededSenderDeviceId: needed.senderDeviceId,
     neededSenderKeyId: needed.senderKeyId,
@@ -1016,6 +1038,7 @@ export async function buildKeyShareRequestFromEnvelope(
 
 export async function clearChatSecrets(chatId: ChatId): Promise<void> {
   await Promise.all([
+    SecureStore.deleteItemAsync(CHAT_KEYS.participantId(chatId)),
     SecureStore.deleteItemAsync(CHAT_KEYS.pins(chatId)),
     SecureStore.deleteItemAsync(CHAT_KEYS.sender(chatId)),
     SecureStore.deleteItemAsync(CHAT_KEYS.recv(chatId)),

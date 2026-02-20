@@ -5,18 +5,17 @@ import { ChatRosterRepo } from './chat-roster.repo';
 type PresenceBinding = {
   socketId: string;
   chatId: string;
-  userId: string;
-  deviceId: string;
+  participantId: string;
 };
 
-function deviceKey(chatId: string, userId: string, deviceId: string): string {
-  return `${chatId}:${userId}:${deviceId}`;
+function participantKey(chatId: string, participantId: string): string {
+  return `${chatId}:${participantId}`;
 }
 
 @Injectable()
 export class PresenceRegistry {
   private readonly socketsByChat = new Map<string, Set<string>>();
-  private readonly socketsByDevice = new Map<string, Set<string>>();
+  private readonly socketsByParticipant = new Map<string, Set<string>>();
   private readonly bindingBySocket = new Map<string, PresenceBinding>();
 
   constructor(private readonly roster: ChatRosterRepo) {}
@@ -28,10 +27,10 @@ export class PresenceRegistry {
     chatSet.add(binding.socketId);
     this.socketsByChat.set(binding.chatId, chatSet);
 
-    const dKey = deviceKey(binding.chatId, binding.userId, binding.deviceId);
-    const devSet = this.socketsByDevice.get(dKey) ?? new Set<string>();
-    devSet.add(binding.socketId);
-    this.socketsByDevice.set(dKey, devSet);
+    const pKey = participantKey(binding.chatId, binding.participantId);
+    const participantSet = this.socketsByParticipant.get(pKey) ?? new Set<string>();
+    participantSet.add(binding.socketId);
+    this.socketsByParticipant.set(pKey, participantSet);
   }
 
   unregisterSocket(socketId: string): void {
@@ -46,28 +45,37 @@ export class PresenceRegistry {
       if (chatSet.size === 0) this.socketsByChat.delete(binding.chatId);
     }
 
-    const dKey = deviceKey(binding.chatId, binding.userId, binding.deviceId);
-    const devSet = this.socketsByDevice.get(dKey);
-    if (devSet) {
-      devSet.delete(socketId);
-      if (devSet.size === 0) this.socketsByDevice.delete(dKey);
+    const pKey = participantKey(binding.chatId, binding.participantId);
+    const participantSet = this.socketsByParticipant.get(pKey);
+    if (participantSet) {
+      participantSet.delete(socketId);
+      if (participantSet.size === 0) {
+        this.socketsByParticipant.delete(pKey);
+        this.roster.markOffline(binding.chatId, binding.participantId, Date.now());
+      }
     }
   }
 
-  isDeviceOnline(chatId: string, userId: string, deviceId: string): boolean {
-    const set = this.socketsByDevice.get(deviceKey(chatId, userId, deviceId));
+  isParticipantOnline(chatId: string, participantId: string): boolean {
+    const set = this.socketsByParticipant.get(participantKey(chatId, participantId));
     return Boolean(set && set.size > 0);
+  }
+
+  getSocketIdsForParticipant(chatId: string, participantId: string): string[] {
+    return Array.from(
+      this.socketsByParticipant.get(participantKey(chatId, participantId)) ?? [],
+    );
   }
 
   getOfflineTargets(
     chatId: string,
-    excludeDeviceId: string,
+    excludeParticipantId: string,
   ): Array<ChatRosterEntry> {
     const roster = this.roster.list(chatId);
     return roster.filter(
       (t) =>
-        t.deviceId !== excludeDeviceId &&
-        !this.isDeviceOnline(chatId, t.userId, t.deviceId),
+        t.participantId !== excludeParticipantId &&
+        !this.isParticipantOnline(chatId, t.participantId),
     );
   }
 }
