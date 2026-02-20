@@ -518,8 +518,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   // Keep a small comfortable gap above the composer.
   const listBottomPad = LIST_BOTTOM_GAP;
-  const keyboardVerticalOffset =
-    Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
+  const keyboardVerticalOffset = Platform.OS === "ios" ? insets.top : 0;
   const composerBottomPadding = keyboardShown
     ? COMPOSER_KEYBOARD_GAP
     : Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
@@ -735,8 +734,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       <KeyboardAvoidingView
         style={styles.root}
-        enabled={Platform.OS === "ios"}
-        behavior="padding"
+        enabled
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
         <Animated.View style={{ flex: 1, opacity: chatOpacity }}>
@@ -838,7 +837,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 style={[
                   styles.inputShell,
                   isComposerFocused ? styles.inputShellFocused : null,
-                  { height: composerH, flex: 1 },
+                  { flex: 1 },
                 ]}
               >
                 <View style={styles.inputInnerRow}>
@@ -910,37 +909,37 @@ export function ChatScreen(props: Props): React.ReactElement {
                 >
                   {remaining}
                 </Animated.Text>
-
-                <Animated.View
-                  style={
-                    reduceMotion
-                      ? undefined
-                      : { transform: [{ scale: sendReadyScale }] }
-                  }
-                >
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={A11Y.labels.sendMessage}
-                    accessibilityHint={A11Y.hints.sendMessage}
-                    onPress={() => void handleSend()}
-                    disabled={!canSend}
-                    enableGlow={canSend}
-                    glowStyle="soft"
-                    style={[
-                      styles.waSendBtn,
-                      canSend
-                        ? styles.waSendBtnEnabled
-                        : styles.waSendBtnDisabled,
-                    ]}
-                  >
-                    <MaterialIcons
-                      name="send"
-                      size={IconSizes.md}
-                      color={canSend ? C.fg : C.muted}
-                    />
-                  </PressableScale>
-                </Animated.View>
               </View>
+
+              <Animated.View
+                style={
+                  reduceMotion
+                    ? undefined
+                    : { transform: [{ scale: sendReadyScale }] }
+                }
+              >
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={A11Y.labels.sendMessage}
+                  accessibilityHint={A11Y.hints.sendMessage}
+                  onPress={() => void handleSend()}
+                  disabled={!canSend}
+                  enableGlow={canSend}
+                  glowStyle="soft"
+                  style={[
+                    styles.waSendBtn,
+                    canSend
+                      ? styles.waSendBtnEnabled
+                      : styles.waSendBtnDisabled,
+                  ]}
+                >
+                  <MaterialIcons
+                    name="send"
+                    size={IconSizes.md}
+                    color={canSend ? C.fg : C.muted}
+                  />
+                </PressableScale>
+              </Animated.View>
             </View>
           </View>
         </Animated.View>
