@@ -36,6 +36,17 @@ const CHAT_KEYS = {
   recv: (chatId: ChatId) => `brnr.e2ee.recv.${chatId}`,
 } as const;
 
+export const E2EE_LIMITS = {
+  MAX_SKIPPED_KEYS: 256,
+  MAX_COUNTER_GAP: 4096,
+} as const;
+
+export const E2EE_ERRORS = {
+  InvalidCounter: "E2EE_INVALID_COUNTER",
+  CounterTooOldOrReplayed: "E2EE_COUNTER_TOO_OLD_OR_REPLAYED",
+  CounterGapTooLarge: "E2EE_COUNTER_GAP_TOO_LARGE",
+} as const;
+
 type DeviceIdentity = Readonly<{
   deviceId: string;
   identitySignPkB64: string;
@@ -101,7 +112,20 @@ type RecvKeyEntry = Readonly<{
   senderKeyB64: string;
 }>;
 
+type ReceiverChainState = Readonly<{
+  lastDerivedCounter: number;
+  chainKeyB64: string;
+  skipped: Record<string, string>;
+  skippedOrder: number[];
+  updatedAt: number;
+}>;
+
 type RecvStore = Readonly<{
+  keys: Record<string, RecvKeyEntry>;
+  receiverChains: Record<string, ReceiverChainState>;
+}>;
+
+type LegacyRecvStore = Readonly<{
   keys: Record<string, RecvKeyEntry>;
 }>;
 
@@ -583,6 +607,7 @@ function parseE2eeBody(body: string): E2eeSenderKeyMessageV1 | null {
     if (typeof parsed.senderDeviceId !== "string") return null;
     if (typeof parsed.senderKeyId !== "string") return null;
     if (typeof parsed.counter !== "number") return null;
+    if (!Number.isInteger(parsed.counter) || parsed.counter < 1) return null;
     if (typeof parsed.nonceB64 !== "string") return null;
     if (typeof parsed.ciphertextB64 !== "string") return null;
     return parsed as E2eeSenderKeyMessageV1;
@@ -597,6 +622,154 @@ function recvKeyComposite(
   senderKeyId: string,
 ): string {
   return `${chatEpoch}:${senderDeviceId}:${senderKeyId}`;
+}
+
+function getEmptyRecvStore(): RecvStore {
+  return {
+    keys: {},
+    receiverChains: {},
+  };
+}
+
+function normalizeRecvStore(
+  store: Partial<RecvStore> | LegacyRecvStore,
+): RecvStore {
+  const maybeReceiverChains =
+    "receiverChains" in store ? store.receiverChains : undefined;
+  return {
+    keys: store.keys ?? {},
+    receiverChains: maybeReceiverChains ?? {},
+  };
+}
+
+async function readRecvStore(chatId: ChatId): Promise<RecvStore> {
+  const raw = await readJson<Partial<RecvStore> | LegacyRecvStore>(
+    CHAT_KEYS.recv(chatId),
+    getEmptyRecvStore(),
+  );
+  return normalizeRecvStore(raw);
+}
+
+function nowMs(): number {
+  return Date.now();
+}
+
+function getOrInitReceiverState(senderKey: Uint8Array, state?: ReceiverChainState): ReceiverChainState {
+  if (state) return state;
+  return {
+    lastDerivedCounter: 0,
+    chainKeyB64: bytesToB64(deriveBaseChain(senderKey)),
+    skipped: {},
+    skippedOrder: [],
+    updatedAt: nowMs(),
+  };
+}
+
+function evictSkippedIfNeeded(
+  skipped: Record<string, string>,
+  skippedOrder: number[],
+): void {
+  while (skippedOrder.length > E2EE_LIMITS.MAX_SKIPPED_KEYS) {
+    const evicted = skippedOrder.shift();
+    if (evicted === undefined) return;
+    delete skipped[String(evicted)];
+  }
+}
+
+function upsertSkippedKey(
+  skipped: Record<string, string>,
+  skippedOrder: number[],
+  counter: number,
+  msgKeyB64: string,
+): void {
+  const key = String(counter);
+  if (skipped[key] !== undefined) {
+    const priorIdx = skippedOrder.indexOf(counter);
+    if (priorIdx >= 0) {
+      skippedOrder.splice(priorIdx, 1);
+    }
+  }
+  skipped[key] = msgKeyB64;
+  skippedOrder.push(counter);
+  evictSkippedIfNeeded(skipped, skippedOrder);
+}
+
+function removeSkippedKey(
+  skipped: Record<string, string>,
+  skippedOrder: number[],
+  counter: number,
+): string | null {
+  const key = String(counter);
+  const msgKeyB64 = skipped[key];
+  if (msgKeyB64 === undefined) return null;
+  delete skipped[key];
+  const idx = skippedOrder.indexOf(counter);
+  if (idx >= 0) {
+    skippedOrder.splice(idx, 1);
+  }
+  return msgKeyB64;
+}
+
+export function deriveMsgKeyAtCounter(
+  senderKey: Uint8Array,
+  state: ReceiverChainState | undefined,
+  targetCounter: number,
+): Readonly<{ msgKey: Uint8Array; nextState: ReceiverChainState }> {
+  const currentState = getOrInitReceiverState(senderKey, state);
+  if (!Number.isInteger(targetCounter) || targetCounter < 1) {
+    throw new Error(E2EE_ERRORS.InvalidCounter);
+  }
+
+  const skipped = { ...currentState.skipped };
+  const skippedOrder = [...currentState.skippedOrder];
+
+  if (targetCounter <= currentState.lastDerivedCounter) {
+    const cached = removeSkippedKey(skipped, skippedOrder, targetCounter);
+    if (!cached) {
+      throw new Error(E2EE_ERRORS.CounterTooOldOrReplayed);
+    }
+    return {
+      msgKey: b64ToBytes(cached),
+      nextState: {
+        ...currentState,
+        skipped,
+        skippedOrder,
+        updatedAt: nowMs(),
+      },
+    };
+  }
+
+  const gap = targetCounter - currentState.lastDerivedCounter;
+  if (gap > E2EE_LIMITS.MAX_COUNTER_GAP) {
+    throw new Error(E2EE_ERRORS.CounterGapTooLarge);
+  }
+
+  let chain = b64ToBytes(currentState.chainKeyB64);
+  let msgKey: Uint8Array | null = null;
+  for (let counter = currentState.lastDerivedCounter + 1; counter <= targetCounter; counter += 1) {
+    chain = advanceChain(chain, counter);
+    const candidate = deriveMsgKey(chain, counter);
+    if (counter === targetCounter) {
+      msgKey = candidate;
+    } else {
+      upsertSkippedKey(skipped, skippedOrder, counter, bytesToB64(candidate));
+    }
+  }
+
+  if (!msgKey) {
+    throw new Error(E2EE_ERRORS.InvalidCounter);
+  }
+
+  return {
+    msgKey,
+    nextState: {
+      lastDerivedCounter: targetCounter,
+      chainKeyB64: bytesToB64(chain),
+      skipped,
+      skippedOrder,
+      updatedAt: nowMs(),
+    },
+  };
 }
 
 async function getSenderKeyForIncoming(
@@ -615,20 +788,12 @@ async function getSenderKeyForIncoming(
     return null;
   }
 
-  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  const recv = await readRecvStore(chatId);
   const key = recv.keys[
     recvKeyComposite(parsed.chatEpoch, parsed.senderDeviceId, parsed.senderKeyId)
   ];
   if (!key) return null;
   return b64ToBytes(key.senderKeyB64);
-}
-
-function deriveReceiverMsgKey(senderKey: Uint8Array, counter: number): Uint8Array {
-  let chain = deriveBaseChain(senderKey);
-  for (let i = 1; i <= counter; i += 1) {
-    chain = advanceChain(chain, i);
-  }
-  return deriveMsgKey(chain, counter);
 }
 
 export async function tryDecryptIncoming(
@@ -649,11 +814,31 @@ export async function tryDecryptIncoming(
   const senderKey = await getSenderKeyForIncoming(chatId, parsed);
   if (!senderKey) return null;
 
+  const recv = await readRecvStore(chatId);
+  const chainId = recvKeyComposite(parsed.chatEpoch, parsed.senderDeviceId, parsed.senderKeyId);
+  let derived: Readonly<{ msgKey: Uint8Array; nextState: ReceiverChainState }>;
+  try {
+    derived = deriveMsgKeyAtCounter(
+      senderKey,
+      recv.receiverChains[chainId],
+      parsed.counter,
+    );
+  } catch {
+    return null;
+  }
+
   const nonce = b64ToBytes(parsed.nonceB64);
   const ciphertext = b64ToBytes(parsed.ciphertextB64);
-  const msgKey = deriveReceiverMsgKey(senderKey, parsed.counter);
-  const plain = nacl.secretbox.open(ciphertext, nonce, msgKey);
+  const plain = nacl.secretbox.open(ciphertext, nonce, derived.msgKey);
   if (!plain) return null;
+
+  await writeJson(CHAT_KEYS.recv(chatId), {
+    ...recv,
+    receiverChains: {
+      ...recv.receiverChains,
+      [chainId]: derived.nextState,
+    },
+  });
 
   return bytesToUtf8(plain);
 }
@@ -665,11 +850,12 @@ export async function handleKeyShare(
   const identity = await initDeviceIdentity();
   if (payload.toDeviceId !== identity.deviceId) return;
 
-  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  const recv = await readRecvStore(chatId);
   const senderIdentityPk = b64ToBytes(payload.senderIdentityBoxPkB64);
   const signedPrekeySk = b64ToBytes(identity.signedPrekeyBoxSkB64);
 
   const nextKeys: Record<string, RecvKeyEntry> = { ...recv.keys };
+  const nextReceiverChains: Record<string, ReceiverChainState> = { ...recv.receiverChains };
 
   for (const item of payload.items) {
     const plain = nacl.box.open(
@@ -686,11 +872,15 @@ export async function handleKeyShare(
       senderKeyId: item.senderKeyId,
       senderKeyB64: bytesToB64(plain),
     };
-    nextKeys[recvKeyComposite(item.chatEpoch, item.senderDeviceId, item.senderKeyId)] =
-      entry;
+    const chainId = recvKeyComposite(item.chatEpoch, item.senderDeviceId, item.senderKeyId);
+    nextKeys[chainId] = entry;
+    nextReceiverChains[chainId] = getOrInitReceiverState(plain);
   }
 
-  await writeJson(CHAT_KEYS.recv(chatId), { keys: nextKeys });
+  await writeJson(CHAT_KEYS.recv(chatId), {
+    keys: nextKeys,
+    receiverChains: nextReceiverChains,
+  });
 }
 
 async function lookupShareableKey(
@@ -712,7 +902,7 @@ async function lookupShareableKey(
     };
   }
 
-  const recv = await readJson<RecvStore>(CHAT_KEYS.recv(chatId), { keys: {} });
+  const recv = await readRecvStore(chatId);
   return (
     recv.keys[
       recvKeyComposite(
