@@ -1,6 +1,9 @@
-import { DeleteCapabilityErrorCode } from "@brnr/contracts";
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import {
+  DeleteCapabilityErrorCode,
+  MAX_MESSAGE_LEN,
+  MessageBodyType,
+} from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
@@ -12,7 +15,6 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
-  KeyboardEvent,
   LayoutAnimation,
   Platform,
   Share,
@@ -30,16 +32,16 @@ import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
-import { useReduceMotion } from "../hooks/useReduceMotion";
-import { A11Y } from "../styles/accessibility";
-import { IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
-import { S } from "../styles/spacing";
-import type { SemanticTokens } from "../styles/tokens";
-import { Copy } from "../styles/microcopy";
-import { T } from "../styles/typography";
 import { Toast, type ToastState } from "../components/Toast";
+import { useReduceMotion } from "../hooks/useReduceMotion";
 import { sessionStore } from "../state/session";
+import { A11Y } from "../styles/accessibility";
+import { ICON_TOUCH_TARGET, IconSizes } from "../styles/icons";
+import { Copy } from "../styles/microcopy";
+import { S } from "../styles/spacing";
 import { R, fonts, type MatrixColors } from "../styles/theme";
+import type { SemanticTokens } from "../styles/tokens";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
 import { sound } from "../utils/sound";
@@ -83,9 +85,8 @@ const COMPOSER_MAX_H = 140;
 const LIST_BOTTOM_GAP = 12;
 const COMPOSER_KEYBOARD_GAP = 8;
 
-// NEW: line-snapped growth (must match styles.input)
+// line-snapped growth (must match styles.input)
 const INPUT_LINE_HEIGHT = 20;
-const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
 const INPUT_PADDING_H = 12;
 const COUNTER_WARNING_REMAINING = 20;
 const WIPE_ANIMATION_MS = 330;
@@ -151,7 +152,9 @@ export function ChatScreen(props: Props): React.ReactElement {
   const composerH = useRef(new Animated.Value(COMPOSER_MIN_H)).current;
   const [composerHVal, setComposerHVal] = useState(COMPOSER_MIN_H);
   const sendReadyScale = useRef(new Animated.Value(1)).current;
-  const counterOpacity = useRef(new Animated.Value(showCounter ? 1 : 0)).current;
+  const counterOpacity = useRef(
+    new Animated.Value(showCounter ? 1 : 0),
+  ).current;
 
   // TextInput ref (for caret visibility once scrolling starts)
   type ScrollableInputRef = TextInput & {
@@ -160,9 +163,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const inputRef = useRef<ScrollableInputRef | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [keyboardShown, setKeyboardShown] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [rootHeight, setRootHeight] = useState(0);
-  const [baseRootHeight, setBaseRootHeight] = useState(0);
   const [isWiping, setIsWiping] = useState(false);
   const [messageListHeight, setMessageListHeight] = useState(0);
   const wipeProgress = useRef(new Animated.Value(0)).current;
@@ -172,11 +172,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasShownSecureMomentRef = useRef(false);
   const prevConnectionStatusRef = useRef(props.connectionStatus);
-  const resetAndroidKeyboardState = useCallback((): void => {
-    if (Platform.OS !== "android") return;
-    setKeyboardShown(false);
-    setKeyboardHeight(0);
-  }, []);
+  const lastContentHeightRef = useRef(0);
 
   function startWipeAnimation(): void {
     if (reduceMotion) return;
@@ -328,15 +324,18 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
   }
 
-  const handleCopyFailedMessage = useCallback(async (messageText: string): Promise<void> => {
-    feedback.selection();
-    try {
-      await Clipboard.setStringAsync(messageText);
-      setToast({ message: "Message copied", kind: "success" });
-    } catch {
-      setToast({ message: "Couldn't copy message", kind: "error" });
-    }
-  }, []);
+  const handleCopyFailedMessage = useCallback(
+    async (messageText: string): Promise<void> => {
+      feedback.selection();
+      try {
+        await Clipboard.setStringAsync(messageText);
+        setToast({ message: "Message copied", kind: "success" });
+      } catch {
+        setToast({ message: "Couldn't copy message", kind: "error" });
+      }
+    },
+    [],
+  );
 
   function handleRetryConnection(): void {
     if (!props.onRetryConnection || retryingConnection) return;
@@ -464,18 +463,11 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [pending, props.messages, props.chatId, reduceMotion]);
 
   React.useEffect(() => {
-    function onKeyboardShow(e: KeyboardEvent): void {
+    function onKeyboardShow(): void {
       setKeyboardShown(true);
-      if (Platform.OS === "android") {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
     }
 
     function onKeyboardHide(): void {
-      if (Platform.OS === "android") {
-        resetAndroidKeyboardState();
-        return;
-      }
       setKeyboardShown(false);
     }
 
@@ -490,13 +482,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       showSub.remove();
       hideSub.remove();
     };
-  }, [resetAndroidKeyboardState]);
-
-  React.useEffect(() => {
-    if (Platform.OS !== "android") return;
-    if (isComposerFocused || !keyboardShown) return;
-    resetAndroidKeyboardState();
-  }, [isComposerFocused, keyboardShown, resetAndroidKeyboardState]);
+  }, []);
 
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();
@@ -534,11 +520,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const listBottomPad = LIST_BOTTOM_GAP;
   const keyboardVerticalOffset =
     Platform.OS === "ios" ? insets.top : insets.top + headerHeight;
-  const androidKeyboardCoveredByKav = Math.max(0, baseRootHeight - rootHeight);
-  const androidComposerKeyboardInset =
-    Platform.OS === "android" && keyboardShown
-      ? Math.max(0, keyboardHeight - androidKeyboardCoveredByKav)
-      : 0;
   const composerBottomPadding = keyboardShown
     ? COMPOSER_KEYBOARD_GAP
     : Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
@@ -589,7 +570,10 @@ export function ChatScreen(props: Props): React.ReactElement {
         },
         (selectedIndex) => {
           if (selectedIndex === 1 && __DEV__) {
-            setToast({ message: "Verification UI coming soon", kind: "success" });
+            setToast({
+              message: "Verification UI coming soon",
+              kind: "success",
+            });
           }
         },
       );
@@ -604,7 +588,10 @@ export function ChatScreen(props: Props): React.ReactElement {
           text: verifyLabel,
           onPress: () => {
             if (__DEV__) {
-              setToast({ message: "Verification UI coming soon", kind: "success" });
+              setToast({
+                message: "Verification UI coming soon",
+                kind: "success",
+              });
             }
           },
         },
@@ -640,7 +627,11 @@ export function ChatScreen(props: Props): React.ReactElement {
     Alert.alert("Chat actions", "Choose an action for this chat.", [
       { text: "Cancel", style: "cancel" },
       { text: "Disconnect", onPress: openConfirmDisconnect },
-      { text: "Panic wipe chat", style: "destructive", onPress: openConfirmPanic },
+      {
+        text: "Panic wipe chat",
+        style: "destructive",
+        onPress: openConfirmPanic,
+      },
     ]);
   }, [openConfirmDisconnect, openConfirmPanic]);
 
@@ -661,7 +652,10 @@ export function ChatScreen(props: Props): React.ReactElement {
         if (panicConfirmStep === 0) {
           feedback.mediumTap();
           setPanicConfirmStep(1);
-          setToast({ message: "Tap Wipe chat again to confirm", kind: "error" });
+          setToast({
+            message: "Tap Wipe chat again to confirm",
+            kind: "error",
+          });
           shouldCloseSheet = false;
           return;
         }
@@ -687,7 +681,10 @@ export function ChatScreen(props: Props): React.ReactElement {
       }
     } catch (err) {
       if (confirmKind === "delete" && isDeleteCapabilityMissingError(err)) {
-        setToast({ message: "Can't delete this message on this device", kind: "error" });
+        setToast({
+          message: "Can't delete this message on this device",
+          kind: "error",
+        });
       } else if (confirmKind === "delete") {
         setToast({ message: "Delete failed", kind: "error" });
       } else {
@@ -712,9 +709,12 @@ export function ChatScreen(props: Props): React.ReactElement {
     [openConfirmDelete],
   );
 
-  const handleCopyFailedFromList = useCallback((messageText: string): void => {
-    void handleCopyFailedMessage(messageText);
-  }, [handleCopyFailedMessage]);
+  const handleCopyFailedFromList = useCallback(
+    (messageText: string): void => {
+      void handleCopyFailedMessage(messageText);
+    },
+    [handleCopyFailedMessage],
+  );
 
   const handleShareFromList = useCallback((): void => {
     void handleShareChatId();
@@ -735,15 +735,9 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        enabled={Platform.OS === "ios"}
+        behavior="padding"
         keyboardVerticalOffset={keyboardVerticalOffset}
-        onLayout={(e) => {
-          const { height } = e.nativeEvent.layout;
-          setRootHeight(height);
-          if (!keyboardShown) {
-            setBaseRootHeight(height);
-          }
-        }}
       >
         <Animated.View style={{ flex: 1, opacity: chatOpacity }}>
           <View
@@ -772,7 +766,8 @@ export function ChatScreen(props: Props): React.ReactElement {
                     ? "Connection error. Retry or disconnect to return."
                     : "You're offline. Retry or disconnect to return."}
               </Text>
-              {props.connectionStatus !== "connecting" && props.onRetryConnection ? (
+              {props.connectionStatus !== "connecting" &&
+              props.onRetryConnection ? (
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel={A11Y.labels.retryConnection}
@@ -781,7 +776,9 @@ export function ChatScreen(props: Props): React.ReactElement {
                   disabled={retryingConnection}
                   style={[
                     styles.connectionRetryBtn,
-                    retryingConnection ? styles.connectionRetryBtnDisabled : null,
+                    retryingConnection
+                      ? styles.connectionRetryBtnDisabled
+                      : null,
                   ]}
                 >
                   <Text style={styles.connectionRetryBtnText}>
@@ -801,7 +798,9 @@ export function ChatScreen(props: Props): React.ReactElement {
               ]}
             >
               <View style={styles.secureNoticePill}>
-                <Text style={styles.secureNoticeText}>Secure session established</Text>
+                <Text style={styles.secureNoticeText}>
+                  Secure session established
+                </Text>
               </View>
             </Animated.View>
           ) : null}
@@ -823,19 +822,16 @@ export function ChatScreen(props: Props): React.ReactElement {
             />
 
             {!reduceMotion && isWiping && messageListHeight > 0 ? (
-              <ScanlineWipe progress={wipeProgress} height={messageListHeight} />
+              <ScanlineWipe
+                progress={wipeProgress}
+                height={messageListHeight}
+              />
             ) : null}
           </View>
 
           {/* WhatsApp-style composer with line-snapped growth */}
           <View
-            style={[
-              styles.composer,
-              { paddingBottom: composerBottomPadding },
-              Platform.OS === "android"
-                ? { marginBottom: androidComposerKeyboardInset }
-                : null,
-            ]}
+            style={[styles.composer, { paddingBottom: composerBottomPadding }]}
           >
             <View style={styles.waRow}>
               <Animated.View
@@ -868,20 +864,27 @@ export function ChatScreen(props: Props): React.ReactElement {
                     placeholder={Copy.chat.composerPlaceholder}
                     placeholderTextColor={C.muted}
                     onContentSizeChange={(e) => {
-                      if (text.length === 0) {
-                        setComposerHeight(COMPOSER_MIN_H);
+                      const raw = e.nativeEvent.contentSize?.height ?? 0;
+                      const contentHeight = Math.max(
+                        INPUT_LINE_HEIGHT,
+                        Math.ceil(raw),
+                      );
+
+                      if (contentHeight === lastContentHeightRef.current)
                         return;
-                      }
-                      const contentHeight = e.nativeEvent.contentSize.height;
-                      const oneLineContentHeight = INPUT_LINE_HEIGHT + INPUT_PADDING_V;
+                      lastContentHeightRef.current = contentHeight;
+
                       const extraLines = Math.max(
                         0,
                         Math.ceil(
-                          (contentHeight - oneLineContentHeight - 1) / INPUT_LINE_HEIGHT,
+                          (contentHeight - INPUT_LINE_HEIGHT) /
+                            INPUT_LINE_HEIGHT,
                         ),
                       );
-                      const nextHeight = COMPOSER_MIN_H + extraLines * INPUT_LINE_HEIGHT;
-                      setComposerHeight(nextHeight);
+
+                      setComposerHeight(
+                        COMPOSER_MIN_H + extraLines * INPUT_LINE_HEIGHT,
+                      );
                     }}
                     // Grow until max, then scroll inside.
                     scrollEnabled={composerHVal >= COMPOSER_MAX_H}
@@ -889,55 +892,55 @@ export function ChatScreen(props: Props): React.ReactElement {
                       // Keep caret visible once we start scrolling (helps on Android).
                       if (composerHVal < COMPOSER_MAX_H) return;
                       requestAnimationFrame(() => {
-                        inputRef.current?.scrollToEnd?.({
-                          animated: false,
-                        });
+                        inputRef.current?.scrollToEnd?.({ animated: false });
                       });
                     }}
                     onFocus={() => setIsComposerFocused(true)}
                     onBlur={() => {
                       setIsComposerFocused(false);
-                      resetAndroidKeyboardState();
                     }}
-                    style={styles.input}
+                    style={[styles.input, { height: composerHVal }]}
                   />
                 </View>
               </Animated.View>
 
               <View pointerEvents="none" style={styles.counterOutside}>
                 <Animated.Text
-                  style={[
-                    styles.waCounter,
-                    { opacity: counterOpacity },
-                  ]}
+                  style={[styles.waCounter, { opacity: counterOpacity }]}
                 >
                   {remaining}
                 </Animated.Text>
-              </View>
 
-              <Animated.View
-                style={reduceMotion ? undefined : { transform: [{ scale: sendReadyScale }] }}
-              >
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={A11Y.labels.sendMessage}
-                  accessibilityHint={A11Y.hints.sendMessage}
-                  onPress={() => void handleSend()}
-                  disabled={!canSend}
-                  enableGlow={canSend}
-                  glowStyle="soft"
-                  style={[
-                    styles.waSendBtn,
-                    canSend ? styles.waSendBtnEnabled : styles.waSendBtnDisabled,
-                  ]}
+                <Animated.View
+                  style={
+                    reduceMotion
+                      ? undefined
+                      : { transform: [{ scale: sendReadyScale }] }
+                  }
                 >
-                  <MaterialIcons
-                    name="send"
-                    size={IconSizes.md}
-                    color={canSend ? C.fg : C.muted}
-                  />
-                </PressableScale>
-              </Animated.View>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={A11Y.labels.sendMessage}
+                    accessibilityHint={A11Y.hints.sendMessage}
+                    onPress={() => void handleSend()}
+                    disabled={!canSend}
+                    enableGlow={canSend}
+                    glowStyle="soft"
+                    style={[
+                      styles.waSendBtn,
+                      canSend
+                        ? styles.waSendBtnEnabled
+                        : styles.waSendBtnDisabled,
+                    ]}
+                  >
+                    <MaterialIcons
+                      name="send"
+                      size={IconSizes.md}
+                      color={canSend ? C.fg : C.muted}
+                    />
+                  </PressableScale>
+                </Animated.View>
+              </View>
             </View>
           </View>
         </Animated.View>
@@ -1117,13 +1120,14 @@ function createStyles(
     },
     counterOutside: {
       minWidth: 26,
-      alignItems: "flex-end",
-      justifyContent: "flex-end",
+      alignItems: "flex-start",
+      justifyContent: "flex-start",
       paddingBottom: 8,
     },
     waCounter: {
       ...T.meta(C),
       color: C.muted,
+      textAlign: "left",
     },
     waSendBtn: {
       width: ICON_TOUCH_TARGET,

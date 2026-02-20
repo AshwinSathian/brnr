@@ -19,6 +19,10 @@ export default (): ExpoConfig => {
 
   return {
     ...baseConfig,
+    android: {
+      ...(baseConfig.android ?? {}),
+      softwareKeyboardLayoutMode: "resize",
+    },
     extra: {
       ...(baseConfig.extra ?? {}),
       ...(api ? { API_BASE_URL: api } : {}),
