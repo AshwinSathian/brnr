@@ -1,3 +1,4 @@
+import { DeleteCapabilityErrorCode } from "@brnr/contracts";
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -60,6 +61,11 @@ type Props = Readonly<{
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
+}
+
+function isDeleteCapabilityMissingError(v: unknown): boolean {
+  if (!isRecord(v)) return false;
+  return v.code === DeleteCapabilityErrorCode.Missing;
 }
 
 function getClientMessageId(env: MessageEnvelope): string | null {
@@ -588,8 +594,14 @@ export function ChatScreen(props: Props): React.ReactElement {
         setToast({ message: "Retrying…", kind: "success" });
         return;
       }
-    } catch {
-      setToast({ message: "Action failed", kind: "error" });
+    } catch (err) {
+      if (confirmKind === "delete" && isDeleteCapabilityMissingError(err)) {
+        setToast({ message: "Can't delete this message on this device", kind: "error" });
+      } else if (confirmKind === "delete") {
+        setToast({ message: "Delete failed", kind: "error" });
+      } else {
+        setToast({ message: "Action failed", kind: "error" });
+      }
     } finally {
       setConfirmBusy(false);
       setConfirmOpen(false);

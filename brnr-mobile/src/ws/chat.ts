@@ -218,7 +218,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     deleteMessage(payload) {
       return new Promise((resolve, reject) => {
         if (!socket.connected || !ready) {
-          reject(new Error("DELETE_NOT_READY"));
+          reject(notReadyError());
           return;
         }
 
@@ -227,7 +227,19 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
             resolve(ack as DeleteMessageAck);
             return;
           }
-          reject(new Error("DELETE_FAILED"));
+
+          const errorPayload =
+            asErrorPayload(ack) ??
+            ({
+              code: "INTERNAL",
+              message: "Delete failed. Reconnect and retry.",
+            } satisfies ErrorPayload);
+
+          if (errorPayload.code === "CHAT_WIPED") {
+            handlers.onChatWiped({ chatId: payload.chatId });
+          }
+          handlers.onError(errorPayload);
+          reject(errorPayload);
         });
       });
     },

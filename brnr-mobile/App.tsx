@@ -1,16 +1,20 @@
-import type {
-  ChatId,
-  DeviceKeyBundleV1,
-  DeleteEnvelope,
-  ErrorPayload,
-  KeySharePayloadV1,
-  KeyShareRequestPayloadV1,
-  MessageEnvelope,
-  SendMessagePayload,
-  ServerHelloPayload,
-  UUID,
+import {
+  type ChatId,
+  type DeleteCapabilityErrorCode as DeleteCapabilityErrorCodeType,
+  type DeviceKeyBundleV1,
+  type DeleteEnvelope,
+  DeleteCapabilityErrorCode,
+  DELETE_TOKEN_HASH_ALGO,
+  type ErrorPayload,
+  type KeySharePayloadV1,
+  type KeyShareRequestPayloadV1,
+  type MessageEnvelope,
+  type SendMessagePayload,
+  type ServerHelloPayload,
+  type UUID,
 } from "@brnr/contracts";
 import { MAX_MESSAGE_LEN, MessageBodyType, getLenBucket } from "@brnr/contracts";
+import * as Crypto from "expo-crypto";
 import {
   OpenSans_400Regular,
   OpenSans_600SemiBold,
@@ -20,6 +24,7 @@ import {
 import { useFonts } from "expo-font";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import * as naclUtil from "tweetnacl-util";
 import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
 import { ensureFreshAccessToken } from "./src/auth/tokenManager";
@@ -62,6 +67,35 @@ type ConnectChatOptions = Readonly<{
 
 type BundleByDevice = Record<string, DeviceKeyBundleV1>;
 const MESSAGE_FLUSH_MS = 24;
+const DELETE_TOKEN_BYTE_LEN = 32;
+const DELETE_ACTION_ERROR_FAILED = "DELETE_FAILED" as const;
+
+type DeleteActionError = Readonly<{
+  code: DeleteCapabilityErrorCodeType | typeof DELETE_ACTION_ERROR_FAILED;
+}>;
+
+function isErrorPayload(v: unknown): v is ErrorPayload {
+  if (!v || typeof v !== "object") return false;
+  const candidate = v as Record<string, unknown>;
+  return typeof candidate.code === "string";
+}
+
+function createDeleteActionError(code: DeleteActionError["code"]): DeleteActionError {
+  return { code };
+}
+
+function createDeleteToken(): string {
+  return naclUtil.encodeBase64(Crypto.getRandomBytes(DELETE_TOKEN_BYTE_LEN));
+}
+
+async function hashDeleteToken(token: string): Promise<string> {
+  if (DELETE_TOKEN_HASH_ALGO !== "sha256") {
+    throw new Error("UNSUPPORTED_DELETE_TOKEN_HASH_ALGO");
+  }
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, token, {
+    encoding: Crypto.CryptoEncoding.HEX,
+  });
+}
 
 function upsertBundle(
   map: React.MutableRefObject<Record<string, BundleByDevice>>,
@@ -819,6 +853,17 @@ export default function App(): React.ReactElement {
       }
 
       let payload: SendMessagePayload;
+      const createdAt = new Date().toISOString();
+      let deleteTokenHash: string | undefined;
+      let deleteToken: string | undefined;
+
+      try {
+        deleteToken = createDeleteToken();
+        deleteTokenHash = await hashDeleteToken(deleteToken);
+      } catch {
+        deleteToken = undefined;
+        deleteTokenHash = undefined;
+      }
 
       try {
         const encrypted = await encryptOutgoing(latest.chatId, trimmed);
@@ -834,7 +879,8 @@ export default function App(): React.ReactElement {
         payload = {
           chatId: latest.chatId,
           clientMessageId,
-          createdAt: new Date().toISOString(),
+          createdAt,
+          deleteTokenHash,
           plaintextLenBucket: encrypted.plaintextLenBucket,
           bodyType: encrypted.bodyType,
           body: encrypted.body,
@@ -849,11 +895,16 @@ export default function App(): React.ReactElement {
         payload = {
           chatId: latest.chatId,
           clientMessageId,
-          createdAt: new Date().toISOString(),
+          createdAt,
+          deleteTokenHash,
           plaintextLenBucket: getLenBucket(trimmed.length),
           bodyType: MessageBodyType.Plaintext,
           body: trimmed,
         };
+      }
+
+      if (deleteToken) {
+        sessionStore.setPendingDeleteToken(clientMessageId, deleteToken, createdAt);
       }
 
       await socket.sendMessage(payload);
@@ -875,12 +926,20 @@ export default function App(): React.ReactElement {
     if (!latest.chatId) return;
 
     const socket = ensureSocket();
+    const deleteToken = sessionStore.getDeleteTokenSync(messageId);
+
+    if (!deleteToken) {
+      throw createDeleteActionError(DeleteCapabilityErrorCode.Missing);
+    }
 
     try {
-      await socket.deleteMessage({ chatId: latest.chatId, messageId });
+      await socket.deleteMessage({ chatId: latest.chatId, messageId, deleteToken });
       sessionStore.applyTombstone(messageId);
-    } catch {
-      setBanner({ kind: "error", text: "Delete failed." });
+    } catch (err) {
+      if (isErrorPayload(err) && err.code === DeleteCapabilityErrorCode.Missing) {
+        throw createDeleteActionError(DeleteCapabilityErrorCode.Missing);
+      }
+      throw createDeleteActionError(DELETE_ACTION_ERROR_FAILED);
     }
   }
 

@@ -37,6 +37,22 @@ export const MessageBodyType = {
 export type MessageBodyType =
   (typeof MessageBodyType)[keyof typeof MessageBodyType];
 
+export const DELETE_TOKEN_HASH_ALGO = "sha256" as const;
+export const DELETE_CAPABILITY_V1 = "delete_cap_v1" as const;
+export const DELETE_TOKEN_HASH_FIELD = "deleteTokenHash" as const;
+export const DELETE_TOKEN_FIELD = "deleteToken" as const;
+export const DELETE_TOKEN_SHA256_HEX_LEN = 64 as const;
+export const DELETE_TOKEN_MIN_LEN = 16 as const;
+export const DELETE_TOKEN_MAX_LEN = 256 as const;
+
+export const DeleteCapabilityErrorCode = {
+  Missing: "DELETE_CAPABILITY_MISSING",
+  Invalid: "DELETE_CAPABILITY_INVALID",
+} as const;
+
+export type DeleteCapabilityErrorCode =
+  (typeof DeleteCapabilityErrorCode)[keyof typeof DeleteCapabilityErrorCode];
+
 export type MessageEnvelope = Readonly<{
   messageId: UUID;
   chatId: ChatId;
@@ -154,6 +170,7 @@ export type ChatErrorCode =
   | "RATE_LIMITED"
   | "CHAT_WIPED"
   | "BAD_CHAT_CONTEXT"
+  | DeleteCapabilityErrorCode
   | "FORBIDDEN"
   | "INTERNAL";
 
@@ -170,6 +187,7 @@ export type SendMessagePayload = Readonly<{
   chatId: ChatId;
   clientMessageId?: UUID;
   createdAt: ISODate;
+  deleteTokenHash?: string;
   plaintextLen?: number;
   plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
@@ -186,6 +204,7 @@ export type SendMessageAck = Readonly<{
 export type DeleteMessagePayload = Readonly<{
   chatId: ChatId;
   messageId: UUID;
+  deleteToken?: string;
 }>;
 
 export type DeleteMessageAck = Readonly<{

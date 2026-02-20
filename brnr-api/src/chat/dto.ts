@@ -1,5 +1,8 @@
 import {
   CHAT_ID_REGEX,
+  DELETE_TOKEN_MAX_LEN,
+  DELETE_TOKEN_MIN_LEN,
+  DELETE_TOKEN_SHA256_HEX_LEN,
   E2eeDeviceBundleSigPayloadVersion,
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MAX_MESSAGE_BODY_LEN,
@@ -25,6 +28,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
+const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
+  `^[a-f0-9]{${DELETE_TOKEN_SHA256_HEX_LEN}}$`,
+);
 
 class DeviceKeyBundleDto {
   @IsIn([1])
@@ -101,6 +108,13 @@ export class SendMessageDto {
   createdAt!: string;
 
   @IsOptional()
+  @IsString()
+  @Matches(DELETE_TOKEN_SHA256_HEX_REGEX)
+  @MinLength(DELETE_TOKEN_SHA256_HEX_LEN)
+  @MaxLength(DELETE_TOKEN_SHA256_HEX_LEN)
+  deleteTokenHash?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(MAX_MESSAGE_LEN)
@@ -130,6 +144,12 @@ export class DeleteMessageDto {
 
   @IsUUID()
   messageId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(DELETE_TOKEN_MIN_LEN)
+  @MaxLength(DELETE_TOKEN_MAX_LEN)
+  deleteToken?: string;
 }
 
 export class KeyShareRequestDto {

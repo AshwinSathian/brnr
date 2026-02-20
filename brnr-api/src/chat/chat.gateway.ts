@@ -1,6 +1,7 @@
 import type { ErrorPayload, MessageEnvelope } from '@brnr/contracts';
 import {
   ChatEvents,
+  DeleteCapabilityErrorCode,
   DevicePlatform,
   type KeySharePayloadV1,
   type KeyShareRequestPayloadV1,
@@ -30,6 +31,8 @@ import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
   ChatWipedError,
+  DeleteCapabilityInvalidError,
+  DeleteCapabilityMissingError,
   DeleteForbiddenError,
   MessageStoreService,
 } from '../messages/message-store.service';
@@ -552,7 +555,9 @@ export class ChatGateway {
       };
 
       try {
-        await this.store.putMessage(env);
+        await this.store.putMessage(env, {
+          deleteTokenHash: dto.deleteTokenHash,
+        });
       } catch (err) {
         if (err instanceof ChatWipedError) {
           this.emitChatWipedError(client, ack);
@@ -721,11 +726,22 @@ export class ChatGateway {
         tomb = await this.store.deleteMessage(
           dto.chatId,
           dto.messageId,
-          client.data.deviceId,
+          {
+            deleteToken: dto.deleteToken,
+            requesterDeviceId: client.data.deviceId,
+          },
         );
       } catch (err) {
         if (err instanceof ChatWipedError) {
           this.emitChatWipedError(client, ack);
+          return;
+        }
+        if (err instanceof DeleteCapabilityMissingError) {
+          ack?.({ ok: false, code: DeleteCapabilityErrorCode.Missing });
+          return;
+        }
+        if (err instanceof DeleteCapabilityInvalidError) {
+          ack?.({ ok: false, code: DeleteCapabilityErrorCode.Invalid });
           return;
         }
         if (err instanceof DeleteForbiddenError) {

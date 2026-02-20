@@ -31,7 +31,9 @@ async function main() {
   await store.putMessage(env);
   const afterPut = await store.sync(env.chatId, undefined, 50);
 
-  const tomb = await store.deleteMessage(env.chatId, env.messageId, 'device-1');
+  const tomb = await store.deleteMessage(env.chatId, env.messageId, {
+    requesterDeviceId: 'device-1',
+  });
   const afterDel = await store.sync(env.chatId, undefined, 50);
 
   // Print metadata only (no body / ciphertext)

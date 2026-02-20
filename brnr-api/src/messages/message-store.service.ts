@@ -1,7 +1,12 @@
 import type { DeleteEnvelope, MessageEnvelope } from '@brnr/contracts';
-import { MESSAGE_TTL_SEC, REDIS_PREFIX } from '@brnr/contracts';
+import {
+  DELETE_TOKEN_HASH_ALGO,
+  MESSAGE_TTL_SEC,
+  REDIS_PREFIX,
+} from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
@@ -15,6 +20,11 @@ import {
 type SyncResult = Readonly<{
   messages: MessageEnvelope[];
   tombstones: DeleteEnvelope[];
+}>;
+
+type StoredMessageRecord = Readonly<{
+  envelope: MessageEnvelope;
+  deleteTokenHash?: string;
 }>;
 
 export class ChatWipedError extends Error {
@@ -43,9 +53,37 @@ export class DeleteForbiddenError extends Error {
   }
 }
 
+export class DeleteCapabilityMissingError extends Error {
+  public readonly code = 'DELETE_CAPABILITY_MISSING' as const;
+  public readonly chatId: string;
+  public readonly messageId: string;
+
+  constructor(chatId: string, messageId: string) {
+    super('Delete capability missing');
+    this.name = 'DeleteCapabilityMissingError';
+    this.message = 'Delete capability missing';
+    this.chatId = chatId;
+    this.messageId = messageId;
+  }
+}
+
+export class DeleteCapabilityInvalidError extends Error {
+  public readonly code = 'DELETE_CAPABILITY_INVALID' as const;
+  public readonly chatId: string;
+  public readonly messageId: string;
+
+  constructor(chatId: string, messageId: string) {
+    super('Delete capability invalid');
+    this.name = 'DeleteCapabilityInvalidError';
+    this.message = 'Delete capability invalid';
+    this.chatId = chatId;
+    this.messageId = messageId;
+  }
+}
+
 /**
  * Storage design (v1-minimal):
- * - Message payload: brnr:msg:{chatId}:{messageId} => MessageEnvelope JSON (includes ciphertext bundle), with strict EX=24h
+ * - Message payload: brnr:msg:{chatId}:{messageId} => { envelope, deleteTokenHash? } JSON with strict EX=24h
  * - Chat message index: brnr:chat:{chatId}:msgs => ZSET(messageId as member, createdAt_ms as score)
  * - Tombstones: brnr:chat:{chatId}:tomb => ZSET(DeleteEnvelope JSON as member, deletedAt_ms as score)
  *
@@ -66,7 +104,45 @@ export class MessageStoreService {
     return this.config.get('REDIS_KEY_PREFIX', { infer: true }) ?? REDIS_PREFIX;
   }
 
-  async putMessage(envelope: MessageEnvelope): Promise<void> {
+  private hashDeleteToken(token: string): string {
+    return createHash(DELETE_TOKEN_HASH_ALGO).update(token, 'utf8').digest('hex');
+  }
+
+  hashEquals(storedHash: string, token: string): boolean {
+    try {
+      const expectedHash = this.hashDeleteToken(token);
+      const expectedBuffer = Buffer.from(expectedHash, 'hex');
+      const storedBuffer = Buffer.from(storedHash, 'hex');
+      if (expectedBuffer.length === 0 || storedBuffer.length === 0) {
+        return false;
+      }
+      if (expectedBuffer.length !== storedBuffer.length) {
+        return false;
+      }
+      return timingSafeEqual(storedBuffer, expectedBuffer);
+    } catch {
+      return false;
+    }
+  }
+
+  private async getStoredMessage(
+    chatId: string,
+    messageId: string,
+  ): Promise<StoredMessageRecord | null> {
+    const prefix = this.keyPrefix();
+    const kMsg = msgKey(prefix, chatId, messageId);
+    const raw = await this.redis.getJson<StoredMessageRecord | MessageEnvelope>(kMsg);
+    if (!raw) return null;
+    if ('envelope' in raw && typeof raw.envelope === 'object') {
+      return raw;
+    }
+    return { envelope: raw as MessageEnvelope };
+  }
+
+  async putMessage(
+    envelope: MessageEnvelope,
+    opts?: Readonly<{ deleteTokenHash?: string }>,
+  ): Promise<void> {
     await this.ensureChatNotWiped(envelope.chatId);
 
     const ttlSec = MESSAGE_TTL_SEC;
@@ -93,9 +169,15 @@ export class MessageStoreService {
       messageId: envelope.messageId,
       senderDeviceId: envelope.senderDeviceId,
       ttlSec,
+      hasDeleteTokenHash: Boolean(opts?.deleteTokenHash),
     });
 
-    await this.redis.setJsonEx(kMsg, ttlSec, normalized);
+    const storedRecord: StoredMessageRecord = {
+      envelope: normalized,
+      deleteTokenHash: opts?.deleteTokenHash,
+    };
+
+    await this.redis.setJsonEx(kMsg, ttlSec, storedRecord);
     await this.redis.zAdd(kIdx, score, envelope.messageId);
 
     // Keep indexes bounded by TTL window; reset on write.
@@ -106,9 +188,8 @@ export class MessageStoreService {
     chatId: string,
     messageId: string,
   ): Promise<MessageEnvelope | null> {
-    const prefix = this.keyPrefix();
-    const kMsg = msgKey(prefix, chatId, messageId);
-    return this.redis.getJson<MessageEnvelope>(kMsg);
+    const stored = await this.getStoredMessage(chatId, messageId);
+    return stored?.envelope ?? null;
   }
 
   async isChatWiped(chatId: string): Promise<boolean> {
@@ -156,14 +237,26 @@ export class MessageStoreService {
   async deleteMessage(
     chatId: string,
     messageId: string,
-    requesterDeviceId: string,
+    auth: Readonly<{ deleteToken?: string; requesterDeviceId?: string }>,
   ): Promise<DeleteEnvelope> {
     await this.ensureChatNotWiped(chatId);
 
-    // Enforce v1 invariant: only the sender can delete their message.
     // If the payload has already expired, we treat it as non-deletable (it's gone anyway).
-    const msg = await this.getMessage(chatId, messageId);
-    if (!msg || msg.senderDeviceId !== requesterDeviceId) {
+    const stored = await this.getStoredMessage(chatId, messageId);
+    if (!stored) {
+      throw new DeleteForbiddenError(chatId, messageId);
+    }
+
+    const msg = stored.envelope;
+    if (auth.deleteToken) {
+      if (!stored.deleteTokenHash) {
+        throw new DeleteCapabilityMissingError(chatId, messageId);
+      }
+      if (!this.hashEquals(stored.deleteTokenHash, auth.deleteToken)) {
+        throw new DeleteCapabilityInvalidError(chatId, messageId);
+      }
+    } else if (!auth.requesterDeviceId || msg.senderDeviceId !== auth.requesterDeviceId) {
+      // Legacy compatibility path: allow senderDeviceId-based authorization only when no capability is presented.
       throw new DeleteForbiddenError(chatId, messageId);
     }
 
@@ -176,14 +269,15 @@ export class MessageStoreService {
     const tombstone: DeleteEnvelope = {
       chatId,
       messageId,
-      requesterDeviceId,
+      requesterDeviceId: auth.requesterDeviceId ?? msg.senderDeviceId,
       deletedAt: new Date().toISOString(),
     };
 
     this.logger.debug('redis deleteMessage', {
       chatId,
       messageId,
-      requesterDeviceId,
+      requesterDeviceId: tombstone.requesterDeviceId,
+      usedDeleteCapability: Boolean(auth.deleteToken),
     });
 
     // Delete message payload early (sender-delete)
@@ -229,9 +323,8 @@ export class MessageStoreService {
 
     const messages: MessageEnvelope[] = [];
     for (const messageId of messageIds) {
-      const kMsg = msgKey(prefix, chatId, messageId);
-      const msg = await this.redis.getJson<MessageEnvelope>(kMsg);
-      if (msg) messages.push(msg);
+      const stored = await this.getStoredMessage(chatId, messageId);
+      if (stored?.envelope) messages.push(stored.envelope);
     }
 
     const tombMembers = await this.redis.zRangeByScore(

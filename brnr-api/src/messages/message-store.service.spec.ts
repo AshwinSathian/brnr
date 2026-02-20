@@ -1,5 +1,6 @@
 import type { MessageEnvelope } from '@brnr/contracts';
 import {
+  DELETE_TOKEN_HASH_ALGO,
   MESSAGE_TTL_SEC,
   MessageBodyType,
   REDIS_PREFIX,
@@ -7,10 +8,16 @@ import {
 } from '@brnr/contracts';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { createHash } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { ChatWipedError, MessageStoreService } from './message-store.service';
+import {
+  ChatWipedError,
+  DeleteCapabilityInvalidError,
+  DeleteCapabilityMissingError,
+  MessageStoreService,
+} from './message-store.service';
 import {
   chatMsgsIndexKey,
   chatTombstoneKey,
@@ -127,6 +134,10 @@ process.env.JWT_REFRESH_SECRET =
 process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
 process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
 
+function hashDeleteToken(token: string): string {
+  return createHash(DELETE_TOKEN_HASH_ALGO).update(token, 'utf8').digest('hex');
+}
+
 describe('MessageStoreService (Epic 2 storage primitives)', () => {
   let store: MessageStoreService;
   let redis: InMemoryRedisService;
@@ -181,7 +192,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     // TTL should be strict 24h, not the input ttlSec.
     expect(await redis.ttl(kMsg)).toBe(MESSAGE_TTL_SEC);
 
-    const stored = await redis.getJson<MessageEnvelope>(kMsg);
+    const stored = await store.getMessage(env.chatId, env.messageId);
     expect(stored?.ttlSec).toBe(MESSAGE_TTL_SEC);
     expect(stored?.body).toBe('a');
     expect(stored?.bodyType).toBe(MessageBodyType.Plaintext);
@@ -223,11 +234,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     await store.putMessage(env);
 
     // Must delete from the sender device.
-    const tomb = await store.deleteMessage(
-      env.chatId,
-      env.messageId,
-      env.senderDeviceId,
-    );
+    const tomb = await store.deleteMessage(env.chatId, env.messageId, {
+      requesterDeviceId: env.senderDeviceId,
+    });
 
     const prefix = REDIS_PREFIX;
     const kMsg = msgKey(prefix, env.chatId, env.messageId);
@@ -283,7 +292,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     await store.putMessage(m2);
 
     // Must delete from the sender device (d1), otherwise forbidden.
-    await store.deleteMessage('c3', 'm1', 'd1');
+    await store.deleteMessage('c3', 'm1', { requesterDeviceId: 'd1' });
 
     const res = await store.sync('c3', base.toISOString(), 50);
 
@@ -311,12 +320,11 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     await store.panicWipe(chatId);
 
     const prefix = REDIS_PREFIX;
-    const kMsg = msgKey(prefix, chatId, env.messageId);
     const kIdx = chatMsgsIndexKey(prefix, chatId);
     const kTomb = chatTombstoneKey(prefix, chatId);
     const kWipe = chatWipeKey(prefix, chatId);
 
-    const wipedMsg = await redis.getJson<MessageEnvelope>(kMsg);
+    const wipedMsg = await store.getMessage(chatId, env.messageId);
     expect(wipedMsg).toBeNull();
     expect(await redis.zRange(kIdx, 0, -1)).toEqual([]);
     expect(
@@ -333,5 +341,106 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     await expect(store.ensureChatNotWiped(chatId)).rejects.toBeInstanceOf(
       ChatWipedError,
     );
+  });
+
+  it('delete with valid capability token succeeds', async () => {
+    const deleteToken = 'capability-token-v1';
+    const env: MessageEnvelope = {
+      messageId: 'm-cap-ok',
+      chatId: 'c-cap',
+      senderDeviceId: 'd-cap',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.Plaintext,
+      body: 'hi',
+      plaintextLen: 2,
+    };
+
+    const deleteTokenHash = hashDeleteToken(deleteToken);
+    await store.putMessage(env, { deleteTokenHash });
+
+    const rawStored = await redis.getJson<Record<string, unknown>>(
+      msgKey(REDIS_PREFIX, env.chatId, env.messageId),
+    );
+    expect(rawStored?.deleteTokenHash).toBe(deleteTokenHash);
+    expect(rawStored?.deleteToken).toBeUndefined();
+
+    const tomb = await store.deleteMessage(env.chatId, env.messageId, {
+      deleteToken,
+      requesterDeviceId: 'different-device',
+    });
+    expect(tomb.messageId).toBe(env.messageId);
+    expect(await store.getMessage(env.chatId, env.messageId)).toBeNull();
+  });
+
+  it('delete with wrong capability token fails', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm-cap-bad',
+      chatId: 'c-cap',
+      senderDeviceId: 'd-cap',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.Plaintext,
+      body: 'hi',
+      plaintextLen: 2,
+    };
+
+    await store.putMessage(env, { deleteTokenHash: hashDeleteToken('right-token') });
+
+    await expect(
+      store.deleteMessage(env.chatId, env.messageId, {
+        deleteToken: 'wrong-token',
+        requesterDeviceId: env.senderDeviceId,
+      }),
+    ).rejects.toBeInstanceOf(DeleteCapabilityInvalidError);
+  });
+
+  it('delete with token but no stored hash fails as capability missing', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm-cap-missing',
+      chatId: 'c-cap',
+      senderDeviceId: 'd-cap',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.Plaintext,
+      body: 'hi',
+      plaintextLen: 2,
+    };
+
+    await store.putMessage(env);
+
+    await expect(
+      store.deleteMessage(env.chatId, env.messageId, {
+        deleteToken: 'token-present',
+        requesterDeviceId: env.senderDeviceId,
+      }),
+    ).rejects.toBeInstanceOf(DeleteCapabilityMissingError);
+  });
+
+  it('legacy delete path still works without capability token', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm-legacy',
+      chatId: 'c-legacy',
+      senderDeviceId: 'd-legacy',
+      createdAt: new Date().toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.Plaintext,
+      body: 'legacy',
+      plaintextLen: 6,
+    };
+
+    await store.putMessage(env);
+
+    await expect(
+      store.deleteMessage(env.chatId, env.messageId, {
+        requesterDeviceId: 'not-sender',
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      store.deleteMessage(env.chatId, env.messageId, {
+        requesterDeviceId: env.senderDeviceId,
+      }),
+    ).resolves.toMatchObject({ messageId: env.messageId });
   });
 });

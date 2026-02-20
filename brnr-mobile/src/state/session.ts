@@ -56,6 +56,11 @@ type PendingPlaintextEntry = Readonly<{
   serverMessageId?: UUID;
 }>;
 
+type DeleteTokenCacheEntry = Readonly<{
+  token: string;
+  createdAt: string;
+}>;
+
 export const SECURESTORE_KEYS = {
   deviceId: "brnr:deviceId",
 } as const;
@@ -103,10 +108,17 @@ class SessionStore {
    */
   private plaintextByMessageId = new Map<UUID, PlaintextCacheEntry>();
   private pendingByClientMessageId = new Map<UUID, PendingPlaintextEntry>();
+  private deleteTokenByMessageId = new Map<UUID, DeleteTokenCacheEntry>();
+  private pendingDeleteTokenByClientMessageId = new Map<
+    UUID,
+    DeleteTokenCacheEntry
+  >();
 
   clearMessageContentCaches(): void {
     this.plaintextByMessageId.clear();
     this.pendingByClientMessageId.clear();
+    this.deleteTokenByMessageId.clear();
+    this.pendingDeleteTokenByClientMessageId.clear();
   }
 
   private clearChatStateInternal(): void {
@@ -324,6 +336,7 @@ class SessionStore {
 
     // Also prune local caches (best-effort).
     this.plaintextByMessageId.delete(messageId as UUID);
+    this.deleteTokenByMessageId.delete(messageId as UUID);
 
     this.state = { ...this.state, tombstones: nextTombs, messages: nextMsgs };
     this.emit();
@@ -357,6 +370,20 @@ class SessionStore {
     };
     if (isExpired(entry.createdAt)) return;
     this.pendingByClientMessageId.set(clientMessageId, entry);
+    this.emit();
+  }
+
+  setPendingDeleteToken(
+    clientMessageId: UUID,
+    token: string,
+    createdAtIso: string,
+  ): void {
+    const entry: DeleteTokenCacheEntry = {
+      token,
+      createdAt: createdAtIso,
+    };
+    if (isExpired(entry.createdAt)) return;
+    this.pendingDeleteTokenByClientMessageId.set(clientMessageId, entry);
     this.emit();
   }
 
@@ -403,6 +430,17 @@ class SessionStore {
     }
 
     this.pendingByClientMessageId.delete(clientMessageId);
+
+    const pendingDeleteToken =
+      this.pendingDeleteTokenByClientMessageId.get(clientMessageId);
+    if (!pendingDeleteToken) return;
+    if (!isExpired(serverCreatedAtIso)) {
+      this.deleteTokenByMessageId.set(serverMessageId, {
+        token: pendingDeleteToken.token,
+        createdAt: serverCreatedAtIso,
+      });
+    }
+    this.pendingDeleteTokenByClientMessageId.delete(clientMessageId);
   }
 
   getPlaintextSync(messageId: UUID): string | undefined {
@@ -423,6 +461,16 @@ class SessionStore {
       return undefined;
     }
     return entry;
+  }
+
+  getDeleteTokenSync(messageId: UUID): string | undefined {
+    const entry = this.deleteTokenByMessageId.get(messageId);
+    if (!entry) return undefined;
+    if (isExpired(entry.createdAt)) {
+      this.deleteTokenByMessageId.delete(messageId);
+      return undefined;
+    }
+    return entry.token;
   }
 }
 
