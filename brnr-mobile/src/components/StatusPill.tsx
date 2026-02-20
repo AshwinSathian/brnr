@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { rf, rs } from "../styles/scale";
+import { R, type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 export type Status = "disconnected" | "connecting" | "connected" | "error";
@@ -80,60 +82,60 @@ export function StatusPill({ status }: Props): React.ReactElement {
 
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-  pill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    overflow: "hidden",
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 999,
-    backgroundColor: C.fg,
-  },
-  text: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 2,
-    fontFamily: fonts.semibold,
-    textTransform: "uppercase",
-    color: C.fg,
-  },
+    pill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: rs(6),
+      paddingHorizontal: rs(10),
+      paddingVertical: rs(6),
+      borderRadius: R.pill,
+      borderWidth: 1,
+      overflow: "hidden",
+    },
+    dot: {
+      width: rs(7),
+      height: rs(7),
+      borderRadius: R.pill,
+      backgroundColor: C.fg,
+    },
+    text: {
+      ...T.labelCaps(C),
+      fontSize: rf(11),
+      fontWeight: "800",
+      letterSpacing: 2,
+      textTransform: "uppercase",
+      color: C.fg,
+    },
 
-  connected: {
-    backgroundColor: C.panel,
-    borderColor: C.border,
-  },
-  glowGreen: {
-    position: "absolute",
-    right: -24,
-    top: -24,
-    width: 80,
-    height: 80,
-    borderRadius: 999,
-    backgroundColor: C.fg,
-    opacity: 0.12,
-  },
+    connected: {
+      backgroundColor: C.panel,
+      borderColor: C.border,
+    },
+    glowGreen: {
+      position: "absolute",
+      right: -rs(24),
+      top: -rs(24),
+      width: rs(80),
+      height: rs(80),
+      borderRadius: R.pill,
+      backgroundColor: C.fg,
+      opacity: 0.12,
+    },
 
-  connecting: {
-    backgroundColor: C.panel,
-    borderColor: C.border,
-  },
+    connecting: {
+      backgroundColor: C.panel,
+      borderColor: C.border,
+    },
 
-  disconnected: {
-    backgroundColor: C.panel2,
-    borderColor: C.olive,
-    opacity: 0.9,
-  },
+    disconnected: {
+      backgroundColor: C.panel2,
+      borderColor: C.olive,
+      opacity: 0.9,
+    },
 
-  error: {
-    backgroundColor: C.panel2,
-    borderColor: C.danger,
-  },
+    error: {
+      backgroundColor: C.panel2,
+      borderColor: C.danger,
+    },
   });
 }

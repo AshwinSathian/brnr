@@ -21,8 +21,9 @@ import {
 } from "../state/preferences";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { A11Y } from "../styles/accessibility";
-import { S } from "../styles/spacing";
-import { R, fonts, type MatrixColors } from "../styles/theme";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
+import { R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
 import { T as Ty } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -337,16 +338,16 @@ function createStyles(
     root: {
       flex: 1,
       backgroundColor: C.bg,
-      paddingHorizontal: S.S4,
-      paddingTop: S.S1,
+      paddingHorizontal: SR.S4,
+      paddingTop: SR.S1,
     },
     scroll: { flex: 1 },
     scrollContent: {
-      gap: S.S3,
-      paddingBottom: S.S4,
+      gap: SR.S3,
+      paddingBottom: SR.S4,
     },
     topRow: {
-      marginTop: S.S1,
+      marginTop: SR.S1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -355,17 +356,17 @@ function createStyles(
       ...Ty.headline(C),
     },
     rightSpacer: {
-      width: 58,
+      width: rs(58),
     },
     ghostBtn: {
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: R.pill,
-      paddingHorizontal: S.S3,
-      paddingVertical: S.S2,
+      paddingHorizontal: SR.S3,
+      paddingVertical: SR.S2,
       backgroundColor: tokens.surfaceRaised,
-      minWidth: 58,
-      minHeight: 42,
+      minWidth: rs(58),
+      minHeight: rs(42),
       alignItems: "center",
       justifyContent: "center",
     },
@@ -378,8 +379,8 @@ function createStyles(
       borderColor: tokens.dividerSubtle,
       borderRadius: R.lg,
       backgroundColor: tokens.surfaceRaised,
-      padding: S.S3,
-      gap: S.S2,
+      padding: SR.S3,
+      gap: SR.S2,
       ...tokens.shadowSoft,
     },
     sectionTitle: {
@@ -396,7 +397,7 @@ function createStyles(
     },
     segmentBtn: {
       width: themeSegmentWidth,
-      paddingVertical: 5,
+      paddingVertical: rs(5),
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "transparent",
@@ -410,9 +411,8 @@ function createStyles(
       borderColor: C.fg,
     },
     segmentBtnText: {
+      ...Ty.labelCaps(C),
       color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 12,
       textTransform: "uppercase",
     },
     segmentBtnTextActive: {
@@ -428,20 +428,20 @@ function createStyles(
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: R.md,
-      paddingHorizontal: S.S3,
-      paddingVertical: S.S2,
+      paddingHorizontal: SR.S3,
+      paddingVertical: SR.S2,
       backgroundColor: tokens.surface2,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: 10,
+      gap: rs(10),
     },
     toggleRowOn: {
       borderColor: C.fg,
     },
     toggleLabelCol: {
       flex: 1,
-      gap: 4,
+      gap: SR.S1,
     },
     toggleLabel: {
       ...Ty.bodyStrong(C),
@@ -453,8 +453,8 @@ function createStyles(
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       backgroundColor: tokens.surfaceRaised,
-      paddingHorizontal: S.S3,
-      paddingVertical: 6,
+      paddingHorizontal: SR.S3,
+      paddingVertical: rs(6),
       alignItems: "center",
     },
     togglePillOn: {
@@ -462,9 +462,8 @@ function createStyles(
       backgroundColor: C.fg,
     },
     togglePillText: {
+      ...Ty.labelCaps(C),
       color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 12,
       textTransform: "uppercase",
       letterSpacing: 0.4,
     },
@@ -473,22 +472,21 @@ function createStyles(
     },
     inlineBtn: {
       alignSelf: "flex-start",
-      marginTop: 2,
+      marginTop: rs(2),
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: R.md,
-      paddingHorizontal: S.S3,
-      paddingVertical: 8,
+      paddingHorizontal: SR.S3,
+      paddingVertical: SR.S2,
       backgroundColor: tokens.surface2,
       minHeight: 44,
-      minWidth: 160,
+      minWidth: rs(160),
       alignItems: "center",
       justifyContent: "center",
     },
     inlineBtnText: {
+      ...Ty.labelCaps(C),
       color: C.fg,
-      fontFamily: fonts.semibold,
-      fontSize: 12,
       textTransform: "uppercase",
     },
     dim: {

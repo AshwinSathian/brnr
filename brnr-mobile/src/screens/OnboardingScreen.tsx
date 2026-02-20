@@ -13,7 +13,8 @@ import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
 import { MotionCurves, MotionDurations, getDuration } from "../styles/motion";
-import { S } from "../styles/spacing";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
 import { type MatrixColors, type SemanticTokens } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -237,61 +238,59 @@ function createStyles(
     root: {
       flex: 1,
       backgroundColor: C.bg,
-      paddingHorizontal: S.S4,
-      paddingBottom: S.S4,
+      paddingHorizontal: SR.S4,
+      paddingBottom: SR.S4,
     },
     scrollContent: {
       flexGrow: 1,
       justifyContent: "center",
-      paddingTop: S.S2,
+      paddingTop: SR.S2,
     },
     content: {
       width: "100%",
     },
     topRow: {
-      marginBottom: S.S4,
+      marginBottom: SR.S4,
     },
     topSpacer: {
-      height: 34 + S.S4,
+      height: rs(34) + SR.S4,
     },
     h1: {
       ...T.h2(C),
-      fontSize: 30,
-      lineHeight: 36,
       textTransform: "none",
       letterSpacing: 0.9,
-      marginBottom: S.S4,
+      marginBottom: SR.S4,
       textAlign: "center",
     },
     card: {
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: 14,
+      borderRadius: rs(14),
       backgroundColor: C.panel,
-      padding: S.S3,
-      gap: S.S3,
+      padding: SR.S3,
+      gap: SR.S3,
     },
     primaryBtn: {
-      marginTop: S.S4,
-      borderRadius: 12,
+      marginTop: SR.S4,
+      borderRadius: rs(12),
       backgroundColor: C.fg,
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 12,
-      minHeight: 48,
+      paddingVertical: SR.S3,
+      minHeight: Math.max(44, rs(48)),
     },
     primaryBtnText: {
       ...T.button(C),
     },
     secondaryBtn: {
-      marginTop: 10,
-      borderRadius: 12,
+      marginTop: SR.S3,
+      borderRadius: rs(12),
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       backgroundColor: C.panel2,
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 10,
+      paddingVertical: rs(10),
       minHeight: 44,
     },
     secondaryBtnText: {
@@ -301,9 +300,9 @@ function createStyles(
     ghostBtn: {
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      borderRadius: rs(999),
+      paddingHorizontal: SR.S3,
+      paddingVertical: SR.S2,
       backgroundColor: C.panel,
       minHeight: 44,
       justifyContent: "center",

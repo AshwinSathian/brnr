@@ -4,8 +4,9 @@ import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { A11Y } from "../../styles/accessibility";
 import { IconHitSlop, IconSizes } from "../../styles/icons";
-import { S } from "../../styles/spacing";
-import { fonts, type MatrixColors } from "../../styles/theme";
+import { rf, rlh, rs } from "../../styles/scale";
+import { SR } from "../../styles/spacing";
+import { R, fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
@@ -46,57 +47,56 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     empty: {
-      paddingTop: 44,
-      paddingHorizontal: S.S4,
+      paddingTop: Math.max(44, rs(44)),
+      paddingHorizontal: SR.S4,
       alignItems: "center",
-      gap: S.S2,
+      gap: SR.S2,
     },
     emptyTitle: {
       ...T.h3(C),
-      fontSize: 18,
       textAlign: "center",
     },
     emptySub: {
       ...T.meta(C),
       textAlign: "center",
-      lineHeight: 18,
+      lineHeight: rlh(12, 18),
       maxWidth: 320,
     },
     emptyHint: {
       ...T.labelCaps(C),
       color: C.muted,
       textAlign: "center",
-      fontSize: 11,
+      fontSize: rf(11),
       letterSpacing: 0.6,
-      marginTop: S.S1,
+      marginTop: SR.S1,
     },
     actionsRow: {
-      marginTop: S.S3,
+      marginTop: SR.S3,
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S2,
+      gap: SR.S2,
       flexWrap: "wrap",
       justifyContent: "center",
     },
     actionChip: {
       minHeight: 44,
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S1,
-      paddingHorizontal: S.S3,
-      paddingVertical: 6,
+      gap: SR.S1,
+      paddingHorizontal: SR.S3,
+      paddingVertical: rs(6),
     },
     primaryActionChip: {
-      minWidth: 136,
+      minWidth: rs(136),
       justifyContent: "center",
     },
     actionText: {
       ...T.labelCaps(C),
-      fontSize: 11,
+      fontSize: rf(11),
       color: C.fg,
       fontFamily: fonts.semibold,
     },

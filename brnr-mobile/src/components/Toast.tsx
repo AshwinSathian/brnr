@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { type MatrixColors } from "../styles/theme";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
+import { R, type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 export type ToastKind = "info" | "success" | "warning" | "error";
@@ -33,7 +36,7 @@ export function Toast(props: Props): React.ReactElement | null {
 
   const visible = Boolean(toast && toast.message);
 
-  const y = useRef(new Animated.Value(position === "top" ? -10 : 10)).current;
+  const y = useRef(new Animated.Value(position === "top" ? -rs(10) : rs(10))).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,7 +62,7 @@ export function Toast(props: Props): React.ReactElement | null {
     if (hideTimer.current) clearTimeout(hideTimer.current);
 
     // reset
-    y.setValue(position === "top" ? -10 : 10);
+    y.setValue(position === "top" ? -rs(10) : rs(10));
     opacity.setValue(0);
 
     Animated.parallel([
@@ -83,7 +86,7 @@ export function Toast(props: Props): React.ReactElement | null {
           useNativeDriver: true,
         }),
         Animated.timing(y, {
-          toValue: position === "top" ? -10 : 10,
+          toValue: position === "top" ? -rs(10) : rs(10),
           duration: 160,
           useNativeDriver: true,
         }),
@@ -130,7 +133,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       left: 0,
       right: 0,
       zIndex: 50,
-      paddingHorizontal: 12,
+      paddingHorizontal: SR.S3,
     },
     top: { top: 0 },
     bottom: { bottom: 0 },
@@ -138,15 +141,15 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     toast: {
       alignSelf: "center",
       borderWidth: 1,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      borderRadius: R.pill,
+      paddingHorizontal: SR.S3,
+      paddingVertical: rs(10),
       maxWidth: "96%",
     },
     text: {
+      ...T.bodyStrong(C),
       color: C.fg,
       fontWeight: "800",
-      fontSize: 13,
     },
   });
 }

@@ -1,5 +1,9 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
+import { type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
@@ -41,25 +45,25 @@ export function Banner(props: Props): React.ReactElement {
   );
 }
 
-function createStyles(C: { fg: string }): ReturnType<typeof StyleSheet.create> {
+function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     root: {
       width: "100%",
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      paddingHorizontal: SR.S3,
+      paddingVertical: rs(10),
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       borderBottomWidth: 1,
     },
     text: {
+      ...T.body(C),
       flex: 1,
-      fontSize: 13,
-      marginRight: 12,
+      marginRight: SR.S3,
       fontWeight: "700",
     },
     dismiss: {
-      fontSize: 13,
+      ...T.bodyStrong(C),
       textDecorationLine: "underline",
       fontWeight: "800",
       color: C.fg,

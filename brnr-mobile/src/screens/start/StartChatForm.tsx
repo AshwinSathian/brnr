@@ -4,8 +4,9 @@ import { PressableScale } from "../../components/PressableScale";
 import { A11Y } from "../../styles/accessibility";
 import { sx } from "../../styles/compose";
 import { Copy } from "../../styles/microcopy";
-import { S } from "../../styles/spacing";
-import { R, fonts, type MatrixColors } from "../../styles/theme";
+import { rs } from "../../styles/scale";
+import { SR } from "../../styles/spacing";
+import { R, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
@@ -103,7 +104,7 @@ export function StartChatForm(props: Props): React.ReactElement {
         </Text>
       </PressableScale>
 
-      <View style={{ height: S.S3 }} />
+      <View style={{ height: SR.S3 }} />
 
       <PressableScale
         accessibilityRole="button"
@@ -127,24 +128,23 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     label: {
       ...T.label(C),
-      marginBottom: S.S2,
+      marginBottom: SR.S2,
       alignItems: "center",
       textAlign: "center",
       textTransform: "none",
     },
     input: {
+      ...T.bodyLg(C),
       borderWidth: 2,
       borderColor: C.olive,
       borderRadius: R.md,
-      paddingHorizontal: S.S4,
-      paddingVertical: S.S3,
-      fontSize: 16,
-      marginBottom: S.S2,
+      paddingHorizontal: SR.S4,
+      paddingVertical: SR.S3,
+      marginBottom: SR.S2,
       backgroundColor: C.panel,
       color: C.fg,
       alignItems: "center",
       textAlign: "center",
-      fontFamily: fonts.regular,
       textTransform: "none",
     },
     inputFocused: {
@@ -152,11 +152,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       shadowColor: C.fg,
       shadowOpacity: 0.16,
       shadowRadius: 10,
-      shadowOffset: { width: 0, height: 2 },
+      shadowOffset: { width: 0, height: rs(2) },
       elevation: 2,
     },
-    inputBad: { borderColor: C.danger, fontFamily: fonts.regular },
-    inputDisabled: { opacity: 0.7, fontFamily: fonts.regular },
+    inputBad: { borderColor: C.danger },
+    inputDisabled: { opacity: 0.7 },
     pasteChip: {
       minHeight: 44,
       alignSelf: "center",
@@ -166,8 +166,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
       borderRadius: R.pill,
       backgroundColor: C.panel2,
-      paddingHorizontal: S.S3,
-      marginBottom: S.S2,
+      paddingHorizontal: SR.S3,
+      marginBottom: SR.S2,
     },
     pasteChipText: {
       ...T.labelCaps(C),
@@ -175,27 +175,27 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     validationHint: {
       ...T.meta(C),
-      marginBottom: S.S3,
-      minHeight: S.S4,
+      marginBottom: SR.S3,
+      minHeight: SR.S4,
       textAlign: "center",
       textTransform: "none",
     },
     validationHintGood: { color: C.olive },
     validationHintBad: { color: C.danger },
     btn: {
-      minHeight: 52,
+      minHeight: Math.max(44, rs(52)),
       backgroundColor: C.fg,
       borderWidth: 1,
       borderColor: C.fg,
-      paddingVertical: 12,
-      paddingHorizontal: S.S3,
+      paddingVertical: SR.S3,
+      paddingHorizontal: SR.S3,
       borderRadius: R.md,
       alignItems: "center",
       justifyContent: "center",
       shadowColor: C.fg,
       shadowOpacity: 0.16,
       shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
+      shadowOffset: { width: 0, height: SR.S1 },
       elevation: 2,
     },
     btnJoinDisabled: {
@@ -203,12 +203,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       borderColor: C.border,
     },
     btnAlt: {
-      minHeight: 52,
+      minHeight: Math.max(44, rs(52)),
       backgroundColor: C.panel,
       borderWidth: 1,
       borderColor: C.border,
-      paddingVertical: 12,
-      paddingHorizontal: S.S3,
+      paddingVertical: SR.S3,
+      paddingHorizontal: SR.S3,
       borderRadius: R.md,
       alignItems: "center",
       justifyContent: "center",
@@ -216,8 +216,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     btnDisabled: { opacity: 0.5 },
     btnText: {
       ...T.button(C),
-      fontSize: 16,
-      fontFamily: fonts.bold,
       includeFontPadding: false,
       textAlign: "center",
     },
@@ -225,15 +223,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     btnAltText: {
       ...T.button(C),
       color: C.fg,
-      fontSize: 16,
-      fontFamily: fonts.bold,
       includeFontPadding: false,
       textAlign: "center",
     },
     note: {
       ...T.meta(C),
-      marginTop: S.S4,
-      lineHeight: S.S4,
+      marginTop: SR.S4,
       alignItems: "center",
       textAlign: "center",
       textTransform: "none",

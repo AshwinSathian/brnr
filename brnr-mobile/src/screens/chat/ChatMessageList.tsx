@@ -20,7 +20,8 @@ import { A11Y, buildMessageA11yLabel } from "../../styles/accessibility";
 import { IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { MotionCurves, MotionDurations, getDuration } from "../../styles/motion";
-import { S } from "../../styles/spacing";
+import { rf, rs } from "../../styles/scale";
+import { SR } from "../../styles/spacing";
 import type { SemanticTokens } from "../../styles/tokens";
 import { R, fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
@@ -600,22 +601,22 @@ function createStyles(
       backgroundColor: C.bg,
     },
     listContent: {
-      paddingHorizontal: 12,
-      paddingTop: 10,
+      paddingHorizontal: SR.S3,
+      paddingTop: rs(10),
     },
     msg: {
-      paddingHorizontal: 10,
-      paddingVertical: 9,
+      paddingHorizontal: rs(10),
+      paddingVertical: rs(9),
       borderRadius: R.md,
       borderWidth: 1,
       maxWidth: "92%",
       minWidth: 0,
     },
     msgSpaced: {
-      marginTop: 10,
+      marginTop: rs(10),
     },
     msgCompact: {
-      marginTop: 4,
+      marginTop: SR.S1,
     },
     msgMine: {
       alignSelf: "flex-end",
@@ -632,35 +633,35 @@ function createStyles(
       backgroundColor: tokens.warningSubtle,
     },
     metaRow: {
-      marginBottom: 6,
+      marginBottom: rs(6),
       flexDirection: "row",
       alignItems: "flex-start",
       justifyContent: "space-between",
-      gap: 8,
+      gap: SR.S2,
     },
     failedBadge: {
       flexDirection: "row",
       alignItems: "center",
       alignSelf: "flex-start",
       flexShrink: 0,
-      gap: 2,
+      gap: rs(2),
       backgroundColor: tokens.dangerSubtle,
       borderRadius: R.pill,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
+      paddingHorizontal: rs(6),
+      paddingVertical: rs(2),
     },
     failedBadgeText: {
       ...T.metaStrong(C),
       color: tokens.textSecondary,
-      fontSize: 11,
+      fontSize: rf(11),
     },
     failedHintRow: {
-      marginTop: 7,
+      marginTop: rs(7),
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
+      gap: SR.S1,
     },
     failedHintText: {
       ...T.meta(C),
@@ -673,9 +674,8 @@ function createStyles(
       flexShrink: 1,
     },
     msgBody: {
-      fontSize: 14,
+      ...T.body(C),
       color: C.fg,
-      fontFamily: fonts.regular,
       lineHeight: Platform.OS === "android" ? 21 : 20,
       flexShrink: 1,
       textTransform: "none",
@@ -691,8 +691,8 @@ function createStyles(
     actionSheetContainer: {
       ...StyleSheet.absoluteFillObject,
       justifyContent: "flex-end",
-      padding: S.S3,
-      paddingBottom: S.S4,
+      padding: SR.S3,
+      paddingBottom: SR.S4,
     },
     actionSheet: {
       backgroundColor: tokens.surface1,
@@ -704,8 +704,8 @@ function createStyles(
     },
     actionOption: {
       minHeight: 44,
-      paddingHorizontal: S.S4,
-      paddingVertical: S.S3,
+      paddingHorizontal: SR.S4,
+      paddingVertical: SR.S3,
       borderBottomWidth: 1,
       borderBottomColor: tokens.dividerSubtle,
     },

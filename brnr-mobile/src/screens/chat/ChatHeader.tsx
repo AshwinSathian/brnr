@@ -6,7 +6,8 @@ import type { ConnectionStatus } from "../../state/session";
 import { A11Y } from "../../styles/accessibility";
 import { ICON_TOUCH_TARGET, IconHitSlop, IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
-import { S } from "../../styles/spacing";
+import { rf, rlh, rs } from "../../styles/scale";
+import { SR } from "../../styles/spacing";
 import { R, fonts, type MatrixColors } from "../../styles/theme";
 import type { SemanticTokens } from "../../styles/tokens";
 import { T } from "../../styles/typography";
@@ -184,15 +185,15 @@ function createStyles(
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     header: {
-      paddingHorizontal: S.S3,
-      paddingTop: S.S2,
-      paddingBottom: S.S3,
+      paddingHorizontal: SR.S3,
+      paddingTop: SR.S2,
+      paddingBottom: SR.S3,
       borderBottomWidth: 1,
       borderBottomColor: tokens.dividerSubtle,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: S.S2,
+      gap: SR.S2,
       backgroundColor: tokens.surfaceOverlay,
       fontFamily: fonts.regular,
       ...tokens.shadowSoft,
@@ -200,12 +201,12 @@ function createStyles(
     headerLeft: {
       flex: 1,
       minWidth: 0,
-      gap: S.S1,
+      gap: SR.S1,
     },
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S2,
+      gap: SR.S2,
       minWidth: 0,
     },
     statusPulseWrap: {
@@ -216,25 +217,25 @@ function createStyles(
     statusPill: {
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S1,
+      gap: SR.S1,
       borderRadius: R.pill,
       borderWidth: 1,
-      paddingHorizontal: S.S2,
-      paddingVertical: 5,
-      minHeight: 24,
+      paddingHorizontal: SR.S2,
+      paddingVertical: rs(5),
+      minHeight: rs(24),
       minWidth: 0,
       maxWidth: 108,
     },
     statusText: {
       ...T.labelCaps(C),
-      fontSize: 11,
+      fontSize: rf(11),
       letterSpacing: 0.6,
       flexShrink: 1,
       color: tokens.textMuted,
     },
     statusDot: {
-      width: 7,
-      height: 7,
+      width: rs(7),
+      height: rs(7),
       borderRadius: R.pill,
     },
     status_connected: {
@@ -261,9 +262,9 @@ function createStyles(
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: S.S1,
-      marginLeft: S.S1,
-      paddingTop: 2,
+      gap: SR.S1,
+      marginLeft: SR.S1,
+      paddingTop: rs(2),
       flexShrink: 0,
     },
     headerActionBtn: {
@@ -285,9 +286,9 @@ function createStyles(
     chatIdValue: {
       ...T.mono(C),
       color: tokens.textSecondary,
-      marginTop: S.S1,
+      marginTop: SR.S1,
       flexShrink: 1,
-      lineHeight: 18,
+      lineHeight: rlh(12, 18),
       textTransform: "none",
     },
   });

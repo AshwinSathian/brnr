@@ -14,7 +14,10 @@ import { useReduceMotion } from "../hooks/useReduceMotion";
 import { A11Y } from "../styles/accessibility";
 import { ICON_TOUCH_TARGET } from "../styles/icons";
 import { getDuration, MotionDurations } from "../styles/motion";
-import { fonts, type MatrixColors } from "../styles/theme";
+import { rf, rlh, rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
+import { type MatrixColors } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { PressableScale } from "./PressableScale";
 
@@ -173,10 +176,10 @@ export function ConfirmSheet(props: Props): React.ReactElement {
             styles.dialogWrap,
             sheetStyle,
             {
-              paddingTop: 10 + Math.max(insets.top, 10),
-              paddingRight: 14 + Math.max(insets.right, 10),
-              paddingBottom: 10 + Math.max(insets.bottom, 10),
-              paddingLeft: 14 + Math.max(insets.left, 10),
+              paddingTop: rs(10) + Math.max(insets.top, rs(10)),
+              paddingRight: rs(14) + Math.max(insets.right, rs(10)),
+              paddingBottom: rs(10) + Math.max(insets.bottom, rs(10)),
+              paddingLeft: rs(14) + Math.max(insets.left, rs(10)),
             },
           ]}
         >
@@ -251,11 +254,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "flex-end",
     },
     sheet: {
-      borderRadius: 22,
+      borderRadius: rs(22),
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
-      paddingTop: 20,
+      paddingTop: SR.S5,
       shadowColor: "#000",
       shadowOpacity: 0.4,
       shadowRadius: 16,
@@ -263,22 +266,21 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       elevation: 12,
     },
     title: {
-      paddingHorizontal: 20,
-      fontSize: 18,
-      lineHeight: 24,
+      ...T.h3(C),
+      paddingHorizontal: SR.S5,
+      fontSize: rf(18),
+      lineHeight: rlh(18, 24),
       color: C.fg,
-      fontWeight: "normal",
-      fontFamily: fonts.bold,
       textAlign: "center",
     },
     message: {
-      marginTop: 12,
-      marginBottom: 16,
-      paddingHorizontal: 20,
-      fontSize: 15,
-      lineHeight: 23,
+      ...T.body(C),
+      marginTop: SR.S3,
+      marginBottom: SR.S4,
+      paddingHorizontal: SR.S5,
+      fontSize: rf(15),
+      lineHeight: rlh(15, 23),
       color: C.muted,
-      fontFamily: fonts.regular,
       textAlign: "left",
     },
     row: {
@@ -294,27 +296,25 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       minHeight: ICON_TOUCH_TARGET,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 12,
+      paddingHorizontal: SR.S3,
     },
     btnSlot: {
       width: "50%",
     },
     btnCancelText: {
+      ...T.bodyStrong(C),
       color: C.fg,
-      fontFamily: fonts.semibold,
-      fontWeight: "normal",
-      fontSize: 16,
-      lineHeight: 20,
+      fontSize: rf(16),
+      lineHeight: rlh(16, 20),
       letterSpacing: 0.2,
       includeFontPadding: false,
       textAlign: "center",
     },
     btnConfirmText: {
+      ...T.bodyStrong(C),
       color: C.fg,
-      fontFamily: fonts.semibold,
-      fontWeight: "normal",
-      fontSize: 16,
-      lineHeight: 20,
+      fontSize: rf(16),
+      lineHeight: rlh(16, 20),
       letterSpacing: 0.2,
       includeFontPadding: false,
       textAlign: "center",
@@ -323,8 +323,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       position: "absolute",
       left: "50%",
       width: 1,
-      top: 14,
-      bottom: 14,
+      top: rs(14),
+      bottom: rs(14),
       backgroundColor: C.border,
     },
     btnDangerText: {

@@ -13,10 +13,13 @@ import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { ChatScreen } from "../screens/ChatScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
 import type { ThemeMode } from "../state/preferences";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
 import { type MatrixColors, fonts } from "../styles/theme";
+import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import type { BannerState, BootstrapState, Screen } from "./types";
 
@@ -167,45 +170,42 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "center",
     },
     splashTitle: {
-      color: C.fg,
-      fontSize: 28,
+      ...T.h2(C),
       fontFamily: fonts.extrabold,
       letterSpacing: 2,
     },
     splashSub: {
+      ...T.labelCaps(C),
       color: C.muted,
-      marginTop: 10,
-      fontSize: 12,
-      fontFamily: fonts.semibold,
+      marginTop: SR.S3,
       letterSpacing: 0.6,
       textTransform: "uppercase",
     },
     retryRow: {
-      marginHorizontal: 16,
-      marginTop: 10,
-      marginBottom: 4,
+      marginHorizontal: SR.S4,
+      marginTop: SR.S3,
+      marginBottom: SR.S1,
       alignItems: "center",
     },
     retryText: {
+      ...T.labelCaps(C),
       color: C.muted,
-      fontFamily: fonts.semibold,
-      fontSize: 12,
       textTransform: "uppercase",
       letterSpacing: 0.6,
-      marginBottom: 10,
+      marginBottom: SR.S3,
     },
     retryBtn: {
-      borderRadius: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      borderRadius: rs(12),
+      paddingHorizontal: rs(14),
+      paddingVertical: rs(10),
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel2,
     },
     retryBtnText: {
+      ...T.labelCaps(C),
       color: C.fg,
       fontFamily: fonts.bold,
-      fontSize: 12,
       textTransform: "uppercase",
       letterSpacing: 0.8,
     },

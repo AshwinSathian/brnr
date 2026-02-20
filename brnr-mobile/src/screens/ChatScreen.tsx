@@ -38,7 +38,8 @@ import { sessionStore } from "../state/session";
 import { A11Y } from "../styles/accessibility";
 import { ICON_TOUCH_TARGET, IconSizes } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
-import { S } from "../styles/spacing";
+import { rf, rlh, rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
 import { R, fonts, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
 import { T } from "../styles/typography";
@@ -80,14 +81,14 @@ function getClientMessageId(env: MessageEnvelope): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
-const COMPOSER_MIN_H = 44;
-const COMPOSER_MAX_H = 140;
-const LIST_BOTTOM_GAP = 12;
-const COMPOSER_KEYBOARD_GAP = 8;
+const COMPOSER_MIN_H = Math.max(44, rs(44));
+const COMPOSER_MAX_H = rs(140);
+const LIST_BOTTOM_GAP = SR.S3;
+const COMPOSER_KEYBOARD_GAP = SR.S2;
 
 // line-snapped growth (must match styles.input)
-const INPUT_LINE_HEIGHT = 20;
-const INPUT_PADDING_H = 12;
+const INPUT_LINE_HEIGHT = rlh(16, 20);
+const INPUT_PADDING_H = SR.S3;
 const COUNTER_WARNING_REMAINING = 20;
 const WIPE_ANIMATION_MS = 330;
 const SECURE_NOTICE_MS = 1200;
@@ -729,7 +730,7 @@ export function ChatScreen(props: Props): React.ReactElement {
         toast={toast}
         onHidden={() => setToast(null)}
         position="top"
-        topOffset={headerHeight + 4}
+        topOffset={headerHeight + SR.S1}
       />
 
       <KeyboardAvoidingView
@@ -1022,17 +1023,17 @@ function createStyles(
     },
     secureNoticeWrap: {
       alignItems: "center",
-      marginTop: 4,
-      marginBottom: 4,
+      marginTop: SR.S1,
+      marginBottom: SR.S1,
       zIndex: 5,
     },
     secureNoticePill: {
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
-      paddingHorizontal: S.S3,
-      paddingVertical: 7,
+      paddingHorizontal: SR.S3,
+      paddingVertical: rs(7),
     },
     secureNoticeText: {
       ...T.metaStrong(C),
@@ -1041,11 +1042,11 @@ function createStyles(
       letterSpacing: 0.4,
     },
     connectionBanner: {
-      marginHorizontal: S.S3,
-      marginTop: S.S2,
-      marginBottom: S.S1,
-      paddingHorizontal: S.S3,
-      paddingVertical: S.S2,
+      marginHorizontal: SR.S3,
+      marginTop: SR.S2,
+      marginBottom: SR.S1,
+      paddingHorizontal: SR.S3,
+      paddingVertical: SR.S2,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: R.md,
@@ -1053,7 +1054,7 @@ function createStyles(
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: S.S2,
+      gap: SR.S2,
     },
     connectionBannerText: {
       ...T.meta(C),
@@ -1067,7 +1068,7 @@ function createStyles(
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       backgroundColor: tokens.surface2,
-      paddingHorizontal: S.S3,
+      paddingHorizontal: SR.S3,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -1081,8 +1082,8 @@ function createStyles(
     composer: {
       borderTopWidth: 1,
       borderTopColor: tokens.dividerSubtle,
-      paddingTop: S.S2,
-      paddingHorizontal: S.S3,
+      paddingTop: SR.S2,
+      paddingHorizontal: SR.S3,
       backgroundColor: tokens.surfaceOverlay,
     },
     inputShell: {
@@ -1105,9 +1106,10 @@ function createStyles(
       flex: 1,
       paddingLeft: INPUT_PADDING_H,
       paddingRight: INPUT_PADDING_H,
-      paddingTop: 10,
-      paddingBottom: 10,
-      fontSize: 16,
+      paddingTop: rs(10),
+      paddingBottom: rs(10),
+      ...T.bodyLg(C),
+      fontSize: rf(16),
       lineHeight: INPUT_LINE_HEIGHT,
       color: C.fg,
       fontFamily: fonts.regular,
@@ -1115,13 +1117,13 @@ function createStyles(
     waRow: {
       flexDirection: "row",
       alignItems: "flex-end",
-      gap: S.S2,
+      gap: SR.S2,
     },
     counterOutside: {
-      minWidth: 26,
+      minWidth: rs(26),
       alignItems: "flex-start",
       justifyContent: "flex-start",
-      paddingBottom: 8,
+      paddingBottom: SR.S2,
     },
     waCounter: {
       ...T.meta(C),
@@ -1131,7 +1133,7 @@ function createStyles(
     waSendBtn: {
       width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,
-      borderRadius: 999,
+      borderRadius: R.pill,
       borderWidth: 1,
       alignItems: "center",
       justifyContent: "center",
