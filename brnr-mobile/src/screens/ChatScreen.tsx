@@ -1,9 +1,5 @@
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
-import {
-  DeleteCapabilityErrorCode,
-  MAX_MESSAGE_LEN,
-  MessageBodyType,
-} from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
@@ -15,13 +11,10 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Platform,
   Share,
-  StyleSheet,
   Text,
   TextInput,
-  UIManager,
   View,
 } from "react-native";
 import {
@@ -36,18 +29,31 @@ import { Toast, type ToastState } from "../components/Toast";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { sessionStore } from "../state/session";
 import { A11Y } from "../styles/accessibility";
-import { ICON_TOUCH_TARGET, IconSizes } from "../styles/icons";
+import { IconSizes } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
-import { rf, rlh, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { R, fonts, type MatrixColors } from "../styles/theme";
-import type { SemanticTokens } from "../styles/tokens";
-import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
 import { sound } from "../utils/sound";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
+import { createChatScreenStyles } from "./chat/ChatScreen.styles";
+import {
+  animateMessageLayout,
+  clamp,
+  COMPOSER_KEYBOARD_GAP,
+  COMPOSER_MAX_H,
+  COMPOSER_MIN_H,
+  COUNTER_WARNING_REMAINING,
+  enableLayoutAnimationsIfNeeded,
+  getClientMessageId,
+  GOODBYE_FADE_MS,
+  INPUT_LINE_HEIGHT,
+  isDeleteCapabilityMissingError,
+  LIST_BOTTOM_GAP,
+  SECURE_NOTICE_MS,
+  WIPE_ANIMATION_MS,
+} from "./chat/chatScreenHelpers";
 import type { LocalPending, Row } from "./chat/types";
 
 type Props = Readonly<{
@@ -65,70 +71,13 @@ type Props = Readonly<{
   // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null;
-}
-
-function isDeleteCapabilityMissingError(v: unknown): boolean {
-  if (!isRecord(v)) return false;
-  return v.code === DeleteCapabilityErrorCode.Missing;
-}
-
-function getClientMessageId(env: MessageEnvelope): string | null {
-  const maybe = env as unknown;
-  if (!isRecord(maybe)) return null;
-  const v = maybe["clientMessageId"];
-  return typeof v === "string" && v.length > 0 ? v : null;
-}
-
-const COMPOSER_MIN_H = Math.max(44, rs(44));
-const COMPOSER_MAX_H = rs(140);
-const LIST_BOTTOM_GAP = SR.S3;
-const COMPOSER_KEYBOARD_GAP = SR.S2;
-
-// line-snapped growth (must match styles.input)
-const INPUT_LINE_HEIGHT = rlh(16, 20);
-const INPUT_PADDING_H = SR.S3;
-const COUNTER_WARNING_REMAINING = 20;
-const WIPE_ANIMATION_MS = 330;
-const SECURE_NOTICE_MS = 1200;
-const GOODBYE_FADE_MS = 120;
-
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
-}
-
-function enableLayoutAnimationsIfNeeded(): void {
-  // LayoutAnimation is experimental on Android and needs this flag.
-  // It is safe to call multiple times.
-  if (Platform.OS !== "android") return;
-  if (UIManager.setLayoutAnimationEnabledExperimental) {
-    UIManager.setLayoutAnimationEnabledExperimental(true);
-  }
-}
-
-function animateMessageLayout(reduceMotion: boolean): void {
-  if (reduceMotion) return;
-  LayoutAnimation.configureNext({
-    duration: 170,
-    create: {
-      type: LayoutAnimation.Types.easeInEaseOut,
-      property: LayoutAnimation.Properties.opacity,
-    },
-    update: {
-      type: LayoutAnimation.Types.easeInEaseOut,
-    },
-    delete: {
-      type: LayoutAnimation.Types.easeInEaseOut,
-      property: LayoutAnimation.Properties.opacity,
-    },
-  });
-}
-
 export function ChatScreen(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
-  const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
+  const styles = React.useMemo(
+    () => createChatScreenStyles(C, tokens),
+    [C, tokens],
+  );
   React.useEffect(() => {
     enableLayoutAnimationsIfNeeded();
   }, []);
@@ -1018,145 +967,4 @@ export function ChatScreen(props: Props): React.ReactElement {
       />
     </SafeAreaView>
   );
-}
-
-function createStyles(
-  C: MatrixColors,
-  tokens: SemanticTokens,
-): ReturnType<typeof StyleSheet.create> {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: C.bg },
-    root: { flex: 1, backgroundColor: C.bg, fontFamily: fonts.regular },
-    messageListWrap: {
-      flex: 1,
-      position: "relative",
-    },
-    secureNoticeWrap: {
-      alignItems: "center",
-      marginTop: SR.S1,
-      marginBottom: SR.S1,
-      zIndex: 5,
-    },
-    secureNoticePill: {
-      borderRadius: R.pill,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel,
-      paddingHorizontal: SR.S3,
-      paddingVertical: rs(7),
-    },
-    secureNoticeText: {
-      ...T.metaStrong(C),
-      color: C.fg,
-      textTransform: "uppercase",
-      letterSpacing: 0.4,
-    },
-    connectionBanner: {
-      marginHorizontal: SR.S3,
-      marginTop: SR.S2,
-      marginBottom: SR.S1,
-      paddingHorizontal: SR.S3,
-      paddingVertical: SR.S2,
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      borderRadius: R.md,
-      backgroundColor: tokens.surfaceRaised,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: SR.S2,
-    },
-    connectionBannerText: {
-      ...T.meta(C),
-      color: C.fg,
-      textTransform: "none",
-      flex: 1,
-    },
-    connectionRetryBtn: {
-      minHeight: 44,
-      borderRadius: R.pill,
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      backgroundColor: tokens.surface2,
-      paddingHorizontal: SR.S3,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    connectionRetryBtnDisabled: {
-      opacity: 0.7,
-    },
-    connectionRetryBtnText: {
-      ...T.labelCaps(C),
-      textAlign: "center",
-    },
-    composer: {
-      borderTopWidth: 1,
-      borderTopColor: tokens.dividerSubtle,
-      paddingTop: SR.S2,
-      paddingHorizontal: SR.S3,
-      backgroundColor: tokens.surfaceOverlay,
-    },
-    inputShell: {
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      borderRadius: R.lg,
-      backgroundColor: tokens.surfaceRaised,
-      overflow: "hidden",
-      ...tokens.shadowSoft,
-    },
-    inputShellFocused: {
-      borderColor: C.fg,
-    },
-    inputInnerRow: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "stretch",
-    },
-    input: {
-      flex: 1,
-      paddingLeft: INPUT_PADDING_H,
-      paddingRight: INPUT_PADDING_H,
-      paddingTop: rs(10),
-      paddingBottom: rs(10),
-      ...T.bodyLg(C),
-      fontSize: rf(16),
-      lineHeight: INPUT_LINE_HEIGHT,
-      color: C.fg,
-      fontFamily: fonts.regular,
-    },
-    waRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: SR.S2,
-    },
-    counterOutside: {
-      minWidth: rs(26),
-      alignItems: "flex-start",
-      justifyContent: "flex-start",
-      paddingBottom: SR.S2,
-    },
-    waCounter: {
-      ...T.meta(C),
-      color: C.muted,
-      textAlign: "left",
-    },
-    waSendBtn: {
-      width: ICON_TOUCH_TARGET,
-      height: ICON_TOUCH_TARGET,
-      borderRadius: R.pill,
-      borderWidth: 1,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    waSendBtnEnabled: {
-      backgroundColor: tokens.surface2,
-      borderColor: C.border,
-      ...tokens.shadowSoft,
-    },
-    waSendBtnDisabled: {
-      backgroundColor: C.panel2,
-      borderColor: C.border,
-      opacity: 0.62,
-    },
-  });
 }
