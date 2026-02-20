@@ -7,7 +7,7 @@ import { getHealth } from "../api/health";
 import { configIssues } from "../config";
 import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { BannerState, BootstrapState } from "../app/types";
-import { getNativePushToken } from "../utils/notifications";
+import { getNativePushToken, persistWakeToken } from "../utils/notifications";
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -127,11 +127,14 @@ export function useAppBootstrap(): {
         if (runIdRef.current !== runId) return;
 
         try {
-          await registerDevice({
+          const registerRes = await registerDevice({
             deviceId,
             platform: getDevicePlatform(),
             ...(nativeToken ? { token: nativeToken } : {}),
           });
+          if (typeof registerRes.wakeToken === "string" && registerRes.wakeToken.length > 0) {
+            await persistWakeToken(registerRes.wakeToken);
+          }
         } catch {
           if (!mountedRef.current) return;
           if (runIdRef.current !== runId) return;

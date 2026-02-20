@@ -1,6 +1,7 @@
 import { DevicePlatform } from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomBytes } from 'node:crypto';
 import { AppLogger } from '../../common/logger/logger.service';
 import type { Env } from '../../config/env.schema';
 import { RedisService } from '../../redis/redis.service';
@@ -14,6 +15,7 @@ export type DeviceRecord = {
    * Privacy: never log token, and never require it for identity binding.
    */
   token?: string;
+  wakeToken?: string;
   deviceName?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -23,6 +25,7 @@ export type DeviceRecord = {
 export type PushTargetRecord = {
   platform: DevicePlatform;
   token: string; // never log
+  wakeToken: string; // never log
 };
 
 export abstract class DeviceRepo {
@@ -39,6 +42,10 @@ export abstract class DeviceRepo {
     userId: string,
     deviceId: string,
   ): Promise<PushTargetRecord | null>;
+}
+
+function mintWakeToken(): string {
+  return randomBytes(32).toString('base64url');
 }
 
 @Injectable()
@@ -62,15 +69,20 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       return Promise.resolve();
     }
 
-    // If caller didn't provide a token, do not wipe an existing token.
+    // If caller didn't provide a token/deviceName/wakeToken, keep prior values.
     const nextToken =
       typeof input.token === 'string' ? input.token : existing.token;
+    const nextWakeToken =
+      typeof input.wakeToken === 'string' ? input.wakeToken : existing.wakeToken;
+    const nextDeviceName =
+      typeof input.deviceName === 'string' ? input.deviceName : existing.deviceName;
 
     this.byKey.set(key, {
       ...existing,
       platform: input.platform,
       token: nextToken,
-      deviceName: input.deviceName,
+      wakeToken: nextWakeToken,
+      deviceName: nextDeviceName,
       updatedAt: now,
       lastSeenAt: now,
     });
@@ -93,7 +105,22 @@ export class InMemoryDeviceRepo implements DeviceRepo {
     const key = `${userId}:${deviceId}`;
     const rec = this.byKey.get(key);
     if (!rec?.token) return Promise.resolve(null);
-    return Promise.resolve({ platform: rec.platform, token: rec.token });
+
+    let wakeToken = rec.wakeToken;
+    if (!wakeToken) {
+      wakeToken = mintWakeToken();
+      this.byKey.set(key, {
+        ...rec,
+        wakeToken,
+        updatedAt: new Date(),
+      });
+    }
+
+    return Promise.resolve({
+      platform: rec.platform,
+      token: rec.token,
+      wakeToken,
+    });
   }
 }
 
@@ -102,6 +129,7 @@ type StoredDeviceRecord = {
   deviceId: string;
   platform: DevicePlatform;
   token?: string;
+  wakeToken?: string;
   deviceName?: string;
   createdAtMs: number;
   updatedAtMs: number;
@@ -132,13 +160,22 @@ export class RedisDeviceRepo implements DeviceRepo {
     const createdAtMs = existing?.createdAtMs ?? nowMs;
     const nextToken =
       typeof input.token === 'string' ? input.token : existing?.token;
+    const nextWakeToken =
+      typeof input.wakeToken === 'string'
+        ? input.wakeToken
+        : existing?.wakeToken;
+    const nextDeviceName =
+      typeof input.deviceName === 'string'
+        ? input.deviceName
+        : existing?.deviceName;
 
     const stored: StoredDeviceRecord = {
       userId: input.userId,
       deviceId: input.deviceId,
       platform: input.platform,
       token: nextToken,
-      deviceName: input.deviceName,
+      wakeToken: nextWakeToken,
+      deviceName: nextDeviceName,
       createdAtMs,
       updatedAtMs: nowMs,
       lastSeenAtMs: nowMs,
@@ -152,6 +189,7 @@ export class RedisDeviceRepo implements DeviceRepo {
       deviceId: input.deviceId,
       platform: input.platform,
       hasToken: Boolean(nextToken),
+      hasWakeToken: Boolean(nextWakeToken),
       ttlSec,
     });
 
@@ -173,6 +211,7 @@ export class RedisDeviceRepo implements DeviceRepo {
       deviceId: stored.deviceId,
       platform: stored.platform,
       token: stored.token,
+      wakeToken: stored.wakeToken,
       deviceName: stored.deviceName,
       createdAt: new Date(stored.createdAtMs),
       updatedAt: new Date(stored.updatedAtMs),
@@ -186,6 +225,24 @@ export class RedisDeviceRepo implements DeviceRepo {
   ): Promise<PushTargetRecord | null> {
     const rec = await this.getByUserDevice(userId, deviceId);
     if (!rec?.token) return null;
-    return { platform: rec.platform, token: rec.token };
+
+    let wakeToken = rec.wakeToken;
+    if (!wakeToken) {
+      wakeToken = mintWakeToken();
+      await this.upsert({
+        userId,
+        deviceId,
+        platform: rec.platform,
+        token: rec.token,
+        wakeToken,
+        deviceName: rec.deviceName,
+      });
+    }
+
+    return {
+      platform: rec.platform,
+      token: rec.token,
+      wakeToken,
+    };
   }
 }

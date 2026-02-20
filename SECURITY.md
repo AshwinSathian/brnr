@@ -24,3 +24,9 @@
 - This reduces exact-length leakage in message envelopes and logs.
 - Remaining leakage: ciphertext size is still observable and can correlate with message size; bucketed metadata does not fully hide within-bucket variation.
 - Padding is intentionally disabled in this snapshot to avoid unsafe/ambiguous unpadding semantics without a protocol update.
+
+## Push notification privacy (wake-only payload)
+- BRNR push payloads are wake-only and contain only `type: "wake_v1"` and a per-device opaque `wakeToken`.
+- BRNR does not include `chatId`, `messageId`, sender identifiers, message content, or message-length metadata in push payloads.
+- Push providers can still observe delivery timing and the target push token at transport level.
+- Residual metadata leakage: a specific device received a wake signal at time `T`; message details are fetched only after client reconnect/sync over authenticated channels.

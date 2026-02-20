@@ -40,4 +40,10 @@ export class BrnrDeviceRegisterRequestDto {
 
 export class BrnrDeviceRegisterResponseDto {
   ok!: true;
+
+  /**
+   * Opaque capability used only to validate wake push notifications.
+   * Backward compatible: older servers may omit this field.
+   */
+  wakeToken?: string;
 }

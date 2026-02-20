@@ -8,7 +8,7 @@ export type PushWakeMessage = {
     title: string;
     body: string;
   };
-  data: Record<string, string>; // opaque ids only
+  data: Record<string, string>; // wake-only opaque payload
 };
 
 export type PushRosterTarget = {

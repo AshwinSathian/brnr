@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import {
   PUSH_DATA_KEYS,
+  PUSH_DATA_VALUES,
   PUSH_NOTIFICATION_STRINGS,
 } from '../common/constants/push.constants';
 import { AppLogger } from '../common/logger/logger.service';
@@ -105,6 +106,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
       token: 'tok-recipient',
+      wakeToken: 'wake-token-recipient',
     });
 
     roster.upsert(chatId, {
@@ -127,7 +129,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(
-      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
       offlineTargets.map((t) => ({
         userId: t.userId,
         deviceId: t.deviceId,
@@ -141,13 +142,19 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     expect(msg.notification.title).toBe(PUSH_NOTIFICATION_STRINGS.title);
     expect(msg.notification.body).toBe(PUSH_NOTIFICATION_STRINGS.body);
 
-    expect(msg.data[PUSH_DATA_KEYS.chatId]).toBe(chatId);
-    expect(msg.data[PUSH_DATA_KEYS.wake]).toBeDefined();
+    expect(msg.data[PUSH_DATA_KEYS.type]).toBe(PUSH_DATA_VALUES.type);
+    expect(msg.data[PUSH_DATA_KEYS.wakeToken]).toBe('wake-token-recipient');
+    expect(Object.keys(msg.data).sort()).toEqual(
+      [PUSH_DATA_KEYS.type, PUSH_DATA_KEYS.wakeToken].sort(),
+    );
 
     // Must not include any message content / previews
     const serialized = JSON.stringify(msg);
     expect(serialized).not.toContain('ct');
     expect(serialized).not.toContain('cipher');
+    expect(serialized).not.toContain(chatId);
+    expect(serialized).not.toContain('messageId');
+    expect(serialized).not.toContain('sender');
   });
 
   it('does not invoke push when target device is online', async () => {
@@ -187,6 +194,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
       token: 'tok-recipient',
+      wakeToken: 'wake-token-recipient',
     });
 
     roster.upsert(chatId, {
@@ -214,7 +222,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     expect(offlineTargets).toHaveLength(0);
 
     await push.wakeUpOfflineTargets(
-      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
       offlineTargets.map((t) => ({
         userId: t.userId,
         deviceId: t.deviceId,
@@ -268,6 +275,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     devices.setPushTarget(recipientUserId, recipientDeviceId, {
       platform: DevicePlatform.Android,
       token: 'tok-recipient',
+      wakeToken: 'wake-token-recipient',
     });
 
     roster.upsert(chatId, {
@@ -289,7 +297,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(
-      { chatId, messageId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' },
       offlineTargets.map((t) => ({
         userId: t.userId,
         deviceId: t.deviceId,

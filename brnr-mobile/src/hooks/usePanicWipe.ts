@@ -43,6 +43,12 @@ export function usePanicWipe(params: Params): () => void {
         // ignore
       }
 
+      try {
+        await SecureStore.deleteItemAsync(SECURESTORE_KEYS.wakeToken);
+      } catch {
+        // ignore
+      }
+
       // Ensure no message bodies remain cached even if something re-renders.
       sessionStore.clearMessageContentCaches();
     })();

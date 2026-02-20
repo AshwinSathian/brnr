@@ -65,6 +65,7 @@ type DeleteTokenCacheEntry = Readonly<{
 
 export const SECURESTORE_KEYS = {
   deviceId: "brnr:deviceId",
+  wakeToken: "brnr:wakeToken",
 } as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {

@@ -631,7 +631,6 @@ export class ChatGateway {
 
       if (offline.length > 0) {
         void this.push.wakeUpOfflineTargets(
-          { chatId: dto.chatId, messageId },
           offline.map((t) => ({
             userId: t.userId,
             deviceId: t.deviceId,

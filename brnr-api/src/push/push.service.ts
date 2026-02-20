@@ -13,11 +13,6 @@ import { ApnsProvider } from './providers/apns.provider';
 import { FcmProvider } from './providers/fcm.provider';
 import type { PushWakeMessage } from './providers/push.types';
 
-type WakePayload = Readonly<{
-  chatId: string;
-  messageId: string;
-}>;
-
 type OfflineTarget = Readonly<{
   userId: string;
   deviceId: string;
@@ -39,7 +34,6 @@ export class PushService {
   ) {}
 
   async wakeUpOfflineTargets(
-    payload: WakePayload,
     targets: OfflineTarget[],
   ): Promise<void> {
     // v1: push is wake-up only (best-effort)
@@ -71,16 +65,11 @@ export class PushService {
           title: PUSH_NOTIFICATION_STRINGS.title,
           body: PUSH_NOTIFICATION_STRINGS.body,
         },
-        data: buildWakeData({
-          chatId: payload.chatId,
-          messageId: payload.messageId,
-        }),
+        data: buildWakeData({ wakeToken: pushTarget.wakeToken }),
       };
 
-      // Privacy: never log token. Metadata only.
+      // Privacy: never log push tokens or wake tokens. Metadata only.
       this.logger.debug('push_wake_attempt', {
-        chatId: payload.chatId,
-        messageId: payload.messageId,
         userId: t.userId,
         deviceId: t.deviceId,
         platform,

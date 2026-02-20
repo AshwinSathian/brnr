@@ -65,7 +65,7 @@ describe('ChatGateway participant privacy', () => {
     const push = {
       wakeUpOfflineTargets: jest.fn().mockResolvedValue(undefined),
     } as unknown as Mocked<{
-      wakeUpOfflineTargets: (payload: unknown, targets: unknown[]) => Promise<void>;
+      wakeUpOfflineTargets: (targets: unknown[]) => Promise<void>;
     }>;
 
     const gateway = new ChatGateway(

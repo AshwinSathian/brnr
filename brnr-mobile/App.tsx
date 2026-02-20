@@ -58,6 +58,7 @@ import {
 import { computeSinceISO, sessionStore } from "./src/state/session";
 import { AppThemeProvider } from "./src/theme/AppThemeContext";
 import { setFeedbackPrefs } from "./src/utils/feedback";
+import { registerWakePushHandler } from "./src/utils/notifications";
 import { setSoundPrefs, sound } from "./src/utils/sound";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
 
@@ -180,6 +181,9 @@ export default function App(): React.ReactElement {
   }, []);
 
   const socketRef = useRef<ChatSocketClient | null>(null);
+  const connectChatRef = useRef(
+    async (_chatId: ChatId, _opts: ConnectChatOptions = {}): Promise<void> => {},
+  );
 
   const destroySocketClient = useCallback((): void => {
     try {
@@ -465,6 +469,8 @@ export default function App(): React.ReactElement {
     }
   }
 
+  connectChatRef.current = connectChat;
+
   async function reconnectAfterUnauth(chatId: ChatId): Promise<void> {
     const refreshResult = await ensureFreshAccessToken({ minTtlMs: 60_000 });
 
@@ -491,6 +497,43 @@ export default function App(): React.ReactElement {
       skipUnauthReset: true,
     });
   }
+
+  useEffect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+
+    void (async () => {
+      cleanup = await registerWakePushHandler(() => {
+        const latest = sessionStore.getSnapshot();
+        const chatId = latest.chatId;
+        if (!chatId) return;
+        if (
+          latest.connectionStatus === "connected" ||
+          latest.connectionStatus === "connecting"
+        ) {
+          return;
+        }
+
+        void connectChatRef.current(chatId, {
+          preserveScreen: true,
+          fatalOnFailure: false,
+        });
+      });
+
+      if (disposed && cleanup) {
+        cleanup();
+        cleanup = null;
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      if (cleanup) {
+        cleanup();
+        cleanup = null;
+      }
+    };
+  }, []);
 
   const panicWipe = usePanicWipe({
     socketRef,
