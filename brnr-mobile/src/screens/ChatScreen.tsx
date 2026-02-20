@@ -87,8 +87,6 @@ const COMPOSER_KEYBOARD_GAP = 8;
 const INPUT_LINE_HEIGHT = 20;
 const INPUT_PADDING_V = 10 + 10; // paddingTop + paddingBottom
 const INPUT_PADDING_H = 12;
-const COUNTER_SLOT_W = 42;
-const COUNTER_SLOT_GAP = 6;
 const COUNTER_WARNING_REMAINING = 20;
 const WIPE_ANIMATION_MS = 330;
 const SECURE_NOTICE_MS = 1200;
@@ -853,7 +851,13 @@ export function ChatScreen(props: Props): React.ReactElement {
                       inputRef.current = r;
                     }}
                     value={text}
-                    onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
+                    onChangeText={(t) => {
+                      const next = t.slice(0, MAX_MESSAGE_LEN);
+                      setText(next);
+                      if (next.length === 0) {
+                        setComposerHeight(COMPOSER_MIN_H);
+                      }
+                    }}
                     accessibilityLabel={A11Y.labels.messageComposer}
                     accessibilityHint={A11Y.hints.messageComposer}
                     allowFontScaling
@@ -864,18 +868,19 @@ export function ChatScreen(props: Props): React.ReactElement {
                     placeholder={Copy.chat.composerPlaceholder}
                     placeholderTextColor={C.muted}
                     onContentSizeChange={(e) => {
+                      if (text.length === 0) {
+                        setComposerHeight(COMPOSER_MIN_H);
+                        return;
+                      }
                       const contentHeight = e.nativeEvent.contentSize.height;
-
-                      // Snap growth to whole lines (WhatsApp-like)
-                      const lines = Math.max(
-                        1,
+                      const oneLineContentHeight = INPUT_LINE_HEIGHT + INPUT_PADDING_V;
+                      const extraLines = Math.max(
+                        0,
                         Math.ceil(
-                          (contentHeight - INPUT_PADDING_V) / INPUT_LINE_HEIGHT,
+                          (contentHeight - oneLineContentHeight - 1) / INPUT_LINE_HEIGHT,
                         ),
                       );
-
-                      const nextHeight =
-                        lines * INPUT_LINE_HEIGHT + INPUT_PADDING_V;
+                      const nextHeight = COMPOSER_MIN_H + extraLines * INPUT_LINE_HEIGHT;
                       setComposerHeight(nextHeight);
                     }}
                     // Grow until max, then scroll inside.
@@ -896,19 +901,19 @@ export function ChatScreen(props: Props): React.ReactElement {
                     }}
                     style={styles.input}
                   />
-
-                  <View pointerEvents="none" style={styles.counterSlot}>
-                    <Animated.Text
-                      style={[
-                        styles.waCounter,
-                        { opacity: counterOpacity },
-                      ]}
-                    >
-                      {remaining}
-                    </Animated.Text>
-                  </View>
                 </View>
               </Animated.View>
+
+              <View pointerEvents="none" style={styles.counterOutside}>
+                <Animated.Text
+                  style={[
+                    styles.waCounter,
+                    { opacity: counterOpacity },
+                  ]}
+                >
+                  {remaining}
+                </Animated.Text>
+              </View>
 
               <Animated.View
                 style={reduceMotion ? undefined : { transform: [{ scale: sendReadyScale }] }}
@@ -1097,7 +1102,7 @@ function createStyles(
     input: {
       flex: 1,
       paddingLeft: INPUT_PADDING_H,
-      paddingRight: INPUT_PADDING_H + COUNTER_SLOT_GAP,
+      paddingRight: INPUT_PADDING_H,
       paddingTop: 10,
       paddingBottom: 10,
       fontSize: 16,
@@ -1105,17 +1110,16 @@ function createStyles(
       color: C.fg,
       fontFamily: fonts.regular,
     },
-    counterSlot: {
-      width: COUNTER_SLOT_W,
-      paddingRight: INPUT_PADDING_H,
-      paddingBottom: 8,
-      justifyContent: "flex-end",
-      alignItems: "flex-end",
-    },
     waRow: {
       flexDirection: "row",
       alignItems: "flex-end",
       gap: S.S2,
+    },
+    counterOutside: {
+      minWidth: 26,
+      alignItems: "flex-end",
+      justifyContent: "flex-end",
+      paddingBottom: 8,
     },
     waCounter: {
       ...T.meta(C),

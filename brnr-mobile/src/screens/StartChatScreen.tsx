@@ -1,6 +1,6 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import type { ChatId } from "@brnr/contracts";
 import { isValidChatId } from "@brnr/contracts";
+import { MaterialIcons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -8,14 +8,14 @@ import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useClipboardChatId } from "../hooks/useClipboardChatId";
 import { A11Y } from "../styles/accessibility";
-import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
+import { ICON_TOUCH_TARGET, IconHitSlop, IconSizes } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
 import { R, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
-import { feedback } from "../utils/feedback";
 import { generateChatId } from "../utils/chatId";
+import { feedback } from "../utils/feedback";
 import { StartChatForm } from "./start/StartChatForm";
 
 type Props = Readonly<{
@@ -41,7 +41,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
   );
   const hasInput = normalizedChatId.length > 0;
   const showPasteAffordance =
-    hasValidClipboardChatId && !hasInput && clipboardChatId !== normalizedChatId;
+    hasValidClipboardChatId &&
+    !hasInput &&
+    clipboardChatId !== normalizedChatId;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
 
@@ -77,7 +79,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
             hitSlop={IconHitSlop.comfortable}
             style={styles.helpBtn}
           >
-            <Text style={styles.helpBtnText}>{Copy.actions.howItWorks}</Text>
+            <MaterialIcons name="help" size={IconSizes.md} color={C.fg} />
           </PressableScale>
 
           <PressableScale
@@ -100,7 +102,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
           <Text style={styles.brandMark}>BRNR</Text>
           <Text style={styles.h1}>Start a private chat</Text>
           <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
-          <Text style={styles.microcopy}>No accounts. Share a Chat ID and start talking.</Text>
+          <Text style={styles.microcopy}>
+            No accounts. Share a Chat ID and start talking.
+          </Text>
 
           <StartChatForm
             chatId={chatId}

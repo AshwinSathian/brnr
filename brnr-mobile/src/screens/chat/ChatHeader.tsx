@@ -121,15 +121,6 @@ export function ChatHeader(props: Props): React.ReactElement {
             </View>
           ) : null}
         </View>
-        <Text
-          accessibilityRole="text"
-          accessibilityLabel={`${A11Y.labels.chatIdValue}: ${props.chatId}`}
-          accessibilityHint={A11Y.hints.chatIdValue}
-          style={styles.chatIdValue}
-          selectable
-        >
-          {props.chatId}
-        </Text>
       </View>
 
       <View style={styles.headerActions}>
