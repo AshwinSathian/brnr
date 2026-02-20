@@ -12,6 +12,9 @@ import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
 import { sessionStore } from "../../state/session";
+import { ensureNaclPrng } from "./prng";
+
+ensureNaclPrng();
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -99,10 +102,6 @@ function bytesToB64(v: Uint8Array): string {
 
 function utf8ToBytes(v: string): Uint8Array {
   return naclUtil.decodeUTF8(v);
-}
-
-function toBase64Url(b64: string): string {
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function nowIso(): string {

@@ -18,8 +18,4 @@ jobs:
           cache: "npm"
           cache-dependency-path: package-lock.json
       - run: npm install
-      - run: npm run build:contracts
-      - run: npm -w brnr-api run lint
-      - run: npm -w brnr-api run test
-      - run: npm -w brnr-api run build
-      - run: npm -w brnr-mobile run typecheck
+      - run: npm run verify

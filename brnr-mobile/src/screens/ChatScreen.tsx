@@ -31,6 +31,7 @@ import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { A11Y } from "../styles/accessibility";
 import { IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { S } from "../styles/spacing";
 import type { SemanticTokens } from "../styles/tokens";
@@ -776,7 +777,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               {props.connectionStatus !== "connecting" && props.onRetryConnection ? (
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityLabel="Retry connection"
+                  accessibilityLabel={A11Y.labels.retryConnection}
+                  accessibilityHint={A11Y.hints.retryConnection}
                   onPress={handleRetryConnection}
                   disabled={retryingConnection}
                   style={[
@@ -852,8 +854,9 @@ export function ChatScreen(props: Props): React.ReactElement {
                     }}
                     value={text}
                     onChangeText={(t) => setText(t.slice(0, MAX_MESSAGE_LEN))}
-                    accessibilityLabel="Message composer"
-                    accessibilityHint="Type a private message."
+                    accessibilityLabel={A11Y.labels.messageComposer}
+                    accessibilityHint={A11Y.hints.messageComposer}
+                    allowFontScaling
                     autoCorrect={true}
                     autoCapitalize="sentences"
                     multiline
@@ -912,8 +915,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               >
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityLabel="Send message"
-                  accessibilityHint="Sends your message."
+                  accessibilityLabel={A11Y.labels.sendMessage}
+                  accessibilityHint={A11Y.hints.sendMessage}
                   onPress={() => void handleSend()}
                   disabled={!canSend}
                   enableGlow={canSend}
@@ -939,6 +942,16 @@ export function ChatScreen(props: Props): React.ReactElement {
         visible={confirmOpen}
         danger={confirmKind === "panic" || confirmKind === "delete"}
         disabled={confirmBusy}
+        confirmAccessibilityLabel={
+          confirmKind === "panic" || confirmKind === "delete"
+            ? A11Y.labels.destructiveConfirm
+            : undefined
+        }
+        cancelAccessibilityLabel={
+          confirmKind === "panic" || confirmKind === "delete"
+            ? A11Y.labels.destructiveCancel
+            : undefined
+        }
         title={
           confirmKind === "delete"
             ? "Delete message?"

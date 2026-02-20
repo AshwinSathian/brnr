@@ -20,6 +20,7 @@ import {
   type ThemeMode,
 } from "../state/preferences";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
+import { A11Y } from "../styles/accessibility";
 import { S } from "../styles/spacing";
 import { R, fonts, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
@@ -131,8 +132,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Back"
-            accessibilityHint="Returns to the previous screen."
+            accessibilityLabel={A11Y.labels.back}
+            accessibilityHint={A11Y.hints.back}
             onPress={props.onBack}
             style={styles.ghostBtn}
           >
@@ -282,8 +283,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             ) : null}
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Request notification permission"
-              accessibilityHint="Opens the system prompt to allow notifications."
+              accessibilityLabel={A11Y.labels.requestNotificationPermission}
+              accessibilityHint={A11Y.hints.requestNotificationPermission}
               onPress={() => void requestNotifications()}
               disabled={requestingNotifications || !notificationsSupportedInCurrentRuntime()}
               haptic="light"
@@ -308,8 +309,8 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <Text style={styles.metaText}>Version: {versionLabel}</Text>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Reset onboarding"
-              accessibilityHint="Shows onboarding again on next launch."
+              accessibilityLabel={A11Y.labels.resetOnboarding}
+              accessibilityHint={A11Y.hints.resetOnboarding}
               onPress={props.onResetOnboarding}
               haptic="light"
               style={styles.inlineBtn}

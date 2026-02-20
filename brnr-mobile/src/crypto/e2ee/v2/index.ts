@@ -14,6 +14,7 @@ import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
 import { initDeviceIdentity, getDeviceBundle, isValidBundle } from "../index";
+import { ensureNaclPrng } from "../prng";
 import { E2EE_V2, E2EE_V2_ERRORS, E2EE_V2_STORAGE_KEYS } from "./constants";
 import {
   buildAssociatedData,
@@ -33,6 +34,8 @@ type SessionIndex = Readonly<{
 type PrekeyBundleIndex = Readonly<{
   bundlesByChat: Record<string, Record<string, DeviceKeyBundleV1>>;
 }>;
+
+ensureNaclPrng();
 
 function readHandle(chatId: ChatId, participantId: ParticipantId): string {
   return `${chatId}:${participantId}`;

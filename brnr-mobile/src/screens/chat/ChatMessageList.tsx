@@ -16,6 +16,7 @@ import {
 import { PressableScale } from "../../components/PressableScale";
 import { useReduceMotion } from "../../hooks/useReduceMotion";
 import { sessionStore } from "../../state/session";
+import { A11Y, buildMessageA11yLabel } from "../../styles/accessibility";
 import { IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { MotionCurves, MotionDurations, getDuration } from "../../styles/motion";
@@ -139,12 +140,19 @@ const ChatMessageRow = React.memo(
         <PressableScale
           accessible
           accessibilityRole={isFailed || canOpenActions ? "button" : undefined}
-          accessibilityLabel={
+          accessibilityLabel={buildMessageA11yLabel({
+            sender: "You",
+            messageText: localText,
+            timestampText: props.item.timestampText,
+            statusText: statusText ?? (isFailed ? Copy.chat.failedToSend : "Sent"),
+          })}
+          accessibilityHint={
             isFailed
-              ? `Failed message. ${localText}. Double tap to copy. Long press for actions.`
-              : `Your message. ${localText}`
+              ? "Double tap to copy this failed message. Long press for more actions."
+              : canOpenActions
+                ? "Long press for more actions."
+                : undefined
           }
-          accessibilityHint={isFailed ? "Copies this message text." : "Long press for actions."}
           disabled={!isFailed && !canOpenActions}
           onPress={handlePress}
           onLongPress={handleLongPress}
@@ -215,7 +223,12 @@ const ChatMessageRow = React.memo(
       <PressableScale
         accessible
         accessibilityRole="button"
-        accessibilityLabel={`${mine ? "Your" : "Their"} message. ${messageText}`}
+        accessibilityLabel={buildMessageA11yLabel({
+          sender: mine ? "You" : "Them",
+          messageText,
+          timestampText: props.item.timestampText,
+          statusText: mine ? "Sent" : "Received",
+        })}
         accessibilityHint="Long press for actions."
         onLongPress={() => {
           props.onOpenActions({
@@ -543,6 +556,11 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
                   key={option.key}
                   accessibilityRole="button"
                   accessibilityLabel={option.label}
+                  accessibilityHint={
+                    option.destructive
+                      ? A11Y.hints.destructiveConfirm
+                      : undefined
+                  }
                   onPress={() => {
                     if (option.key !== ACTION_CANCEL && androidActionPayload) {
                       runAction(option.key, androidActionPayload);

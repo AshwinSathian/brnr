@@ -18,6 +18,7 @@
     "build:contracts": "npm -w @brnr/contracts run build",
     "typecheck": "npm -w @brnr/contracts run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck",
     "lint": "npm -w brnr-api run lint && npm -w brnr-mobile run lint",
-    "test": "npm -w brnr-api run test && npm -w brnr-mobile run test"
+    "test": "npm -w brnr-api run test && npm -w brnr-mobile run test",
+    "verify": "npm run build:contracts && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build"
   }
 }

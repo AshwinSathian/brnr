@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
+import { A11Y } from "../../styles/accessibility";
 import { IconHitSlop, IconSizes } from "../../styles/icons";
 import { S } from "../../styles/spacing";
 import { fonts, type MatrixColors } from "../../styles/theme";
@@ -27,8 +28,8 @@ export function ChatEmptyState(props: Props): React.ReactElement {
       <View style={styles.actionsRow}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Share chat ID"
-          accessibilityHint="Shares this chat ID."
+          accessibilityLabel={A11Y.labels.shareChatId}
+          accessibilityHint={A11Y.hints.shareChatId}
           onPress={props.onShareChatId}
           haptic="light"
           hitSlop={IconHitSlop.compact}

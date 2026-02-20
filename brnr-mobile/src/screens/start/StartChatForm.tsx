@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
+import { A11Y } from "../../styles/accessibility";
 import { sx } from "../../styles/compose";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
@@ -41,8 +42,8 @@ export function StartChatForm(props: Props): React.ReactElement {
         value={props.chatId}
         onChangeText={(t) => props.onChatIdChange(t)}
         placeholder={Copy.start.chatIdPlaceholder}
-        accessibilityLabel="Chat ID"
-        accessibilityHint="Paste or type a 12 character chat ID to join."
+        accessibilityLabel={A11Y.labels.chatIdInput}
+        accessibilityHint={A11Y.hints.chatIdInput}
         placeholderTextColor={C.muted}
         autoCapitalize="none"
         autoCorrect={false}
@@ -60,8 +61,8 @@ export function StartChatForm(props: Props): React.ReactElement {
       {props.showPasteAffordance && !props.actionsDisabled ? (
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Paste chat ID"
-          accessibilityHint="Pastes a valid chat ID from your clipboard."
+          accessibilityLabel={A11Y.labels.pasteChatId}
+          accessibilityHint={A11Y.hints.pasteChatId}
           onPress={props.onPasteChatId}
           style={styles.pasteChip}
         >
@@ -81,8 +82,8 @@ export function StartChatForm(props: Props): React.ReactElement {
 
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel="Join chat"
-        accessibilityHint="Joins a chat with this ID."
+        accessibilityLabel={A11Y.labels.joinChat}
+        accessibilityHint={A11Y.hints.joinChat}
         onPress={props.onJoin}
         disabled={props.joinDisabled}
         haptic="light"
@@ -106,8 +107,8 @@ export function StartChatForm(props: Props): React.ReactElement {
 
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel="Start new chat"
-        accessibilityHint="Creates a new chat ID and enters chat."
+        accessibilityLabel={A11Y.labels.startNewChat}
+        accessibilityHint={A11Y.hints.startNewChat}
         onPress={props.onCreate}
         disabled={props.createDisabled}
         style={sx(styles.btnAlt, props.createDisabled ? styles.btnDisabled : null)}

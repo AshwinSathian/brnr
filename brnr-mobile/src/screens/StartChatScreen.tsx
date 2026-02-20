@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useClipboardChatId } from "../hooks/useClipboardChatId";
+import { A11Y } from "../styles/accessibility";
 import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
@@ -70,8 +71,8 @@ export function StartChatScreen(props: Props): React.ReactElement {
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="How BRNR works"
-            accessibilityHint="Opens an overview of private chat basics."
+            accessibilityLabel={A11Y.labels.howItWorks}
+            accessibilityHint={A11Y.hints.howItWorks}
             onPress={props.onOpenOnboardingInfo}
             hitSlop={IconHitSlop.comfortable}
             style={styles.helpBtn}
@@ -81,8 +82,8 @@ export function StartChatScreen(props: Props): React.ReactElement {
 
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            accessibilityHint="Opens app settings."
+            accessibilityLabel={A11Y.labels.openSettings}
+            accessibilityHint={A11Y.hints.openSettings}
             onPress={props.onOpenSettings}
             hitSlop={IconHitSlop.comfortable}
             style={styles.iconBtn}

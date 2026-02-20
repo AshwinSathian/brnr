@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { A11Y } from "../styles/accessibility";
 import { ICON_TOUCH_TARGET } from "../styles/icons";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { fonts, type MatrixColors } from "../styles/theme";
@@ -27,6 +28,10 @@ type Props = Readonly<{
   disabled?: boolean;
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
+  confirmAccessibilityLabel?: string;
+  confirmAccessibilityHint?: string;
+  cancelAccessibilityLabel?: string;
+  cancelAccessibilityHint?: string;
 }>;
 
 function ScaleButton(
@@ -38,15 +43,29 @@ function ScaleButton(
       pressableStyle?: StyleProp<ViewStyle>;
       hitSlop?: number;
       accessibilityRole?: "button";
+      accessibilityLabel?: string;
+      accessibilityHint?: string;
     }>
   >,
 ): React.ReactElement {
-  const { onPress, disabled, slotStyle, pressableStyle, children, hitSlop = 8 } = props;
+  const {
+    onPress,
+    disabled,
+    slotStyle,
+    pressableStyle,
+    children,
+    hitSlop = 8,
+    accessibilityRole = "button",
+    accessibilityLabel,
+    accessibilityHint,
+  } = props;
 
   return (
     <View style={slotStyle}>
       <PressableScale
-        accessibilityRole="button"
+        accessibilityRole={accessibilityRole}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityHint={accessibilityHint}
         onPress={onPress}
         disabled={disabled}
         hitSlop={hitSlop}
@@ -76,6 +95,10 @@ export function ConfirmSheet(props: Props): React.ReactElement {
     disabled = false,
     onConfirm,
     onCancel,
+    confirmAccessibilityLabel,
+    confirmAccessibilityHint,
+    cancelAccessibilityLabel,
+    cancelAccessibilityHint,
   } = props;
 
   const opacity = useRef(new Animated.Value(0)).current;
@@ -168,6 +191,12 @@ export function ConfirmSheet(props: Props): React.ReactElement {
                 slotStyle={styles.btnSlot}
                 pressableStyle={[styles.btn, disabled ? styles.dim : null]}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={cancelAccessibilityLabel ?? cancelText}
+                accessibilityHint={
+                  cancelAccessibilityHint ??
+                  (danger ? A11Y.hints.destructiveCancel : undefined)
+                }
               >
                 <Text style={styles.btnCancelText} numberOfLines={1}>
                   {cancelText}
@@ -182,6 +211,12 @@ export function ConfirmSheet(props: Props): React.ReactElement {
                 slotStyle={styles.btnSlot}
                 pressableStyle={[styles.btn, disabled ? styles.dim : null]}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={confirmAccessibilityLabel ?? confirmText}
+                accessibilityHint={
+                  confirmAccessibilityHint ??
+                  (danger ? A11Y.hints.destructiveConfirm : undefined)
+                }
               >
                 <Text
                   style={[

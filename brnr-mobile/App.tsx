@@ -14,7 +14,7 @@ import {
   type ServerHelloPayload,
   type UUID,
 } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { getLenBucket, MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import * as Crypto from "expo-crypto";
 import {
   OpenSans_400Regular,
@@ -34,6 +34,7 @@ import {
   initDeviceIdentity,
   pinOrWarnDevice,
 } from "./src/crypto/e2ee";
+import { ensureNaclPrng } from "./src/crypto/e2ee/prng";
 import {
   buildPrekeyBundlePublishPayload,
   buildPrekeyBundleRequestPayload,
@@ -64,6 +65,8 @@ import { setFeedbackPrefs } from "./src/utils/feedback";
 import { registerWakePushHandler } from "./src/utils/notifications";
 import { setSoundPrefs, sound } from "./src/utils/sound";
 import { createChatSocket, type ChatSocketClient } from "./src/ws/chat";
+
+ensureNaclPrng();
 
 type ConnectChatOptions = Readonly<{
   preserveScreen?: boolean;
@@ -949,25 +952,40 @@ export default function App(): React.ReactElement {
           supportsE2EEv2(ownBundle) &&
           supportsE2EEv2(peerBundle),
       );
-      if (!canUseV2 || !selfParticipantId || !peerParticipantId || !peerBundle) {
-        throw new Error("E2EE_V2_PEER_NOT_READY");
-      }
+      const plaintextLenBucket = getLenBucket(trimmed.length);
+      let outgoingBodyType: MessageBodyType = MessageBodyType.Plaintext;
+      let outgoingBody = trimmed;
+      let outgoingLenBucket = plaintextLenBucket;
 
-      const encrypted = await encryptOutgoingV2({
-        chatId: latest.chatId,
-        plaintext: trimmed,
-        selfParticipantId,
-        peerParticipantId,
-        peerBundle,
-        clientMessageId,
-      });
-
-      if (__DEV__) {
-        console.debug(
-          "[chat-send] encrypted",
-          latest.chatId,
-          encrypted.bodyType,
-        );
+      if (canUseV2 && selfParticipantId && peerParticipantId && peerBundle) {
+        try {
+          const encrypted = await encryptOutgoingV2({
+            chatId: latest.chatId,
+            plaintext: trimmed,
+            selfParticipantId,
+            peerParticipantId,
+            peerBundle,
+            clientMessageId,
+          });
+          outgoingBodyType = encrypted.bodyType;
+          outgoingBody = encrypted.body;
+          outgoingLenBucket = encrypted.plaintextLenBucket;
+          if (__DEV__) {
+            console.debug(
+              "[chat-send] encrypted",
+              latest.chatId,
+              encrypted.bodyType,
+            );
+          }
+        } catch (encryptErr) {
+          if (__DEV__) {
+            const msg =
+              encryptErr instanceof Error ? encryptErr.message : String(encryptErr);
+            console.debug("[chat-send] e2ee_fallback_plaintext", latest.chatId, msg);
+          }
+        }
+      } else if (__DEV__) {
+        console.debug("[chat-send] peer_not_ready_fallback_plaintext", latest.chatId);
       }
 
       const payload: SendMessagePayload = {
@@ -975,9 +993,9 @@ export default function App(): React.ReactElement {
         clientMessageId,
         createdAt,
         deleteTokenHash,
-        plaintextLenBucket: encrypted.plaintextLenBucket,
-        bodyType: encrypted.bodyType,
-        body: encrypted.body,
+        plaintextLenBucket: outgoingLenBucket,
+        bodyType: outgoingBodyType,
+        body: outgoingBody,
       };
 
       if (deleteToken) {

@@ -3,6 +3,7 @@ import React from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import type { ConnectionStatus } from "../../state/session";
+import { A11Y } from "../../styles/accessibility";
 import { ICON_TOUCH_TARGET, IconHitSlop, IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { S } from "../../styles/spacing";
@@ -120,13 +121,22 @@ export function ChatHeader(props: Props): React.ReactElement {
             </View>
           ) : null}
         </View>
+        <Text
+          accessibilityRole="text"
+          accessibilityLabel={`${A11Y.labels.chatIdValue}: ${props.chatId}`}
+          accessibilityHint={A11Y.hints.chatIdValue}
+          style={styles.chatIdValue}
+          selectable
+        >
+          {props.chatId}
+        </Text>
       </View>
 
       <View style={styles.headerActions}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Share chat ID"
-          accessibilityHint="Shares this chat ID."
+          accessibilityLabel={A11Y.labels.shareChatId}
+          accessibilityHint={A11Y.hints.shareChatId}
           onPress={props.onShare}
           enableGlow
           glowStyle="soft"
@@ -143,8 +153,8 @@ export function ChatHeader(props: Props): React.ReactElement {
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Encryption details"
-          accessibilityHint="Shows encryption status and verification options."
+          accessibilityLabel={A11Y.labels.encryptionDetails}
+          accessibilityHint={A11Y.hints.encryptionDetails}
           onPress={props.onOpenSecuritySheet}
           haptic="light"
           hitSlop={IconHitSlop.comfortable}
@@ -159,8 +169,8 @@ export function ChatHeader(props: Props): React.ReactElement {
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Chat actions"
-          accessibilityHint="Opens more actions, including disconnect and panic wipe."
+          accessibilityLabel={A11Y.labels.chatActions}
+          accessibilityHint={A11Y.hints.chatActions}
           onPress={props.onOpenOverflowMenu}
           haptic="light"
           hitSlop={IconHitSlop.comfortable}
@@ -286,6 +296,8 @@ function createStyles(
       color: tokens.textSecondary,
       marginTop: S.S1,
       flexShrink: 1,
+      lineHeight: 18,
+      textTransform: "none",
     },
   });
 }
