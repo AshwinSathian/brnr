@@ -34,26 +34,29 @@ function ScaleButton(
     Readonly<{
       onPress?: () => void;
       disabled?: boolean;
-      style?: StyleProp<ViewStyle>;
+      slotStyle?: StyleProp<ViewStyle>;
+      pressableStyle?: StyleProp<ViewStyle>;
       hitSlop?: number;
       accessibilityRole?: "button";
     }>
   >,
 ): React.ReactElement {
-  const { onPress, disabled, style, children, hitSlop = 8 } = props;
+  const { onPress, disabled, slotStyle, pressableStyle, children, hitSlop = 8 } = props;
 
   return (
-    <PressableScale
-      accessibilityRole="button"
-      onPress={onPress}
-      disabled={disabled}
-      hitSlop={hitSlop}
-      pressedScale={0.98}
-      disabledOpacity={0.55}
-      style={style}
-    >
-      {children}
-    </PressableScale>
+    <View style={slotStyle}>
+      <PressableScale
+        accessibilityRole="button"
+        onPress={onPress}
+        disabled={disabled}
+        hitSlop={hitSlop}
+        pressedScale={0.98}
+        disabledOpacity={0.55}
+        style={pressableStyle}
+      >
+        {children}
+      </PressableScale>
+    </View>
   );
 }
 
@@ -144,51 +147,53 @@ export function ConfirmSheet(props: Props): React.ReactElement {
 
         <Animated.View
           style={[
-            styles.sheet,
+            styles.dialogWrap,
             sheetStyle,
-            { paddingBottom: 14 + Math.max(insets.bottom, 10) },
+            {
+              paddingTop: 10 + Math.max(insets.top, 10),
+              paddingRight: 14 + Math.max(insets.right, 10),
+              paddingBottom: 10 + Math.max(insets.bottom, 10),
+              paddingLeft: 14 + Math.max(insets.left, 10),
+            },
           ]}
         >
-          <View style={styles.grabber} />
+          <View style={styles.sheet}>
+            <Text style={styles.title}>{title}</Text>
+            {message ? <Text style={styles.message}>{message}</Text> : null}
 
-          <Text style={styles.title}>{title}</Text>
-          {message ? <Text style={styles.message}>{message}</Text> : null}
-
-          <View style={styles.row}>
-            <ScaleButton
-              onPress={onCancel}
-              disabled={disabled}
-              style={[
-                styles.btn,
-                styles.btnCancel,
-                styles.btnInset,
-                disabled ? styles.dim : null,
-              ]}
-              hitSlop={8}
-            >
-              <Text style={styles.btnCancelText}>{cancelText}</Text>
-            </ScaleButton>
-
-            <ScaleButton
-              onPress={() => void onConfirm()}
-              disabled={disabled}
-              style={[
-                styles.btn,
-                danger ? styles.btnDanger : styles.btnConfirm,
-                danger ? styles.btnInset : styles.btnElevated,
-                disabled ? styles.dim : null,
-              ]}
-              hitSlop={8}
-            >
-              <Text
-                style={[
-                  styles.btnConfirmText,
-                  danger ? styles.btnDangerText : null,
-                ]}
+            <View style={styles.row}>
+              <ScaleButton
+                onPress={onCancel}
+                disabled={disabled}
+                slotStyle={styles.btnSlot}
+                pressableStyle={[styles.btn, disabled ? styles.dim : null]}
+                hitSlop={8}
               >
-                {confirmText}
-              </Text>
-            </ScaleButton>
+                <Text style={styles.btnCancelText} numberOfLines={1}>
+                  {cancelText}
+                </Text>
+              </ScaleButton>
+
+              <View style={styles.rowDivider} />
+
+              <ScaleButton
+                onPress={() => void onConfirm()}
+                disabled={disabled}
+                slotStyle={styles.btnSlot}
+                pressableStyle={[styles.btn, disabled ? styles.dim : null]}
+                hitSlop={8}
+              >
+                <Text
+                  style={[
+                    styles.btnConfirmText,
+                    danger ? styles.btnDangerText : null,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {confirmText}
+                </Text>
+              </ScaleButton>
+            </View>
           </View>
         </Animated.View>
       </View>
@@ -204,109 +209,93 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     backdrop: {
       flex: 1,
-      backgroundColor: "rgba(0,0,0,0.55)",
+      backgroundColor: C.overlay,
+    },
+    dialogWrap: {
+      flex: 1,
+      justifyContent: "flex-end",
     },
     sheet: {
-      borderTopLeftRadius: 18,
-      borderTopRightRadius: 18,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: C.border,
-      backgroundColor: C.panel2,
-      paddingHorizontal: 14,
-      paddingTop: 10,
-      paddingBottom: 14,
+      backgroundColor: C.panel,
+      paddingTop: 20,
       shadowColor: "#000",
-      shadowOpacity: 0.35,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: -6 },
-      elevation: 10,
-    },
-    grabber: {
-      alignSelf: "center",
-      width: 44,
-      height: 4,
-      borderRadius: 999,
-      backgroundColor: C.border,
-      marginBottom: 10,
+      shadowOpacity: 0.4,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 12,
     },
     title: {
-      fontSize: 15,
+      paddingHorizontal: 20,
+      fontSize: 18,
+      lineHeight: 24,
       color: C.fg,
-      fontWeight: "900",
+      fontWeight: "normal",
       fontFamily: fonts.bold,
       textAlign: "center",
     },
     message: {
-      marginTop: 8,
-      fontSize: 14,
-      color: C.fg,
-      lineHeight: 16,
+      marginTop: 12,
+      marginBottom: 16,
+      paddingHorizontal: 20,
+      fontSize: 15,
+      lineHeight: 23,
+      color: C.muted,
       fontFamily: fonts.regular,
+      textAlign: "left",
     },
     row: {
-      marginTop: 14,
-      paddingTop: 14,
       borderTopWidth: 1,
       borderTopColor: C.border,
       flexDirection: "row",
-      gap: 10,
+      justifyContent: "space-between",
+      alignItems: "stretch",
+      position: "relative",
     },
     btn: {
-      flex: 1,
+      width: "100%",
       minHeight: ICON_TOUCH_TARGET,
-      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      paddingTop: 1,
-      paddingBottom: 1,
-      paddingHorizontal: 10,
-      borderWidth: 0,
+      paddingHorizontal: 12,
     },
-    btnCancel: {
-      borderWidth: 0,
-    },
-    btnConfirm: {
-      borderWidth: 0,
+    btnSlot: {
+      width: "50%",
     },
     btnCancelText: {
       color: C.fg,
-      fontFamily: fonts.bold,
+      fontFamily: fonts.semibold,
       fontWeight: "normal",
-      fontSize: 14,
-      lineHeight: 18,
+      fontSize: 16,
+      lineHeight: 20,
       letterSpacing: 0.2,
       includeFontPadding: false,
+      textAlign: "center",
     },
     btnConfirmText: {
       color: C.fg,
-      fontFamily: fonts.bold,
+      fontFamily: fonts.semibold,
       fontWeight: "normal",
-      fontSize: 14,
-      lineHeight: 18,
+      fontSize: 16,
+      lineHeight: 20,
       letterSpacing: 0.2,
       includeFontPadding: false,
+      textAlign: "center",
     },
-    btnDanger: {
-      borderWidth: 0,
+    rowDivider: {
+      position: "absolute",
+      left: "50%",
+      width: 1,
+      top: 14,
+      bottom: 14,
+      backgroundColor: C.border,
     },
     btnDangerText: {
       color: C.danger,
       letterSpacing: 0.2,
       includeFontPadding: false,
-    },
-    btnElevated: {
-      shadowColor: "#000",
-      shadowOpacity: 0.35,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 6,
-    },
-    btnInset: {
-      shadowColor: "#000",
-      shadowOpacity: 0.2,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 3,
     },
     dim: {
       opacity: 0.55,
