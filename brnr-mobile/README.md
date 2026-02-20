@@ -49,6 +49,35 @@ For **physical devices**, `localhost` will not work. Use your machine LAN IP ins
 
 - `http://192.168.0.10:3000`
 
+## UI Tokens & Copy Rules
+
+- All user-facing strings must live in `src/styles/microcopy.ts` (and `src/styles/accessibility.ts` for a11y copy).
+- Use typography tokens (`T.*`) for text.
+- Use scaled spacing tokens (`SR.*`) for layout spacing.
+- `S.*` are design units and should not be used in new UI unless explicitly needed.
+- Use `rs()` / `rf()` / `rlh()` only as a last resort for one-off cases.
+- Touch targets must remain `>= 44`.
+
+### PR checklist
+
+- Verified on a small + large device class (or at least iPhone + small Android).
+- Increased OS font size once and confirmed layouts still hold.
+- Reviewed Start, Onboarding, Chat, and Settings flows.
+
+### Advisory guardrail scripts
+
+Run from repo root:
+
+```bash
+npm -w brnr-mobile run check:copy
+npm -w brnr-mobile run check:ui
+```
+
+Notes:
+
+- These checks are advisory seatbelts, not hard failures.
+- They flag suspicious patterns for quick manual review.
+
 ## Troubleshooting
 
 ### Expo cache reset
