@@ -1,5 +1,6 @@
 import {
   CHAT_ID_REGEX,
+  E2eeDeviceBundleSigPayloadVersion,
   MAX_MESSAGE_BODY_LEN,
   MAX_MESSAGE_LEN,
   MessageBodyType,
@@ -53,6 +54,15 @@ class DeviceKeyBundleDto {
 
   @IsISO8601()
   createdAt!: string;
+
+  @IsOptional()
+  @IsIn([
+    E2eeDeviceBundleSigPayloadVersion.LegacyV1,
+    E2eeDeviceBundleSigPayloadVersion.V1_1,
+  ])
+  bundleSigPayloadV?:
+    | typeof E2eeDeviceBundleSigPayloadVersion.LegacyV1
+    | typeof E2eeDeviceBundleSigPayloadVersion.V1_1;
 }
 
 export class ClientHelloDto {

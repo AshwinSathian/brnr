@@ -1,12 +1,17 @@
 import type {
   ChatId,
   DeviceKeyBundleV1,
+  DeviceKeyBundleV1_1,
   E2eeSenderKeyMessageV1,
   KeySharePayloadV1,
   KeyShareRequestPayloadV1,
   MessageEnvelope,
 } from "@brnr/contracts";
-import { E2eeSuite, MessageBodyType } from "@brnr/contracts";
+import {
+  E2eeDeviceBundleSigPayloadVersion,
+  E2eeSuite,
+  MessageBodyType,
+} from "@brnr/contracts";
 import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
@@ -52,6 +57,34 @@ type PinEntry = Readonly<{
 type PinsStore = Readonly<{
   pins: Record<string, PinEntry>;
 }>;
+
+type LegacyPinEntry = Readonly<{
+  identitySignPkB64: string;
+  identityBoxPkB64?: string;
+  status?: "ok" | "identity_changed";
+}>;
+
+type LegacyPinsStore = Readonly<{
+  pins: Record<string, LegacyPinEntry>;
+}>;
+
+const BundleVerificationMode = {
+  V1_1: "v1_1",
+  LegacyV1: "legacy_v1",
+} as const;
+
+export type BundleVerificationMode =
+  (typeof BundleVerificationMode)[keyof typeof BundleVerificationMode];
+
+type BundleVerificationResult = Readonly<
+  | {
+      ok: true;
+      verificationMode: BundleVerificationMode;
+    }
+  | {
+      ok: false;
+    }
+>;
 
 export type SenderState = Readonly<{
   chatEpoch: number;
@@ -161,8 +194,7 @@ async function writeJson<T>(key: string, value: T): Promise<void> {
   await SecureStore.setItemAsync(key, JSON.stringify(value));
 }
 
-function isValidBundle(bundle: DeviceKeyBundleV1): boolean {
-  if (bundle.v !== 1) return false;
+function verifyLegacyBundleSignature(bundle: DeviceKeyBundleV1): boolean {
   return nacl.sign.detached.verify(
     b64ToBytes(bundle.signedPrekeyBoxPkB64),
     b64ToBytes(bundle.signedPrekeySigB64),
@@ -170,19 +202,88 @@ function isValidBundle(bundle: DeviceKeyBundleV1): boolean {
   );
 }
 
-async function maybeRotateSignedPrekey(identitySignSkB64: string): Promise<void> {
+export function buildDeviceBundleSigningPayload(
+  bundle: DeviceKeyBundleV1 | DeviceKeyBundleV1_1,
+): Uint8Array {
+  const canonical = JSON.stringify({
+    v: bundle.v,
+    deviceId: bundle.deviceId,
+    createdAt: bundle.createdAt,
+    identitySignPkB64: bundle.identitySignPkB64,
+    identityBoxPkB64: bundle.identityBoxPkB64,
+    signedPrekeyBoxPkB64: bundle.signedPrekeyBoxPkB64,
+  });
+  return utf8ToBytes(canonical);
+}
+
+function signDeviceBundlePayload(
+  bundle: DeviceKeyBundleV1 | DeviceKeyBundleV1_1,
+  identitySignSkB64: string,
+): string {
+  return bytesToB64(
+    nacl.sign.detached(
+      buildDeviceBundleSigningPayload(bundle),
+      b64ToBytes(identitySignSkB64),
+    ),
+  );
+}
+
+function verifyV1_1BundleSignature(bundle: DeviceKeyBundleV1): boolean {
+  return nacl.sign.detached.verify(
+    buildDeviceBundleSigningPayload(bundle),
+    b64ToBytes(bundle.signedPrekeySigB64),
+    b64ToBytes(bundle.identitySignPkB64),
+  );
+}
+
+export function verifyDeviceBundle(bundle: DeviceKeyBundleV1): BundleVerificationResult {
+  if (bundle.v !== 1) return { ok: false };
+  const declaredPayloadVersion = bundle.bundleSigPayloadV;
+  const v1_1Valid = verifyV1_1BundleSignature(bundle);
+
+  if (v1_1Valid) {
+    return { ok: true, verificationMode: BundleVerificationMode.V1_1 };
+  }
+
+  if (
+    declaredPayloadVersion !== E2eeDeviceBundleSigPayloadVersion.V1_1 &&
+    verifyLegacyBundleSignature(bundle)
+  ) {
+    return { ok: true, verificationMode: BundleVerificationMode.LegacyV1 };
+  }
+
+  return { ok: false };
+}
+
+export function isValidBundle(bundle: DeviceKeyBundleV1): boolean {
+  return verifyDeviceBundle(bundle).ok;
+}
+
+async function maybeRotateSignedPrekey(params: {
+  deviceId: string;
+  identitySignPkB64: string;
+  identityBoxPkB64: string;
+  identitySignSkB64: string;
+}): Promise<void> {
   const createdAt = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt);
   const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
   const expired = !Number.isFinite(createdMs) || Date.now() - createdMs >= SEVEN_DAYS_MS;
   if (!expired) return;
 
   const signedPrekey = nacl.box.keyPair();
-  const sig = nacl.sign.detached(
-    signedPrekey.publicKey,
-    b64ToBytes(identitySignSkB64),
-  );
-
   const created = nowIso();
+  const unsignedBundle: DeviceKeyBundleV1_1 = {
+    v: 1,
+    bundleSigPayloadV: E2eeDeviceBundleSigPayloadVersion.V1_1,
+    deviceId: params.deviceId,
+    identitySignPkB64: params.identitySignPkB64,
+    identityBoxPkB64: params.identityBoxPkB64,
+    signedPrekeyBoxPkB64: bytesToB64(signedPrekey.publicKey),
+    signedPrekeySigB64: "",
+    createdAt: created,
+  };
+  const sig = signDeviceBundlePayload(unsignedBundle, params.identitySignSkB64);
+
   await Promise.all([
     SecureStore.setItemAsync(
       SECURE_KEYS.signedPrekeyBoxPkB64,
@@ -192,7 +293,7 @@ async function maybeRotateSignedPrekey(identitySignSkB64: string): Promise<void>
       SECURE_KEYS.signedPrekeyBoxSkB64,
       bytesToB64(signedPrekey.secretKey),
     ),
-    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, bytesToB64(sig)),
+    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, sig),
     SecureStore.setItemAsync(SECURE_KEYS.signedPrekeyCreatedAt, created),
   ]);
 }
@@ -225,7 +326,16 @@ export async function initDeviceIdentity(): Promise<DeviceIdentity> {
     ]);
   }
 
-  await maybeRotateSignedPrekey(identitySignSkB64);
+  if (!identitySignPkB64 || !identitySignSkB64 || !identityBoxPkB64 || !identityBoxSkB64) {
+    throw new Error("DEVICE_IDENTITY_UNAVAILABLE");
+  }
+
+  await maybeRotateSignedPrekey({
+    deviceId,
+    identitySignPkB64,
+    identityBoxPkB64,
+    identitySignSkB64,
+  });
 
   let signedPrekeyBoxPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64);
   let signedPrekeyBoxSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64);
@@ -238,7 +348,12 @@ export async function initDeviceIdentity(): Promise<DeviceIdentity> {
     !signedPrekeySigB64 ||
     !signedPrekeyCreatedAt
   ) {
-    await maybeRotateSignedPrekey(identitySignSkB64);
+    await maybeRotateSignedPrekey({
+      deviceId,
+      identitySignPkB64,
+      identityBoxPkB64,
+      identitySignSkB64,
+    });
     signedPrekeyBoxPkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64)) ?? "";
     signedPrekeyBoxSkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64)) ?? "";
     signedPrekeySigB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeySigB64)) ?? "";
@@ -261,15 +376,48 @@ export async function initDeviceIdentity(): Promise<DeviceIdentity> {
 
 export async function getDeviceBundle(): Promise<DeviceKeyBundleV1> {
   const id = await initDeviceIdentity();
-  return {
+  const bundleToSign: DeviceKeyBundleV1_1 = {
     v: 1,
+    bundleSigPayloadV: E2eeDeviceBundleSigPayloadVersion.V1_1,
     deviceId: id.deviceId,
     identitySignPkB64: id.identitySignPkB64,
     identityBoxPkB64: id.identityBoxPkB64,
     signedPrekeyBoxPkB64: id.signedPrekeyBoxPkB64,
-    signedPrekeySigB64: id.signedPrekeySigB64,
+    signedPrekeySigB64: "",
     createdAt: id.signedPrekeyCreatedAt,
   };
+  const sig = signDeviceBundlePayload(bundleToSign, id.identitySignSkB64);
+  if (sig !== id.signedPrekeySigB64) {
+    await SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, sig);
+  }
+  return {
+    v: 1,
+    bundleSigPayloadV: E2eeDeviceBundleSigPayloadVersion.V1_1,
+    deviceId: id.deviceId,
+    identitySignPkB64: id.identitySignPkB64,
+    identityBoxPkB64: id.identityBoxPkB64,
+    signedPrekeyBoxPkB64: id.signedPrekeyBoxPkB64,
+    signedPrekeySigB64: sig,
+    createdAt: id.signedPrekeyCreatedAt,
+  };
+}
+
+function migratePinsStore(
+  store: LegacyPinsStore,
+): Readonly<{ store: PinsStore; migrated: boolean }> {
+  const nextPins: Record<string, PinEntry> = {};
+  let migrated = false;
+  for (const [deviceId, entry] of Object.entries(store.pins)) {
+    if (entry.identityBoxPkB64 === undefined || entry.status === undefined) {
+      migrated = true;
+    }
+    nextPins[deviceId] = {
+      identitySignPkB64: entry.identitySignPkB64,
+      identityBoxPkB64: entry.identityBoxPkB64 ?? "",
+      status: entry.status ?? "ok",
+    };
+  }
+  return { store: { pins: nextPins }, migrated };
 }
 
 export async function pinOrWarnDevice(
@@ -280,7 +428,13 @@ export async function pinOrWarnDevice(
     return { ok: false, warning: `Invalid device key bundle for ${deviceBundle.deviceId}` };
   }
 
-  const store = await readJson<PinsStore>(CHAT_KEYS.pins(chatId), { pins: {} });
+  const migratedStore = migratePinsStore(
+    await readJson<LegacyPinsStore>(CHAT_KEYS.pins(chatId), { pins: {} }),
+  );
+  const store = migratedStore.store;
+  if (migratedStore.migrated) {
+    await writeJson(CHAT_KEYS.pins(chatId), store);
+  }
   const existing = store.pins[deviceBundle.deviceId];
 
   if (!existing) {
@@ -298,7 +452,28 @@ export async function pinOrWarnDevice(
     return { ok: true };
   }
 
-  if (existing.identitySignPkB64 !== deviceBundle.identitySignPkB64) {
+  if (
+    existing.identitySignPkB64 === deviceBundle.identitySignPkB64 &&
+    existing.identityBoxPkB64.length === 0
+  ) {
+    const next: PinsStore = {
+      pins: {
+        ...store.pins,
+        [deviceBundle.deviceId]: {
+          identitySignPkB64: deviceBundle.identitySignPkB64,
+          identityBoxPkB64: deviceBundle.identityBoxPkB64,
+          status: "ok",
+        },
+      },
+    };
+    await writeJson(CHAT_KEYS.pins(chatId), next);
+    return { ok: true };
+  }
+
+  if (
+    existing.identitySignPkB64 !== deviceBundle.identitySignPkB64 ||
+    existing.identityBoxPkB64 !== deviceBundle.identityBoxPkB64
+  ) {
     const next: PinsStore = {
       pins: {
         ...store.pins,

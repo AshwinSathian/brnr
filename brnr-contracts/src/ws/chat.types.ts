@@ -37,7 +37,15 @@ export const E2eeSuite = {
 
 export type E2eeSuite = (typeof E2eeSuite)[keyof typeof E2eeSuite];
 
-export type DeviceKeyBundleV1 = Readonly<{
+export const E2eeDeviceBundleSigPayloadVersion = {
+  LegacyV1: "device_bundle_v1",
+  V1_1: "device_bundle_v1_1",
+} as const;
+
+export type E2eeDeviceBundleSigPayloadVersion =
+  (typeof E2eeDeviceBundleSigPayloadVersion)[keyof typeof E2eeDeviceBundleSigPayloadVersion];
+
+type DeviceKeyBundleCore = Readonly<{
   v: 1;
   deviceId: UUID;
   identitySignPkB64: string;
@@ -46,6 +54,18 @@ export type DeviceKeyBundleV1 = Readonly<{
   signedPrekeySigB64: string;
   createdAt: ISODate;
 }>;
+
+export type DeviceKeyBundleV1Legacy = DeviceKeyBundleCore &
+  Readonly<{
+    bundleSigPayloadV?: typeof E2eeDeviceBundleSigPayloadVersion.LegacyV1;
+  }>;
+
+export type DeviceKeyBundleV1_1 = DeviceKeyBundleCore &
+  Readonly<{
+    bundleSigPayloadV: typeof E2eeDeviceBundleSigPayloadVersion.V1_1;
+  }>;
+
+export type DeviceKeyBundleV1 = DeviceKeyBundleV1Legacy | DeviceKeyBundleV1_1;
 
 export type E2eeSenderKeyMessageV1 = Readonly<{
   v: 1;
