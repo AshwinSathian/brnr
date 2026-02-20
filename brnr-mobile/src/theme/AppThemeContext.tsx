@@ -1,16 +1,16 @@
 import React, { createContext, useContext, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import {
-  matrixDarkTheme,
-  matrixLightTheme,
-  type MatrixColors,
+    THEME_MODE_DARK,
+    THEME_MODE_SYSTEM,
+    type ThemeMode
+} from "../state/preferences";
+import {
+    matrixDarkTheme,
+    matrixLightTheme,
+    type MatrixColors
 } from "../styles/theme";
 import { createSemanticTokens, type SemanticTokens } from "../styles/tokens";
-import {
-  THEME_MODE_DARK,
-  THEME_MODE_SYSTEM,
-  type ThemeMode,
-} from "../state/preferences";
 
 export type ResolvedTheme = "light" | "dark";
 

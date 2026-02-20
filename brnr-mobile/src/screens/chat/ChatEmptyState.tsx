@@ -7,7 +7,7 @@ import { IconHitSlop, IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
 import { rf, rlh, rs } from "../../styles/scale";
 import { SR } from "../../styles/spacing";
-import { R, fonts, type MatrixColors } from "../../styles/theme";
+import { fonts, R, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 

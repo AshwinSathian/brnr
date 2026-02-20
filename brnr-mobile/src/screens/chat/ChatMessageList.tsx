@@ -3,15 +3,15 @@ import { MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
-  Animated,
-  FlatList,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
+    ActionSheetIOS,
+    Animated,
+    FlatList, Modal,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+    View, type NativeScrollEvent,
+    type NativeSyntheticEvent
 } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { useReduceMotion } from "../../hooks/useReduceMotion";
@@ -19,11 +19,11 @@ import { sessionStore } from "../../state/session";
 import { A11Y, buildMessageA11yLabel } from "../../styles/accessibility";
 import { IconSizes } from "../../styles/icons";
 import { Copy } from "../../styles/microcopy";
-import { MotionCurves, MotionDurations, getDuration } from "../../styles/motion";
+import { getDuration, MotionCurves, MotionDurations } from "../../styles/motion";
 import { rf, rs } from "../../styles/scale";
 import { SR } from "../../styles/spacing";
+import { fonts, R, type MatrixColors } from "../../styles/theme";
 import type { SemanticTokens } from "../../styles/tokens";
-import { R, fonts, type MatrixColors } from "../../styles/theme";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 import { ChatEmptyState } from "./ChatEmptyState";
@@ -40,6 +40,8 @@ type Props = Readonly<{
 }>;
 
 const GROUP_WINDOW_SEC = 60;
+const NEAR_BOTTOM_THRESHOLD_PX = rs(96);
+const LIST_EDGE_GAP = rs(10);
 
 const TIME_FORMATTER = new Intl.DateTimeFormat([], {
   hour: "2-digit",
@@ -306,6 +308,8 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     }> | null
   >(null);
   const androidMenuAnim = useRef(new Animated.Value(0)).current;
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   useEffect(() => {
     onRequestDeleteRef.current = props.onRequestDelete;
@@ -459,16 +463,47 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     return out;
   }, [props.rows, props.deviceId]);
 
-  useEffect(() => {
-    if (decoratedRows.length === 0) return;
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: false });
-    });
-  }, [decoratedRows.length]);
-
   const keyExtractor = useCallback((item: DecoratedRow): string => {
     return item.row.kind === "local" ? item.row.l.localId : item.row.m.messageId;
   }, []);
+
+  const newestRowKey = useMemo(() => {
+    const newestRow = decoratedRows[decoratedRows.length - 1];
+    return newestRow ? keyExtractor(newestRow) : null;
+  }, [decoratedRows, keyExtractor]);
+  const previousNewestRowKeyRef = useRef<string | null>(null);
+
+  const scrollToLatest = useCallback((animated: boolean): void => {
+    listRef.current?.scrollToEnd({ animated });
+  }, []);
+
+  useEffect(() => {
+    if (!newestRowKey) {
+      previousNewestRowKeyRef.current = null;
+      setShowJumpToLatest(false);
+      return;
+    }
+
+    const previous = previousNewestRowKeyRef.current;
+    previousNewestRowKeyRef.current = newestRowKey;
+    if (previous === null) {
+      requestAnimationFrame(() => {
+        scrollToLatest(false);
+      });
+      setShowJumpToLatest(false);
+      return;
+    }
+
+    if (previous === newestRowKey) return;
+    if (isNearBottom) {
+      requestAnimationFrame(() => {
+        scrollToLatest(true);
+      });
+      setShowJumpToLatest(false);
+      return;
+    }
+    setShowJumpToLatest(true);
+  }, [isNearBottom, newestRowKey, scrollToLatest]);
 
   const renderItem = useCallback(
     ({ item }: { item: DecoratedRow }) => {
@@ -494,8 +529,18 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     ],
   );
 
-  const onContentSizeChange = useCallback(() => {
-    listRef.current?.scrollToEnd({ animated: false });
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const distanceFromBottom =
+      contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    const nearBottom = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD_PX;
+    setIsNearBottom((prev) => {
+      if (prev === nearBottom) return prev;
+      return nearBottom;
+    });
+    if (nearBottom) {
+      setShowJumpToLatest(false);
+    }
   }, []);
 
   const renderEmpty = useCallback(
@@ -527,20 +572,45 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
           listRef.current = r;
         }}
         style={styles.list}
-        contentContainerStyle={[styles.listContent, { paddingBottom: props.listPaddingBottom }]}
+        contentContainerStyle={[
+          styles.listContent,
+          decoratedRows.length > 0 ? styles.listContentAnchored : null,
+          {
+            paddingTop: LIST_EDGE_GAP,
+            paddingBottom: props.listPaddingBottom + LIST_EDGE_GAP,
+          },
+        ]}
         data={decoratedRows}
         keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         renderItem={renderItem}
         ListEmptyComponent={renderEmpty}
-        onContentSizeChange={onContentSizeChange}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         initialNumToRender={16}
         maxToRenderPerBatch={24}
         updateCellsBatchingPeriod={16}
         windowSize={9}
-        removeClippedSubviews={Platform.OS === "android"}
+        removeClippedSubviews={false}
       />
+      {showJumpToLatest ? (
+        <View pointerEvents="box-none" style={styles.jumpToLatestWrap}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={A11Y.labels.jumpToLatest}
+            accessibilityHint={A11Y.hints.jumpToLatest}
+            onPress={() => {
+              scrollToLatest(true);
+              setShowJumpToLatest(false);
+            }}
+            style={styles.jumpToLatestBtn}
+          >
+            <MaterialIcons name="south" size={IconSizes.sm} color={C.fg} />
+            <Text style={styles.jumpToLatestText}>{Copy.chat.jumpToLatest}</Text>
+          </PressableScale>
+        </View>
+      ) : null}
       {Platform.OS === "android" ? (
         <Modal
           visible={androidMenuVisible}
@@ -614,15 +684,18 @@ function createStyles(
       backgroundColor: C.bg,
     },
     listContent: {
+      flexGrow: 1,
       paddingHorizontal: SR.S3,
-      paddingTop: rs(10),
+    },
+    listContentAnchored: {
+      justifyContent: "flex-end",
     },
     msg: {
       paddingHorizontal: rs(10),
       paddingVertical: rs(9),
       borderRadius: R.md,
       borderWidth: 1,
-      maxWidth: "92%",
+      maxWidth: "84%",
       minWidth: 0,
     },
     msgSpaced: {
@@ -682,9 +755,10 @@ function createStyles(
     },
     msgMeta: {
       ...T.meta(C),
-      flex: 1,
       minWidth: 0,
+      flexGrow: 0,
       flexShrink: 1,
+      alignSelf: "flex-start",
     },
     msgBody: {
       ...T.body(C),
@@ -733,6 +807,28 @@ function createStyles(
     actionOptionTextDestructive: {
       color: C.danger,
       fontFamily: fonts.semibold,
+    },
+    jumpToLatestWrap: {
+      position: "absolute",
+      right: SR.S3,
+      bottom: SR.S3,
+    },
+    jumpToLatestBtn: {
+      minHeight: 40,
+      borderRadius: R.pill,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surfaceRaised,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: SR.S1,
+      paddingHorizontal: SR.S3,
+      ...tokens.shadowSoft,
+    },
+    jumpToLatestText: {
+      ...T.metaStrong(C),
+      color: C.fg,
     },
   });
 }

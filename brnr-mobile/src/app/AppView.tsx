@@ -1,24 +1,24 @@
 import type { ChatId, UUID } from "@brnr/contracts";
 import React from "react";
 import {
-  Pressable,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
+    Pressable,
+    StatusBar,
+    StyleSheet,
+    Text,
+    View
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Banner } from "../components/Banner";
+import { ChatScreen } from "../screens/ChatScreen";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
-import { ChatScreen } from "../screens/ChatScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
-import { rs } from "../styles/scale";
-import { SR } from "../styles/spacing";
 import type { ThemeMode } from "../state/preferences";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
-import { type MatrixColors, fonts } from "../styles/theme";
+import { rs } from "../styles/scale";
+import { SR } from "../styles/spacing";
+import { fonts, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import type { BannerState, BootstrapState, Screen } from "./types";

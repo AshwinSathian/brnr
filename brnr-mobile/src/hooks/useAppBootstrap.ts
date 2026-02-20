@@ -34,6 +34,24 @@ function firstIssueMessage(issues: string[]): string {
   return issues[0] ?? Copy.errors.appMisconfigured;
 }
 
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function useAppBootstrap(): {
   bootstrapState: BootstrapState;
   banner: BannerState | null;
@@ -44,6 +62,7 @@ export function useAppBootstrap(): {
   const [bootstrapState, setBootstrapState] = useState<BootstrapState>("idle");
   const mountedRef = useRef(true);
   const runIdRef = useRef(0);
+  const bootstrapInFlightRef = useRef(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const BOOTSTRAP_TIMEOUT_MS = 12000;
 
@@ -62,8 +81,11 @@ export function useAppBootstrap(): {
   }, [setBanner]);
 
   const runBootstrap = useCallback((opts?: { clearBanner?: boolean }) => {
+    if (bootstrapInFlightRef.current) return;
+
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
+    bootstrapInFlightRef.current = true;
 
     clearBootstrapTimeout();
     if (opts?.clearBanner ?? true) {
@@ -74,6 +96,9 @@ export function useAppBootstrap(): {
     timeoutRef.current = setTimeout(() => {
       if (!mountedRef.current) return;
       if (runIdRef.current !== runId) return;
+      // Invalidate this run so stale async work can't overwrite the timeout error.
+      runIdRef.current = runId + 1;
+      bootstrapInFlightRef.current = false;
       setBootstrapState("error");
       setBanner({
         kind: "warn",
@@ -88,6 +113,7 @@ export function useAppBootstrap(): {
           if (!mountedRef.current) return;
           if (runIdRef.current !== runId) return;
           clearBootstrapTimeout();
+          bootstrapInFlightRef.current = false;
           setBootstrapState("error");
           setBanner({ kind: "error", text: firstIssueMessage(issues) });
           return;
@@ -104,6 +130,7 @@ export function useAppBootstrap(): {
           if (!mountedRef.current) return;
           if (runIdRef.current !== runId) return;
           clearBootstrapTimeout();
+          bootstrapInFlightRef.current = false;
           setBootstrapState("error");
           setBanner({
             kind: "error",
@@ -117,7 +144,11 @@ export function useAppBootstrap(): {
         if (runIdRef.current !== runId) return;
         sessionStore.setDeviceId(deviceId);
 
-        const burner = await createBurner();
+        const burner = await withTimeout(
+          createBurner(),
+          6000,
+          "BURNER_REQUEST_TIMEOUT",
+        );
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;
         const accessTokenExpiresAtMs =
@@ -128,40 +159,65 @@ export function useAppBootstrap(): {
           accessTokenExpiresAtMs,
         );
 
-        const nativeToken = await getNativePushToken();
+        // Push token is optional. On some Android emulators this call can stall.
+        const nativeToken = await withTimeout(
+          getNativePushToken(),
+          2500,
+          "PUSH_TOKEN_TIMEOUT",
+        ).catch(() => null);
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;
 
         try {
-          const registerRes = await registerDevice({
-            deviceId,
-            platform: getDevicePlatform(),
-            ...(nativeToken ? { token: nativeToken } : {}),
-          });
+          const registerRes = await withTimeout(
+            registerDevice({
+              deviceId,
+              platform: getDevicePlatform(),
+              ...(nativeToken ? { token: nativeToken } : {}),
+            }),
+            6000,
+            "REGISTER_DEVICE_TIMEOUT",
+          );
           if (typeof registerRes.wakeToken === "string" && registerRes.wakeToken.length > 0) {
             await persistWakeToken(registerRes.wakeToken);
           }
-        } catch {
-          if (!mountedRef.current) return;
-          if (runIdRef.current !== runId) return;
-          clearBootstrapTimeout();
-          setBootstrapState("error");
-          setBanner({
-            kind: "error",
-            text: Copy.errors.couldntRegisterDevice,
-          });
-          return;
+        } catch (err) {
+          if (__DEV__) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn("[bootstrap] register_device_failed_nonfatal", msg);
+          } else {
+            if (!mountedRef.current) return;
+            if (runIdRef.current !== runId) return;
+            clearBootstrapTimeout();
+            bootstrapInFlightRef.current = false;
+            setBootstrapState("error");
+            setBanner({
+              kind: "error",
+              text: Copy.errors.couldntRegisterDevice,
+            });
+            return;
+          }
         }
 
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;
         clearBootstrapTimeout();
+        bootstrapInFlightRef.current = false;
         setBootstrapState("ready");
-        setBanner(null);
+
+        if (__DEV__) {
+          setBanner({
+            kind: "warn",
+            text: "Push setup may be unavailable on this runtime.",
+          });
+        } else {
+          setBanner(null);
+        }
       } catch {
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;
         clearBootstrapTimeout();
+        bootstrapInFlightRef.current = false;
         setBootstrapState("error");
         setBanner({ kind: "error", text: Copy.errors.setupFailedTapRetry });
       }

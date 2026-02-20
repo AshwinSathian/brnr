@@ -1,9 +1,9 @@
 import React from "react";
 import {
-  Animated,
-  Easing,
-  StyleSheet,
-  View,
+    Animated,
+    Easing,
+    StyleSheet,
+    View
 } from "react-native";
 import { useReduceMotion } from "../../hooks/useReduceMotion";
 import { type MatrixColors } from "../../styles/theme";

@@ -5,21 +5,21 @@ import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
-  Alert,
-  Animated,
-  Easing,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Share,
-  Text,
-  TextInput,
-  View,
+    ActionSheetIOS,
+    Alert,
+    Animated,
+    Easing,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    Share,
+    Text,
+    TextInput,
+    View
 } from "react-native";
 import {
-  SafeAreaView,
-  useSafeAreaInsets,
+    SafeAreaView,
+    useSafeAreaInsets
 } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { ConfirmSheet } from "../components/ConfirmSheet";
@@ -39,20 +39,20 @@ import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { createChatScreenStyles } from "./chat/ChatScreen.styles";
 import {
-  animateMessageLayout,
-  clamp,
-  COMPOSER_KEYBOARD_GAP,
-  COMPOSER_MAX_H,
-  COMPOSER_MIN_H,
-  COUNTER_WARNING_REMAINING,
-  enableLayoutAnimationsIfNeeded,
-  getClientMessageId,
-  GOODBYE_FADE_MS,
-  INPUT_LINE_HEIGHT,
-  isDeleteCapabilityMissingError,
-  LIST_BOTTOM_GAP,
-  SECURE_NOTICE_MS,
-  WIPE_ANIMATION_MS,
+    animateMessageLayout,
+    clamp,
+    COMPOSER_KEYBOARD_GAP,
+    COMPOSER_MAX_H,
+    COMPOSER_MIN_H,
+    COUNTER_WARNING_REMAINING,
+    enableLayoutAnimationsIfNeeded,
+    getClientMessageId,
+    GOODBYE_FADE_MS,
+    INPUT_LINE_HEIGHT,
+    isDeleteCapabilityMissingError,
+    LIST_BOTTOM_GAP,
+    SECURE_NOTICE_MS,
+    WIPE_ANIMATION_MS
 } from "./chat/chatScreenHelpers";
 import type { LocalPending, Row } from "./chat/types";
 

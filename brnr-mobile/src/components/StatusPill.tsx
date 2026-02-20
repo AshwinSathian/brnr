@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
-import { rf, rs } from "../styles/scale";
 import { Copy } from "../styles/microcopy";
+import { rf, rs } from "../styles/scale";
 import { R, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";

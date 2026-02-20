@@ -1,8 +1,8 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Copy } from "../styles/microcopy";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { Copy } from "../styles/microcopy";
 import { type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";

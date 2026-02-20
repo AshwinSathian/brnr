@@ -1,19 +1,18 @@
 import React, { useMemo, useRef } from "react";
 import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  type PressableProps,
-  type PressableStateCallbackType,
-  type StyleProp,
-  type ViewStyle,
+    Animated,
+    Pressable,
+    StyleSheet,
+    type PressableProps,
+    type PressableStateCallbackType,
+    type StyleProp,
+    type ViewStyle
 } from "react-native";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import {
-  MotionCurves,
-  MotionDurations,
-  MotionSprings,
-  getDuration,
+    getDuration, MotionCurves,
+    MotionDurations,
+    MotionSprings
 } from "../styles/motion";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";

@@ -1,8 +1,8 @@
 import {
-  OpenSans_400Regular,
-  OpenSans_600SemiBold,
-  OpenSans_700Bold,
-  OpenSans_800ExtraBold,
+    OpenSans_400Regular,
+    OpenSans_600SemiBold,
+    OpenSans_700Bold,
+    OpenSans_800ExtraBold
 } from "@expo-google-fonts/open-sans";
 import { useFonts } from "expo-font";
 import React, { useEffect, useRef, useState } from "react";
@@ -13,15 +13,15 @@ import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { useChatSession } from "./src/hooks/useChatSession";
 import {
-  DEFAULT_HAPTICS_ENABLED,
-  DEFAULT_SOUNDS_ENABLED,
-  DEFAULT_THEME_MODE,
-  loadPreferences,
-  setHapticsEnabled,
-  setOnboardingCompleted,
-  setSoundsEnabled,
-  setThemeMode,
-  type ThemeMode,
+    DEFAULT_HAPTICS_ENABLED,
+    DEFAULT_SOUNDS_ENABLED,
+    DEFAULT_THEME_MODE,
+    loadPreferences,
+    setHapticsEnabled,
+    setOnboardingCompleted,
+    setSoundsEnabled,
+    setThemeMode,
+    type ThemeMode
 } from "./src/state/preferences";
 import { AppThemeProvider } from "./src/theme/AppThemeContext";
 import { setFeedbackPrefs } from "./src/utils/feedback";

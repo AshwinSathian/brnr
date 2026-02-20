@@ -38,6 +38,8 @@ export function clamp(n: number, min: number, max: number): number {
 
 export function enableLayoutAnimationsIfNeeded(): void {
   if (Platform.OS !== "android") return;
+  const runtime = globalThis as { nativeFabricUIManager?: unknown };
+  if (runtime.nativeFabricUIManager) return;
   if (UIManager.setLayoutAnimationEnabledExperimental) {
     UIManager.setLayoutAnimationEnabledExperimental(true);
   }

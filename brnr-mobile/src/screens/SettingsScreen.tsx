@@ -1,27 +1,27 @@
 import Constants from "expo-constants";
 import React from "react";
 import {
-  ActivityIndicator,
-  Animated,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
+    ActivityIndicator,
+    Animated,
+    ScrollView,
+    StyleSheet,
+    Text,
+    useWindowDimensions,
+    View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import {
-  THEME_MODE_DARK,
-  THEME_MODE_LIGHT,
-  THEME_MODE_SYSTEM,
-  type ThemeMode,
+    THEME_MODE_DARK,
+    THEME_MODE_LIGHT,
+    THEME_MODE_SYSTEM,
+    type ThemeMode
 } from "../state/preferences";
-import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { A11Y, buildThemeModeA11yLabel } from "../styles/accessibility";
 import { Copy } from "../styles/microcopy";
+import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { R, type MatrixColors } from "../styles/theme";
@@ -29,9 +29,9 @@ import type { SemanticTokens } from "../styles/tokens";
 import { T as Ty } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import {
-  getNotificationPermissionStatus,
-  notificationsSupportedInCurrentRuntime,
-  requestNotificationPermissionStatus,
+    getNotificationPermissionStatus,
+    notificationsSupportedInCurrentRuntime,
+    requestNotificationPermissionStatus
 } from "../utils/notifications";
 
 type Props = Readonly<{

@@ -8,7 +8,7 @@ import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useClipboardChatId } from "../hooks/useClipboardChatId";
 import { A11Y } from "../styles/accessibility";
-import { ICON_TOUCH_TARGET, IconHitSlop, IconSizes } from "../styles/icons";
+import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../styles/icons";
 import { Copy } from "../styles/microcopy";
 import { S } from "../styles/spacing";
 import { R, type MatrixColors } from "../styles/theme";

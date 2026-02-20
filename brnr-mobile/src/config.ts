@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 
 type ExpoExtra = {
   API_BASE_URL?: string;
@@ -20,10 +21,13 @@ function normalizeUrl(u: string): string {
   return u.trim().replace(/\/+$/, "");
 }
 
-// Dev defaults.
-// Simulator can use localhost. Real devices cannot; use your machine LAN IP (e.g. http://192.168.0.10:3000).
-const DEV_API_BASE_URL = "http://127.0.0.1:3000";
-const DEV_WS_BASE_URL = "http://127.0.0.1:3000";
+// Dev defaults:
+// - iOS simulator can use loopback.
+// - Android emulator must use 10.0.2.2 to reach host localhost.
+// - Physical devices should use API_BASE_URL/WS_BASE_URL env vars (LAN/public host).
+const DEV_HOST = Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1";
+const DEV_API_BASE_URL = `http://${DEV_HOST}:3000`;
+const DEV_WS_BASE_URL = `http://${DEV_HOST}:3000`;
 
 const extra = readExtra();
 

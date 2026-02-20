@@ -1,10 +1,10 @@
 import React from "react";
 import {
-  Animated,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
+    Animated,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
@@ -12,7 +12,7 @@ import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
-import { MotionCurves, MotionDurations, getDuration } from "../styles/motion";
+import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { type MatrixColors, type SemanticTokens } from "../styles/theme";

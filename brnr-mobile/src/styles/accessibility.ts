@@ -18,6 +18,7 @@ type A11yCopy = Readonly<{
     encryptionDetails: string;
     chatActions: string;
     chatIdValue: string;
+    jumpToLatest: string;
     destructiveConfirm: string;
     destructiveCancel: string;
   };
@@ -44,6 +45,7 @@ type A11yCopy = Readonly<{
     encryptionDetails: string;
     chatActions: string;
     chatIdValue: string;
+    jumpToLatest: string;
     destructiveConfirm: string;
     destructiveCancel: string;
   };
@@ -69,6 +71,7 @@ export const A11Y: A11yCopy = {
     encryptionDetails: "Encryption details",
     chatActions: "Chat actions",
     chatIdValue: "Current chat ID",
+    jumpToLatest: "Jump to latest messages",
     destructiveConfirm: "Confirm destructive action",
     destructiveCancel: "Cancel destructive action",
   },
@@ -96,6 +99,7 @@ export const A11Y: A11yCopy = {
     encryptionDetails: "Shows encryption status and verification options.",
     chatActions: "Opens more actions, including disconnect and panic wipe.",
     chatIdValue: "Shows the current chat ID. You can select text to copy it.",
+    jumpToLatest: "Scrolls to the newest message.",
     destructiveConfirm: "Confirms this irreversible action.",
     destructiveCancel: "Cancels and keeps the current chat state.",
   },

@@ -166,6 +166,9 @@ class SessionStore {
     };
     if (isExpired(entry.createdAt)) return;
     this.plaintextByMessageId.set(messageId, entry);
+    // Cache updates must still publish a fresh snapshot reference so
+    // subscribers rerender message rows that read plaintext from cache.
+    this.state = { ...this.state };
     this.emit();
   }
 
