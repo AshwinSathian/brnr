@@ -17,3 +17,10 @@
 ## Panic wipe behavior
 - Panic wipe clears server-side stored chat ciphertext/tombstone state (existing server behavior).
 - Panic wipe also clears local per-chat E2EE secrets (`pins`, `sender state`, `received sender keys`) and in-memory plaintext caches on mobile.
+
+## Metadata minimization v1 (length buckets)
+- New clients send `plaintextLenBucket` (bucket upper bound) instead of exact `plaintextLen`.
+- The server accepts both formats for backward compatibility and prefers storing bucket metadata when present.
+- This reduces exact-length leakage in message envelopes and logs.
+- Remaining leakage: ciphertext size is still observable and can correlate with message size; bucketed metadata does not fully hide within-bucket variation.
+- Padding is intentionally disabled in this snapshot to avoid unsafe/ambiguous unpadding semantics without a protocol update.

@@ -1,5 +1,9 @@
 import type { MessageEnvelope } from '@brnr/contracts';
-import { MESSAGE_TTL_SEC, MessageBodyType } from '@brnr/contracts';
+import {
+  MESSAGE_TTL_SEC,
+  MessageBodyType,
+  getLenBucket,
+} from '@brnr/contracts';
 import { NestFactory } from '@nestjs/core';
 import 'reflect-metadata';
 import { AppModule } from '../app.module';
@@ -21,7 +25,7 @@ async function main() {
     ttlSec: MESSAGE_TTL_SEC,
     bodyType: MessageBodyType.Plaintext,
     body: sampleBody,
-    plaintextLen: sampleBody.length,
+    plaintextLenBucket: getLenBucket(sampleBody.length),
   };
 
   await store.putMessage(env);

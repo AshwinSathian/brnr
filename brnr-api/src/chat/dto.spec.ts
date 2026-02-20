@@ -1,5 +1,9 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { MAX_MESSAGE_BODY_LEN, MessageBodyType } from '@brnr/contracts';
+import {
+  MAX_MESSAGE_BODY_LEN,
+  MessageBodyType,
+  getLenBucket,
+} from '@brnr/contracts';
 import { SendMessageDto } from './dto';
 
 describe('SendMessageDto validation', () => {
@@ -30,6 +34,22 @@ describe('SendMessageDto validation', () => {
 
     expect(result.body.trim()).toBe(whitespace);
     expect(result.plaintextLen).toBe(whitespace.length);
+  });
+
+  it('accepts bucket metadata without exact plaintext length', async () => {
+    const payload = {
+      ...basePayload,
+      body: 'hello',
+      plaintextLenBucket: getLenBucket(5),
+    };
+
+    const result = (await pipe.transform(payload, {
+      type: 'body',
+      metatype: SendMessageDto,
+    })) as SendMessageDto;
+
+    expect(result.plaintextLen).toBeUndefined();
+    expect(result.plaintextLenBucket).toBe(getLenBucket(5));
   });
 
   it('rejects missing or empty plaintext', async () => {

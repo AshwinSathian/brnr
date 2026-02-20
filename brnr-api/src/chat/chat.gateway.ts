@@ -6,6 +6,7 @@ import {
   type KeyShareRequestPayloadV1,
   MESSAGE_TTL_SEC,
   MessageBodyType,
+  getLenBucket,
 } from '@brnr/contracts';
 import {
   ArgumentMetadata,
@@ -527,9 +528,16 @@ export class ChatGateway {
         return;
       }
 
-      const announcedPlaintextLen =
-        dto.plaintextLen ??
-        (bodyType === MessageBodyType.Plaintext ? body.length : 0);
+      const announcedPlaintextLen = dto.plaintextLen;
+      const validatedPlaintextLenBucket =
+        dto.plaintextLenBucket as MessageEnvelope['plaintextLenBucket'];
+      const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
+        validatedPlaintextLenBucket ??
+        (typeof dto.plaintextLen === 'number'
+          ? getLenBucket(dto.plaintextLen)
+          : bodyType === MessageBodyType.Plaintext
+            ? getLenBucket(body.length)
+            : undefined);
 
       const env: MessageEnvelope = {
         messageId,
@@ -540,6 +548,7 @@ export class ChatGateway {
         bodyType,
         body,
         plaintextLen: announcedPlaintextLen,
+        plaintextLenBucket: announcedPlaintextLenBucket,
       };
 
       try {
@@ -558,7 +567,9 @@ export class ChatGateway {
             chatId: dto.chatId,
             deviceId: client.data.deviceId,
             bodyType,
-            plaintextLen: announcedPlaintextLen,
+            hasPlaintextLen: typeof announcedPlaintextLen === 'number',
+            hasPlaintextLenBucket:
+              typeof announcedPlaintextLenBucket === 'number',
           },
         );
         this.emitInternal(client, ack);
@@ -607,7 +618,6 @@ export class ChatGateway {
         chatId: dto.chatId,
         messageId,
         senderDeviceId: client.data.deviceId,
-        plaintextLen: announcedPlaintextLen,
         bodyType,
         offlineTargets: offline.length,
       });

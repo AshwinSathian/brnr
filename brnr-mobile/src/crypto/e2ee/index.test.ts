@@ -1,5 +1,11 @@
 import { E2eeDeviceBundleSigPayloadVersion } from "@brnr/contracts";
-import { E2eeSuite, MessageBodyType, type E2eeSenderKeyMessageV1, type MessageEnvelope } from "@brnr/contracts";
+import {
+  E2eeSuite,
+  MessageBodyType,
+  getLenBucket,
+  type E2eeSenderKeyMessageV1,
+  type MessageEnvelope,
+} from "@brnr/contracts";
 import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
@@ -66,7 +72,7 @@ function makeEnvelope(
     ttlSec: 3600,
     bodyType: encrypted.bodyType,
     body: encrypted.body,
-    plaintextLen: encrypted.plaintextLen,
+    plaintextLenBucket: encrypted.plaintextLenBucket,
   };
 }
 
@@ -177,6 +183,15 @@ describe("sender_key_v1 receiver chain cache", () => {
     expect(Object.keys(recv.receiverChains[chainId].skipped)).toHaveLength(0);
   });
 
+  it("produces bucketed length metadata and decrypts without plaintextLen", async () => {
+    const encrypted = await encryptOutgoing(chatId, "hello");
+    expect(encrypted.plaintextLenBucket).toBe(getLenBucket(5));
+    const envelope = makeEnvelope(chatId, sessionState.deviceId, encrypted);
+    expect(envelope.plaintextLen).toBeUndefined();
+    expect(envelope.plaintextLenBucket).toBe(getLenBucket(5));
+    expect(await tryDecryptIncoming(chatId, envelope)).toBe("hello");
+  });
+
   it("decrypts out-of-order within window and consumes skipped key", async () => {
     const m1 = await encryptOutgoing(chatId, "m1");
     const m2 = await encryptOutgoing(chatId, "m2");
@@ -266,5 +281,18 @@ describe("sender_key_v1 receiver chain cache", () => {
       plaintextLen: 1,
     };
     expect(await tryDecryptIncoming(chatId, envelope)).toBeNull();
+  });
+});
+
+describe("length bucketing", () => {
+  it("maps lengths to expected bucket upper bounds", () => {
+    expect(getLenBucket(0)).toBe(32);
+    expect(getLenBucket(32)).toBe(32);
+    expect(getLenBucket(33)).toBe(64);
+    expect(getLenBucket(64)).toBe(64);
+    expect(getLenBucket(65)).toBe(128);
+    expect(getLenBucket(2048)).toBe(2048);
+    expect(getLenBucket(2049)).toBe(4096);
+    expect(getLenBucket(4097)).toBe(8192);
   });
 });

@@ -6,10 +6,11 @@ import type {
   KeySharePayloadV1,
   KeyShareRequestPayloadV1,
   MessageEnvelope,
+  SendMessagePayload,
   ServerHelloPayload,
   UUID,
 } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType, getLenBucket } from "@brnr/contracts";
 import {
   OpenSans_400Regular,
   OpenSans_600SemiBold,
@@ -814,17 +815,10 @@ export default function App(): React.ReactElement {
     const socket = ensureSocket();
     try {
       if (__DEV__) {
-        console.debug("[chat-send] start", latest.chatId, trimmed.length);
+        console.debug("[chat-send] start", latest.chatId);
       }
 
-      let payload: Readonly<{
-        chatId: ChatId;
-        clientMessageId: UUID;
-        createdAt: string;
-        plaintextLen: number;
-        bodyType: typeof MessageBodyType.E2EEv1 | typeof MessageBodyType.Plaintext;
-        body: string;
-      }>;
+      let payload: SendMessagePayload;
 
       try {
         const encrypted = await encryptOutgoing(latest.chatId, trimmed);
@@ -834,8 +828,6 @@ export default function App(): React.ReactElement {
             "[chat-send] encrypted",
             latest.chatId,
             encrypted.bodyType,
-            encrypted.plaintextLen,
-            encrypted.body.length,
           );
         }
 
@@ -843,7 +835,7 @@ export default function App(): React.ReactElement {
           chatId: latest.chatId,
           clientMessageId,
           createdAt: new Date().toISOString(),
-          plaintextLen: encrypted.plaintextLen,
+          plaintextLenBucket: encrypted.plaintextLenBucket,
           bodyType: encrypted.bodyType,
           body: encrypted.body,
         };
@@ -858,7 +850,7 @@ export default function App(): React.ReactElement {
           chatId: latest.chatId,
           clientMessageId,
           createdAt: new Date().toISOString(),
-          plaintextLen: trimmed.length,
+          plaintextLenBucket: getLenBucket(trimmed.length),
           bodyType: MessageBodyType.Plaintext,
           body: trimmed,
         };

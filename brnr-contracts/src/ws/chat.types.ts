@@ -4,6 +4,31 @@ import type { ChatId } from "../chat-id";
 export type UUID = string;
 export type ISODate = string;
 
+export const MESSAGE_LEN_BUCKET_UPPER_BOUNDS = [
+  32,
+  64,
+  128,
+  256,
+  512,
+  1024,
+  2048,
+  4096,
+  8192,
+] as const;
+
+export type MessageLenBucket =
+  (typeof MESSAGE_LEN_BUCKET_UPPER_BOUNDS)[number];
+
+export function getLenBucket(len: number): MessageLenBucket {
+  const normalized = Number.isFinite(len) ? Math.max(0, Math.floor(len)) : 0;
+  for (const upperBound of MESSAGE_LEN_BUCKET_UPPER_BOUNDS) {
+    if (normalized <= upperBound) return upperBound;
+  }
+  return MESSAGE_LEN_BUCKET_UPPER_BOUNDS[
+    MESSAGE_LEN_BUCKET_UPPER_BOUNDS.length - 1
+  ];
+}
+
 export const MessageBodyType = {
   Plaintext: "plaintext",
   E2EEv1: "e2ee_v1",
@@ -21,6 +46,7 @@ export type MessageEnvelope = Readonly<{
   bodyType: MessageBodyType;
   body: string;
   plaintextLen?: number;
+  plaintextLenBucket?: MessageLenBucket;
 
   /**
    * Optional correlation id provided by the sender.
@@ -144,7 +170,8 @@ export type SendMessagePayload = Readonly<{
   chatId: ChatId;
   clientMessageId?: UUID;
   createdAt: ISODate;
-  plaintextLen: number;
+  plaintextLen?: number;
+  plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
   body: string;
 }>;

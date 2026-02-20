@@ -5,12 +5,14 @@ import type {
   E2eeSenderKeyMessageV1,
   KeySharePayloadV1,
   KeyShareRequestPayloadV1,
+  MessageLenBucket,
   MessageEnvelope,
 } from "@brnr/contracts";
 import {
   E2eeDeviceBundleSigPayloadVersion,
   E2eeSuite,
   MessageBodyType,
+  getLenBucket,
 } from "@brnr/contracts";
 import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
@@ -45,6 +47,12 @@ export const E2EE_ERRORS = {
   InvalidCounter: "E2EE_INVALID_COUNTER",
   CounterTooOldOrReplayed: "E2EE_COUNTER_TOO_OLD_OR_REPLAYED",
   CounterGapTooLarge: "E2EE_COUNTER_GAP_TOO_LARGE",
+} as const;
+
+export const E2EE_PADDING = {
+  VERSION: 1,
+  MODE_NONE: "none",
+  ENABLED: false,
 } as const;
 
 type DeviceIdentity = Readonly<{
@@ -557,7 +565,7 @@ export async function encryptOutgoing(
 ): Promise<{
   bodyType: typeof MessageBodyType.E2EEv1;
   body: string;
-  plaintextLen: number;
+  plaintextLenBucket: MessageLenBucket;
   pendingPlaintext: string;
 }> {
   const sender = await ensureSenderState(chatId);
@@ -570,7 +578,10 @@ export async function encryptOutgoing(
   const msgKey = deriveMsgKey(nextChainKey, nextCounter);
 
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-  const cipher = nacl.secretbox(utf8ToBytes(plaintext), nonce, msgKey);
+  // Metadata minimization v1 intentionally uses bucketing without padding.
+  // TODO: enable safe reversible padding in a future protocol revision.
+  const plaintextBytes = utf8ToBytes(plaintext);
+  const cipher = nacl.secretbox(plaintextBytes, nonce, msgKey);
 
   const bodyObj: E2eeSenderKeyMessageV1 = {
     v: 1,
@@ -593,7 +604,7 @@ export async function encryptOutgoing(
   return {
     bodyType: MessageBodyType.E2EEv1,
     body: JSON.stringify(bodyObj),
-    plaintextLen: plaintext.length,
+    plaintextLenBucket: getLenBucket(plaintextBytes.length),
     pendingPlaintext: plaintext,
   };
 }

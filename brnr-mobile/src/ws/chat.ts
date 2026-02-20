@@ -168,8 +168,6 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
             "[chat-ws] send_emit",
             payload.chatId,
             payload.bodyType ?? "plaintext",
-            payload.plaintextLen,
-            payload.body.length,
           );
         }
 

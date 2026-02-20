@@ -1,6 +1,7 @@
 import {
   CHAT_ID_REGEX,
   E2eeDeviceBundleSigPayloadVersion,
+  MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MAX_MESSAGE_BODY_LEN,
   MAX_MESSAGE_LEN,
   MessageBodyType,
@@ -106,12 +107,18 @@ export class SendMessageDto {
   plaintextLen?: number;
 
   @IsOptional()
+  @IsIn(MESSAGE_LEN_BUCKET_UPPER_BOUNDS)
+  plaintextLenBucket?: number;
+
+  @IsOptional()
   @IsEnum(MessageBodyType)
   bodyType?: MessageBodyType;
 
   @IsString()
   @MinLength(1)
-  @Matches(/\S/, { message: 'body must contain at least one non-whitespace character' })
+  @Matches(/\S/, {
+    message: 'body must contain at least one non-whitespace character',
+  })
   @MaxLength(MAX_MESSAGE_BODY_LEN)
   body!: string;
 }

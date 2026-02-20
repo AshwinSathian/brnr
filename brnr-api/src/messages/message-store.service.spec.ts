@@ -3,6 +3,7 @@ import {
   MESSAGE_TTL_SEC,
   MessageBodyType,
   REDIS_PREFIX,
+  getLenBucket,
 } from '@brnr/contracts';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -185,6 +186,26 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     expect(stored?.body).toBe('a');
     expect(stored?.bodyType).toBe(MessageBodyType.Plaintext);
     expect(stored?.plaintextLen).toBe(1);
+  });
+
+  it('drops exact plaintext length when bucket metadata is present', async () => {
+    const env: MessageEnvelope = {
+      messageId: 'm-bucket',
+      chatId: 'c1',
+      senderDeviceId: 'd1',
+      createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
+      ttlSec: MESSAGE_TTL_SEC,
+      bodyType: MessageBodyType.E2EEv1,
+      body: 'ciphertext',
+      plaintextLen: 123,
+      plaintextLenBucket: getLenBucket(123),
+    };
+
+    await store.putMessage(env);
+
+    const stored = await store.getMessage(env.chatId, env.messageId);
+    expect(stored?.plaintextLen).toBeUndefined();
+    expect(stored?.plaintextLenBucket).toBe(getLenBucket(123));
   });
 
   it('deleteMessage deletes message key and emits tombstone', async () => {

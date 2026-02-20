@@ -74,6 +74,10 @@ export class MessageStoreService {
     const normalized: MessageEnvelope = {
       ...envelope,
       ttlSec,
+      plaintextLen:
+        envelope.plaintextLenBucket === undefined
+          ? envelope.plaintextLen
+          : undefined,
     };
 
     const prefix = this.keyPrefix();
