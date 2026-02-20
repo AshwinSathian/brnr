@@ -1,7 +1,9 @@
-// Spacing scale:
-// S1-S2 for tight element padding/gaps,
-// S3-S4 for standard control/content spacing,
-// S5+ for section separation and larger layout rhythm.
+/**
+ * Spacing design units live here as source tokens.
+ * Responsive variants are intentionally deferred to Epic R2 via `scale.ts`.
+ * Usage rule for R2+: apply `rs()` where responsive spacing/radius/icon sizing is needed.
+ * Keep these base values unchanged so scaling remains consistent and debuggable.
+ */
 export const S = {
   S1: 4,
   S2: 8,

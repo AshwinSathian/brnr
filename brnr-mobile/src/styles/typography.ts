@@ -1,3 +1,9 @@
+/**
+ * Typography design units live here as source tokens.
+ * Responsive variants are intentionally deferred to Epic R2 via `scale.ts`.
+ * Usage rule for R2+: apply `rf()` to fontSize and `rlh()` using original ratios.
+ * Keep these base values stable so responsive transforms are predictable.
+ */
 import type { TextStyle } from "react-native";
 import { type MatrixColors, fonts } from "./theme";
 
