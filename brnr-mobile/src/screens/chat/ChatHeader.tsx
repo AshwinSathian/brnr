@@ -118,7 +118,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           </View>
           {props.showE2eeV2Debug && __DEV__ ? (
             <View style={[styles.statusPill, styles.status_connected]}>
-              <Text style={styles.statusText}>E2EE v2</Text>
+              <Text style={styles.statusText}>{Copy.chat.e2eeV2Badge}</Text>
             </View>
           ) : null}
         </View>

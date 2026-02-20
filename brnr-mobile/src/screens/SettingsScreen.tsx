@@ -20,7 +20,8 @@ import {
   type ThemeMode,
 } from "../state/preferences";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
-import { A11Y } from "../styles/accessibility";
+import { A11Y, buildThemeModeA11yLabel } from "../styles/accessibility";
+import { Copy } from "../styles/microcopy";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { R, type MatrixColors } from "../styles/theme";
@@ -47,14 +48,15 @@ type Props = Readonly<{
 type NotificationState = "granted" | "denied" | "undetermined" | "unknown";
 
 function formatNotificationStatus(status: NotificationState): string {
-  if (status === "granted") return "Granted";
-  if (status === "denied") return "Denied";
-  if (status === "undetermined") return "Undetermined";
-  return "Unknown";
+  if (status === "granted") return Copy.settings.notificationStatus.granted;
+  if (status === "denied") return Copy.settings.notificationStatus.denied;
+  if (status === "undetermined")
+    return Copy.settings.notificationStatus.undetermined;
+  return Copy.settings.notificationStatus.unknown;
 }
 
 function readVersionLabel(): string {
-  const version = Constants.expoConfig?.version ?? "unknown";
+  const version = Constants.expoConfig?.version ?? Copy.app.unknown;
   const iosBuild = Constants.expoConfig?.ios?.buildNumber;
   const androidBuild = Constants.expoConfig?.android?.versionCode;
   const build = iosBuild ?? (androidBuild ? String(androidBuild) : null);
@@ -138,9 +140,9 @@ export function SettingsScreen(props: Props): React.ReactElement {
             onPress={props.onBack}
             style={styles.ghostBtn}
           >
-            <Text style={styles.ghostBtnText}>Back</Text>
+            <Text style={styles.ghostBtnText}>{Copy.actions.back}</Text>
           </PressableScale>
-          <Text style={styles.title}>Settings</Text>
+          <Text style={styles.title}>{Copy.settings.title}</Text>
           <View style={styles.rightSpacer} />
         </View>
 
@@ -150,7 +152,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Theme</Text>
+            <Text style={styles.sectionTitle}>{Copy.settings.theme}</Text>
             <Animated.View
               style={[
                 styles.segmentRow,
@@ -164,12 +166,18 @@ export function SettingsScreen(props: Props): React.ReactElement {
                 [THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const
               ).map((mode, index) => {
                 const selected = props.themeMode === mode;
+                const modeLabel =
+                  mode === THEME_MODE_SYSTEM
+                    ? Copy.settings.themeModeSystem
+                    : mode === THEME_MODE_LIGHT
+                      ? Copy.settings.themeModeLight
+                      : Copy.settings.themeModeDark;
                 return (
                   <PressableScale
                     key={mode}
                     accessibilityRole="button"
-                    accessibilityLabel={`Theme ${mode}`}
-                    accessibilityHint="Applies this appearance mode."
+                    accessibilityLabel={buildThemeModeA11yLabel(mode)}
+                    accessibilityHint={A11Y.hints.themeMode}
                     onPress={() => props.onThemeModeChange(mode)}
                     haptic="light"
                     style={[
@@ -184,7 +192,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
                         selected ? styles.segmentBtnTextActive : null,
                       ]}
                     >
-                      {mode}
+                      {modeLabel}
                     </Text>
                   </PressableScale>
                 );
@@ -193,11 +201,11 @@ export function SettingsScreen(props: Props): React.ReactElement {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Feedback</Text>
+            <Text style={styles.sectionTitle}>{Copy.settings.feedback}</Text>
             <PressableScale
               accessibilityRole="switch"
-              accessibilityLabel="Haptics"
-              accessibilityHint="Turns haptic feedback on or off."
+              accessibilityLabel={A11Y.labels.haptics}
+              accessibilityHint={A11Y.hints.haptics}
               accessibilityState={{ checked: props.hapticsEnabled }}
               onPress={() =>
                 props.onHapticsEnabledChange(!props.hapticsEnabled)
@@ -208,7 +216,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
                 props.hapticsEnabled ? styles.toggleRowOn : null,
               ]}
             >
-              <Text style={styles.toggleLabel}>Haptics</Text>
+              <Text style={styles.toggleLabel}>{Copy.settings.haptics}</Text>
               <View
                 style={[
                   styles.togglePill,
@@ -221,14 +229,14 @@ export function SettingsScreen(props: Props): React.ReactElement {
                     props.hapticsEnabled ? styles.togglePillTextOn : null,
                   ]}
                 >
-                  {props.hapticsEnabled ? "On" : "Off"}
+                  {props.hapticsEnabled ? Copy.settings.on : Copy.settings.off}
                 </Text>
               </View>
             </PressableScale>
             <PressableScale
               accessibilityRole="switch"
-              accessibilityLabel="Sounds"
-              accessibilityHint="Turns sound effects on or off."
+              accessibilityLabel={A11Y.labels.sounds}
+              accessibilityHint={A11Y.hints.sounds}
               accessibilityState={{ checked: props.soundsEnabled }}
               onPress={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
               haptic="light"
@@ -238,9 +246,9 @@ export function SettingsScreen(props: Props): React.ReactElement {
               ]}
             >
               <View style={styles.toggleLabelCol}>
-                <Text style={styles.toggleLabel}>Sounds</Text>
+                <Text style={styles.toggleLabel}>{Copy.settings.sounds}</Text>
                 <Text style={styles.metaText}>
-                  Sound effects (off by default)
+                  {Copy.settings.soundEffectsOffByDefault}
                 </Text>
               </View>
               <View
@@ -255,31 +263,31 @@ export function SettingsScreen(props: Props): React.ReactElement {
                     props.soundsEnabled ? styles.togglePillTextOn : null,
                   ]}
                 >
-                  {props.soundsEnabled ? "On" : "Off"}
+                  {props.soundsEnabled ? Copy.settings.on : Copy.settings.off}
                 </Text>
               </View>
             </PressableScale>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Privacy</Text>
+            <Text style={styles.sectionTitle}>{Copy.settings.privacy}</Text>
             <Text style={styles.toggleLabel}>
-              Capture protection
+              {Copy.settings.captureProtection}
             </Text>
             <Text style={styles.metaText}>
-              When chat is open, BRNR asks your device to block screenshots and
-              screen recording. Device limits can still apply.
+              {Copy.settings.captureProtectionBody}
             </Text>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Notifications</Text>
+            <Text style={styles.sectionTitle}>{Copy.settings.notifications}</Text>
             <Text style={styles.metaText}>
-              Permission: {formatNotificationStatus(notificationState)}
+              {Copy.settings.permissionPrefix}{" "}
+              {formatNotificationStatus(notificationState)}
             </Text>
             {!notificationsSupportedInCurrentRuntime() ? (
               <Text style={styles.metaText}>
-                Expo Go does not support remote push registration. Use a development build.
+                {Copy.settings.expoGoNotificationUnsupported}
               </Text>
             ) : null}
             <PressableScale
@@ -300,14 +308,18 @@ export function SettingsScreen(props: Props): React.ReactElement {
               {requestingNotifications ? (
                 <ActivityIndicator color={C.fg} />
               ) : (
-                <Text style={styles.inlineBtnText}>Request permission</Text>
+                <Text style={styles.inlineBtnText}>
+                  {Copy.settings.requestPermission}
+                </Text>
               )}
             </PressableScale>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>App</Text>
-            <Text style={styles.metaText}>Version: {versionLabel}</Text>
+            <Text style={styles.sectionTitle}>{Copy.settings.app}</Text>
+            <Text style={styles.metaText}>
+              {Copy.app.versionPrefix} {versionLabel}
+            </Text>
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={A11Y.labels.resetOnboarding}
@@ -316,7 +328,9 @@ export function SettingsScreen(props: Props): React.ReactElement {
               haptic="light"
               style={styles.inlineBtn}
             >
-              <Text style={styles.inlineBtnText}>Reset onboarding</Text>
+              <Text style={styles.inlineBtnText}>
+                {Copy.settings.resetOnboarding}
+              </Text>
             </PressableScale>
           </View>
         </ScrollView>

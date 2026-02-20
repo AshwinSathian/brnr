@@ -99,12 +99,10 @@ export function StartChatScreen(props: Props): React.ReactElement {
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.brandMark}>BRNR</Text>
-          <Text style={styles.h1}>Start a private chat</Text>
+          <Text style={styles.brandMark}>{Copy.app.brand}</Text>
+          <Text style={styles.h1}>{Copy.start.title}</Text>
           <Text style={styles.subtitle}>{Copy.start.subtitle}</Text>
-          <Text style={styles.microcopy}>
-            No accounts. Share a Chat ID and start talking.
-          </Text>
+          <Text style={styles.microcopy}>{Copy.start.microcopy}</Text>
 
           <StartChatForm
             chatId={chatId}

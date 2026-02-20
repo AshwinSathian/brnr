@@ -10,6 +10,8 @@ type A11yCopy = Readonly<{
     requestNotificationPermission: string;
     resetOnboarding: string;
     retryConnection: string;
+    haptics: string;
+    sounds: string;
     messageComposer: string;
     sendMessage: string;
     shareChatId: string;
@@ -30,6 +32,12 @@ type A11yCopy = Readonly<{
     requestNotificationPermission: string;
     resetOnboarding: string;
     retryConnection: string;
+    themeMode: string;
+    haptics: string;
+    sounds: string;
+    failedMessage: string;
+    failedMessageActions: string;
+    messageActions: string;
     messageComposer: string;
     sendMessage: string;
     shareChatId: string;
@@ -53,6 +61,8 @@ export const A11Y: A11yCopy = {
     requestNotificationPermission: "Request notification permission",
     resetOnboarding: "Reset onboarding",
     retryConnection: "Retry connection",
+    haptics: "Haptics",
+    sounds: "Sounds",
     messageComposer: "Message composer",
     sendMessage: "Send message",
     shareChatId: "Share chat ID",
@@ -74,6 +84,12 @@ export const A11Y: A11yCopy = {
       "Opens the system prompt to allow notifications.",
     resetOnboarding: "Shows onboarding again on next launch.",
     retryConnection: "Retries connecting to this chat.",
+    themeMode: "Applies this appearance mode.",
+    haptics: "Turns haptic feedback on or off.",
+    sounds: "Turns sound effects on or off.",
+    failedMessage: "Double tap to copy this failed message. Long press for more actions.",
+    failedMessageActions: "Long press for more actions.",
+    messageActions: "Long press for actions.",
     messageComposer: "Type a private message.",
     sendMessage: "Sends your message.",
     shareChatId: "Shares this chat ID.",
@@ -100,4 +116,8 @@ export function buildMessageA11yLabel(input: {
     parts.push(`Status: ${input.statusText}.`);
   }
   return parts.join(" ");
+}
+
+export function buildThemeModeA11yLabel(mode: string): string {
+  return `Theme ${mode}`;
 }

@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
 import { A11Y } from "../../styles/accessibility";
 import { IconHitSlop, IconSizes } from "../../styles/icons";
+import { Copy } from "../../styles/microcopy";
 import { rf, rlh, rs } from "../../styles/scale";
 import { SR } from "../../styles/spacing";
 import { R, fonts, type MatrixColors } from "../../styles/theme";
@@ -20,11 +21,8 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>Nothing here yet</Text>
-      <Text style={styles.emptySub}>
-        This room is ephemeral. Messages disappear after a short time. Share
-        your Chat ID to start
-      </Text>
+      <Text style={styles.emptyTitle}>{Copy.components.emptyState.title}</Text>
+      <Text style={styles.emptySub}>{Copy.components.emptyState.subtitle}</Text>
 
       <View style={styles.actionsRow}>
         <PressableScale
@@ -37,7 +35,7 @@ export function ChatEmptyState(props: Props): React.ReactElement {
           style={[styles.actionChip, styles.primaryActionChip]}
         >
           <MaterialIcons name="share" size={IconSizes.sm} color={C.fg} />
-          <Text style={styles.actionText}>Share</Text>
+          <Text style={styles.actionText}>{Copy.components.emptyState.share}</Text>
         </PressableScale>
       </View>
     </View>

@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { A11Y } from "../styles/accessibility";
 import { ICON_TOUCH_TARGET } from "../styles/icons";
+import { Copy } from "../styles/microcopy";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { rf, rlh, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
@@ -92,8 +93,8 @@ export function ConfirmSheet(props: Props): React.ReactElement {
     visible,
     title,
     message,
-    confirmText = "Confirm",
-    cancelText = "Cancel",
+    confirmText = Copy.components.confirmSheetConfirm,
+    cancelText = Copy.components.confirmSheetCancel,
     danger = false,
     disabled = false,
     onConfirm,

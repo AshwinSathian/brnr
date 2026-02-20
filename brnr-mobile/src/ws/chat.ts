@@ -16,6 +16,7 @@ import type {
 import { ChatEvents } from "@brnr/contracts";
 import { io, type Socket } from "socket.io-client";
 import { CONFIG } from "../config";
+import { Copy } from "../styles/microcopy";
 
 type Handlers = Readonly<{
   onServerHello: (payload: ServerHelloPayload) => void;
@@ -103,7 +104,7 @@ function asErrorPayload(raw: unknown): ErrorPayload | null {
       const message =
         typeof candidate.message === "string"
           ? candidate.message
-          : "Send failed. Check connection and retry.";
+          : Copy.errors.sendFailedCheckConnectionRetry;
       return { code: "INTERNAL", message };
     }
     return null;
@@ -205,8 +206,8 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
         code: "INTERNAL",
         message:
           err.message && err.message.length > 0
-            ? `Connection failed: ${err.message}`
-            : "Connection failed. Try again.",
+            ? Copy.errors.connectionFailedWithReason(err.message)
+            : Copy.errors.connectionFailedTryAgain,
       };
       if (__DEV__) {
         console.debug("[chat-ws] connect_error_final", payload.message);
@@ -235,7 +236,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
   function notReadyError(): ErrorPayload {
     return {
       code: "UNAUTHENTICATED",
-      message: "Chat is not ready yet. Reconnect and retry.",
+      message: Copy.errors.chatNotReadyReconnectRetry,
     };
   }
   attachSocketHandlers(socket);
@@ -301,7 +302,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
               }
               const timeoutPayload: ErrorPayload = {
                 code: "INTERNAL",
-                message: "Send timed out. Reconnect and retry.",
+                message: Copy.errors.sendTimedOutReconnectRetry,
               };
               handlers.onError(timeoutPayload);
               reject(timeoutPayload);
@@ -317,7 +318,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
               asErrorPayload(ack) ??
               ({
                 code: "INTERNAL",
-                message: "Send failed. Reconnect and retry.",
+                message: Copy.errors.sendFailedReconnectRetry,
               } satisfies ErrorPayload);
 
             if (__DEV__) {
@@ -353,7 +354,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
             asErrorPayload(ack) ??
             ({
               code: "INTERNAL",
-              message: "Delete failed. Reconnect and retry.",
+              message: Copy.errors.deleteFailedReconnectRetry,
             } satisfies ErrorPayload);
 
           if (errorPayload.code === "CHAT_WIPED") {

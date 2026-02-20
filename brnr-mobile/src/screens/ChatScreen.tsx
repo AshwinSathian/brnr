@@ -274,10 +274,10 @@ export function ChatScreen(props: Props): React.ReactElement {
     sound.playSendTick();
     try {
       await Share.share({
-        message: `Join my BRNR chat: ${props.chatId}`,
+        message: Copy.chat.shareChatTemplate(props.chatId),
       });
     } catch {
-      setToast({ message: "Couldn't open share sheet", kind: "error" });
+      setToast({ message: Copy.chat.couldntOpenShareSheet, kind: "error" });
     }
   }, [props.chatId, pulseHeaderStatus]);
 
@@ -321,7 +321,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       sessionStore.markPendingFailed(clientMessageId);
       animateMessageLayout(reduceMotion);
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
-      setToast({ message: "Send failed. Check connection.", kind: "error" });
+      setToast({ message: Copy.chat.sendFailedCheckConnection, kind: "error" });
     }
   }
 
@@ -330,9 +330,9 @@ export function ChatScreen(props: Props): React.ReactElement {
       feedback.selection();
       try {
         await Clipboard.setStringAsync(messageText);
-        setToast({ message: "Message copied", kind: "success" });
+        setToast({ message: Copy.chat.messageCopied, kind: "success" });
       } catch {
-        setToast({ message: "Couldn't copy message", kind: "error" });
+        setToast({ message: Copy.chat.couldntCopyMessage, kind: "error" });
       }
     },
     [],
@@ -556,8 +556,10 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   const handleOpenSecuritySheet = useCallback((): void => {
     feedback.selection();
-    const verifyLabel = __DEV__ ? "Verify (coming soon)" : "Encryption details";
-    const options = ["Encryption: On", verifyLabel, "Cancel"];
+    const verifyLabel = __DEV__
+      ? Copy.chat.verificationComingSoon
+      : Copy.chat.encryptionDetails;
+    const options = [Copy.chat.encryptionOn, verifyLabel, Copy.alerts.cancel];
     const cancelButtonIndex = 2;
 
     if (Platform.OS === "ios") {
@@ -565,13 +567,13 @@ export function ChatScreen(props: Props): React.ReactElement {
         {
           options,
           cancelButtonIndex,
-          title: "Security",
-          message: "Messages are end-to-end encrypted in this room.",
+          title: Copy.chat.securityTitle,
+          message: Copy.chat.securityMessage,
         },
         (selectedIndex) => {
           if (selectedIndex === 1 && __DEV__) {
             setToast({
-              message: "Verification UI coming soon",
+              message: Copy.toasts.verificationComingSoon,
               kind: "success",
             });
           }
@@ -581,21 +583,21 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
 
     Alert.alert(
-      "Security",
-      "Messages are end-to-end encrypted in this room.",
+      Copy.chat.securityTitle,
+      Copy.chat.securityMessage,
       [
         {
           text: verifyLabel,
           onPress: () => {
             if (__DEV__) {
               setToast({
-                message: "Verification UI coming soon",
+                message: Copy.toasts.verificationComingSoon,
                 kind: "success",
               });
             }
           },
         },
-        { text: "OK", style: "cancel" },
+        { text: Copy.chat.ok, style: "cancel" },
       ],
       { cancelable: true },
     );
@@ -604,13 +606,17 @@ export function ChatScreen(props: Props): React.ReactElement {
   const handleOpenOverflowMenu = useCallback((): void => {
     feedback.selection();
     if (Platform.OS === "ios") {
-      const options = ["Disconnect", "Panic wipe chat", "Cancel"];
+      const options = [
+        Copy.chat.disconnect,
+        Copy.chat.panicWipeChat,
+        Copy.alerts.cancel,
+      ];
       ActionSheetIOS.showActionSheetWithOptions(
         {
           options,
           cancelButtonIndex: 2,
           destructiveButtonIndex: 1,
-          title: "Chat actions",
+          title: Copy.chat.chatActionsTitle,
         },
         (selectedIndex) => {
           if (selectedIndex === 0) {
@@ -624,11 +630,11 @@ export function ChatScreen(props: Props): React.ReactElement {
       return;
     }
 
-    Alert.alert("Chat actions", "Choose an action for this chat.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Disconnect", onPress: openConfirmDisconnect },
+    Alert.alert(Copy.chat.chatActionsTitle, Copy.chat.chatActionsMessage, [
+      { text: Copy.alerts.cancel, style: "cancel" },
+      { text: Copy.chat.disconnect, onPress: openConfirmDisconnect },
       {
-        text: "Panic wipe chat",
+        text: Copy.chat.panicWipeChat,
         style: "destructive",
         onPress: openConfirmPanic,
       },
@@ -644,7 +650,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (confirmKind === "delete") {
         if (!confirmDeleteId) return;
         await props.onDelete(confirmDeleteId);
-        setToast({ message: "Message deleted", kind: "success" });
+        setToast({ message: Copy.chat.messageDeleted, kind: "success" });
         return;
       }
 
@@ -653,7 +659,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           feedback.mediumTap();
           setPanicConfirmStep(1);
           setToast({
-            message: "Tap Wipe chat again to confirm",
+            message: Copy.chat.panicConfirmToast,
             kind: "error",
           });
           shouldCloseSheet = false;
@@ -676,19 +682,19 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (confirmKind === "retry_failed") {
         if (!confirmFailedClientId) return;
         // await props.onRetryFailed(confirmFailedClientId);
-        setToast({ message: "Retrying…", kind: "success" });
+        setToast({ message: Copy.chat.retryingToast, kind: "success" });
         return;
       }
     } catch (err) {
       if (confirmKind === "delete" && isDeleteCapabilityMissingError(err)) {
         setToast({
-          message: "Can't delete this message on this device",
+          message: Copy.chat.cannotDeleteOnThisDevice,
           kind: "error",
         });
       } else if (confirmKind === "delete") {
-        setToast({ message: "Delete failed", kind: "error" });
+        setToast({ message: Copy.chat.deleteFailed, kind: "error" });
       } else {
-        setToast({ message: "Action failed", kind: "error" });
+        setToast({ message: Copy.chat.actionFailed, kind: "error" });
       }
     } finally {
       setConfirmBusy(false);
@@ -761,10 +767,10 @@ export function ChatScreen(props: Props): React.ReactElement {
             <View style={styles.connectionBanner}>
               <Text style={styles.connectionBannerText}>
                 {props.connectionStatus === "connecting"
-                  ? "Connecting… Messages will sync when connected."
+                  ? Copy.chat.connectingBanner
                   : props.connectionStatus === "error"
-                    ? "Connection error. Retry or disconnect to return."
-                    : "You're offline. Retry or disconnect to return."}
+                    ? Copy.chat.errorBanner
+                    : Copy.chat.offlineBanner}
               </Text>
               {props.connectionStatus !== "connecting" &&
               props.onRetryConnection ? (
@@ -782,7 +788,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                   ]}
                 >
                   <Text style={styles.connectionRetryBtnText}>
-                    {retryingConnection ? "Retrying..." : "Retry"}
+                    {retryingConnection ? Copy.chat.retrying : Copy.app.retry}
                   </Text>
                 </PressableScale>
               ) : null}
@@ -799,7 +805,7 @@ export function ChatScreen(props: Props): React.ReactElement {
             >
               <View style={styles.secureNoticePill}>
                 <Text style={styles.secureNoticeText}>
-                  Secure session established
+                  {Copy.chat.secureSessionEstablished}
                 </Text>
               </View>
             </Animated.View>
@@ -962,35 +968,39 @@ export function ChatScreen(props: Props): React.ReactElement {
         }
         title={
           confirmKind === "delete"
-            ? "Delete message?"
+            ? Copy.chat.deleteMessageTitle
             : confirmKind === "panic"
-              ? "Wipe chat for everyone?"
+              ? Copy.chat.wipeChatTitle
               : confirmKind === "disconnect"
-                ? "End session?"
-                : "Retry sending?"
+                ? Copy.chat.disconnectTitle
+                : Copy.chat.retrySendingTitle
         }
         message={
           confirmKind === "delete"
-            ? "This removes the message from the chat."
+            ? Copy.chat.deleteMessageBody
             : confirmKind === "panic"
               ? panicConfirmStep === 0
-                ? "This permanently removes all messages for everyone in this room. Continue to review this action."
-                : "Final step: wiping is permanent for everyone in this room."
+                ? Copy.chat.wipeChatBodyStepOne
+                : Copy.chat.wipeChatBodyStepTwo
               : confirmKind === "disconnect"
-                ? "This ends this session on this device. You can reconnect using the same Chat ID."
-                : "This message failed to send."
+                ? Copy.chat.disconnectBody
+                : Copy.chat.retrySendingMessage
         }
-        cancelText={confirmKind === "retry_failed" ? "Cancel send" : "Cancel"}
+        cancelText={
+          confirmKind === "retry_failed"
+            ? Copy.chat.cancelSend
+            : Copy.alerts.cancel
+        }
         confirmText={
           confirmKind === "delete"
-            ? "Delete message"
+            ? Copy.chat.deleteMessageConfirm
             : confirmKind === "panic"
               ? panicConfirmStep === 0
-                ? "Continue"
-                : "Wipe chat"
+                ? Copy.actions.continue
+                : Copy.chat.wipeChatConfirm
               : confirmKind === "disconnect"
-                ? "Disconnect"
-                : "Retry"
+                ? Copy.chat.disconnect
+                : Copy.chat.retryAction
         }
         onCancel={() => {
           if (confirmBusy) return;

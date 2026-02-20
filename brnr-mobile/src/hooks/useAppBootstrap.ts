@@ -7,6 +7,7 @@ import { getHealth } from "../api/health";
 import { CONFIG, configIssues } from "../config";
 import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { BannerState, BootstrapState } from "../app/types";
+import { Copy } from "../styles/microcopy";
 import { getNativePushToken, persistWakeToken } from "../utils/notifications";
 
 function isUuid(value: string): boolean {
@@ -30,7 +31,7 @@ async function getOrCreateDeviceId(): Promise<string> {
 
 function firstIssueMessage(issues: string[]): string {
   if (issues.length === 1) return issues[0];
-  return issues[0] ?? "App misconfigured.";
+  return issues[0] ?? Copy.errors.appMisconfigured;
 }
 
 export function useAppBootstrap(): {
@@ -76,7 +77,7 @@ export function useAppBootstrap(): {
       setBootstrapState("error");
       setBanner({
         kind: "warn",
-        text: "Still initializing. Tap Retry to try again.",
+        text: Copy.errors.stillInitializingRetry,
       });
     }, BOOTSTRAP_TIMEOUT_MS);
 
@@ -106,7 +107,7 @@ export function useAppBootstrap(): {
           setBootstrapState("error");
           setBanner({
             kind: "error",
-            text: "Can't reach server. Check network, then tap Retry.",
+            text: Copy.errors.cannotReachServer,
           });
           return;
         }
@@ -147,7 +148,7 @@ export function useAppBootstrap(): {
           setBootstrapState("error");
           setBanner({
             kind: "error",
-            text: "Couldn't register this device. Tap Retry.",
+            text: Copy.errors.couldntRegisterDevice,
           });
           return;
         }
@@ -162,7 +163,7 @@ export function useAppBootstrap(): {
         if (runIdRef.current !== runId) return;
         clearBootstrapTimeout();
         setBootstrapState("error");
-        setBanner({ kind: "error", text: "Setup failed. Tap Retry." });
+        setBanner({ kind: "error", text: Copy.errors.setupFailedTapRetry });
       }
     })();
   }, []);

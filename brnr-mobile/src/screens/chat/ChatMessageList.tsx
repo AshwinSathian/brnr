@@ -105,10 +105,10 @@ const ACTION_INFO: ActionKey = "info";
 const ACTION_CANCEL: ActionKey = "cancel";
 
 const ACTION_LABELS: Readonly<Record<ActionKey, string>> = {
-  copy: "Copy message",
-  delete: "Delete message",
-  info: "Message info",
-  cancel: "Cancel",
+  copy: Copy.sheets.messageActions.copy,
+  delete: Copy.sheets.messageActions.delete,
+  info: Copy.sheets.messageActions.info,
+  cancel: Copy.sheets.messageActions.cancel,
 };
 
 const ChatMessageRow = React.memo(
@@ -131,7 +131,10 @@ const ChatMessageRow = React.memo(
             props.onOpenActions({
               messageId: null,
               messageText: localText,
-              infoText: `Status: ${l.status}. Time: ${props.item.timestampText}.`,
+              infoText: Copy.chat.localMessageInfo(
+                l.status,
+                props.item.timestampText,
+              ),
               deletable: false,
             });
           }
@@ -142,16 +145,17 @@ const ChatMessageRow = React.memo(
           accessible
           accessibilityRole={isFailed || canOpenActions ? "button" : undefined}
           accessibilityLabel={buildMessageA11yLabel({
-            sender: "You",
+            sender: Copy.chat.senderYou,
             messageText: localText,
             timestampText: props.item.timestampText,
-            statusText: statusText ?? (isFailed ? Copy.chat.failedToSend : "Sent"),
+            statusText:
+              statusText ?? (isFailed ? Copy.chat.failedToSend : Copy.chat.statusSent),
           })}
           accessibilityHint={
             isFailed
-              ? "Double tap to copy this failed message. Long press for more actions."
+              ? A11Y.hints.failedMessage
               : canOpenActions
-                ? "Long press for more actions."
+                ? A11Y.hints.failedMessageActions
                 : undefined
           }
           disabled={!isFailed && !canOpenActions}
@@ -167,7 +171,7 @@ const ChatMessageRow = React.memo(
           {props.item.showLabel || props.item.showTimestamp || statusText || isFailed ? (
             <View style={props.styles.metaRow}>
               <Text style={props.styles.msgMeta}>
-                {props.item.showLabel ? "You" : null}
+                {props.item.showLabel ? Copy.chat.senderYou : null}
                 {props.item.showTimestamp
                   ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
                   : null}
@@ -182,7 +186,9 @@ const ChatMessageRow = React.memo(
                     size={IconSizes.sm}
                     color={props.failedBadgeColor}
                   />
-                  <Text style={props.styles.failedBadgeText}>Failed</Text>
+                  <Text style={props.styles.failedBadgeText}>
+                    {Copy.chat.failedBadge}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -201,7 +207,7 @@ const ChatMessageRow = React.memo(
                 size={IconSizes.sm}
                 color={props.failedHintColor}
               />
-              <Text style={props.styles.failedHintText}>Tap to copy</Text>
+              <Text style={props.styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
             </View>
           ) : null}
         </PressableScale>
@@ -217,25 +223,28 @@ const ChatMessageRow = React.memo(
       cached ??
       fallback ??
       (m.bodyType === MessageBodyType.E2EEv2
-        ? "Encrypted message (waiting for keys...)"
-        : "Message content unavailable");
+        ? Copy.chat.encryptedWaitingForKeys
+        : Copy.chat.contentUnavailable);
 
     return (
       <PressableScale
         accessible
         accessibilityRole="button"
         accessibilityLabel={buildMessageA11yLabel({
-          sender: mine ? "You" : "Them",
+          sender: mine ? Copy.chat.senderYou : Copy.chat.senderThem,
           messageText,
           timestampText: props.item.timestampText,
-          statusText: mine ? "Sent" : "Received",
+          statusText: mine ? Copy.chat.statusSent : Copy.chat.statusReceived,
         })}
-        accessibilityHint="Long press for actions."
+        accessibilityHint={A11Y.hints.messageActions}
         onLongPress={() => {
           props.onOpenActions({
             messageId: m.messageId,
             messageText,
-            infoText: `${mine ? "Sent" : "Received"} at ${props.item.timestampText}.`,
+            infoText: Copy.chat.serverMessageInfo(
+              mine ? Copy.chat.statusSent : Copy.chat.statusReceived,
+              props.item.timestampText,
+            ),
             deletable,
           });
         }}
@@ -247,7 +256,11 @@ const ChatMessageRow = React.memo(
       >
         {props.item.showLabel || props.item.showTimestamp ? (
           <Text style={props.styles.msgMeta}>
-            {props.item.showLabel ? (mine ? "You" : "Them") : null}
+            {props.item.showLabel
+              ? mine
+                ? Copy.chat.senderYou
+                : Copy.chat.senderThem
+              : null}
             {props.item.showTimestamp
               ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
               : null}

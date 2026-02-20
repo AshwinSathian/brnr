@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
+import { Copy } from "../styles/microcopy";
 import { type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -38,7 +39,9 @@ export function Banner(props: Props): React.ReactElement {
       </Text>
       {props.onDismiss ? (
         <Pressable onPress={props.onDismiss} hitSlop={10}>
-          <Text style={[styles.dismiss, { color: fg }]}>Dismiss</Text>
+          <Text style={[styles.dismiss, { color: fg }]}>
+            {Copy.components.bannerDismiss}
+          </Text>
         </Pressable>
       ) : null}
     </View>

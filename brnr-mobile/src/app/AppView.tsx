@@ -63,7 +63,7 @@ export function AppView(props: Props): React.ReactElement {
     props.bootstrapState === "loading"
       ? Copy.status.initializing
       : props.bootstrapState === "error"
-        ? "Initialization failed. Tap Retry."
+        ? Copy.app.initializationFailedTapRetry
         : undefined;
 
   return (
@@ -82,16 +82,18 @@ export function AppView(props: Props): React.ReactElement {
 
         {!props.fontsLoaded ? (
           <View style={styles.splash}>
-            <Text style={styles.splashTitle}>BRNR</Text>
-            <Text style={styles.splashSub}>Loading…</Text>
+            <Text style={styles.splashTitle}>{Copy.app.brand}</Text>
+            <Text style={styles.splashSub}>{Copy.app.loading}</Text>
           </View>
         ) : null}
 
         {props.fontsLoaded && props.bootstrapState === "error" ? (
           <View style={styles.retryRow}>
-            <Text style={styles.retryText}>Initialization didn't complete.</Text>
+            <Text style={styles.retryText}>
+              {Copy.app.initializationDidNotComplete}
+            </Text>
             <Pressable onPress={props.retryBootstrap} style={styles.retryBtn}>
-              <Text style={styles.retryBtnText}>Retry</Text>
+              <Text style={styles.retryBtnText}>{Copy.app.retry}</Text>
             </Pressable>
           </View>
         ) : null}

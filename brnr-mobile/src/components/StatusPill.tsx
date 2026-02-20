@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { rf, rs } from "../styles/scale";
+import { Copy } from "../styles/microcopy";
 import { R, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -43,10 +44,10 @@ export function StatusPill({ status }: Props): React.ReactElement {
   }, [status, pulse]);
 
   const label = useMemo(() => {
-    if (status === "connected") return "Connected";
-    if (status === "connecting") return "Connecting";
-    if (status === "error") return "Error";
-    return "Disconnected";
+    if (status === "connected") return Copy.components.statusPill.connected;
+    if (status === "connecting") return Copy.components.statusPill.connecting;
+    if (status === "error") return Copy.components.statusPill.error;
+    return Copy.components.statusPill.disconnected;
   }, [status]);
 
   const pillStyle = useMemo(() => {
