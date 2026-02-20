@@ -33,7 +33,7 @@ export function getLenBucket(len: number): MessageLenBucket {
 
 export const MessageBodyType = {
   Plaintext: "plaintext",
-  E2EEv1: "e2ee_v1",
+  E2EEv2: "e2ee_v2",
 } as const;
 
 export type MessageBodyType =
@@ -76,7 +76,7 @@ export type MessageEnvelope = Readonly<{
 }>;
 
 export const E2eeSuite = {
-  SenderKeyV1: "sender_key_v1",
+  DoubleRatchetV2: "double_ratchet_v2",
 } as const;
 
 export type E2eeSuite = (typeof E2eeSuite)[keyof typeof E2eeSuite];
@@ -89,6 +89,14 @@ export const E2eeDeviceBundleSigPayloadVersion = {
 export type E2eeDeviceBundleSigPayloadVersion =
   (typeof E2eeDeviceBundleSigPayloadVersion)[keyof typeof E2eeDeviceBundleSigPayloadVersion];
 
+export const E2eeCapabilityFlags = {
+  SupportsE2EEv2: "supportsE2EEv2",
+} as const;
+
+export type DeviceBundleCapabilities = Readonly<{
+  supportsE2EEv2?: boolean;
+}>;
+
 type DeviceKeyBundleCore = Readonly<{
   v: 1;
   deviceId: UUID;
@@ -97,6 +105,7 @@ type DeviceKeyBundleCore = Readonly<{
   signedPrekeyBoxPkB64: string;
   signedPrekeySigB64: string;
   createdAt: ISODate;
+  capabilities?: DeviceBundleCapabilities;
 }>;
 
 export type DeviceKeyBundleV1Legacy = DeviceKeyBundleCore &
@@ -111,15 +120,43 @@ export type DeviceKeyBundleV1_1 = DeviceKeyBundleCore &
 
 export type DeviceKeyBundleV1 = DeviceKeyBundleV1Legacy | DeviceKeyBundleV1_1;
 
-export type E2eeSenderKeyMessageV1 = Readonly<{
-  v: 1;
-  suite: typeof E2eeSuite.SenderKeyV1;
-  chatEpoch: number;
-  senderDeviceId: UUID;
-  senderKeyId: string;
-  counter: number;
+export const E2eeProtocolVersion = {
+  V2: "e2ee_v2",
+} as const;
+
+export type E2eeProtocolVersion =
+  (typeof E2eeProtocolVersion)[keyof typeof E2eeProtocolVersion];
+
+export type E2eeDoubleRatchetHeaderV2 = Readonly<{
+  dhPubKeyB64: string;
+  previousChainLength: number;
+  messageNumber: number;
+}>;
+
+export type E2eeAssociatedDataV2 = Readonly<{
+  chatId: ChatId;
+  protocolVersion: typeof E2eeProtocolVersion.V2;
+  senderParticipantId: ParticipantId;
+  senderHandle: string;
+  clientMessageId?: UUID;
+  messageId?: UUID;
+}>;
+
+export type E2eeHandshakeInitV2 = Readonly<{
+  initiatorIdentityBoxPkB64: string;
+  initiatorEphemeralPubKeyB64: string;
+  recipientSignedPrekeyBoxPkB64: string;
+}>;
+
+export type E2eeDoubleRatchetMessageV2 = Readonly<{
+  v: 2;
+  suite: typeof E2eeSuite.DoubleRatchetV2;
+  sessionId: string;
+  header: E2eeDoubleRatchetHeaderV2;
   nonceB64: string;
   ciphertextB64: string;
+  associatedData: E2eeAssociatedDataV2;
+  handshake?: E2eeHandshakeInitV2;
 }>;
 
 export type DeleteEnvelope = Readonly<{
@@ -214,31 +251,25 @@ export type DeleteMessageAck = Readonly<{
   ok: true;
 }>;
 
-export type KeyShareRequestPayloadV1 = Readonly<{
-  v: 1;
+export type PrekeyBundlePublishPayloadV2 = Readonly<{
+  v: 2;
+  chatId: ChatId;
+  participantId: ParticipantId;
+  bundle: DeviceKeyBundleV1;
+}>;
+
+export type PrekeyBundleRequestPayloadV2 = Readonly<{
+  v: 2;
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
-  neededChatEpoch: number;
-  neededSenderDeviceId: UUID;
-  neededSenderKeyId: string;
-  requesterBundle?: DeviceKeyBundleV1;
+  targetParticipantId: ParticipantId;
 }>;
 
-export type WrappedSenderKeyV1 = Readonly<{
-  chatEpoch: number;
-  senderDeviceId: UUID;
-  senderKeyId: string;
-  nonceB64: string;
-  ciphertextB64: string;
-}>;
-
-export type KeySharePayloadV1 = Readonly<{
-  v: 1;
+export type PrekeyBundleResponsePayloadV2 = Readonly<{
+  v: 2;
   chatId: ChatId;
-  fromParticipantId: ParticipantId;
-  toParticipantId: ParticipantId;
-  senderIdentityBoxPkB64: string;
-  recipientSignedPrekeyBoxPkB64: string;
-  createdAt: ISODate;
-  items: WrappedSenderKeyV1[];
+  requesterParticipantId: ParticipantId;
+  targetParticipantId: ParticipantId;
+  found: boolean;
+  bundle?: DeviceKeyBundleV1;
 }>;

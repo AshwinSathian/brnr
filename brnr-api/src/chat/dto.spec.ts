@@ -5,7 +5,12 @@ import {
   MessageBodyType,
   getLenBucket,
 } from '@brnr/contracts';
-import { ClientHelloDto, KeyShareDto, KeyShareRequestDto, SendMessageDto } from './dto';
+import {
+  ClientHelloDto,
+  PrekeyBundlePublishDto,
+  PrekeyBundleRequestDto,
+  SendMessageDto,
+} from './dto';
 
 describe('SendMessageDto validation', () => {
   const pipe = new ValidationPipe({
@@ -121,50 +126,48 @@ describe('Participant id validation', () => {
     expect(result.participantId).toBe(payload.participantId);
   });
 
-  it('requires requesterParticipantId for keyshare requests', async () => {
+  it('validates prekey publish payloads', async () => {
     const payload = {
-      v: 1,
+      v: 2,
       chatId: 'a1b2c3d4e5f6',
-      requesterParticipantId: 'rqst_AbCdEfGhIjKlMn',
-      neededChatEpoch: 1,
-      neededSenderDeviceId: '00000000-0000-4000-8000-000000000001',
-      neededSenderKeyId: 'sender-key-1',
+      participantId: 'from_AbCdEfGhIjKlMn',
+      bundle: {
+        v: 1,
+        deviceId: '00000000-0000-4000-8000-000000000001',
+        identitySignPkB64: 'A'.repeat(32),
+        identityBoxPkB64: 'B'.repeat(32),
+        signedPrekeyBoxPkB64: 'C'.repeat(32),
+        signedPrekeySigB64: 'D'.repeat(32),
+        createdAt: new Date().toISOString(),
+        capabilities: {
+          supportsE2EEv2: true,
+        },
+      },
     };
 
     const result = (await pipe.transform(payload, {
       type: 'body',
-      metatype: KeyShareRequestDto,
-    })) as KeyShareRequestDto;
+      metatype: PrekeyBundlePublishDto,
+    })) as PrekeyBundlePublishDto;
 
-    expect(result.requesterParticipantId).toBe(payload.requesterParticipantId);
+    expect(result.participantId).toBe(payload.participantId);
+    expect(result.bundle.capabilities?.supportsE2EEv2).toBe(true);
   });
 
-  it('requires participant ids for keyshare payload routing', async () => {
+  it('validates prekey bundle request routing payloads', async () => {
     const payload = {
-      v: 1,
+      v: 2,
       chatId: 'a1b2c3d4e5f6',
-      fromParticipantId: 'from_AbCdEfGhIjKlMn',
-      toParticipantId: 'to__AbCdEfGhIjKlMn',
-      senderIdentityBoxPkB64: 'A'.repeat(32),
-      recipientSignedPrekeyBoxPkB64: 'B'.repeat(32),
-      createdAt: new Date().toISOString(),
-      items: [
-        {
-          chatEpoch: 1,
-          senderDeviceId: '00000000-0000-4000-8000-000000000001',
-          senderKeyId: 'sender-key-1',
-          nonceB64: 'N'.repeat(16),
-          ciphertextB64: 'C'.repeat(16),
-        },
-      ],
+      requesterParticipantId: 'rqst_AbCdEfGhIjKlMn',
+      targetParticipantId: 'targ_AbCdEfGhIjKlMn',
     };
 
     const result = (await pipe.transform(payload, {
       type: 'body',
-      metatype: KeyShareDto,
-    })) as KeyShareDto;
+      metatype: PrekeyBundleRequestDto,
+    })) as PrekeyBundleRequestDto;
 
-    expect(result.fromParticipantId).toBe(payload.fromParticipantId);
-    expect(result.toParticipantId).toBe(payload.toParticipantId);
+    expect(result.requesterParticipantId).toBe(payload.requesterParticipantId);
+    expect(result.targetParticipantId).toBe(payload.targetParticipantId);
   });
 });

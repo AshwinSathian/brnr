@@ -16,7 +16,8 @@ export class DevicesService {
     dto: BrnrDeviceRegisterRequestDto,
   ): Promise<{ ok: true; wakeToken: string }> {
     const existing = await this.repo.getByUserDevice(userId, dto.deviceId);
-    const wakeToken = existing?.wakeToken ?? randomBytes(32).toString('base64url');
+    const wakeToken =
+      existing?.wakeToken ?? randomBytes(32).toString('base64url');
 
     // Privacy: never log raw device token
     this.logger.log(

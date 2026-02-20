@@ -125,7 +125,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
+    const offlineTargets = presence.getOfflineTargets(
+      chatId,
+      senderParticipantId,
+    );
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(
@@ -218,7 +221,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: recipientParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
+    const offlineTargets = presence.getOfflineTargets(
+      chatId,
+      senderParticipantId,
+    );
     expect(offlineTargets).toHaveLength(0);
 
     await push.wakeUpOfflineTargets(
@@ -293,7 +299,10 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(chatId, senderParticipantId);
+    const offlineTargets = presence.getOfflineTargets(
+      chatId,
+      senderParticipantId,
+    );
     expect(offlineTargets).toHaveLength(1);
 
     await push.wakeUpOfflineTargets(

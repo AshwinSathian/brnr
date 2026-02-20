@@ -6,15 +6,15 @@ import {
   DeleteCapabilityErrorCode,
   DELETE_TOKEN_HASH_ALGO,
   type ErrorPayload,
-  type KeySharePayloadV1,
-  type KeyShareRequestPayloadV1,
   type MessageEnvelope,
   type ParticipantId,
+  type PrekeyBundleRequestPayloadV2,
+  type PrekeyBundleResponsePayloadV2,
   type SendMessagePayload,
   type ServerHelloPayload,
   type UUID,
 } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType, getLenBucket } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import * as Crypto from "expo-crypto";
 import {
   OpenSans_400Regular,
@@ -30,17 +30,20 @@ import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
 import { ensureFreshAccessToken } from "./src/auth/tokenManager";
 import {
-  buildKeyShareForRecipient,
-  buildKeyShareRequestFromEnvelope,
-  encryptOutgoing,
-  getDeviceBundle,
   getOrCreateChatParticipantId,
-  handleKeyShare,
   initDeviceIdentity,
   pinOrWarnDevice,
-  rotateChatEpoch,
-  tryDecryptIncoming,
 } from "./src/crypto/e2ee";
+import {
+  buildPrekeyBundlePublishPayload,
+  buildPrekeyBundleRequestPayload,
+  encryptOutgoingV2,
+  getDeviceBundleV2,
+  handlePrekeyBundleResponse,
+  maybeGetPeerBundleForChat,
+  supportsE2EEv2,
+  tryDecryptIncomingV2,
+} from "./src/crypto/e2ee/v2";
 import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { usePanicWipe } from "./src/hooks/usePanicWipe";
@@ -145,7 +148,7 @@ export default function App(): React.ReactElement {
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const rosterBundlesRef = useRef<Record<string, BundleByParticipant>>({});
   const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
-  const requestedKeyshareRef = useRef<Set<string>>(new Set());
+  const peerParticipantIdRef = useRef<ParticipantId | null>(null);
   const messageQueueRef = useRef<Map<string, MessageEnvelope>>(new Map());
   const messageFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
@@ -182,7 +185,9 @@ export default function App(): React.ReactElement {
 
   const socketRef = useRef<ChatSocketClient | null>(null);
   const connectChatRef = useRef(
-    async (_chatId: ChatId, _opts: ConnectChatOptions = {}): Promise<void> => {},
+    async (_chatId: ChatId, opts: ConnectChatOptions = {}): Promise<void> => {
+      void opts;
+    },
   );
 
   const destroySocketClient = useCallback((): void => {
@@ -303,8 +308,8 @@ export default function App(): React.ReactElement {
     activeChatIdRef.current = null;
     hasEverConnectedForThisChatRef.current = false;
     unauthRetryAttemptedRef.current = false;
+    peerParticipantIdRef.current = null;
     pendingDecryptRef.current.clear();
-    requestedKeyshareRef.current.clear();
     seenMessageIdsRef.current.clear();
     clearQueuedMessages();
   }
@@ -418,7 +423,7 @@ export default function App(): React.ReactElement {
       let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
       try {
         await initDeviceIdentity();
-        e2eeDeviceBundle = await getDeviceBundle();
+        e2eeDeviceBundle = await getDeviceBundleV2();
       } catch {
         // Do not block chat join if local E2EE identity bootstrap fails.
         e2eeDeviceBundle = undefined;
@@ -564,28 +569,21 @@ export default function App(): React.ReactElement {
       ownParticipantId: ParticipantId,
       env: MessageEnvelope,
     ): void {
-      if (env.bodyType !== MessageBodyType.E2EEv1) return;
-
-      pendingDecryptRef.current.set(env.messageId, env);
-      void (async () => {
-        const plaintext = await tryDecryptIncoming(chatId, env);
-        if (plaintext !== null) {
-          sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
-          pendingDecryptRef.current.delete(env.messageId);
-          return;
-        }
-
-        const req = await buildKeyShareRequestFromEnvelope(
-          chatId,
-          ownParticipantId,
-          env,
-        );
-        if (!req) return;
-        const requestKey = `${env.messageId}:${req.neededSenderDeviceId}:${req.neededSenderKeyId}:${req.neededChatEpoch}`;
-        if (requestedKeyshareRef.current.has(requestKey)) return;
-        requestedKeyshareRef.current.add(requestKey);
-        ensureSocket().keyShareRequest(req);
-      })();
+      if (env.bodyType === MessageBodyType.E2EEv2) {
+        pendingDecryptRef.current.set(env.messageId, env);
+        void (async () => {
+          const plaintext = await tryDecryptIncomingV2({
+            chatId,
+            ownParticipantId,
+            envelope: env,
+          });
+          if (plaintext !== null) {
+            sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
+            pendingDecryptRef.current.delete(env.messageId);
+          }
+        })();
+        return;
+      }
     }
 
     return {
@@ -607,15 +605,38 @@ export default function App(): React.ReactElement {
           sessionStore.setChatParticipantId(payload.self.participantId);
         }
         const currentParticipantId = sessionStore.getSnapshot().chatParticipantId;
+        const peerParticipantId =
+          payload.roster.find((p) => p.participantId !== currentParticipantId)
+            ?.participantId ?? null;
+        peerParticipantIdRef.current = peerParticipantId;
         if (currentChatId) {
           activeChatIdRef.current = currentChatId;
           hasEverConnectedForThisChatRef.current = true;
-          requestedKeyshareRef.current.clear();
           pendingDecryptRef.current.clear();
         }
 
         const chatIdForDecrypt = currentChatId;
         if (chatIdForDecrypt && currentParticipantId) {
+          void (async () => {
+            const ownBundle = await getDeviceBundleV2();
+            ensureSocket().prekeyBundlePublish(
+              buildPrekeyBundlePublishPayload(
+                chatIdForDecrypt,
+                currentParticipantId,
+                ownBundle,
+              ),
+            );
+            if (peerParticipantId) {
+              ensureSocket().prekeyBundleRequest(
+                buildPrekeyBundleRequestPayload(
+                  chatIdForDecrypt,
+                  currentParticipantId,
+                  peerParticipantId,
+                ),
+              );
+            }
+          })();
+
           for (const msg of msgs) {
             processIncomingE2EE(chatIdForDecrypt, currentParticipantId, msg);
           }
@@ -699,67 +720,42 @@ export default function App(): React.ReactElement {
         processIncomingE2EE(snapNow.chatId, snapNow.chatParticipantId, env);
       },
 
-      onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => {
+      onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => {
         const snapNow = sessionStore.getSnapshot();
         const currentChatId = snapNow.chatId;
-        if (!currentChatId || payload.chatId !== currentChatId) return;
         const ownParticipantId = snapNow.chatParticipantId;
-        if (!ownParticipantId || payload.requesterParticipantId === ownParticipantId) return;
-
-        const recipientBundle =
-          payload.requesterBundle ??
-          rosterBundlesRef.current[currentChatId]?.[payload.requesterParticipantId];
-        if (!recipientBundle) return;
+        if (!currentChatId || payload.chatId !== currentChatId) return;
+        if (!ownParticipantId || payload.targetParticipantId !== ownParticipantId) return;
 
         void (async () => {
-          upsertBundle(
-            rosterBundlesRef,
-            currentChatId,
-            payload.requesterParticipantId,
-            recipientBundle,
+          const bundle = await getDeviceBundleV2();
+          ensureSocket().prekeyBundlePublish(
+            buildPrekeyBundlePublishPayload(currentChatId, ownParticipantId, bundle),
           );
-          const pin = await pinOrWarnDevice(
-            currentChatId,
-            payload.requesterParticipantId,
-            recipientBundle,
-          );
-          if (!pin.ok && pin.warning) {
-            await rotateChatEpoch(currentChatId);
-            setBanner({ kind: "warn", text: pin.warning });
-          }
-
-          const share = await buildKeyShareForRecipient(
-            currentChatId,
-            ownParticipantId,
-            payload.requesterParticipantId,
-            recipientBundle,
-            {
-            neededChatEpoch: payload.neededChatEpoch,
-            neededSenderDeviceId: payload.neededSenderDeviceId,
-            neededSenderKeyId: payload.neededSenderKeyId,
-            },
-          );
-          if (!share) return;
-          ensureSocket().keyShare(share);
         })();
       },
 
-      onKeyShare: (payload: KeySharePayloadV1) => {
+      onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => {
         const snapNow = sessionStore.getSnapshot();
         const currentChatId = snapNow.chatId;
         const ownParticipantId = snapNow.chatParticipantId;
         if (!currentChatId || payload.chatId !== currentChatId) return;
-        if (!ownParticipantId) return;
+        if (!ownParticipantId || payload.requesterParticipantId !== ownParticipantId) return;
 
         void (async () => {
-          await handleKeyShare(currentChatId, ownParticipantId, payload);
-          const pending = Array.from(pendingDecryptRef.current.values());
-          for (const msg of pending) {
-            const plaintext = await tryDecryptIncoming(currentChatId, msg);
-            if (plaintext === null) continue;
-            sessionStore.cacheDecryptedPlaintext(msg.messageId, plaintext, msg.createdAt);
-            pendingDecryptRef.current.delete(msg.messageId);
-          }
+          await handlePrekeyBundleResponse(payload);
+          if (!payload.found || !payload.bundle) return;
+          upsertBundle(
+            rosterBundlesRef,
+            currentChatId,
+            payload.targetParticipantId,
+            payload.bundle,
+          );
+          await pinOrWarnDevice(
+            currentChatId,
+            payload.targetParticipantId,
+            payload.bundle,
+          );
         })();
       },
 
@@ -913,43 +909,59 @@ export default function App(): React.ReactElement {
         deleteTokenHash = undefined;
       }
 
-      try {
-        const encrypted = await encryptOutgoing(latest.chatId, trimmed);
-
-        if (__DEV__) {
-          console.debug(
-            "[chat-send] encrypted",
+      const selfParticipantId = latest.chatParticipantId;
+      const peerParticipantId = peerParticipantIdRef.current;
+      const peerBundle =
+        latest.chatId && peerParticipantId
+          ? await maybeGetPeerBundleForChat(latest.chatId, peerParticipantId)
+          : null;
+      const ownBundle = await getDeviceBundleV2();
+      if (!peerBundle && selfParticipantId && peerParticipantId) {
+        ensureSocket().prekeyBundleRequest(
+          buildPrekeyBundleRequestPayload(
             latest.chatId,
-            encrypted.bodyType,
-          );
-        }
-
-        payload = {
-          chatId: latest.chatId,
-          clientMessageId,
-          createdAt,
-          deleteTokenHash,
-          plaintextLenBucket: encrypted.plaintextLenBucket,
-          bodyType: encrypted.bodyType,
-          body: encrypted.body,
-        };
-      } catch (err) {
-        if (__DEV__) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.debug("[chat-send] encrypt_failed_fallback_plaintext", latest.chatId, msg);
-        }
-
-        // v1 compatibility: do not brick send if local E2EE state is unavailable/corrupt.
-        payload = {
-          chatId: latest.chatId,
-          clientMessageId,
-          createdAt,
-          deleteTokenHash,
-          plaintextLenBucket: getLenBucket(trimmed.length),
-          bodyType: MessageBodyType.Plaintext,
-          body: trimmed,
-        };
+            selfParticipantId,
+            peerParticipantId,
+          ),
+        );
       }
+
+      const canUseV2 = Boolean(
+        selfParticipantId &&
+          peerParticipantId &&
+          supportsE2EEv2(ownBundle) &&
+          supportsE2EEv2(peerBundle),
+      );
+      if (!canUseV2 || !selfParticipantId || !peerParticipantId || !peerBundle) {
+        throw new Error("E2EE_V2_PEER_NOT_READY");
+      }
+
+      const encrypted = await encryptOutgoingV2({
+        chatId: latest.chatId,
+        plaintext: trimmed,
+        selfParticipantId,
+        peerParticipantId,
+        peerBundle,
+        clientMessageId,
+      });
+
+      if (__DEV__) {
+        console.debug(
+          "[chat-send] encrypted",
+          latest.chatId,
+          encrypted.bodyType,
+        );
+      }
+
+      payload = {
+        chatId: latest.chatId,
+        clientMessageId,
+        createdAt,
+        deleteTokenHash,
+        plaintextLenBucket: encrypted.plaintextLenBucket,
+        bodyType: encrypted.bodyType,
+        body: encrypted.body,
+      };
 
       if (deleteToken) {
         sessionStore.setPendingDeleteToken(clientMessageId, deleteToken, createdAt);

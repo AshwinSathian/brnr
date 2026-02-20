@@ -17,7 +17,10 @@ export type ChatRosterEntry = {
 
 @Injectable()
 export class ChatRosterRepo {
-  private readonly byChat = new Map<string, Map<ParticipantId, ChatRosterEntry>>();
+  private readonly byChat = new Map<
+    string,
+    Map<ParticipantId, ChatRosterEntry>
+  >();
 
   upsert(chatId: string, entry: ChatRosterEntry): void {
     const map =
@@ -38,7 +41,11 @@ export class ChatRosterRepo {
     return this.byChat.get(chatId)?.get(participantId) ?? null;
   }
 
-  markOffline(chatId: string, participantId: ParticipantId, lastSeenAt: number): void {
+  markOffline(
+    chatId: string,
+    participantId: ParticipantId,
+    lastSeenAt: number,
+  ): void {
     const entry = this.byChat.get(chatId)?.get(participantId);
     if (!entry) return;
     this.byChat.get(chatId)?.set(participantId, { ...entry, lastSeenAt });

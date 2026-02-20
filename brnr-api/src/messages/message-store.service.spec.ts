@@ -206,7 +206,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       senderDeviceId: 'd1',
       createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
       ttlSec: MESSAGE_TTL_SEC,
-      bodyType: MessageBodyType.E2EEv1,
+      bodyType: MessageBodyType.E2EEv2,
       body: 'ciphertext',
       plaintextLen: 123,
       plaintextLenBucket: getLenBucket(123),
@@ -385,7 +385,9 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       plaintextLen: 2,
     };
 
-    await store.putMessage(env, { deleteTokenHash: hashDeleteToken('right-token') });
+    await store.putMessage(env, {
+      deleteTokenHash: hashDeleteToken('right-token'),
+    });
 
     await expect(
       store.deleteMessage(env.chatId, env.messageId, {

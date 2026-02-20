@@ -33,9 +33,7 @@ export class PushService {
     private readonly apns: ApnsProvider,
   ) {}
 
-  async wakeUpOfflineTargets(
-    targets: OfflineTarget[],
-  ): Promise<void> {
+  async wakeUpOfflineTargets(targets: OfflineTarget[]): Promise<void> {
     // v1: push is wake-up only (best-effort)
     const enabled = this.config.get('PUSH_ENABLED', { infer: true }) ?? false;
     if (!enabled) return;

@@ -1,6 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { useCallback } from "react";
-import { clearChatSecrets } from "../crypto/e2ee";
+import { clearChatSecretsV2 } from "../crypto/e2ee/v2";
 import { SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { ChatSocketClient } from "../ws/chat";
 
@@ -23,7 +23,7 @@ export function usePanicWipe(params: Params): () => void {
         }
 
         try {
-          await clearChatSecrets(chatId);
+          await clearChatSecretsV2(chatId);
         } catch {
           // ignore
         }

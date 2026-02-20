@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 import { ChatEvents, DevicePlatform } from '@brnr/contracts';
 import { ChatGateway } from './chat.gateway';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
@@ -25,7 +26,9 @@ describe('ChatGateway participant privacy', () => {
   function buildGateway() {
     const jwt = {
       verify: jest.fn().mockReturnValue({ sub: 'user-1' }),
-    } as unknown as Mocked<{ verify: (token: string, opts: unknown) => unknown }>;
+    } as unknown as Mocked<{
+      verify: (token: string, opts: unknown) => unknown;
+    }>;
 
     const config = {
       get: jest.fn().mockReturnValue('secret'),
@@ -36,7 +39,10 @@ describe('ChatGateway participant privacy', () => {
         .fn()
         .mockResolvedValue({ platform: DevicePlatform.Android }),
     } as unknown as Mocked<{
-      getByUserDevice: (userId: string, deviceId: string) => Promise<{ platform: DevicePlatform }>;
+      getByUserDevice: (
+        userId: string,
+        deviceId: string,
+      ) => Promise<{ platform: DevicePlatform }>;
     }>;
 
     const store = {
@@ -44,7 +50,11 @@ describe('ChatGateway participant privacy', () => {
       sync: jest.fn().mockResolvedValue({ messages: [], tombstones: [] }),
     } as unknown as Mocked<{
       ensureChatNotWiped: (chatId: string) => Promise<void>;
-      sync: (chatId: string, since: string | undefined, limit: number) => Promise<unknown>;
+      sync: (
+        chatId: string,
+        since: string | undefined,
+        limit: number,
+      ) => Promise<unknown>;
     }>;
 
     const logger = {
@@ -118,58 +128,55 @@ describe('ChatGateway participant privacy', () => {
     expect(roster[0]).not.toHaveProperty('e2eeDeviceBundle');
   });
 
-  it('routes keyshare only to recipient participant sockets', async () => {
-    const { gateway, presence } = buildGateway();
-    const serverEmit = jest.fn();
-    const serverTo = jest.fn().mockReturnValue({ emit: serverEmit });
-    gateway.server = { to: serverTo } as any;
-
-    presence.register({
-      socketId: 'sock-recipient-1',
-      chatId: 'a1b2c3d4e5f6',
-      participantId: 'recipientParticipant1',
-    });
-    presence.register({
-      socketId: 'sock-recipient-2',
-      chatId: 'a1b2c3d4e5f6',
-      participantId: 'recipientParticipant1',
-    });
-
-    const client = createFakeSocket({
+  it('responds to prekey bundle requests from in-memory relay cache', async () => {
+    const { gateway } = buildGateway();
+    const publisher = createFakeSocket({
       data: {
         chatId: 'a1b2c3d4e5f6',
-        participantId: 'senderParticipant123',
+        participantId: 'publisherParticipant1',
+      },
+    });
+    const requester = createFakeSocket({
+      id: 'sock-2',
+      data: {
+        chatId: 'a1b2c3d4e5f6',
+        participantId: 'requesterParticipant1',
       },
     });
 
-    await gateway.onKeyShare(client, {
-      v: 1,
+    await gateway.onPrekeyBundlePublish(publisher, {
+      v: 2,
       chatId: 'a1b2c3d4e5f6',
-      fromParticipantId: 'senderParticipant123',
-      toParticipantId: 'recipientParticipant1',
-      senderIdentityBoxPkB64: 'A'.repeat(32),
-      recipientSignedPrekeyBoxPkB64: 'B'.repeat(32),
-      createdAt: new Date().toISOString(),
-      items: [
-        {
-          chatEpoch: 1,
-          senderDeviceId: '00000000-0000-4000-8000-000000000001',
-          senderKeyId: 'sender-key-1',
-          nonceB64: 'N'.repeat(16),
-          ciphertextB64: 'C'.repeat(16),
-        },
-      ],
+      participantId: 'publisherParticipant1',
+      bundle: {
+        v: 1,
+        deviceId: '00000000-0000-4000-8000-000000000001',
+        identitySignPkB64: 'A'.repeat(32),
+        identityBoxPkB64: 'B'.repeat(32),
+        signedPrekeyBoxPkB64: 'C'.repeat(32),
+        signedPrekeySigB64: 'D'.repeat(32),
+        createdAt: new Date().toISOString(),
+        capabilities: { supportsE2EEv2: true },
+      },
     });
 
-    expect(serverTo).toHaveBeenCalledWith('sock-recipient-1');
-    expect(serverTo).toHaveBeenCalledWith('sock-recipient-2');
-    expect(serverEmit).toHaveBeenCalledTimes(2);
-    for (const call of serverEmit.mock.calls) {
-      expect(call[0]).toBe(ChatEvents.KeyShare);
-      expect(call[1]).toMatchObject({
-        fromParticipantId: 'senderParticipant123',
-        toParticipantId: 'recipientParticipant1',
-      });
-    }
+    await gateway.onPrekeyBundleRequest(requester, {
+      v: 2,
+      chatId: 'a1b2c3d4e5f6',
+      requesterParticipantId: 'requesterParticipant1',
+      targetParticipantId: 'publisherParticipant1',
+    });
+
+    const responseCall = (requester.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.PrekeyBundleResponse,
+    );
+    expect(responseCall).toBeDefined();
+    expect(responseCall?.[1]).toMatchObject({
+      v: 2,
+      chatId: 'a1b2c3d4e5f6',
+      requesterParticipantId: 'requesterParticipant1',
+      targetParticipantId: 'publisherParticipant1',
+      found: true,
+    });
   });
 });

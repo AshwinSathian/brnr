@@ -105,7 +105,9 @@ export class MessageStoreService {
   }
 
   private hashDeleteToken(token: string): string {
-    return createHash(DELETE_TOKEN_HASH_ALGO).update(token, 'utf8').digest('hex');
+    return createHash(DELETE_TOKEN_HASH_ALGO)
+      .update(token, 'utf8')
+      .digest('hex');
   }
 
   hashEquals(storedHash: string, token: string): boolean {
@@ -131,7 +133,9 @@ export class MessageStoreService {
   ): Promise<StoredMessageRecord | null> {
     const prefix = this.keyPrefix();
     const kMsg = msgKey(prefix, chatId, messageId);
-    const raw = await this.redis.getJson<StoredMessageRecord | MessageEnvelope>(kMsg);
+    const raw = await this.redis.getJson<StoredMessageRecord | MessageEnvelope>(
+      kMsg,
+    );
     if (!raw) return null;
     if ('envelope' in raw && typeof raw.envelope === 'object') {
       return raw;
@@ -255,7 +259,10 @@ export class MessageStoreService {
       if (!this.hashEquals(stored.deleteTokenHash, auth.deleteToken)) {
         throw new DeleteCapabilityInvalidError(chatId, messageId);
       }
-    } else if (!auth.requesterDeviceId || msg.senderDeviceId !== auth.requesterDeviceId) {
+    } else if (
+      !auth.requesterDeviceId ||
+      msg.senderDeviceId !== auth.requesterDeviceId
+    ) {
       // Legacy compatibility path: allow senderDeviceId-based authorization only when no capability is presented.
       throw new DeleteForbiddenError(chatId, messageId);
     }

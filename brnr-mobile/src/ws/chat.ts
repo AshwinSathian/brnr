@@ -5,9 +5,10 @@ import type {
   DeleteMessageAck,
   DeleteMessagePayload,
   ErrorPayload,
-  KeySharePayloadV1,
-  KeyShareRequestPayloadV1,
   MessageEnvelope,
+  PrekeyBundlePublishPayloadV2,
+  PrekeyBundleRequestPayloadV2,
+  PrekeyBundleResponsePayloadV2,
   SendMessageAck,
   SendMessagePayload,
   ServerHelloPayload,
@@ -22,8 +23,8 @@ type Handlers = Readonly<{
   onMessageDeleted: (payload: DeleteEnvelope) => void;
   onError: (payload: ErrorPayload) => void;
   onChatWiped: (payload: { chatId: ChatId }) => void;
-  onKeyShareRequest: (payload: KeyShareRequestPayloadV1) => void;
-  onKeyShare: (payload: KeySharePayloadV1) => void;
+  onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
+  onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -73,8 +74,8 @@ export type ChatSocketClient = Readonly<{
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
   panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
-  keyShareRequest: (payload: KeyShareRequestPayloadV1) => void;
-  keyShare: (payload: KeySharePayloadV1) => void;
+  prekeyBundlePublish: (payload: PrekeyBundlePublishPayloadV2) => void;
+  prekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -113,8 +114,8 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
   socket.on(ChatEvents.MessageCreated, handlers.onMessageCreated);
   socket.on(ChatEvents.MessageDeleted, handlers.onMessageDeleted);
   socket.on(ChatEvents.ChatWiped, handlers.onChatWiped);
-  socket.on(ChatEvents.KeyShareRequest, handlers.onKeyShareRequest);
-  socket.on(ChatEvents.KeyShare, handlers.onKeyShare);
+  socket.on(ChatEvents.PrekeyBundleRequest, handlers.onPrekeyBundleRequest);
+  socket.on(ChatEvents.PrekeyBundleResponse, handlers.onPrekeyBundleResponse);
   socket.on(ChatEvents.Error, (payload: ErrorPayload) => {
     if (__DEV__) {
       console.debug("[chat-ws] server_error", payload.code, payload.message ?? "");
@@ -259,11 +260,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
         });
       });
     },
-    keyShareRequest(payload) {
-      socket.emit(ChatEvents.KeyShareRequest, payload);
+    prekeyBundlePublish(payload) {
+      socket.emit(ChatEvents.PrekeyBundlePublish, payload);
     },
-    keyShare(payload) {
-      socket.emit(ChatEvents.KeyShare, payload);
+    prekeyBundleRequest(payload) {
+      socket.emit(ChatEvents.PrekeyBundleRequest, payload);
     },
   };
 }

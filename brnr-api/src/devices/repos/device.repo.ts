@@ -73,9 +73,13 @@ export class InMemoryDeviceRepo implements DeviceRepo {
     const nextToken =
       typeof input.token === 'string' ? input.token : existing.token;
     const nextWakeToken =
-      typeof input.wakeToken === 'string' ? input.wakeToken : existing.wakeToken;
+      typeof input.wakeToken === 'string'
+        ? input.wakeToken
+        : existing.wakeToken;
     const nextDeviceName =
-      typeof input.deviceName === 'string' ? input.deviceName : existing.deviceName;
+      typeof input.deviceName === 'string'
+        ? input.deviceName
+        : existing.deviceName;
 
     this.byKey.set(key, {
       ...existing,

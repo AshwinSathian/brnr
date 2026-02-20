@@ -3,8 +3,8 @@ import {
   ChatEvents,
   DeleteCapabilityErrorCode,
   DevicePlatform,
-  type KeySharePayloadV1,
-  type KeyShareRequestPayloadV1,
+  type PrekeyBundlePublishPayloadV2,
+  type PrekeyBundleResponsePayloadV2,
   MESSAGE_TTL_SEC,
   MessageBodyType,
   getLenBucket,
@@ -42,8 +42,8 @@ import { PushService } from '../push/push.service';
 import {
   ClientHelloDto,
   DeleteMessageDto,
-  KeyShareDto,
-  KeyShareRequestDto,
+  PrekeyBundlePublishDto,
+  PrekeyBundleRequestDto,
   SendMessageDto,
 } from './dto';
 
@@ -93,6 +93,11 @@ export class ChatGateway {
     string,
     { windowMs: number; resetAt: number; count: number }
   >();
+  private readonly prekeyBundlesByChat = new Map<
+    string,
+    Map<string, { payload: PrekeyBundlePublishPayloadV2; createdAtMs: number }>
+  >();
+  private readonly prekeyBundleTtlMs = 5 * 60 * 1000;
 
   constructor(
     private readonly jwt: JwtService,
@@ -147,6 +152,37 @@ export class ChatGateway {
     };
     client.emit(ChatEvents.Error, payload);
     return false;
+  }
+
+  private getFreshPrekeyBundle(
+    chatId: string,
+    participantId: string,
+  ): PrekeyBundlePublishPayloadV2 | null {
+    const chatMap = this.prekeyBundlesByChat.get(chatId);
+    if (!chatMap) return null;
+    const existing = chatMap.get(participantId);
+    if (!existing) return null;
+    const now = Date.now();
+    if (now - existing.createdAtMs > this.prekeyBundleTtlMs) {
+      chatMap.delete(participantId);
+      if (chatMap.size === 0) this.prekeyBundlesByChat.delete(chatId);
+      return null;
+    }
+    return existing.payload;
+  }
+
+  private upsertPrekeyBundle(payload: PrekeyBundlePublishPayloadV2): void {
+    const chatMap =
+      this.prekeyBundlesByChat.get(payload.chatId) ??
+      new Map<
+        string,
+        { payload: PrekeyBundlePublishPayloadV2; createdAtMs: number }
+      >();
+    chatMap.set(payload.participantId, {
+      payload,
+      createdAtMs: Date.now(),
+    });
+    this.prekeyBundlesByChat.set(payload.chatId, chatMap);
   }
 
   handleConnection(client: ChatSocket): void {
@@ -547,7 +583,9 @@ export class ChatGateway {
 
       const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
       const body =
-        bodyType === MessageBodyType.E2EEv1 ? dto.body : dto.body.trim();
+        bodyType === MessageBodyType.E2EEv2
+          ? dto.body
+          : dto.body.trim();
       if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
         this.logger.warn('ws_send_bad_payload', {
           sid: client.id,
@@ -750,14 +788,10 @@ export class ChatGateway {
 
       let tomb: import('@brnr/contracts').DeleteEnvelope;
       try {
-        tomb = await this.store.deleteMessage(
-          dto.chatId,
-          dto.messageId,
-          {
-            deleteToken: dto.deleteToken,
-            requesterDeviceId: client.data.deviceId,
-          },
-        );
+        tomb = await this.store.deleteMessage(dto.chatId, dto.messageId, {
+          deleteToken: dto.deleteToken,
+          requesterDeviceId: client.data.deviceId,
+        });
       } catch (err) {
         if (err instanceof ChatWipedError) {
           this.emitChatWipedError(client, ack);
@@ -803,13 +837,51 @@ export class ChatGateway {
     }
   }
 
-  @SubscribeMessage(ChatEvents.KeyShareRequest)
-  async onKeyShareRequest(
+  @SubscribeMessage(ChatEvents.PrekeyBundlePublish)
+  async onPrekeyBundlePublish(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.KeyShareRequest, {
+      !this.wsAllow(client, ChatEvents.PrekeyBundlePublish, {
+        limit: 60,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: PrekeyBundlePublishDto;
+    try {
+      dto = await this.validateDto(raw, PrekeyBundlePublishDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.participantId !== client.data.participantId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    this.upsertPrekeyBundle(dto as PrekeyBundlePublishPayloadV2);
+  }
+
+  @SubscribeMessage(ChatEvents.PrekeyBundleRequest)
+  async onPrekeyBundleRequest(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
         limit: 120,
         windowMs: 60_000,
       })
@@ -817,9 +889,9 @@ export class ChatGateway {
       return;
     }
 
-    let dto: KeyShareRequestDto;
+    let dto: PrekeyBundleRequestDto;
     try {
-      dto = await this.validateDto(raw, KeyShareRequestDto);
+      dto = await this.validateDto(raw, PrekeyBundleRequestDto);
     } catch {
       this.emitBadPayload(client);
       return;
@@ -838,53 +910,32 @@ export class ChatGateway {
       return;
     }
 
-    const room = `chat:${dto.chatId}`;
-    client
-      .to(room)
-      .emit(ChatEvents.KeyShareRequest, dto as KeyShareRequestPayloadV1);
-  }
-
-  @SubscribeMessage(ChatEvents.KeyShare)
-  async onKeyShare(
-    @ConnectedSocket() client: ChatSocket,
-    @MessageBody() raw: unknown,
-  ): Promise<void> {
-    if (
-      !this.wsAllow(client, ChatEvents.KeyShare, {
-        limit: 120,
-        windowMs: 60_000,
-      })
-    ) {
-      return;
-    }
-
-    let dto: KeyShareDto;
-    try {
-      dto = await this.validateDto(raw, KeyShareDto);
-    } catch {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.fromParticipantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    const targetSocketIds = this.presence.getSocketIdsForParticipant(
+    const published = this.getFreshPrekeyBundle(
       dto.chatId,
-      dto.toParticipantId,
+      dto.targetParticipantId,
     );
-    for (const socketId of targetSocketIds) {
-      this.server.to(socketId).emit(ChatEvents.KeyShare, dto as KeySharePayloadV1);
+    const response: PrekeyBundleResponsePayloadV2 = {
+      v: 2,
+      chatId: dto.chatId,
+      requesterParticipantId: dto.requesterParticipantId,
+      targetParticipantId: dto.targetParticipantId,
+      found: Boolean(published),
+      ...(published ? { bundle: published.bundle } : {}),
+    };
+
+    if (published) {
+      client.emit(ChatEvents.PrekeyBundleResponse, response);
+    } else {
+      const targetSocketIds = this.presence.getSocketIdsForParticipant(
+        dto.chatId,
+        dto.targetParticipantId,
+      );
+      for (const socketId of targetSocketIds) {
+        this.server
+          .to(socketId)
+          .emit(ChatEvents.PrekeyBundleRequest, dto);
+      }
+      client.emit(ChatEvents.PrekeyBundleResponse, response);
     }
   }
 }

@@ -1,6 +1,6 @@
 import { DeleteCapabilityErrorCode } from "@brnr/contracts";
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
@@ -521,6 +521,11 @@ export function ChatScreen(props: Props): React.ReactElement {
     });
   }, [pending, props.messages]);
 
+  const hasE2eeV2Message = useMemo(
+    () => props.messages.some((m) => m.bodyType === MessageBodyType.E2EEv2),
+    [props.messages],
+  );
+
   // Keep a small comfortable gap above the composer.
   const listBottomPad = LIST_BOTTOM_GAP;
   const keyboardVerticalOffset =
@@ -670,6 +675,7 @@ export function ChatScreen(props: Props): React.ReactElement {
               onDisconnect={handleHeaderDisconnectPress}
               statusPulseKey={headerPulseKey}
               reduceMotion={reduceMotion}
+              showE2eeV2Debug={hasE2eeV2Message}
             />
           </View>
 

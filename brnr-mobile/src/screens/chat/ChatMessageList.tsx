@@ -195,7 +195,7 @@ const ChatMessageRow = React.memo(
     const messageText =
       cached ??
       fallback ??
-      (m.bodyType === MessageBodyType.E2EEv1
+      (m.bodyType === MessageBodyType.E2EEv2
         ? "Encrypted message (waiting for keys...)"
         : "Message content unavailable");
 

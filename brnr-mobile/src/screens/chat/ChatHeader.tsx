@@ -23,6 +23,7 @@ type Props = Readonly<{
   onDisconnect: () => void;
   statusPulseKey?: number;
   reduceMotion?: boolean;
+  showE2eeV2Debug?: boolean;
 }>;
 
 type HeaderStatus = "connected" | "connecting" | "offline" | "error";
@@ -114,6 +115,11 @@ export function ChatHeader(props: Props): React.ReactElement {
               </Text>
             </View>
           </View>
+          {props.showE2eeV2Debug && __DEV__ ? (
+            <View style={[styles.statusPill, styles.status_connected]}>
+              <Text style={styles.statusText}>E2EE v2</Text>
+            </View>
+          ) : null}
         </View>
       </View>
 

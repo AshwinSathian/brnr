@@ -28,7 +28,8 @@ export class PresenceRegistry {
     this.socketsByChat.set(binding.chatId, chatSet);
 
     const pKey = participantKey(binding.chatId, binding.participantId);
-    const participantSet = this.socketsByParticipant.get(pKey) ?? new Set<string>();
+    const participantSet =
+      this.socketsByParticipant.get(pKey) ?? new Set<string>();
     participantSet.add(binding.socketId);
     this.socketsByParticipant.set(pKey, participantSet);
   }
@@ -51,19 +52,26 @@ export class PresenceRegistry {
       participantSet.delete(socketId);
       if (participantSet.size === 0) {
         this.socketsByParticipant.delete(pKey);
-        this.roster.markOffline(binding.chatId, binding.participantId, Date.now());
+        this.roster.markOffline(
+          binding.chatId,
+          binding.participantId,
+          Date.now(),
+        );
       }
     }
   }
 
   isParticipantOnline(chatId: string, participantId: string): boolean {
-    const set = this.socketsByParticipant.get(participantKey(chatId, participantId));
+    const set = this.socketsByParticipant.get(
+      participantKey(chatId, participantId),
+    );
     return Boolean(set && set.size > 0);
   }
 
   getSocketIdsForParticipant(chatId: string, participantId: string): string[] {
     return Array.from(
-      this.socketsByParticipant.get(participantKey(chatId, participantId)) ?? [],
+      this.socketsByParticipant.get(participantKey(chatId, participantId)) ??
+        [],
     );
   }
 

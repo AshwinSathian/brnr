@@ -29,7 +29,9 @@ export const PRESENCE_DEFAULTS = {
   ttlSec: 90,
 } as const;
 
-export function buildWakeData(input: { wakeToken: string }): Record<string, string> {
+export function buildWakeData(input: {
+  wakeToken: string;
+}): Record<string, string> {
   return {
     [PUSH_DATA_KEYS.type]: PUSH_DATA_VALUES.type,
     [PUSH_DATA_KEYS.wakeToken]: input.wakeToken,

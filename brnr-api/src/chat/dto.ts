@@ -11,8 +11,7 @@ import {
   PARTICIPANT_ID_REGEX,
 } from '@brnr/contracts';
 import {
-  ArrayMaxSize,
-  IsArray,
+  IsBoolean,
   IsEnum,
   IsISO8601,
   IsInt,
@@ -33,6 +32,12 @@ import { Type } from 'class-transformer';
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
   `^[a-f0-9]{${DELETE_TOKEN_SHA256_HEX_LEN}}$`,
 );
+
+class DeviceBundleCapabilitiesDto {
+  @IsOptional()
+  @IsBoolean()
+  supportsE2EEv2?: boolean;
+}
 
 class DeviceKeyBundleDto {
   @IsIn([1])
@@ -63,6 +68,12 @@ class DeviceKeyBundleDto {
 
   @IsISO8601()
   createdAt!: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DeviceBundleCapabilitiesDto)
+  capabilities?: DeviceBundleCapabilitiesDto;
 
   @IsOptional()
   @IsIn([
@@ -157,9 +168,29 @@ export class DeleteMessageDto {
   deleteToken?: string;
 }
 
-export class KeyShareRequestDto {
-  @IsIn([1])
-  v!: 1;
+class PrekeyBundlePayloadDto {
+  @IsIn([2])
+  v!: 2;
+
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  participantId!: string;
+
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DeviceKeyBundleDto)
+  bundle!: DeviceKeyBundleDto;
+}
+
+export class PrekeyBundlePublishDto extends PrekeyBundlePayloadDto {}
+
+export class PrekeyBundleRequestDto {
+  @IsIn([2])
+  v!: 2;
 
   @IsString()
   @Matches(CHAT_ID_REGEX)
@@ -169,81 +200,7 @@ export class KeyShareRequestDto {
   @Matches(PARTICIPANT_ID_REGEX)
   requesterParticipantId!: string;
 
-  @IsInt()
-  @Min(1)
-  neededChatEpoch!: number;
-
-  @IsUUID()
-  neededSenderDeviceId!: string;
-
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  neededSenderKeyId!: string;
-
-  @IsOptional()
-  @IsObject()
-  @ValidateNested()
-  @Type(() => DeviceKeyBundleDto)
-  requesterBundle?: DeviceKeyBundleDto;
-}
-
-class WrappedSenderKeyDto {
-  @IsInt()
-  @Min(1)
-  chatEpoch!: number;
-
-  @IsUUID()
-  senderDeviceId!: string;
-
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  senderKeyId!: string;
-
-  @IsString()
-  @MinLength(16)
-  @MaxLength(256)
-  nonceB64!: string;
-
-  @IsString()
-  @MinLength(16)
-  @MaxLength(2048)
-  ciphertextB64!: string;
-}
-
-export class KeyShareDto {
-  @IsIn([1])
-  v!: 1;
-
-  @IsString()
-  @Matches(CHAT_ID_REGEX)
-  chatId!: string;
-
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
-  fromParticipantId!: string;
-
-  @IsString()
-  @Matches(PARTICIPANT_ID_REGEX)
-  toParticipantId!: string;
-
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  senderIdentityBoxPkB64!: string;
-
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  recipientSignedPrekeyBoxPkB64!: string;
-
-  @IsISO8601()
-  createdAt!: string;
-
-  @IsArray()
-  @ArrayMaxSize(16)
-  @ValidateNested({ each: true })
-  @Type(() => WrappedSenderKeyDto)
-  items!: WrappedSenderKeyDto[];
+  targetParticipantId!: string;
 }

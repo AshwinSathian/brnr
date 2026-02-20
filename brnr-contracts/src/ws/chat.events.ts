@@ -11,8 +11,8 @@ export const ChatEvents = {
   SendMessage: "chat:send_message",
   DeleteMessage: "chat:delete_message",
   PanicWipe: "chat:panic_wipe",
-  KeyShareRequest: "chat:keyshare_request",
-  KeyShare: "chat:keyshare",
+  PrekeyBundlePublish: "chat:prekey_bundle_publish",
+  PrekeyBundleRequest: "chat:prekey_bundle_request",
 
   // Server -> Client
   ServerHello: "chat:server_hello",
@@ -20,6 +20,7 @@ export const ChatEvents = {
   MessageDeleted: "chat:message_deleted",
   ChatWiped: "chat:wiped",
   Error: "chat:error",
+  PrekeyBundleResponse: "chat:prekey_bundle_response",
 } as const;
 
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];
