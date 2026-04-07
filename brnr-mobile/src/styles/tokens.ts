@@ -12,13 +12,16 @@ export type SemanticTokens = Readonly<{
   surface2: string;
   surfaceRaised: string;
   surfaceOverlay: string;
+  surfaceAccent: string;
   dividerSubtle: string;
+  borderAccent: string;
   textMuted: string;
   textSecondary: string;
   dangerSubtle: string;
   warningSubtle: string;
   successSubtle: string;
   shadowSoft: SemanticShadowSoft;
+  shadowAccent: SemanticShadowSoft;
   glowSoft: string;
 }>;
 
@@ -73,19 +76,36 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
     default: {},
   }) ?? {}) as SemanticShadowSoft;
 
+  const shadowAccent = (Platform.select<SemanticShadowSoft>({
+    ios: {
+      shadowColor: C.fg,
+      shadowOpacity: 0.22,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+    },
+    android: {
+      shadowColor: C.fg,
+      elevation: 4,
+    },
+    default: {},
+  }) ?? {}) as SemanticShadowSoft;
+
   return {
     surface0: C.bg,
     surface1: C.panel,
     surface2: C.panel2,
-    surfaceRaised: alpha(C.panel, 0.94),
-    surfaceOverlay: alpha(C.panel2, 0.9),
-    dividerSubtle: alpha(C.border, 0.7),
+    surfaceRaised: alpha(C.panel, 0.96),
+    surfaceOverlay: alpha(C.panel2, 0.94),
+    surfaceAccent: alpha(C.fg, 0.09),
+    dividerSubtle: alpha(C.border, 0.75),
+    borderAccent: alpha(C.fg, 0.30),
     textMuted: C.muted,
     textSecondary: alpha(C.fg, 0.78),
     dangerSubtle: alpha(C.danger, 0.16),
-    warningSubtle: alpha(C.olive, 0.18),
+    warningSubtle: alpha(C.olive, 0.20),
     successSubtle: alpha(C.success, 0.16),
     shadowSoft,
-    glowSoft: alpha(C.fg, 0.14),
+    shadowAccent,
+    glowSoft: alpha(C.fg, 0.16),
   };
 }

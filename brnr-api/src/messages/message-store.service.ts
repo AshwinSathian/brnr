@@ -271,6 +271,7 @@ export class MessageStoreService {
     const prefix = this.keyPrefix();
 
     const kMsg = msgKey(prefix, chatId, messageId);
+    const kIdx = chatMsgsIndexKey(prefix, chatId);
     const kTomb = chatTombstoneKey(prefix, chatId);
 
     const tombstone: DeleteEnvelope = {
@@ -287,8 +288,9 @@ export class MessageStoreService {
       usedDeleteCapability: Boolean(auth.deleteToken),
     });
 
-    // Delete message payload early (sender-delete)
+    // Delete message payload and remove from chat index.
     await this.redis.del(kMsg);
+    await this.redis.zRem(kIdx, messageId);
 
     // Record tombstone (member = JSON). Score enables future since-based sync.
     const deletedAtMs = Date.parse(tombstone.deletedAt);

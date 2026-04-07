@@ -97,7 +97,9 @@ export class ChatGateway {
     string,
     Map<string, { payload: PrekeyBundlePublishPayloadV2; createdAtMs: number }>
   >();
-  private readonly prekeyBundleTtlMs = 5 * 60 * 1000;
+  // 30-minute TTL: long enough to survive idle gaps without forcing silent
+  // plaintext fallback, short enough to rotate reasonably often.
+  private readonly prekeyBundleTtlMs = 30 * 60 * 1000;
 
   constructor(
     private readonly jwt: JwtService,
@@ -191,6 +193,7 @@ export class ChatGateway {
 
   handleDisconnect(client: ChatSocket): void {
     this.presence.unregisterSocket(client.id);
+    this.evictRateLimitEntries(client);
     this.logger.log('ws_disconnected', {
       sid: client.id,
       nsp: client.nsp.name,
@@ -198,6 +201,26 @@ export class ChatGateway {
       participantId: client.data.participantId ?? null,
       reason: client.data.disconnectReason ?? null,
     });
+  }
+
+  /**
+   * Eagerly remove all wsRate entries keyed to this socket's identity on disconnect.
+   * Prevents unbounded Map growth under frequent connect/disconnect churn.
+   */
+  private evictRateLimitEntries(client: ChatSocket): void {
+    const ip = client.handshake.address ?? 'unknown';
+    const identity =
+      client.data.participantId ??
+      client.data.deviceId ??
+      client.data.userId ??
+      client.id;
+    const prefix = `:${identity}:${ip}`;
+
+    for (const key of this.wsRate.keys()) {
+      if (key.endsWith(prefix)) {
+        this.wsRate.delete(key);
+      }
+    }
   }
 
   private summarizePayloadKeys(raw: unknown): string[] {

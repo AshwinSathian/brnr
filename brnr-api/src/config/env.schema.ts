@@ -78,7 +78,9 @@ export const envSchema = z
     APNS_KEY_ID: z.string().min(1).optional(),
     APNS_PRIVATE_KEY_P8: pemMultiline.optional(),
     APNS_TOPIC: z.string().min(1).optional(),
-    APNS_USE_SANDBOX: z.coerce.boolean().default(true),
+    // Default false so production builds route to the live APNs endpoint without
+    // explicit configuration. Set to true in development / Expo Go environments.
+    APNS_USE_SANDBOX: z.coerce.boolean().default(false),
   })
   .superRefine((env, ctx) => {
     if (env.PUSH_TTL_SEC > MESSAGE_TTL_SEC) {

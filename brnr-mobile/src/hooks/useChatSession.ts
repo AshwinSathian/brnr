@@ -51,6 +51,7 @@ type ConnectChatOptions = Readonly<{
 
 type BundleByParticipant = Record<string, DeviceKeyBundleV1>;
 const MESSAGE_FLUSH_MS = 24;
+const DECRYPT_TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 12_000;
 const DELETE_TOKEN_BYTE_LEN = 32;
 const DELETE_ACTION_ERROR_FAILED = "DELETE_FAILED" as const;
@@ -448,15 +449,30 @@ export function useChatSession({
     ): void {
       if (env.bodyType === MessageBodyType.E2EEv2) {
         pendingDecryptRef.current.set(env.messageId, env);
+
+        // After DECRYPT_TIMEOUT_MS, if still pending mark as permanently failed
+        // so the UI shows "Couldn't decrypt" instead of "setting up…" forever.
+        const decryptTimeoutId = setTimeout(() => {
+          if (pendingDecryptRef.current.has(env.messageId)) {
+            pendingDecryptRef.current.delete(env.messageId);
+            sessionStore.markDecryptionFailed(env.messageId);
+          }
+        }, DECRYPT_TIMEOUT_MS);
+
         void (async () => {
           const plaintext = await tryDecryptIncomingV2({
             chatId,
             ownParticipantId,
             envelope: env,
           });
+          clearTimeout(decryptTimeoutId);
           if (plaintext !== null) {
             sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
             pendingDecryptRef.current.delete(env.messageId);
+          } else {
+            // Decryption returned null immediately (bad parse / wrong recipient key).
+            pendingDecryptRef.current.delete(env.messageId);
+            sessionStore.markDecryptionFailed(env.messageId);
           }
         })();
         return;

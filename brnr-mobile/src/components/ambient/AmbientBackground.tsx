@@ -9,74 +9,102 @@ import { useReduceMotion } from "../../hooks/useReduceMotion";
 import { type MatrixColors } from "../../styles/theme";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
-const AMBIENT_MIN = 0.88;
-const AMBIENT_MAX = 1.08;
-const AMBIENT_DURATION_MS = 5200;
+// Two independent breathing loops at different tempos give the atmosphere
+// a living, organic quality rather than a mechanical pulse.
+const TEMPO_A_MS = 6400;   // slow main breath
+const TEMPO_B_MS = 9200;   // slower secondary drift
 
 export function AmbientBackground(): React.ReactElement {
   const { colors: C } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C), [C]);
-  const pulse = React.useRef(new Animated.Value(1)).current;
+
+  const pulseA = React.useRef(new Animated.Value(1)).current;
+  const pulseB = React.useRef(new Animated.Value(1)).current;
 
   React.useEffect(() => {
     if (reduceMotion) {
-      pulse.stopAnimation();
-      pulse.setValue(1);
+      pulseA.stopAnimation();
+      pulseB.stopAnimation();
+      pulseA.setValue(1);
+      pulseB.setValue(1);
       return;
     }
 
-    const loop = Animated.loop(
+    const loopA = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: AMBIENT_MIN,
-          duration: AMBIENT_DURATION_MS,
+        Animated.timing(pulseA, {
+          toValue: 0.84,
+          duration: TEMPO_A_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
-        Animated.timing(pulse, {
-          toValue: AMBIENT_MAX,
-          duration: AMBIENT_DURATION_MS,
+        Animated.timing(pulseA, {
+          toValue: 1.1,
+          duration: TEMPO_A_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ]),
     );
-    loop.start();
+
+    // Start B slightly offset so they're out of phase with each other
+    const loopB = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseB, {
+          toValue: 1.14,
+          duration: TEMPO_B_MS,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseB, {
+          toValue: 0.86,
+          duration: TEMPO_B_MS,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    loopA.start();
+    // 2.4s offset so A and B breathe independently
+    const delay = setTimeout(() => loopB.start(), 2400);
 
     return () => {
-      loop.stop();
-      pulse.stopAnimation();
-      pulse.setValue(1);
+      clearTimeout(delay);
+      loopA.stop();
+      loopB.stop();
+      pulseA.stopAnimation();
+      pulseB.stopAnimation();
     };
-  }, [pulse, reduceMotion]);
+  }, [pulseA, pulseB, reduceMotion]);
 
   return (
     <View pointerEvents="none" style={styles.layer}>
+      {/* Primary glow: top-left, large, lime green */}
       <Animated.View
-        style={[
-          styles.glowTop,
-          {
-            transform: [{ scale: pulse }],
-          },
-        ]}
+        style={[styles.glowTopLeft, { transform: [{ scale: pulseA }] }]}
       />
+      {/* Secondary glow: bottom-right, olive */}
       <Animated.View
         style={[
-          styles.glowBottom,
+          styles.glowBottomRight,
           {
             transform: [
               {
-                scale: pulse.interpolate({
-                  inputRange: [AMBIENT_MIN, AMBIENT_MAX],
-                  outputRange: [1.04, 0.96],
+                scale: pulseA.interpolate({
+                  inputRange: [0.84, 1.1],
+                  outputRange: [1.12, 0.88],
                 }),
               },
             ],
           },
         ]}
       />
-      <View style={styles.veil} />
+      {/* Accent glow: mid-right, softer lime — the third dimension */}
+      <Animated.View
+        style={[styles.glowMidRight, { transform: [{ scale: pulseB }] }]}
+      />
     </View>
   );
 }
@@ -87,30 +115,35 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...StyleSheet.absoluteFillObject,
       overflow: "hidden",
     },
-    glowTop: {
+    glowTopLeft: {
       position: "absolute",
-      width: 380,
-      height: 380,
+      width: 440,
+      height: 440,
       borderRadius: 999,
-      top: -220,
-      left: -90,
+      top: -240,
+      left: -140,
       backgroundColor: C.fg,
-      opacity: 0.07,
+      opacity: 0.11,
     },
-    glowBottom: {
+    glowBottomRight: {
       position: "absolute",
-      width: 420,
-      height: 420,
+      width: 480,
+      height: 480,
       borderRadius: 999,
-      right: -180,
-      bottom: -260,
+      right: -210,
+      bottom: -280,
       backgroundColor: C.olive,
-      opacity: 0.09,
+      opacity: 0.13,
     },
-    veil: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: C.bg,
-      opacity: 0.14,
+    glowMidRight: {
+      position: "absolute",
+      width: 280,
+      height: 280,
+      borderRadius: 999,
+      right: -80,
+      top: "38%",
+      backgroundColor: C.fg,
+      opacity: 0.055,
     },
   });
 }

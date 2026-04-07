@@ -40,7 +40,6 @@ import { ChatMessageList } from "./chat/ChatMessageList";
 import { createChatScreenStyles } from "./chat/ChatScreen.styles";
 import {
     animateMessageLayout,
-    clamp,
     COMPOSER_KEYBOARD_GAP,
     COMPOSER_MAX_H,
     COMPOSER_MIN_H,
@@ -48,7 +47,6 @@ import {
     enableLayoutAnimationsIfNeeded,
     getClientMessageId,
     GOODBYE_FADE_MS,
-    INPUT_LINE_HEIGHT,
     isDeleteCapabilityMissingError,
     LIST_BOTTOM_GAP,
     SECURE_NOTICE_MS,
@@ -61,14 +59,12 @@ type Props = Readonly<{
   deviceId: UUID;
   connectionStatus: "disconnected" | "connecting" | "connected" | "error";
   messages: ReadonlyArray<MessageEnvelope>;
+  decryptionFailedIds: ReadonlySet<string>;
   onSend: (text: string, clientMessageId: UUID) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
   onRetryConnection?: () => void;
-
-  // onRetryFailed: (clientMessageId: UUID) => Promise<void>;
-  // onCancelLocalMessage: (clientMessageId: UUID) => void;
 }>;
 
 export function ChatScreen(props: Props): React.ReactElement {
@@ -90,7 +86,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
   const [toast, setToast] = useState<ToastState | null>(null);
   const [secureNoticeVisible, setSecureNoticeVisible] = useState(false);
-  const [headerPulseKey, setHeaderPulseKey] = useState(0);
   const [retryingConnection, setRetryingConnection] = useState(false);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
@@ -98,9 +93,10 @@ export function ChatScreen(props: Props): React.ReactElement {
   const showCounter =
     isComposerFocused || remaining <= COUNTER_WARNING_REMAINING;
 
-  // Composer autogrow (Animated height)
-  const composerH = useRef(new Animated.Value(COMPOSER_MIN_H)).current;
-  const [composerHVal, setComposerHVal] = useState(COMPOSER_MIN_H);
+  // Composer natural-growth: controlled height tracks onContentSizeChange.
+  // scrollEnabled flips to true once content exceeds COMPOSER_MAX_H.
+  const [composerScrollEnabled, setComposerScrollEnabled] = useState(false);
+  const [inputHeight, setInputHeight] = useState(COMPOSER_MIN_H);
   const sendReadyScale = useRef(new Animated.Value(1)).current;
   const counterOpacity = useRef(
     new Animated.Value(showCounter ? 1 : 0),
@@ -122,29 +118,31 @@ export function ChatScreen(props: Props): React.ReactElement {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasShownSecureMomentRef = useRef(false);
   const prevConnectionStatusRef = useRef(props.connectionStatus);
-  const lastContentHeightRef = useRef(0);
 
-  function startWipeAnimation(): void {
-    if (reduceMotion) return;
+  function startWipeAnimation(onComplete?: () => void): void {
     wipeProgress.stopAnimation();
     wipeProgress.setValue(0);
+
+    if (reduceMotion) {
+      onComplete?.();
+      return;
+    }
+
     setIsWiping(true);
     Animated.timing(wipeProgress, {
       toValue: 1,
       duration: WIPE_ANIMATION_MS,
       useNativeDriver: true,
-    }).start(() => {
+    }).start(({ finished }) => {
       setIsWiping(false);
       wipeProgress.setValue(0);
+      if (finished) {
+        onComplete?.();
+      }
     });
   }
 
-  const pulseHeaderStatus = useCallback((): void => {
-    setHeaderPulseKey((x) => x + 1);
-  }, []);
-
   const showSecureNotice = useCallback((): void => {
-    pulseHeaderStatus();
     if (secureTimerRef.current) {
       clearTimeout(secureTimerRef.current);
       secureTimerRef.current = null;
@@ -180,7 +178,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (!finished) return;
       setSecureNoticeVisible(false);
     });
-  }, [pulseHeaderStatus, reduceMotion, secureNoticeOpacity]);
+  }, [reduceMotion, secureNoticeOpacity]);
 
   async function runDisconnectWithGoodbye(): Promise<void> {
     if (reduceMotion) {
@@ -201,24 +199,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     props.onDisconnect();
   }
 
-  function setComposerHeight(next: number): void {
-    const clamped = clamp(next, COMPOSER_MIN_H, COMPOSER_MAX_H);
-    if (clamped === composerHVal) return;
-    setComposerHVal(clamped);
-    if (reduceMotion) {
-      composerH.stopAnimation();
-      composerH.setValue(clamped);
-      return;
-    }
-    Animated.timing(composerH, {
-      toValue: clamped,
-      duration: 110,
-      useNativeDriver: false,
-    }).start();
-  }
-
   const handleShareChatId = useCallback(async (): Promise<void> => {
-    pulseHeaderStatus();
     feedback.selection();
     sound.playSendTick();
     try {
@@ -228,7 +209,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     } catch {
       setToast({ message: Copy.chat.couldntOpenShareSheet, kind: "error" });
     }
-  }, [props.chatId, pulseHeaderStatus]);
+  }, [props.chatId]);
 
   async function handleSend(): Promise<void> {
     const trimmed = text.trim();
@@ -241,9 +222,9 @@ export function ChatScreen(props: Props): React.ReactElement {
     const createdAt = new Date().toISOString();
     const clientMessageId = Crypto.randomUUID();
 
-    // Reset input
+    // Reset input (natural height collapses with text)
     setText("");
-    setComposerHeight(COMPOSER_MIN_H);
+    setComposerScrollEnabled(false);
 
     const local: LocalPending = {
       localId,
@@ -303,16 +284,13 @@ export function ChatScreen(props: Props): React.ReactElement {
   React.useEffect(() => {
     const prev = prevConnectionStatusRef.current;
     const next = props.connectionStatus;
-    const becameSecure = prev !== "connected" && next === "connected";
+    const becameConnected = prev !== "connected" && next === "connected";
 
-    if (becameSecure && !hasShownSecureMomentRef.current) {
+    if (becameConnected && !hasShownSecureMomentRef.current) {
       hasShownSecureMomentRef.current = true;
+      sound.playJoinChime();
       feedback.success();
       showSecureNotice();
-    }
-
-    if (next === "disconnected") {
-      hasShownSecureMomentRef.current = false;
     }
 
     prevConnectionStatusRef.current = next;
@@ -473,14 +451,12 @@ export function ChatScreen(props: Props): React.ReactElement {
     ? COMPOSER_KEYBOARD_GAP
     : Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
 
-  type ConfirmKind = "delete" | "panic" | "disconnect" | "retry_failed";
+  type ConfirmKind = "delete" | "panic" | "disconnect";
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>("delete");
   const [confirmDeleteId, setConfirmDeleteId] = useState<UUID | null>(null);
-  const [confirmFailedClientId, setConfirmFailedClientId] =
-    useState<UUID | null>(null);
   const [panicConfirmStep, setPanicConfirmStep] = useState(0);
 
   const openConfirmDelete = useCallback((messageId: UUID): void => {
@@ -616,10 +592,14 @@ export function ChatScreen(props: Props): React.ReactElement {
         }
         feedback.warning();
         sound.playWipeTick();
-        if (!reduceMotion) {
-          startWipeAnimation();
-        }
-        props.onPanicWipe();
+        // Close the sheet first so the scanline animation is visible
+        setConfirmOpen(false);
+        setPanicConfirmStep(0);
+        shouldCloseSheet = false;
+        // Animation fires first; onPanicWipe (screen transition) fires in the callback
+        startWipeAnimation(() => {
+          props.onPanicWipe();
+        });
         return;
       }
 
@@ -628,12 +608,6 @@ export function ChatScreen(props: Props): React.ReactElement {
         return;
       }
 
-      if (confirmKind === "retry_failed") {
-        if (!confirmFailedClientId) return;
-        // await props.onRetryFailed(confirmFailedClientId);
-        setToast({ message: Copy.chat.retryingToast, kind: "success" });
-        return;
-      }
     } catch (err) {
       if (confirmKind === "delete" && isDeleteCapabilityMissingError(err)) {
         setToast({
@@ -650,7 +624,6 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (shouldCloseSheet) {
         setConfirmOpen(false);
         setConfirmDeleteId(null);
-        setConfirmFailedClientId(null);
         setPanicConfirmStep(0);
       }
     }
@@ -674,6 +647,12 @@ export function ChatScreen(props: Props): React.ReactElement {
   const handleShareFromList = useCallback((): void => {
     void handleShareChatId();
   }, [handleShareChatId]);
+
+  const handleCopyChatIdFromList = useCallback((): void => {
+    void Clipboard.setStringAsync(props.chatId).catch(() => null);
+    setToast({ message: Copy.chat.chatIdCopied, kind: "success" });
+  }, [props.chatId]);
+
   const handleMessageInfoFromList = useCallback((infoText: string): void => {
     setToast({ message: infoText, kind: "success" });
   }, []);
@@ -706,9 +685,11 @@ export function ChatScreen(props: Props): React.ReactElement {
               onShare={() => void handleShareChatId()}
               onOpenSecuritySheet={handleOpenSecuritySheet}
               onOpenOverflowMenu={handleOpenOverflowMenu}
-              statusPulseKey={headerPulseKey}
+              onCopyChatId={() => {
+                setToast({ message: Copy.chat.chatIdCopied, kind: "success" });
+              }}
               reduceMotion={reduceMotion}
-              showE2eeV2Debug={hasE2eeV2Message}
+              e2eeActive={hasE2eeV2Message}
             />
           </View>
 
@@ -769,8 +750,11 @@ export function ChatScreen(props: Props): React.ReactElement {
             <ChatMessageList
               rows={merged}
               deviceId={props.deviceId}
+              chatId={props.chatId}
+              decryptionFailedIds={props.decryptionFailedIds}
               listPaddingBottom={listBottomPad}
               onShareChatId={handleShareFromList}
+              onCopyChatId={handleCopyChatIdFromList}
               onRequestDelete={handleRequestDelete}
               onCopyFailedMessage={handleCopyFailedFromList}
               onShowMessageInfo={handleMessageInfoFromList}
@@ -803,11 +787,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                     }}
                     value={text}
                     onChangeText={(t) => {
-                      const next = t.slice(0, MAX_MESSAGE_LEN);
-                      setText(next);
-                      if (next.length === 0) {
-                        setComposerHeight(COMPOSER_MIN_H);
-                      }
+                      setText(t.slice(0, MAX_MESSAGE_LEN));
                     }}
                     accessibilityLabel={A11Y.labels.messageComposer}
                     accessibilityHint={A11Y.hints.messageComposer}
@@ -818,43 +798,40 @@ export function ChatScreen(props: Props): React.ReactElement {
                     textAlignVertical="top"
                     placeholder={Copy.chat.composerPlaceholder}
                     placeholderTextColor={C.muted}
+                    // Natural-growth approach: with scrollEnabled=false the input
+                    // expands to fit content (clamped by minHeight/maxHeight on the
+                    // style). Once content exceeds COMPOSER_MAX_H we flip to
+                    // scrollEnabled=true so the input stays at max height and scrolls
+                    // internally — exactly the WhatsApp / Signal composer behaviour.
+                    scrollEnabled={composerScrollEnabled}
                     onContentSizeChange={(e) => {
-                      const raw = e.nativeEvent.contentSize?.height ?? 0;
-                      const contentHeight = Math.max(
-                        INPUT_LINE_HEIGHT,
-                        Math.ceil(raw),
+                      const h = e.nativeEvent.contentSize?.height ?? 0;
+                      const clamped = Math.max(
+                        COMPOSER_MIN_H,
+                        Math.min(COMPOSER_MAX_H, h),
                       );
-
-                      if (contentHeight === lastContentHeightRef.current)
-                        return;
-                      lastContentHeightRef.current = contentHeight;
-
-                      const extraLines = Math.max(
-                        0,
-                        Math.ceil(
-                          (contentHeight - INPUT_LINE_HEIGHT) /
-                            INPUT_LINE_HEIGHT,
-                        ),
-                      );
-
-                      setComposerHeight(
-                        COMPOSER_MIN_H + extraLines * INPUT_LINE_HEIGHT,
-                      );
+                      setInputHeight(clamped);
+                      const atMax = h >= COMPOSER_MAX_H;
+                      if (atMax !== composerScrollEnabled) {
+                        setComposerScrollEnabled(atMax);
+                      }
                     }}
-                    // Grow until max, then scroll inside.
-                    scrollEnabled={composerHVal >= COMPOSER_MAX_H}
                     onSelectionChange={() => {
-                      // Keep caret visible once we start scrolling (helps on Android).
-                      if (composerHVal < COMPOSER_MAX_H) return;
+                      if (!composerScrollEnabled) return;
                       requestAnimationFrame(() => {
                         inputRef.current?.scrollToEnd?.({ animated: false });
                       });
                     }}
                     onFocus={() => setIsComposerFocused(true)}
-                    onBlur={() => {
-                      setIsComposerFocused(false);
-                    }}
-                    style={[styles.input, { height: composerHVal }]}
+                    onBlur={() => setIsComposerFocused(false)}
+                    style={[
+                      styles.input,
+                      {
+                        // Explicit height drives the composer growth — clamped between
+                        // COMPOSER_MIN_H and COMPOSER_MAX_H by onContentSizeChange.
+                        height: composerScrollEnabled ? COMPOSER_MAX_H : inputHeight,
+                      },
+                    ]}
                   />
                 </View>
               </Animated.View>
@@ -892,7 +869,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                   <MaterialIcons
                     name="send"
                     size={IconSizes.md}
-                    color={canSend ? C.fg : C.muted}
+                    color={canSend ? C.bg : C.muted}
                   />
                 </PressableScale>
               </Animated.View>
@@ -920,9 +897,7 @@ export function ChatScreen(props: Props): React.ReactElement {
             ? Copy.chat.deleteMessageTitle
             : confirmKind === "panic"
               ? Copy.chat.wipeChatTitle
-              : confirmKind === "disconnect"
-                ? Copy.chat.disconnectTitle
-                : Copy.chat.retrySendingTitle
+              : Copy.chat.disconnectTitle
         }
         message={
           confirmKind === "delete"
@@ -931,15 +906,9 @@ export function ChatScreen(props: Props): React.ReactElement {
               ? panicConfirmStep === 0
                 ? Copy.chat.wipeChatBodyStepOne
                 : Copy.chat.wipeChatBodyStepTwo
-              : confirmKind === "disconnect"
-                ? Copy.chat.disconnectBody
-                : Copy.chat.retrySendingMessage
+              : Copy.chat.disconnectBody
         }
-        cancelText={
-          confirmKind === "retry_failed"
-            ? Copy.chat.cancelSend
-            : Copy.alerts.cancel
-        }
+        cancelText={Copy.alerts.cancel}
         confirmText={
           confirmKind === "delete"
             ? Copy.chat.deleteMessageConfirm
@@ -947,20 +916,12 @@ export function ChatScreen(props: Props): React.ReactElement {
               ? panicConfirmStep === 0
                 ? Copy.actions.continue
                 : Copy.chat.wipeChatConfirm
-              : confirmKind === "disconnect"
-                ? Copy.chat.disconnect
-                : Copy.chat.retryAction
+              : Copy.chat.disconnect
         }
         onCancel={() => {
           if (confirmBusy) return;
-
-          if (confirmKind === "retry_failed" && confirmFailedClientId) {
-            // props.onCancelLocalMessage(confirmFailedClientId);
-          }
-
           setConfirmOpen(false);
           setConfirmDeleteId(null);
-          setConfirmFailedClientId(null);
           setPanicConfirmStep(0);
         }}
         onConfirm={() => void runConfirm()}

@@ -32,9 +32,12 @@ import type { Row } from "./types";
 type Props = Readonly<{
   rows: ReadonlyArray<Row>;
   deviceId: UUID;
+  chatId: string;
   listPaddingBottom: number;
+  decryptionFailedIds: ReadonlySet<string>;
   onRequestDelete: (messageId: UUID) => void;
   onShareChatId: () => void;
+  onCopyChatId: () => void;
   onCopyFailedMessage: (messageText: string) => void;
   onShowMessageInfo: (messageInfo: string) => void;
 }>;
@@ -80,6 +83,7 @@ function canDeleteMessage(senderDeviceId: UUID, deviceId: UUID): boolean {
 type RowCellProps = Readonly<{
   item: DecoratedRow;
   deviceId: UUID;
+  decryptionFailedIds: ReadonlySet<string>;
   styles: ReturnType<typeof createStyles>;
   failedBadgeColor: string;
   failedHintColor: string;
@@ -221,12 +225,15 @@ const ChatMessageRow = React.memo(
     const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
     const cached = sessionStore.getPlaintextSync(m.messageId);
     const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
+    const decryptFailed = props.decryptionFailedIds.has(m.messageId);
     const messageText =
       cached ??
       fallback ??
-      (m.bodyType === MessageBodyType.E2EEv2
-        ? Copy.chat.encryptedWaitingForKeys
-        : Copy.chat.contentUnavailable);
+      (decryptFailed
+        ? Copy.chat.decryptionFailed
+        : m.bodyType === MessageBodyType.E2EEv2
+          ? Copy.chat.encryptedWaitingForKeys
+          : Copy.chat.contentUnavailable);
 
     return (
       <PressableScale
@@ -282,6 +289,7 @@ const ChatMessageRow = React.memo(
   (prev, next) =>
     prev.item === next.item &&
     prev.deviceId === next.deviceId &&
+    prev.decryptionFailedIds === next.decryptionFailedIds &&
     prev.styles === next.styles &&
     prev.onOpenActions === next.onOpenActions &&
     prev.onCopyFailedMessage === next.onCopyFailedMessage,
@@ -511,6 +519,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
         <ChatMessageRow
           item={item}
           deviceId={props.deviceId}
+          decryptionFailedIds={props.decryptionFailedIds}
           styles={styles}
           failedBadgeColor={tokens.textSecondary}
           failedHintColor={tokens.textMuted}
@@ -521,6 +530,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     },
     [
       openActionMenu,
+      props.decryptionFailedIds,
       props.deviceId,
       stableOnCopyFailedMessage,
       styles,
@@ -543,13 +553,23 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     }
   }, []);
 
+  const onCopyChatIdRef = useRef(props.onCopyChatId);
+  useEffect(() => {
+    onCopyChatIdRef.current = props.onCopyChatId;
+  }, [props.onCopyChatId]);
+  const stableOnCopyChatId = useCallback(() => {
+    onCopyChatIdRef.current();
+  }, []);
+
   const renderEmpty = useCallback(
     () => (
       <ChatEmptyState
+        chatId={props.chatId}
         onShareChatId={props.onShareChatId}
+        onCopyChatId={stableOnCopyChatId}
       />
     ),
-    [props.onShareChatId],
+    [props.chatId, props.onShareChatId, stableOnCopyChatId],
   );
 
   const androidBackdropOpacity = useMemo(
@@ -691,28 +711,30 @@ function createStyles(
       justifyContent: "flex-end",
     },
     msg: {
-      paddingHorizontal: rs(10),
-      paddingVertical: rs(9),
-      borderRadius: R.md,
+      paddingHorizontal: rs(12),
+      paddingVertical: rs(10),
+      borderRadius: rs(16),
       borderWidth: 1,
-      maxWidth: "84%",
+      maxWidth: "82%",
       minWidth: 0,
     },
     msgSpaced: {
       marginTop: rs(10),
     },
     msgCompact: {
-      marginTop: SR.S1,
+      marginTop: rs(3),
     },
     msgMine: {
       alignSelf: "flex-end",
-      borderColor: tokens.dividerSubtle,
-      backgroundColor: tokens.surfaceRaised,
+      borderColor: tokens.borderAccent,
+      backgroundColor: tokens.surfaceAccent,
+      // Slight accent shadow so mine bubbles float
+      ...tokens.shadowAccent,
     },
     msgOther: {
       alignSelf: "flex-start",
       borderColor: tokens.dividerSubtle,
-      backgroundColor: tokens.surface2,
+      backgroundColor: tokens.surfaceRaised,
     },
     msgFailed: {
       borderColor: tokens.dividerSubtle,
@@ -755,6 +777,8 @@ function createStyles(
     },
     msgMeta: {
       ...T.meta(C),
+      fontSize: rf(11),
+      letterSpacing: 0.2,
       minWidth: 0,
       flexGrow: 0,
       flexShrink: 1,
@@ -763,7 +787,8 @@ function createStyles(
     msgBody: {
       ...T.body(C),
       color: C.fg,
-      lineHeight: Platform.OS === "android" ? 21 : 20,
+      fontSize: rf(15),
+      lineHeight: Platform.OS === "android" ? 22 : 21,
       flexShrink: 1,
       textTransform: "none",
     },
@@ -817,14 +842,14 @@ function createStyles(
       minHeight: 40,
       borderRadius: R.pill,
       borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      backgroundColor: tokens.surfaceRaised,
+      borderColor: tokens.borderAccent,
+      backgroundColor: tokens.surfaceAccent,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: SR.S1,
       paddingHorizontal: SR.S3,
-      ...tokens.shadowSoft,
+      ...tokens.shadowAccent,
     },
     jumpToLatestText: {
       ...T.metaStrong(C),
@@ -838,9 +863,12 @@ export const ChatMessageList = React.memo(
   (prev, next) =>
     prev.rows === next.rows &&
     prev.deviceId === next.deviceId &&
+    prev.chatId === next.chatId &&
+    prev.decryptionFailedIds === next.decryptionFailedIds &&
     prev.listPaddingBottom === next.listPaddingBottom &&
     prev.onRequestDelete === next.onRequestDelete &&
     prev.onShareChatId === next.onShareChatId &&
+    prev.onCopyChatId === next.onCopyChatId &&
     prev.onCopyFailedMessage === next.onCopyFailedMessage &&
     prev.onShowMessageInfo === next.onShowMessageInfo,
 );

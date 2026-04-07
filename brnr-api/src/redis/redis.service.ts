@@ -85,6 +85,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return this.client.zRange(key, start, stop);
   }
 
+  async zRem(key: string, member: string): Promise<void> {
+    await this.client.zRem(key, member);
+  }
+
   async expire(key: string, ttlSec: number): Promise<void> {
     await this.client.expire(key, ttlSec);
   }

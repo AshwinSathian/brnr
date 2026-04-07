@@ -27,6 +27,9 @@ export type SessionState = Readonly<{
   messages: ReadonlyArray<MessageEnvelope>;
   tombstones: ReadonlySet<string>;
 
+  // Messages whose E2EE decryption timed out — shown with a distinct error label.
+  decryptionFailedIds: ReadonlySet<string>;
+
   // Correlation: clientMessageId -> messageId
   clientIdToServerId: ReadonlyMap<string, string>;
 }>;
@@ -41,6 +44,7 @@ const initialState: SessionState = {
   connectionStatus: "disconnected",
   messages: [],
   tombstones: new Set<string>(),
+  decryptionFailedIds: new Set<string>(),
   clientIdToServerId: new Map<string, string>(),
 };
 
@@ -132,6 +136,7 @@ class SessionStore {
       connectionStatus: "disconnected",
       messages: [],
       tombstones: new Set<string>(),
+      decryptionFailedIds: new Set<string>(),
       clientIdToServerId: new Map<string, string>(),
     };
     this.clearMessageContentCaches();
@@ -341,6 +346,14 @@ class SessionStore {
       messages: nextMsgs,
       clientIdToServerId: nextMap,
     };
+    this.emit();
+  }
+
+  markDecryptionFailed(messageId: string): void {
+    if (this.state.decryptionFailedIds.has(messageId)) return;
+    const nextFailed = new Set(this.state.decryptionFailedIds);
+    nextFailed.add(messageId);
+    this.state = { ...this.state, decryptionFailedIds: nextFailed };
     this.emit();
   }
 

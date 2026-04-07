@@ -12,7 +12,9 @@ import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
 type Props = Readonly<{
+  chatId?: string;
   onShareChatId: () => void;
+  onCopyChatId?: () => void;
 }>;
 
 export function ChatEmptyState(props: Props): React.ReactElement {
@@ -23,6 +25,15 @@ export function ChatEmptyState(props: Props): React.ReactElement {
     <View style={styles.empty}>
       <Text style={styles.emptyTitle}>{Copy.components.emptyState.title}</Text>
       <Text style={styles.emptySub}>{Copy.components.emptyState.subtitle}</Text>
+
+      {props.chatId ? (
+        <View style={styles.chatIdBlock}>
+          <Text style={styles.chatIdLabel}>Your chat code</Text>
+          <Text style={styles.chatIdValue} numberOfLines={1}>
+            {props.chatId.toUpperCase()}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.actionsRow}>
         <PressableScale
@@ -37,6 +48,23 @@ export function ChatEmptyState(props: Props): React.ReactElement {
           <MaterialIcons name="share" size={IconSizes.sm} color={C.fg} />
           <Text style={styles.actionText}>{Copy.components.emptyState.share}</Text>
         </PressableScale>
+
+        {props.onCopyChatId ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={A11Y.labels.copyChatId}
+            accessibilityHint={A11Y.hints.copyChatId}
+            onPress={props.onCopyChatId}
+            haptic="light"
+            hitSlop={IconHitSlop.compact}
+            style={[styles.actionChip, styles.secondaryActionChip]}
+          >
+            <MaterialIcons name="content-copy" size={IconSizes.sm} color={C.muted} />
+            <Text style={[styles.actionText, styles.secondaryActionText]}>
+              {Copy.components.emptyState.copyCode}
+            </Text>
+          </PressableScale>
+        ) : null}
       </View>
     </View>
   );
@@ -58,15 +86,26 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.meta(C),
       textAlign: "center",
       lineHeight: rlh(12, 18),
-      maxWidth: 320,
+      maxWidth: 300,
     },
-    emptyHint: {
+    chatIdBlock: {
+      marginTop: SR.S3,
+      alignItems: "center",
+      gap: rs(4),
+    },
+    chatIdLabel: {
       ...T.labelCaps(C),
       color: C.muted,
-      textAlign: "center",
-      fontSize: rf(11),
+      fontSize: rf(10),
       letterSpacing: 0.6,
-      marginTop: SR.S1,
+      textTransform: "uppercase",
+    },
+    chatIdValue: {
+      ...T.mono(C),
+      fontSize: rf(20),
+      color: C.fg,
+      letterSpacing: 3,
+      textAlign: "center",
     },
     actionsRow: {
       marginTop: SR.S3,
@@ -80,8 +119,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       minHeight: 44,
       borderRadius: R.pill,
       borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel,
       flexDirection: "row",
       alignItems: "center",
       gap: SR.S1,
@@ -89,14 +126,23 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingVertical: rs(6),
     },
     primaryActionChip: {
-      minWidth: rs(136),
+      borderColor: C.border,
+      backgroundColor: C.panel,
+      minWidth: rs(120),
       justifyContent: "center",
+    },
+    secondaryActionChip: {
+      borderColor: C.border,
+      backgroundColor: "transparent",
     },
     actionText: {
       ...T.labelCaps(C),
       fontSize: rf(11),
       color: C.fg,
       fontFamily: fonts.semibold,
+    },
+    secondaryActionText: {
+      color: C.muted,
     },
   });
 }

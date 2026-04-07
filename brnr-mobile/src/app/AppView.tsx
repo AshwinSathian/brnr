@@ -132,6 +132,7 @@ export function AppView(props: Props): React.ReactElement {
                 deviceId={props.snap.deviceId}
                 connectionStatus={props.snap.connectionStatus}
                 messages={props.snap.messages}
+                decryptionFailedIds={props.snap.decryptionFailedIds}
                 onSend={props.onSend}
                 onDelete={props.onDelete}
                 onDisconnect={props.onDisconnect}
@@ -172,16 +173,21 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "center",
     },
     splashTitle: {
-      ...T.h2(C),
       fontFamily: fonts.extrabold,
-      letterSpacing: 2,
+      fontSize: rs(56),
+      letterSpacing: 14,
+      color: C.fg,
+      // trim trailing letter-spacing
+      marginRight: -14,
     },
     splashSub: {
-      ...T.labelCaps(C),
+      ...T.meta(C),
       color: C.muted,
       marginTop: SR.S3,
-      letterSpacing: 0.6,
+      letterSpacing: 1.4,
       textTransform: "uppercase",
+      fontSize: rs(11),
+      fontFamily: fonts.semibold,
     },
     retryRow: {
       marginHorizontal: SR.S4,

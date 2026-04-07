@@ -15,6 +15,7 @@ type A11yCopy = Readonly<{
     messageComposer: string;
     sendMessage: string;
     shareChatId: string;
+    copyChatId: string;
     encryptionDetails: string;
     chatActions: string;
     chatIdValue: string;
@@ -42,6 +43,7 @@ type A11yCopy = Readonly<{
     messageComposer: string;
     sendMessage: string;
     shareChatId: string;
+    copyChatId: string;
     encryptionDetails: string;
     chatActions: string;
     chatIdValue: string;
@@ -67,7 +69,8 @@ export const A11Y: A11yCopy = {
     sounds: "Sounds",
     messageComposer: "Message composer",
     sendMessage: "Send message",
-    shareChatId: "Share chat ID",
+    shareChatId: "Share chat code",
+    copyChatId: "Copy chat code",
     encryptionDetails: "Encryption details",
     chatActions: "Chat actions",
     chatIdValue: "Current chat ID",
@@ -95,7 +98,8 @@ export const A11Y: A11yCopy = {
     messageActions: "Long press for actions.",
     messageComposer: "Type a private message.",
     sendMessage: "Sends your message.",
-    shareChatId: "Shares this chat ID.",
+    shareChatId: "Opens the system share sheet with your chat code.",
+    copyChatId: "Copies your chat code to the clipboard.",
     encryptionDetails: "Shows encryption status and verification options.",
     chatActions: "Opens more actions, including disconnect and panic wipe.",
     chatIdValue: "Shows the current chat ID. You can select text to copy it.",

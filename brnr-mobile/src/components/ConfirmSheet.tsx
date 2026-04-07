@@ -17,7 +17,7 @@ import { Copy } from "../styles/microcopy";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { rf, rlh, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { type MatrixColors } from "../styles/theme";
+import { fonts, type MatrixColors } from "../styles/theme";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { PressableScale } from "./PressableScale";
@@ -255,34 +255,35 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       justifyContent: "flex-end",
     },
     sheet: {
-      borderRadius: rs(22),
+      borderRadius: rs(24),
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
       paddingTop: SR.S5,
       shadowColor: "#000",
-      shadowOpacity: 0.4,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 12,
+      shadowOpacity: 0.55,
+      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 12 },
+      elevation: 16,
     },
     title: {
       ...T.h3(C),
       paddingHorizontal: SR.S5,
-      fontSize: rf(18),
-      lineHeight: rlh(18, 24),
+      fontSize: rf(19),
+      lineHeight: rlh(19, 26),
       color: C.fg,
       textAlign: "center",
+      fontFamily: fonts.bold,
     },
     message: {
       ...T.body(C),
       marginTop: SR.S3,
       marginBottom: SR.S4,
       paddingHorizontal: SR.S5,
-      fontSize: rf(15),
-      lineHeight: rlh(15, 23),
+      fontSize: rf(14),
+      lineHeight: rlh(14, 22),
       color: C.muted,
-      textAlign: "left",
+      textAlign: "center",
     },
     row: {
       borderTopWidth: 1,
@@ -294,7 +295,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     btn: {
       width: "100%",
-      minHeight: ICON_TOUCH_TARGET,
+      minHeight: rs(52),
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: SR.S3,
@@ -304,7 +305,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     btnCancelText: {
       ...T.bodyStrong(C),
-      color: C.fg,
+      color: C.muted,
       fontSize: rf(16),
       lineHeight: rlh(16, 20),
       letterSpacing: 0.2,
@@ -319,17 +320,19 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       letterSpacing: 0.2,
       includeFontPadding: false,
       textAlign: "center",
+      fontFamily: fonts.bold,
     },
     rowDivider: {
       position: "absolute",
       left: "50%",
       width: 1,
-      top: rs(14),
-      bottom: rs(14),
+      top: rs(12),
+      bottom: rs(12),
       backgroundColor: C.border,
     },
     btnDangerText: {
       color: C.danger,
+      fontFamily: fonts.bold,
       letterSpacing: 0.2,
       includeFontPadding: false,
     },

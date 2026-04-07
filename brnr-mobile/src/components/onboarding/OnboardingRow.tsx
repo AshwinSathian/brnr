@@ -1,9 +1,10 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { IconSizes } from "../../styles/icons";
-import { S } from "../../styles/spacing";
-import { type MatrixColors, type SemanticTokens } from "../../styles/theme";
+import { rf, rs } from "../../styles/scale";
+import { SR } from "../../styles/spacing";
+import { fonts, type MatrixColors } from "../../styles/theme";
+import type { SemanticTokens } from "../../styles/tokens";
 import { T } from "../../styles/typography";
 import { useAppTheme } from "../../theme/AppThemeContext";
 
@@ -26,9 +27,8 @@ export function OnboardingRow({
   return (
     <View style={[styles.row, style]}>
       <View style={styles.iconWrap}>
-        <MaterialIcons name={iconName} size={IconSizes.sm} color={C.fg} />
+        <MaterialIcons name={iconName} size={rs(22)} color={C.fg} />
       </View>
-
       <View style={styles.textCol}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.body}>{body}</Text>
@@ -45,31 +45,35 @@ function createStyles(
     row: {
       flexDirection: "row",
       alignItems: "flex-start",
-      gap: S.S3,
-      paddingVertical: S.S1,
+      gap: SR.S3,
     },
     iconWrap: {
-      width: 30,
-      height: 30,
-      borderRadius: 999,
+      width: rs(44),
+      height: rs(44),
+      borderRadius: rs(12),
       borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel2,
+      borderColor: tokens.borderAccent,
+      backgroundColor: tokens.surfaceAccent,
       alignItems: "center",
       justifyContent: "center",
-      marginTop: 1,
+      flexShrink: 0,
+      marginTop: rs(2),
     },
     textCol: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
+      gap: rs(4),
+      paddingTop: rs(2),
     },
     title: {
       ...T.bodyStrong(C),
+      lineHeight: rf(14) * 1.4,
     },
     body: {
       ...T.body(C),
       color: tokens.textMuted,
+      lineHeight: rf(13) * 1.55,
+      fontFamily: fonts.regular,
     },
   });
 }

@@ -31,6 +31,7 @@ export const Copy = {
   },
   onboarding: {
     title: "How BRNR works",
+    subtitle: "Read before you start.",
     rows: {
       ephemeralTitle: "Messages don’t stick around",
       ephemeralBody:
@@ -47,11 +48,13 @@ export const Copy = {
   start: {
     title: "Start a private chat",
     subtitle: "Private chats for people you trust.",
-    microcopy: "No accounts. Share a chat code and start talking.",
-    chatIdLabel: "Enter a chat code",
-    chatIdPlaceholder: "Paste or type 12 letters and numbers",
+    tagline: "No accounts. No traces.",
+    microcopy: "Share a chat code and start talking.",
+    orJoinWithCode: "or join with a code",
+    chatIdLabel: "Have a code? Enter it below.",
+    chatIdPlaceholder: "12-character chat code",
     chatIdValidHint: "Looks good",
-    chatIdInvalidHint: "Use exactly 12 letters and numbers",
+    chatIdInvalidHint: "Must be exactly 12 letters and numbers",
   },
   chat: {
     composerPlaceholder: "Message…",
@@ -105,8 +108,11 @@ export const Copy = {
     actionFailed: "Something went wrong",
     sendFailedCheckConnection: "Not sent. Check your connection.",
     messageCopied: "Copied",
+    chatIdCopied: "Chat code copied",
     couldntCopyMessage: "Couldn’t copy",
     couldntOpenShareSheet: "Couldn’t open sharing",
+    copyChatIdHint: "Copies the chat code to clipboard",
+    decryptionFailed: "Couldn’t decrypt this message",
     shareChatTemplate: (chatId: string): string =>
       `Join my BRNR chat with this code: ${chatId}`,
     localMessageInfo: (status: string, timestampText: string): string =>
@@ -193,8 +199,9 @@ export const Copy = {
     emptyState: {
       title: "Nothing here yet",
       subtitle:
-        "This chat is temporary—messages disappear after a short time. Share your chat code to start.",
-      share: "Share",
+        "Share your chat code to invite someone. Messages are temporary and end-to-end encrypted.",
+      share: "Share code",
+      copyCode: "Copy code",
     },
   },
 } as const;

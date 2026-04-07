@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import React from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
@@ -19,9 +20,9 @@ type Props = Readonly<{
   onShare: () => void;
   onOpenSecuritySheet: () => void;
   onOpenOverflowMenu: () => void;
-  statusPulseKey?: number;
+  onCopyChatId?: () => void;
   reduceMotion?: boolean;
-  showE2eeV2Debug?: boolean;
+  e2eeActive?: boolean;
 }>;
 
 type HeaderStatus = "connected" | "connecting" | "offline" | "error";
@@ -92,39 +93,87 @@ export function ChatHeader(props: Props): React.ReactElement {
     };
   }, [connectingPulseOpacity, headerStatus, reduceMotion]);
 
+  async function handleCopyChatId(): Promise<void> {
+    try {
+      await Clipboard.setStringAsync(props.chatId);
+      props.onCopyChatId?.();
+    } catch {
+      // ignore clipboard errors silently
+    }
+  }
+
   return (
     <View style={styles.header}>
+      {/* Left: status pill + chat ID */}
       <View style={styles.headerLeft}>
-        <View style={styles.titleRow}>
-          <View style={styles.statusPulseWrap}>
-            <View style={[styles.statusPill, statusContainerStyle]}>
-              <Animated.View
-                style={
-                  headerStatus === "connecting"
-                    ? { opacity: connectingPulseOpacity }
-                    : styles.connectingDotStatic
-                }
-              >
-                <View style={[styles.statusDot, statusDotStyle]} />
-              </Animated.View>
-              <Text
-                style={styles.statusText}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {statusLabel(headerStatus)}
-              </Text>
-            </View>
+        <View style={styles.statusPulseWrap}>
+          <View style={[styles.statusPill, statusContainerStyle]}>
+            <Animated.View
+              style={
+                headerStatus === "connecting"
+                  ? { opacity: connectingPulseOpacity }
+                  : styles.connectingDotStatic
+              }
+            >
+              <View style={[styles.statusDot, statusDotStyle]} />
+            </Animated.View>
+            <Text
+              style={[
+                styles.statusText,
+                headerStatus === "connected" ? styles.statusTextConnected : null,
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {statusLabel(headerStatus)}
+            </Text>
           </View>
-          {props.showE2eeV2Debug && __DEV__ ? (
-            <View style={[styles.statusPill, styles.status_connected]}>
-              <Text style={styles.statusText}>{Copy.chat.e2eeV2Badge}</Text>
-            </View>
-          ) : null}
         </View>
+
+        {/* Chat ID: monospaced, tap to copy */}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={A11Y.labels.copyChatId ?? Copy.actions.copyChatId}
+          accessibilityHint={A11Y.hints.copyChatId ?? Copy.chat.copyChatIdHint}
+          onPress={() => void handleCopyChatId()}
+          haptic="light"
+          hitSlop={IconHitSlop.compact}
+          style={styles.chatIdRow}
+        >
+          <Text style={styles.chatIdText} numberOfLines={1}>
+            {props.chatId}
+          </Text>
+          <MaterialIcons
+            name="content-copy"
+            size={rs(11)}
+            color={C.muted}
+            style={styles.chatIdCopyIcon}
+          />
+        </PressableScale>
       </View>
 
+      {/* Right: action buttons */}
       <View style={styles.headerActions}>
+        {/* E2EE lock — always shown; dimmed when no E2EE active yet */}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={A11Y.labels.encryptionDetails}
+          accessibilityHint={A11Y.hints.encryptionDetails}
+          onPress={props.onOpenSecuritySheet}
+          haptic="light"
+          hitSlop={IconHitSlop.comfortable}
+          style={[
+            styles.headerActionBtn,
+            props.e2eeActive ? styles.headerActionBtnE2EE : null,
+          ]}
+        >
+          <MaterialIcons
+            name={props.e2eeActive ? "lock" : "lock-open"}
+            size={IconSizes.md}
+            color={props.e2eeActive ? C.fg : C.muted}
+          />
+        </PressableScale>
+
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={A11Y.labels.shareChatId}
@@ -139,23 +188,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           <MaterialIcons
             name="share"
             size={IconSizes.md}
-            style={styles.shareText}
-          />
-        </PressableScale>
-
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={A11Y.labels.encryptionDetails}
-          accessibilityHint={A11Y.hints.encryptionDetails}
-          onPress={props.onOpenSecuritySheet}
-          haptic="light"
-          hitSlop={IconHitSlop.comfortable}
-          style={styles.headerActionBtn}
-        >
-          <MaterialIcons
-            name="shield"
-            size={IconSizes.md}
-            style={styles.discText}
+            color={C.fg}
           />
         </PressableScale>
 
@@ -171,7 +204,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           <MaterialIcons
             name="more-horiz"
             size={IconSizes.md}
-            style={styles.discText}
+            color={C.fg}
           />
         </PressableScale>
       </View>
@@ -187,7 +220,7 @@ function createStyles(
     header: {
       paddingHorizontal: SR.S3,
       paddingTop: SR.S2,
-      paddingBottom: SR.S3,
+      paddingBottom: SR.S2,
       borderBottomWidth: 1,
       borderBottomColor: tokens.dividerSubtle,
       flexDirection: "row",
@@ -201,13 +234,7 @@ function createStyles(
     headerLeft: {
       flex: 1,
       minWidth: 0,
-      gap: SR.S1,
-    },
-    titleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: SR.S2,
-      minWidth: 0,
+      gap: rs(3),
     },
     statusPulseWrap: {
       position: "relative",
@@ -221,30 +248,33 @@ function createStyles(
       borderRadius: R.pill,
       borderWidth: 1,
       paddingHorizontal: SR.S2,
-      paddingVertical: rs(5),
-      minHeight: rs(24),
+      paddingVertical: rs(4),
+      minHeight: rs(22),
       minWidth: 0,
-      maxWidth: 108,
+      alignSelf: "flex-start",
     },
     statusText: {
       ...T.labelCaps(C),
-      fontSize: rf(11),
+      fontSize: rf(10),
       letterSpacing: 0.6,
       flexShrink: 1,
       color: tokens.textMuted,
     },
+    statusTextConnected: {
+      color: C.fg,
+    },
     statusDot: {
-      width: rs(7),
-      height: rs(7),
+      width: rs(6),
+      height: rs(6),
       borderRadius: R.pill,
     },
     status_connected: {
-      borderColor: C.border,
-      backgroundColor: C.panel,
+      borderColor: tokens.borderAccent,
+      backgroundColor: tokens.surfaceAccent,
     },
     status_connecting: {
-      borderColor: C.border,
-      backgroundColor: C.panel,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surface2,
     },
     status_offline: {
       borderColor: tokens.dividerSubtle,
@@ -255,16 +285,33 @@ function createStyles(
       backgroundColor: tokens.dangerSubtle,
     },
     statusDot_connected: { backgroundColor: C.fg },
-    statusDot_connecting: { backgroundColor: C.fg },
+    statusDot_connecting: { backgroundColor: C.muted },
     statusDot_offline: { backgroundColor: tokens.textMuted },
     statusDot_error: { backgroundColor: C.danger },
     connectingDotStatic: { opacity: 1 },
+    chatIdRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: rs(4),
+      alignSelf: "flex-start",
+    },
+    chatIdText: {
+      ...T.mono(C),
+      fontSize: rf(12),
+      color: C.muted,
+      letterSpacing: 0.8,
+      lineHeight: rlh(12, 17),
+      textTransform: "uppercase",
+      flexShrink: 1,
+    },
+    chatIdCopyIcon: {
+      opacity: 0.55,
+      flexShrink: 0,
+    },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: SR.S1,
-      marginLeft: SR.S1,
-      paddingTop: rs(2),
+      gap: rs(6),
       flexShrink: 0,
     },
     headerActionBtn: {
@@ -277,19 +324,9 @@ function createStyles(
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
     },
-    shareText: { color: C.fg, fontWeight: "900" },
-    discText: { fontWeight: "900", color: C.fg },
-    h1: {
-      ...T.headline(C),
-      color: C.fg,
-    },
-    chatIdValue: {
-      ...T.mono(C),
-      color: tokens.textSecondary,
-      marginTop: SR.S1,
-      flexShrink: 1,
-      lineHeight: rlh(12, 18),
-      textTransform: "none",
+    headerActionBtnE2EE: {
+      borderColor: tokens.borderAccent,
+      backgroundColor: tokens.surfaceAccent,
     },
   });
 }

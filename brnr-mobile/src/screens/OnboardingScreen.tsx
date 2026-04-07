@@ -13,9 +13,10 @@ import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
-import { rs } from "../styles/scale";
+import { rf, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { type MatrixColors, type SemanticTokens } from "../styles/theme";
+import { fonts, R, type MatrixColors } from "../styles/theme";
+import type { SemanticTokens } from "../styles/tokens";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
@@ -26,119 +27,84 @@ type Props = Readonly<{
   onBack?: () => void;
 }>;
 
-const ROW_STAGGER_MS = 56;
-const ROW_START_Y = 12;
-const ROW_START_SCALE = 0.985;
-const CTA_HAPTIC = "light" as const;
-const CTA_GLOW = "soft" as const;
+const ROWS = [
+  { icon: "timer-off" as const, titleKey: "ephemeralTitle", bodyKey: "ephemeralBody" },
+  { icon: "lock"       as const, titleKey: "safetyTitle",   bodyKey: "safetyBody"   },
+  { icon: "warning"    as const, titleKey: "panicTitle",     bodyKey: "panicBody"    },
+  { icon: "devices"    as const, titleKey: "rejoinTitle",    bodyKey: "rejoinBody"   },
+] as const;
+
+const STAGGER_MS = 64;
 
 export function OnboardingScreen(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
-  const opacity = React.useRef(new Animated.Value(0)).current;
-  const translateY = React.useRef(new Animated.Value(8)).current;
-  const hasRunEntrance = React.useRef(false);
+
+  // Header + CTA block
+  const headerOpacity = React.useRef(new Animated.Value(0)).current;
+  const headerY = React.useRef(new Animated.Value(rs(10))).current;
+  // One animated value per row
   const rowOpacities = React.useRef(
-    Array.from({ length: 4 }, () => new Animated.Value(0)),
+    Array.from({ length: ROWS.length }, () => new Animated.Value(0)),
   ).current;
   const rowTranslateY = React.useRef(
-    Array.from({ length: 4 }, () => new Animated.Value(ROW_START_Y)),
+    Array.from({ length: ROWS.length }, () => new Animated.Value(rs(14))),
   ).current;
-  const rowScale = React.useRef(
-    Array.from({ length: 4 }, () => new Animated.Value(ROW_START_SCALE)),
+  const rowScales = React.useRef(
+    Array.from({ length: ROWS.length }, () => new Animated.Value(0.975)),
   ).current;
+  // CTA
+  const ctaOpacity = React.useRef(new Animated.Value(0)).current;
+  const ctaY = React.useRef(new Animated.Value(rs(10))).current;
+
+  const hasRun = React.useRef(false);
 
   React.useEffect(() => {
-    const contentDuration = getDuration(MotionDurations.standard, reduceMotion);
-    const rowDuration = getDuration(MotionDurations.slow, reduceMotion);
+    if (hasRun.current) return;
+    hasRun.current = true;
+
+    const dur = getDuration(MotionDurations.slow, reduceMotion);
+    const ease = MotionCurves.out;
 
     if (reduceMotion) {
-      opacity.stopAnimation();
-      translateY.stopAnimation();
-      opacity.setValue(1);
-      translateY.setValue(0);
-      rowOpacities.forEach((value) => {
-        value.stopAnimation();
-        value.setValue(1);
-      });
-      rowTranslateY.forEach((value) => {
-        value.stopAnimation();
-        value.setValue(0);
-      });
-      rowScale.forEach((value) => {
-        value.stopAnimation();
-        value.setValue(1);
-      });
+      headerOpacity.setValue(1);
+      headerY.setValue(0);
+      rowOpacities.forEach((v) => v.setValue(1));
+      rowTranslateY.forEach((v) => v.setValue(0));
+      rowScales.forEach((v) => v.setValue(1));
+      ctaOpacity.setValue(1);
+      ctaY.setValue(0);
       return;
     }
 
-    if (hasRunEntrance.current) {
-      return;
-    }
-    hasRunEntrance.current = true;
-
-    opacity.setValue(0);
-    translateY.setValue(8);
-    rowOpacities.forEach((value) => value.setValue(0));
-    rowTranslateY.forEach((value) => value.setValue(ROW_START_Y));
-    rowScale.forEach((value) => value.setValue(ROW_START_SCALE));
-
-    const rowAnimations = rowOpacities.map((rowOpacity, index) =>
+    const rowAnims = rowOpacities.map((op, i) =>
       Animated.parallel([
-        Animated.timing(rowOpacity, {
-          toValue: 1,
-          duration: rowDuration,
-          easing: MotionCurves.out,
-          useNativeDriver: true,
-        }),
-        Animated.timing(rowTranslateY[index], {
-          toValue: 0,
-          duration: rowDuration,
-          easing: MotionCurves.out,
-          useNativeDriver: true,
-        }),
-        Animated.timing(rowScale[index], {
-          toValue: 1,
-          duration: rowDuration,
-          easing: MotionCurves.out,
-          useNativeDriver: true,
-        }),
+        Animated.timing(op, { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
+        Animated.timing(rowTranslateY[i], { toValue: 0, duration: dur, easing: ease, useNativeDriver: true }),
+        Animated.timing(rowScales[i], { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
       ]),
     );
 
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: contentDuration,
-        easing: MotionCurves.out,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: contentDuration,
-        easing: MotionCurves.out,
-        useNativeDriver: true,
-      }),
-      Animated.stagger(ROW_STAGGER_MS, rowAnimations),
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(headerOpacity, { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
+        Animated.timing(headerY, { toValue: 0, duration: dur, easing: ease, useNativeDriver: true }),
+      ]),
+      Animated.stagger(STAGGER_MS, [
+        ...rowAnims,
+        Animated.parallel([
+          Animated.timing(ctaOpacity, { toValue: 1, duration: getDuration(MotionDurations.standard, reduceMotion), easing: ease, useNativeDriver: true }),
+          Animated.timing(ctaY, { toValue: 0, duration: getDuration(MotionDurations.standard, reduceMotion), easing: ease, useNativeDriver: true }),
+        ]),
+      ]),
     ]).start();
   }, [
-    opacity,
+    ctaOpacity, ctaY,
+    headerOpacity, headerY,
     reduceMotion,
-    rowOpacities,
-    rowScale,
-    rowTranslateY,
-    translateY,
+    rowOpacities, rowScales, rowTranslateY,
   ]);
-
-  const rowAnimations = React.useMemo(
-    () =>
-      rowOpacities.map((rowOpacity, index) => ({
-        opacity: rowOpacity,
-        transform: [{ translateY: rowTranslateY[index] }, { scale: rowScale[index] }],
-      })),
-    [rowOpacities, rowScale, rowTranslateY],
-  );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -148,6 +114,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* Back / spacer */}
           {props.infoMode && props.onBack ? (
             <View style={styles.topRow}>
               <PressableScale
@@ -161,48 +128,50 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           ) : (
             <View style={styles.topSpacer} />
           )}
+
+          {/* Heading */}
           <Animated.View
-            style={[styles.content, { opacity, transform: [{ translateY }] }]}
+            style={[styles.headerBlock, { opacity: headerOpacity, transform: [{ translateY: headerY }] }]}
           >
             <Text style={styles.h1}>{Copy.onboarding.title}</Text>
+            <Text style={styles.subtitle}>{Copy.onboarding.subtitle}</Text>
+          </Animated.View>
 
-            <View style={styles.card}>
-              <Animated.View style={rowAnimations[0]}>
+          {/* Feature cards — each row is its own card */}
+          <View style={styles.cardsStack}>
+            {ROWS.map((row, i) => (
+              <Animated.View
+                key={row.icon}
+                style={[
+                  styles.featureCard,
+                  {
+                    opacity: rowOpacities[i],
+                    transform: [
+                      { translateY: rowTranslateY[i] },
+                      { scale: rowScales[i] },
+                    ],
+                  },
+                ]}
+              >
                 <OnboardingRow
-                  iconName="timer-off"
-                  title={Copy.onboarding.rows.ephemeralTitle}
-                  body={Copy.onboarding.rows.ephemeralBody}
+                  iconName={row.icon}
+                  title={Copy.onboarding.rows[row.titleKey]}
+                  body={Copy.onboarding.rows[row.bodyKey]}
                 />
               </Animated.View>
-              <Animated.View style={rowAnimations[1]}>
-                <OnboardingRow
-                  iconName="vpn-key"
-                  title={Copy.onboarding.rows.safetyTitle}
-                  body={Copy.onboarding.rows.safetyBody}
-                />
-              </Animated.View>
-              <Animated.View style={rowAnimations[2]}>
-                <OnboardingRow
-                  iconName="warning"
-                  title={Copy.onboarding.rows.panicTitle}
-                  body={Copy.onboarding.rows.panicBody}
-                />
-              </Animated.View>
-              <Animated.View style={rowAnimations[3]}>
-                <OnboardingRow
-                  iconName="devices"
-                  title={Copy.onboarding.rows.rejoinTitle}
-                  body={Copy.onboarding.rows.rejoinBody}
-                />
-              </Animated.View>
-            </View>
+            ))}
+          </View>
 
+          {/* CTA */}
+          <Animated.View
+            style={[styles.ctaBlock, { opacity: ctaOpacity, transform: [{ translateY: ctaY }] }]}
+          >
             <PressableScale
               accessibilityRole="button"
               onPress={props.onContinue}
-              haptic={CTA_HAPTIC}
+              haptic="light"
               enableGlow
-              glowStyle={CTA_GLOW}
+              glowStyle="soft"
               style={styles.primaryBtn}
             >
               <Text style={styles.primaryBtnText}>
@@ -214,9 +183,9 @@ export function OnboardingScreen(props: Props): React.ReactElement {
               <PressableScale
                 accessibilityRole="button"
                 onPress={props.onSkip}
-                style={styles.secondaryBtn}
+                style={styles.skipBtn}
               >
-                <Text style={styles.secondaryBtnText}>{Copy.actions.skip}</Text>
+                <Text style={styles.skipBtnText}>{Copy.actions.skip}</Text>
               </PressableScale>
             ) : null}
           </Animated.View>
@@ -231,84 +200,104 @@ function createStyles(
   tokens: SemanticTokens,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-    safe: {
-      flex: 1,
-      backgroundColor: C.bg,
-    },
-    root: {
-      flex: 1,
-      backgroundColor: C.bg,
-      paddingHorizontal: SR.S4,
-      paddingBottom: SR.S4,
-    },
+    safe: { flex: 1, backgroundColor: C.bg },
+    root: { flex: 1, backgroundColor: C.bg },
     scrollContent: {
       flexGrow: 1,
+      paddingHorizontal: SR.S4,
+      paddingBottom: SR.S5,
       justifyContent: "center",
-      paddingTop: SR.S2,
-    },
-    content: {
-      width: "100%",
     },
     topRow: {
+      marginTop: SR.S1,
       marginBottom: SR.S4,
     },
     topSpacer: {
-      height: rs(34) + SR.S4,
-    },
-    h1: {
-      ...T.h2(C),
-      textTransform: "none",
-      letterSpacing: 0.9,
-      marginBottom: SR.S4,
-      textAlign: "center",
-    },
-    card: {
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      borderRadius: rs(14),
-      backgroundColor: C.panel,
-      padding: SR.S3,
-      gap: SR.S3,
-    },
-    primaryBtn: {
-      marginTop: SR.S4,
-      borderRadius: rs(12),
-      backgroundColor: C.fg,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: SR.S3,
-      minHeight: Math.max(44, rs(48)),
-    },
-    primaryBtnText: {
-      ...T.button(C),
-    },
-    secondaryBtn: {
-      marginTop: SR.S3,
-      borderRadius: rs(12),
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      backgroundColor: C.panel2,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: rs(10),
-      minHeight: 44,
-    },
-    secondaryBtnText: {
-      ...T.bodyStrong(C),
-      textTransform: "none",
+      height: rs(48),
     },
     ghostBtn: {
+      alignSelf: "flex-start",
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: rs(999),
+      borderRadius: R.pill,
       paddingHorizontal: SR.S3,
-      paddingVertical: SR.S2,
-      backgroundColor: C.panel,
+      paddingVertical: rs(8),
+      backgroundColor: tokens.surfaceRaised,
       minHeight: 44,
       justifyContent: "center",
     },
     ghostBtnText: {
-      ...T.labelCaps(C),
+      ...T.bodyStrong(C),
+      color: C.fg,
+    },
+    headerBlock: {
+      marginBottom: SR.S4,
+      alignItems: "center",
+    },
+    h1: {
+      fontFamily: fonts.extrabold,
+      fontSize: rf(30),
+      lineHeight: rf(30) * 1.2,
+      letterSpacing: 0.4,
+      color: C.fg,
+      textAlign: "center",
+      textTransform: "uppercase",
+      marginBottom: rs(6),
+    },
+    subtitle: {
+      ...T.meta(C),
+      color: C.muted,
+      textAlign: "center",
+      letterSpacing: 0.4,
+      maxWidth: 280,
+    },
+    cardsStack: {
+      gap: SR.S2,
+      marginBottom: SR.S4,
+    },
+    featureCard: {
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      borderRadius: rs(14),
+      backgroundColor: tokens.surfaceRaised,
+      padding: SR.S3,
+      ...tokens.shadowSoft,
+    },
+    ctaBlock: {
+      gap: SR.S2,
+    },
+    primaryBtn: {
+      minHeight: rs(54),
+      backgroundColor: C.fg,
+      borderRadius: R.md,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: C.fg,
+      shadowOpacity: 0.22,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 4,
+    },
+    primaryBtnText: {
+      ...T.button(C),
+      color: C.bg,
+      fontFamily: fonts.extrabold,
+      letterSpacing: 0.4,
+      includeFontPadding: false,
+    },
+    skipBtn: {
+      minHeight: 44,
+      borderRadius: R.md,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surface2,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: rs(10),
+    },
+    skipBtnText: {
+      ...T.bodyStrong(C),
+      color: C.muted,
     },
   });
 }

@@ -182,21 +182,13 @@ export function useAppBootstrap(): {
             await persistWakeToken(registerRes.wakeToken);
           }
         } catch (err) {
+          // Device registration failure is non-fatal in both dev and prod:
+          // the app can still operate without push wake tokens.
+          const msg = err instanceof Error ? err.message : String(err);
           if (__DEV__) {
-            const msg = err instanceof Error ? err.message : String(err);
             console.warn("[bootstrap] register_device_failed_nonfatal", msg);
-          } else {
-            if (!mountedRef.current) return;
-            if (runIdRef.current !== runId) return;
-            clearBootstrapTimeout();
-            bootstrapInFlightRef.current = false;
-            setBootstrapState("error");
-            setBanner({
-              kind: "error",
-              text: Copy.errors.couldntRegisterDevice,
-            });
-            return;
           }
+          // Proceed — push notifications simply won't work for this session.
         }
 
         if (!mountedRef.current) return;
@@ -204,15 +196,7 @@ export function useAppBootstrap(): {
         clearBootstrapTimeout();
         bootstrapInFlightRef.current = false;
         setBootstrapState("ready");
-
-        if (__DEV__) {
-          setBanner({
-            kind: "warn",
-            text: "Push setup may be unavailable on this runtime.",
-          });
-        } else {
-          setBanner(null);
-        }
+        setBanner(null);
       } catch {
         if (!mountedRef.current) return;
         if (runIdRef.current !== runId) return;

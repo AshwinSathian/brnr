@@ -344,25 +344,36 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
           return;
         }
 
-        socket.emit(ChatEvents.DeleteMessage, payload, (ack: unknown) => {
-          if (ackOk(ack)) {
-            resolve(ack as DeleteMessageAck);
-            return;
-          }
+        socket
+          .timeout(6000)
+          .emit(ChatEvents.DeleteMessage, payload, (err: unknown, ack: unknown) => {
+            if (err) {
+              const timeoutPayload: ErrorPayload = {
+                code: "INTERNAL",
+                message: Copy.errors.deleteFailedReconnectRetry,
+              };
+              reject(timeoutPayload);
+              return;
+            }
 
-          const errorPayload =
-            asErrorPayload(ack) ??
-            ({
-              code: "INTERNAL",
-              message: Copy.errors.deleteFailedReconnectRetry,
-            } satisfies ErrorPayload);
+            if (ackOk(ack)) {
+              resolve(ack as DeleteMessageAck);
+              return;
+            }
 
-          if (errorPayload.code === "CHAT_WIPED") {
-            handlers.onChatWiped({ chatId: payload.chatId });
-          }
-          handlers.onError(errorPayload);
-          reject(errorPayload);
-        });
+            const errorPayload =
+              asErrorPayload(ack) ??
+              ({
+                code: "INTERNAL",
+                message: Copy.errors.deleteFailedReconnectRetry,
+              } satisfies ErrorPayload);
+
+            if (errorPayload.code === "CHAT_WIPED") {
+              handlers.onChatWiped({ chatId: payload.chatId });
+            }
+            handlers.onError(errorPayload);
+            reject(errorPayload);
+          });
       });
     },
     panicWipe(payload) {
