@@ -90,26 +90,25 @@ export function createChatScreenStyles(
       paddingHorizontal: SR.S3,
       backgroundColor: tokens.surfaceOverlay,
     },
+    composerRow: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: SR.S2,
+    },
     inputShell: {
+      flex: 1,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: R.lg,
       backgroundColor: tokens.surfaceRaised,
-      // Do NOT use overflow: 'hidden' — it clips the natural height growth on Android.
+      // Do NOT use overflow: 'hidden' — clips natural height growth on Android.
       ...tokens.shadowSoft,
     },
     inputShellFocused: {
       borderColor: C.fg,
     },
-    inputInnerRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-    },
     input: {
-      flexGrow: 1,
-      flexShrink: 1,
-      paddingLeft: INPUT_PADDING_H,
-      paddingRight: INPUT_PADDING_H,
+      paddingHorizontal: INPUT_PADDING_H,
       paddingTop: rs(10),
       paddingBottom: rs(10),
       ...T.bodyLg(C),
@@ -118,23 +117,16 @@ export function createChatScreenStyles(
       color: C.fg,
       fontFamily: fonts.regular,
     },
-    waRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: SR.S2,
-    },
-    counterOutside: {
-      minWidth: rs(26),
-      alignItems: "flex-start",
-      justifyContent: "flex-start",
-      paddingBottom: SR.S2,
-    },
-    waCounter: {
+    // Fades in when approaching the character limit; absolute so it never
+    // affects the layout height of the shell.
+    composerCounter: {
+      position: "absolute",
+      right: INPUT_PADDING_H,
+      bottom: rs(8),
       ...T.meta(C),
       color: C.muted,
-      textAlign: "left",
     },
-    waSendBtn: {
+    sendBtn: {
       width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,
       borderRadius: R.pill,
@@ -142,7 +134,7 @@ export function createChatScreenStyles(
       alignItems: "center",
       justifyContent: "center",
     },
-    waSendBtnEnabled: {
+    sendBtnActive: {
       backgroundColor: C.fg,
       borderColor: C.fg,
       shadowColor: C.fg,
@@ -151,7 +143,7 @@ export function createChatScreenStyles(
       shadowOffset: { width: 0, height: 4 },
       elevation: 3,
     },
-    waSendBtnDisabled: {
+    sendBtnIdle: {
       backgroundColor: tokens.surface2,
       borderColor: tokens.dividerSubtle,
       opacity: 0.5,

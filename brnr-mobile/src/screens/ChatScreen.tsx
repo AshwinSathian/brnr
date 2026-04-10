@@ -95,8 +95,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   // Composer natural-growth: controlled height tracks onContentSizeChange.
   // scrollEnabled flips to true once content exceeds COMPOSER_MAX_H.
-  const [composerScrollEnabled, setComposerScrollEnabled] = useState(false);
   const [inputHeight, setInputHeight] = useState(COMPOSER_MIN_H);
+  const composerScrollEnabled = inputHeight >= COMPOSER_MAX_H;
   const sendReadyScale = useRef(new Animated.Value(1)).current;
   const counterOpacity = useRef(
     new Animated.Value(showCounter ? 1 : 0),
@@ -108,7 +108,11 @@ export function ChatScreen(props: Props): React.ReactElement {
   };
   const inputRef = useRef<ScrollableInputRef | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
-  const [keyboardShown, setKeyboardShown] = useState(false);
+  // Animated bottom padding for the composer bar — drives safe-area removal in
+  // sync with the keyboard slide so the bar tracks the keyboard smoothly.
+  const composerPadAnim = useRef(
+    new Animated.Value(Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP)),
+  ).current;
   const [isWiping, setIsWiping] = useState(false);
   const [messageListHeight, setMessageListHeight] = useState(0);
   const wipeProgress = useRef(new Animated.Value(0)).current;
@@ -224,7 +228,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     // Reset input (natural height collapses with text)
     setText("");
-    setComposerScrollEnabled(false);
+    setInputHeight(COMPOSER_MIN_H);
 
     const local: LocalPending = {
       localId,
@@ -391,12 +395,30 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [pending, props.messages, props.chatId, reduceMotion]);
 
   React.useEffect(() => {
-    function onKeyboardShow(): void {
-      setKeyboardShown(true);
+    const basePad = Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
+
+    function onKeyboardShow(e: { duration?: number }): void {
+      if (Platform.OS === "ios") {
+        Animated.timing(composerPadAnim, {
+          toValue: COMPOSER_KEYBOARD_GAP,
+          duration: e.duration ?? 250,
+          useNativeDriver: false,
+        }).start();
+      } else {
+        composerPadAnim.setValue(COMPOSER_KEYBOARD_GAP);
+      }
     }
 
-    function onKeyboardHide(): void {
-      setKeyboardShown(false);
+    function onKeyboardHide(e: { duration?: number }): void {
+      if (Platform.OS === "ios") {
+        Animated.timing(composerPadAnim, {
+          toValue: basePad,
+          duration: e.duration ?? 250,
+          useNativeDriver: false,
+        }).start();
+      } else {
+        composerPadAnim.setValue(basePad);
+      }
     }
 
     const showEvent =
@@ -410,7 +432,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [composerPadAnim, insets.bottom]);
 
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();
@@ -447,9 +469,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   // Keep a small comfortable gap above the composer.
   const listBottomPad = LIST_BOTTOM_GAP;
   const keyboardVerticalOffset = Platform.OS === "ios" ? insets.top : 0;
-  const composerBottomPadding = keyboardShown
-    ? COMPOSER_KEYBOARD_GAP
-    : Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
 
   type ConfirmKind = "delete" | "panic" | "disconnect";
 
@@ -768,82 +787,84 @@ export function ChatScreen(props: Props): React.ReactElement {
             ) : null}
           </View>
 
-          {/* WhatsApp-style composer with line-snapped growth */}
-          <View
-            style={[styles.composer, { paddingBottom: composerBottomPadding }]}
+          {/* Telegram-style composer — starts at one line, grows row by row up to
+              COMPOSER_MAX_H, then scrolls internally. The bar tracks the keyboard
+              via composerPadAnim so it slides up/down in sync. */}
+          <Animated.View
+            style={[styles.composer, { paddingBottom: composerPadAnim }]}
           >
-            <View style={styles.waRow}>
-              <Animated.View
+            <View style={styles.composerRow}>
+              {/* Input shell — flex:1 fills all horizontal space left of the send btn.
+                  Plain View (not Animated.View) since the focus border change is
+                  instantaneous, not animated — Animated.View here can delay layout. */}
+              <View
                 style={[
                   styles.inputShell,
                   isComposerFocused ? styles.inputShellFocused : null,
-                  { flex: 1 },
                 ]}
               >
-                <View style={styles.inputInnerRow}>
-                  <TextInput
-                    ref={(r) => {
-                      inputRef.current = r;
-                    }}
-                    value={text}
-                    onChangeText={(t) => {
-                      setText(t.slice(0, MAX_MESSAGE_LEN));
-                    }}
-                    accessibilityLabel={A11Y.labels.messageComposer}
-                    accessibilityHint={A11Y.hints.messageComposer}
-                    allowFontScaling
-                    autoCorrect={true}
-                    autoCapitalize="sentences"
-                    multiline
-                    textAlignVertical="top"
-                    placeholder={Copy.chat.composerPlaceholder}
-                    placeholderTextColor={C.muted}
-                    // Natural-growth approach: with scrollEnabled=false the input
-                    // expands to fit content (clamped by minHeight/maxHeight on the
-                    // style). Once content exceeds COMPOSER_MAX_H we flip to
-                    // scrollEnabled=true so the input stays at max height and scrolls
-                    // internally — exactly the WhatsApp / Signal composer behaviour.
-                    scrollEnabled={composerScrollEnabled}
-                    onContentSizeChange={(e) => {
-                      const h = e.nativeEvent.contentSize?.height ?? 0;
-                      const clamped = Math.max(
-                        COMPOSER_MIN_H,
-                        Math.min(COMPOSER_MAX_H, h),
-                      );
-                      setInputHeight(clamped);
-                      const atMax = h >= COMPOSER_MAX_H;
-                      if (atMax !== composerScrollEnabled) {
-                        setComposerScrollEnabled(atMax);
-                      }
-                    }}
-                    onSelectionChange={() => {
-                      if (!composerScrollEnabled) return;
-                      requestAnimationFrame(() => {
-                        inputRef.current?.scrollToEnd?.({ animated: false });
-                      });
-                    }}
-                    onFocus={() => setIsComposerFocused(true)}
-                    onBlur={() => setIsComposerFocused(false)}
-                    style={[
-                      styles.input,
-                      {
-                        // Explicit height drives the composer growth — clamped between
-                        // COMPOSER_MIN_H and COMPOSER_MAX_H by onContentSizeChange.
-                        height: composerScrollEnabled ? COMPOSER_MAX_H : inputHeight,
-                      },
-                    ]}
-                  />
-                </View>
-              </Animated.View>
-
-              <View pointerEvents="none" style={styles.counterOutside}>
+                <TextInput
+                  ref={(r) => {
+                    inputRef.current = r;
+                  }}
+                  value={text}
+                  onChangeText={(t) => {
+                    setText(t.slice(0, MAX_MESSAGE_LEN));
+                  }}
+                  accessibilityLabel={A11Y.labels.messageComposer}
+                  accessibilityHint={A11Y.hints.messageComposer}
+                  allowFontScaling
+                  autoCorrect={true}
+                  autoCapitalize="sentences"
+                  multiline
+                  textAlignVertical="top"
+                  placeholder={Copy.chat.composerPlaceholder}
+                  placeholderTextColor={C.muted}
+                  // scrollEnabled flips to true once content reaches COMPOSER_MAX_H.
+                  scrollEnabled={composerScrollEnabled}
+                  onContentSizeChange={(e) => {
+                    const h = e.nativeEvent.contentSize?.height ?? 0;
+                    // Guard against spurious 0-height events on mount.
+                    if (h < 1) return;
+                    const next = Math.max(
+                      COMPOSER_MIN_H,
+                      Math.min(COMPOSER_MAX_H, h),
+                    );
+                    if (next !== inputHeight) setInputHeight(next);
+                  }}
+                  onSelectionChange={() => {
+                    if (!composerScrollEnabled) return;
+                    requestAnimationFrame(() => {
+                      inputRef.current?.scrollToEnd?.({ animated: false });
+                    });
+                  }}
+                  onFocus={() => setIsComposerFocused(true)}
+                  onBlur={() => setIsComposerFocused(false)}
+                  style={[
+                    styles.input,
+                    // iOS: NEVER set explicit height on a multiline TextInput with
+                    // scrollEnabled=false — iOS clamps contentSize to the frame,
+                    // so onContentSizeChange always reports the current height and
+                    // the input never grows. Use minHeight/maxHeight instead and
+                    // let UITextView grow naturally.
+                    // Android: explicit height tracking via onContentSizeChange
+                    // is required because maxHeight alone is unreliable there.
+                    Platform.OS === "ios"
+                      ? { minHeight: COMPOSER_MIN_H, maxHeight: COMPOSER_MAX_H }
+                      : { height: composerScrollEnabled ? COMPOSER_MAX_H : inputHeight },
+                  ]}
+                />
+                {/* Character counter — absolute overlay, bottom-right of shell.
+                    Fades in when focused or approaching the limit. */}
                 <Animated.Text
-                  style={[styles.waCounter, { opacity: counterOpacity }]}
+                  pointerEvents="none"
+                  style={[styles.composerCounter, { opacity: counterOpacity }]}
                 >
                   {remaining}
                 </Animated.Text>
               </View>
 
+              {/* Send button */}
               <Animated.View
                 style={
                   reduceMotion
@@ -860,10 +881,8 @@ export function ChatScreen(props: Props): React.ReactElement {
                   enableGlow={canSend}
                   glowStyle="soft"
                   style={[
-                    styles.waSendBtn,
-                    canSend
-                      ? styles.waSendBtnEnabled
-                      : styles.waSendBtnDisabled,
+                    styles.sendBtn,
+                    canSend ? styles.sendBtnActive : styles.sendBtnIdle,
                   ]}
                 >
                   <MaterialIcons
@@ -874,7 +893,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 </PressableScale>
               </Animated.View>
             </View>
-          </View>
+          </Animated.View>
         </Animated.View>
       </KeyboardAvoidingView>
 
