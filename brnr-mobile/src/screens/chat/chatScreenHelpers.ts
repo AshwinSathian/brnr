@@ -47,12 +47,12 @@ export function enableLayoutAnimationsIfNeeded(): void {
 
 export function animateMessageLayout(reduceMotion: boolean): void {
   if (reduceMotion) return;
+  // No `create` property: AnimatedMessageRow owns entrance animations via the
+  // Animated API (native driver). Adding LayoutAnimation's opacity create here
+  // would conflict at the native layer — both systems fight over the same
+  // opacity property and the message can end up stuck invisible.
   LayoutAnimation.configureNext({
     duration: 170,
-    create: {
-      type: LayoutAnimation.Types.easeInEaseOut,
-      property: LayoutAnimation.Properties.opacity,
-    },
     update: {
       type: LayoutAnimation.Types.easeInEaseOut,
     },

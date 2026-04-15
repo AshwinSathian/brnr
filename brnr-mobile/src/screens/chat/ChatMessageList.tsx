@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
     ActionSheetIOS,
     Animated,
+    Easing,
     FlatList, Modal,
     Platform,
     Pressable,
@@ -295,11 +296,65 @@ const ChatMessageRow = React.memo(
     prev.onCopyFailedMessage === next.onCopyFailedMessage,
 );
 
+// ---------------------------------------------------------------------------
+// AnimatedMessageRow — entrance animation wrapper
+// Plays a 160ms fade + 8px slide-up when mounted.
+// History messages (keys present at first render) are skipped via seenKeysRef.
+// ---------------------------------------------------------------------------
+type AnimatedMessageRowProps = Readonly<{
+  rowKey: string;
+  seenKeysRef: React.MutableRefObject<Set<string>>;
+  reduceMotion: boolean;
+  children: React.ReactNode;
+}>;
+
+function AnimatedMessageRow(props: AnimatedMessageRowProps): React.ReactElement {
+  const { rowKey, seenKeysRef, reduceMotion, children } = props;
+  // Skip animation for messages that were already present on first render
+  const skip = seenKeysRef.current.has(rowKey) || reduceMotion;
+  const opacity = useRef(new Animated.Value(skip ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(skip ? 0 : 8)).current;
+
+  useEffect(() => {
+    if (skip) return;
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 160,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (skip) {
+    return <>{children}</>;
+  }
+
+  return (
+    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+      {children}
+    </Animated.View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
 function ChatMessageListImpl(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const listRef = useRef<FlatList<DecoratedRow> | null>(null);
+  // Tracks keys present at first render — those skip entrance animation
+  const seenKeysRef = useRef<Set<string>>(new Set<string>());
+  const initialKeysSeededRef = useRef(false);
   const onRequestDeleteRef = useRef(props.onRequestDelete);
   const onCopyFailedMessageRef = useRef(props.onCopyFailedMessage);
   const onShowMessageInfoRef = useRef(props.onShowMessageInfo);
@@ -333,6 +388,15 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   const stableOnCopyFailedMessage = useCallback((messageText: string) => {
     onCopyFailedMessageRef.current(messageText);
   }, []);
+
+  // Seed seenKeysRef once with the initial history batch so they skip animation
+  if (!initialKeysSeededRef.current && props.rows.length > 0) {
+    initialKeysSeededRef.current = true;
+    for (const row of props.rows) {
+      const key = row.kind === "local" ? row.l.localId : row.m.messageId;
+      seenKeysRef.current.add(key);
+    }
+  }
 
   const runAction = useCallback(
     (
@@ -495,8 +559,12 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     const previous = previousNewestRowKeyRef.current;
     previousNewestRowKeyRef.current = newestRowKey;
     if (previous === null) {
+      // Double rAF: first tick commits the new rows, second tick lets FlatList
+      // measure the added content before we ask it to scroll to the end.
       requestAnimationFrame(() => {
-        scrollToLatest(false);
+        requestAnimationFrame(() => {
+          scrollToLatest(false);
+        });
       });
       setShowJumpToLatest(false);
       return;
@@ -505,7 +573,9 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     if (previous === newestRowKey) return;
     if (isNearBottom) {
       requestAnimationFrame(() => {
-        scrollToLatest(true);
+        requestAnimationFrame(() => {
+          scrollToLatest(true);
+        });
       });
       setShowJumpToLatest(false);
       return;
@@ -515,23 +585,31 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
 
   const renderItem = useCallback(
     ({ item }: { item: DecoratedRow }) => {
+      const rowKey = item.row.kind === "local" ? item.row.l.localId : item.row.m.messageId;
       return (
-        <ChatMessageRow
-          item={item}
-          deviceId={props.deviceId}
-          decryptionFailedIds={props.decryptionFailedIds}
-          styles={styles}
-          failedBadgeColor={tokens.textSecondary}
-          failedHintColor={tokens.textMuted}
-          onOpenActions={openActionMenu}
-          onCopyFailedMessage={stableOnCopyFailedMessage}
-        />
+        <AnimatedMessageRow
+          rowKey={rowKey}
+          seenKeysRef={seenKeysRef}
+          reduceMotion={reduceMotion}
+        >
+          <ChatMessageRow
+            item={item}
+            deviceId={props.deviceId}
+            decryptionFailedIds={props.decryptionFailedIds}
+            styles={styles}
+            failedBadgeColor={tokens.textSecondary}
+            failedHintColor={tokens.textMuted}
+            onOpenActions={openActionMenu}
+            onCopyFailedMessage={stableOnCopyFailedMessage}
+          />
+        </AnimatedMessageRow>
       );
     },
     [
       openActionMenu,
       props.decryptionFailedIds,
       props.deviceId,
+      reduceMotion,
       stableOnCopyFailedMessage,
       styles,
       tokens.textMuted,
@@ -786,7 +864,7 @@ function createStyles(
     },
     msgBody: {
       ...T.body(C),
-      color: C.fg,
+      color: C.textPrimary,
       fontSize: rf(15),
       lineHeight: Platform.OS === "android" ? 22 : 21,
       flexShrink: 1,
@@ -826,7 +904,7 @@ function createStyles(
     },
     actionOptionText: {
       ...T.body(C),
-      color: C.fg,
+      color: C.textPrimary,
       textAlign: "left",
     },
     actionOptionTextDestructive: {

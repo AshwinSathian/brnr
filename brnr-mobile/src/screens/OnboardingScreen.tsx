@@ -11,6 +11,7 @@ import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { A11Y } from "../styles/accessibility";
 import { Copy } from "../styles/microcopy";
 import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
 import { rf, rs } from "../styles/scale";
@@ -119,6 +120,8 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             <View style={styles.topRow}>
               <PressableScale
                 accessibilityRole="button"
+                accessibilityLabel={A11Y.labels.back}
+                accessibilityHint={A11Y.hints.back}
                 onPress={props.onBack}
                 style={styles.ghostBtn}
               >
@@ -168,6 +171,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           >
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
               onPress={props.onContinue}
               haptic="light"
               enableGlow
@@ -182,6 +186,7 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             {!props.infoMode && props.onSkip ? (
               <PressableScale
                 accessibilityRole="button"
+                accessibilityLabel={Copy.actions.skip}
                 onPress={props.onSkip}
                 style={styles.skipBtn}
               >
@@ -228,7 +233,7 @@ function createStyles(
     },
     ghostBtnText: {
       ...T.bodyStrong(C),
-      color: C.fg,
+      color: C.textPrimary,
     },
     headerBlock: {
       marginBottom: SR.S4,

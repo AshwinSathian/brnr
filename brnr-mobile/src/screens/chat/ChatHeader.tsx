@@ -61,7 +61,26 @@ export function ChatHeader(props: Props): React.ReactElement {
     return styles.statusDot_offline;
   }, [headerStatus, styles]);
   const connectingPulseOpacity = React.useRef(new Animated.Value(1)).current;
+  // Crossfade on status state changes: dip to 0, then return to 1
+  const pillOpacity = React.useRef(new Animated.Value(1)).current;
   const reduceMotion = props.reduceMotion ?? false;
+
+  React.useEffect(() => {
+    if (reduceMotion) return;
+    pillOpacity.stopAnimation();
+    Animated.sequence([
+      Animated.timing(pillOpacity, {
+        toValue: 0,
+        duration: 80,
+        useNativeDriver: true,
+      }),
+      Animated.timing(pillOpacity, {
+        toValue: 1,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [headerStatus, pillOpacity, reduceMotion]);
 
   React.useEffect(() => {
     if (reduceMotion || headerStatus !== "connecting") {
@@ -106,7 +125,7 @@ export function ChatHeader(props: Props): React.ReactElement {
     <View style={styles.header}>
       {/* Left: status pill + chat ID */}
       <View style={styles.headerLeft}>
-        <View style={styles.statusPulseWrap}>
+        <Animated.View style={[styles.statusPulseWrap, { opacity: pillOpacity }]}>
           <View style={[styles.statusPill, statusContainerStyle]}>
             <Animated.View
               style={
@@ -128,7 +147,7 @@ export function ChatHeader(props: Props): React.ReactElement {
               {statusLabel(headerStatus)}
             </Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Chat ID: monospaced, tap to copy */}
         <PressableScale

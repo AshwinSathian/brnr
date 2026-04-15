@@ -98,6 +98,10 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [inputHeight, setInputHeight] = useState(COMPOSER_MIN_H);
   const composerScrollEnabled = inputHeight >= COMPOSER_MAX_H;
   const sendReadyScale = useRef(new Animated.Value(1)).current;
+  // Micro-pulse played on successful message send: 1 → 1.06 → 1 (spring)
+  const sendSuccessScale = useRef(new Animated.Value(1)).current;
+  // Animated focus ring: 0 = unfocused border, 1 = focused accent border
+  const inputFocusAnim = useRef(new Animated.Value(0)).current;
   const counterOpacity = useRef(
     new Animated.Value(showCounter ? 1 : 0),
   ).current;
@@ -117,6 +121,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [messageListHeight, setMessageListHeight] = useState(0);
   const wipeProgress = useRef(new Animated.Value(0)).current;
   const secureNoticeOpacity = useRef(new Animated.Value(0)).current;
+  // Shimmer sweep across secure notice pill — fires once after fade-in
+  const shimmerTranslateX = useRef(new Animated.Value(-120)).current;
   const chatOpacity = useRef(new Animated.Value(1)).current;
   const secureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -164,6 +170,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     secureNoticeOpacity.stopAnimation();
     secureNoticeOpacity.setValue(0);
+    shimmerTranslateX.stopAnimation();
+    shimmerTranslateX.setValue(-120);
     Animated.sequence([
       Animated.timing(secureNoticeOpacity, {
         toValue: 1,
@@ -171,7 +179,13 @@ export function ChatScreen(props: Props): React.ReactElement {
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
-      Animated.delay(SECURE_NOTICE_MS),
+      Animated.timing(shimmerTranslateX, {
+        toValue: 120,
+        duration: 160,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.delay(SECURE_NOTICE_MS - 160),
       Animated.timing(secureNoticeOpacity, {
         toValue: 0,
         duration: 140,
@@ -182,7 +196,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       if (!finished) return;
       setSecureNoticeVisible(false);
     });
-  }, [reduceMotion, secureNoticeOpacity]);
+  }, [reduceMotion, secureNoticeOpacity, shimmerTranslateX]);
 
   async function runDisconnectWithGoodbye(): Promise<void> {
     if (reduceMotion) {
@@ -249,6 +263,24 @@ export function ChatScreen(props: Props): React.ReactElement {
     try {
       await props.onSend(trimmed, clientMessageId);
       sound.playSendTick();
+      // Micro-pulse on the send button to confirm dispatch
+      if (!reduceMotion) {
+        sendSuccessScale.setValue(1);
+        Animated.sequence([
+          Animated.spring(sendSuccessScale, {
+            toValue: 1.06,
+            useNativeDriver: true,
+            speed: 28,
+            bounciness: 6,
+          }),
+          Animated.spring(sendSuccessScale, {
+            toValue: 1,
+            useNativeDriver: true,
+            speed: 28,
+            bounciness: 0,
+          }),
+        ]).start();
+      }
     } catch {
       const failed: LocalPending = { ...local, status: "failed" };
       pendingByLocalId.current.set(localId, failed);
@@ -355,6 +387,16 @@ export function ChatScreen(props: Props): React.ReactElement {
       useNativeDriver: true,
     }).start();
   }, [canSend, reduceMotion, sendReadyScale]);
+
+  // Animate input focus ring: border color interpolates from subtle → accent
+  React.useEffect(() => {
+    Animated.timing(inputFocusAnim, {
+      toValue: isComposerFocused ? 1 : 0,
+      duration: reduceMotion ? 0 : 160,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: false, // borderColor requires non-native driver
+    }).start();
+  }, [inputFocusAnim, isComposerFocused, reduceMotion]);
 
   React.useEffect(() => {
     if (pending.length === 0) return;
@@ -752,11 +794,18 @@ export function ChatScreen(props: Props): React.ReactElement {
                 { opacity: secureNoticeOpacity },
               ]}
             >
-              <View style={styles.secureNoticePill}>
+              <Animated.View style={[styles.secureNoticePill, { overflow: "hidden" }]}>
                 <Text style={styles.secureNoticeText}>
                   {Copy.chat.secureSessionEstablished}
                 </Text>
-              </View>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.shimmer,
+                    { transform: [{ translateX: shimmerTranslateX }] },
+                  ]}
+                />
+              </Animated.View>
             </Animated.View>
           ) : null}
 
@@ -794,13 +843,16 @@ export function ChatScreen(props: Props): React.ReactElement {
             style={[styles.composer, { paddingBottom: composerPadAnim }]}
           >
             <View style={styles.composerRow}>
-              {/* Input shell — flex:1 fills all horizontal space left of the send btn.
-                  Plain View (not Animated.View) since the focus border change is
-                  instantaneous, not animated — Animated.View here can delay layout. */}
-              <View
+              {/* Input shell — Animated.View drives the smooth focus border transition. */}
+              <Animated.View
                 style={[
                   styles.inputShell,
-                  isComposerFocused ? styles.inputShellFocused : null,
+                  {
+                    borderColor: inputFocusAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [tokens.dividerSubtle, C.fg],
+                    }),
+                  },
                 ]}
               >
                 <TextInput
@@ -862,14 +914,14 @@ export function ChatScreen(props: Props): React.ReactElement {
                 >
                   {remaining}
                 </Animated.Text>
-              </View>
+              </Animated.View>
 
-              {/* Send button */}
+              {/* Send button — sendReadyScale on canSend, sendSuccessScale on dispatch */}
               <Animated.View
                 style={
                   reduceMotion
                     ? undefined
-                    : { transform: [{ scale: sendReadyScale }] }
+                    : { transform: [{ scale: sendReadyScale }, { scale: sendSuccessScale }] }
                 }
               >
                 <PressableScale

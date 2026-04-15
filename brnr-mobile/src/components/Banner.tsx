@@ -38,7 +38,12 @@ export function Banner(props: Props): React.ReactElement {
         {props.text}
       </Text>
       {props.onDismiss ? (
-        <Pressable onPress={props.onDismiss} hitSlop={10}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={Copy.components.bannerDismiss}
+          onPress={props.onDismiss}
+          hitSlop={10}
+        >
           <Text style={[styles.dismiss, { color: fg }]}>
             {Copy.components.bannerDismiss}
           </Text>
@@ -69,7 +74,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.bodyStrong(C),
       textDecorationLine: "underline",
       fontWeight: "800",
-      color: C.fg,
+      color: C.textPrimary,
     },
   });
 }

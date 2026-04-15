@@ -197,7 +197,7 @@ function createStyles(
       paddingVertical: rs(14),
       marginBottom: SR.S1,
       backgroundColor: tokens.surfaceRaised,
-      color: C.fg,
+      color: C.textPrimary,
       textAlign: "center",
       textTransform: "uppercase",
     },

@@ -24,7 +24,8 @@ export const theme = {
 
 export type MatrixColors = Readonly<{
   bg: string;
-  fg: string;
+  fg: string;          // accent only: brand wordmark, CTAs, interactive elements, status accents
+  textPrimary: string; // body/label text — distinct from the lime accent
   muted: string;
   border: string;
   panel: string;
@@ -38,12 +39,13 @@ export type MatrixColors = Readonly<{
 // BRNR default dark "Matrix" theme.
 export const matrixDarkTheme = {
   colors: {
-    bg: "#000000",
-    fg: "#B6FF00",
-    muted: "#527A35",
+    bg: "#050805",          // near-black with the faintest green tint — removes "void" flatness
+    fg: "#B6FF00",          // lime accent: brand, CTAs, interactive only
+    textPrimary: "#DFFFD0", // phosphor white: body/label text, feels emitted not painted
+    muted: "#6B9B52",       // lifted from #527A35 — more legible at small sizes
     border: "#1E4A18",
-    panel: "#0E1C0B",
-    panel2: "#0A1508",
+    panel: "#0D1809",       // tightened from #0E1C0B
+    panel2: "#0A1407",      // tightened from #0A1508
     danger: "#FF3B30",
     success: "#6BE675",
     olive: "#3A5220",
@@ -63,11 +65,12 @@ export const matrixDarkTheme = {
   },
 } as const;
 
-// BRNR light mode: daylight-readable while preserving black/green identity.
+// BRNR light mode: daylight-readable while preserving the green identity.
 export const matrixLightTheme = {
   colors: {
     bg: "#F2F6ED",
-    fg: "#183210",
+    fg: "#3D8A1E",          // accent green for light mode (CTAs, brand, interactive)
+    textPrimary: "#1A2C14", // dark green body text
     muted: "#4D6641",
     border: "#A8C39A",
     panel: "#E8F0E2",
@@ -85,10 +88,10 @@ export const matrixTheme = matrixDarkTheme;
 export const R = matrixDarkTheme.radius;
 
 export const fonts = {
-  regular: "OpenSans_400Regular",
-  semibold: "OpenSans_600SemiBold",
-  bold: "OpenSans_700Bold",
-  extrabold: "OpenSans_800ExtraBold",
+  regular: "Inter_400Regular",
+  semibold: "Inter_600SemiBold",
+  bold: "Inter_700Bold",
+  extrabold: "Inter_800ExtraBold",
 } as const;
 
 export { createSemanticTokens, type SemanticTokens } from "./tokens";

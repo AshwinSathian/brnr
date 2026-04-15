@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
+import { useReduceMotion } from "../hooks/useReduceMotion";
 import { Copy } from "../styles/microcopy";
 import { rf, rs } from "../styles/scale";
 import { R, type MatrixColors } from "../styles/theme";
@@ -14,11 +15,12 @@ type Props = Readonly<{
 
 export function StatusPill({ status }: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
+  const { reduceMotion } = useReduceMotion();
   const styles = useMemo(() => createStyles(C), [C]);
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (status !== "connecting") {
+    if (status !== "connecting" || reduceMotion) {
       pulse.stopAnimation();
       pulse.setValue(1);
       return;
@@ -41,7 +43,7 @@ export function StatusPill({ status }: Props): React.ReactElement {
 
     loop.start();
     return () => loop.stop();
-  }, [status, pulse]);
+  }, [status, pulse, reduceMotion]);
 
   const label = useMemo(() => {
     if (status === "connected") return Copy.components.statusPill.connected;

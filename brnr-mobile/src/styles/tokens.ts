@@ -100,7 +100,7 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
     dividerSubtle: alpha(C.border, 0.75),
     borderAccent: alpha(C.fg, 0.30),
     textMuted: C.muted,
-    textSecondary: alpha(C.fg, 0.78),
+    textSecondary: alpha(C.textPrimary, 0.78),
     dangerSubtle: alpha(C.danger, 0.16),
     warningSubtle: alpha(C.olive, 0.20),
     successSubtle: alpha(C.success, 0.16),

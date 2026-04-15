@@ -1,9 +1,9 @@
 import {
-    OpenSans_400Regular,
-    OpenSans_600SemiBold,
-    OpenSans_700Bold,
-    OpenSans_800ExtraBold
-} from "@expo-google-fonts/open-sans";
+    Inter_400Regular,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold
+} from "@expo-google-fonts/inter";
 import { useFonts } from "expo-font";
 import React, { useEffect, useRef, useState } from "react";
 import { AppView } from "./src/app/AppView";
@@ -31,10 +31,10 @@ ensureNaclPrng();
 
 export default function App(): React.ReactElement {
   const [fontsLoaded] = useFonts({
-    OpenSans_400Regular,
-    OpenSans_600SemiBold,
-    OpenSans_700Bold,
-    OpenSans_800ExtraBold,
+    Inter_400Regular,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
   });
 
   const { bootstrapState, banner, runBootstrap, setBanner } = useAppBootstrap();
@@ -49,7 +49,7 @@ export default function App(): React.ReactElement {
 
   const [screen, setScreen] = useState<Screen>("onboarding");
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
-  const settingsReturnScreenRef = useRef<"start" | "chat">("start");
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const {
     snap,
@@ -104,13 +104,12 @@ export default function App(): React.ReactElement {
     prevConnectionStatusRef.current = snap.connectionStatus;
   }, [snap.connectionStatus]);
 
-  function openSettings(from: "start" | "chat"): void {
-    settingsReturnScreenRef.current = from;
-    setScreen("settings");
+  function openSettings(): void {
+    setSettingsOpen(true);
   }
 
   function closeSettings(): void {
-    setScreen(settingsReturnScreenRef.current);
+    setSettingsOpen(false);
   }
 
   function handleOpenOnboardingInfo(): void {
@@ -193,6 +192,7 @@ export default function App(): React.ReactElement {
         bootstrapState={bootstrapState}
         fontsLoaded={fontsLoaded}
         screen={screen}
+        settingsOpen={settingsOpen}
         onboardingInfoMode={onboardingInfoMode}
         snap={snap}
         retryBootstrap={runBootstrap}
@@ -207,8 +207,7 @@ export default function App(): React.ReactElement {
         onCompleteOnboarding={() => void handleCompleteOnboarding()}
         onSkipOnboarding={() => void handleCompleteOnboarding()}
         onExitOnboardingInfo={handleExitOnboardingInfo}
-        onOpenSettingsFromStart={() => openSettings("start")}
-        onOpenSettingsFromChat={() => openSettings("chat")}
+        onOpenSettings={openSettings}
         onCloseSettings={closeSettings}
         onThemeModeChange={(mode) => void handleThemeModeChange(mode)}
         themeMode={themeMode}

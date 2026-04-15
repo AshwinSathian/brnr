@@ -72,8 +72,8 @@ export function PressableScale({
     Animated.spring(scale, {
       toValue,
       useNativeDriver: true,
-      speed: MotionSprings.standard.speed,
-      bounciness: MotionSprings.standard.bounciness,
+      speed: MotionSprings.interactive.speed,
+      bounciness: MotionSprings.interactive.bounciness,
     }).start();
   };
 

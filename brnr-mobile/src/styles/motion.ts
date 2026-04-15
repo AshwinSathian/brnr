@@ -7,14 +7,33 @@ export const MotionDurations = {
   slow: 260,
 } as const;
 
+/**
+ * Spring presets — four distinct characters.
+ *
+ * snappy      precision controls: toggles, segmented controls
+ * interactive button presses, copy flashes, icon taps — feels physically responsive
+ * standard    general UI elements entering/leaving a scene
+ * entrance    screens and large panels — deliberate, no bounce
+ *
+ * Rule: bounciness > 0 only on interactive feedback (buttons, success states).
+ *       Structural navigation and text transitions: bounciness 0.
+ */
 export const MotionSprings = {
-  light: {
-    speed: 30,
+  snappy: {
+    speed: 35,
     bounciness: 0,
   },
+  interactive: {
+    speed: 28,
+    bounciness: 6,
+  },
   standard: {
-    speed: 24,
-    bounciness: 0,
+    speed: 22,
+    bounciness: 4,
+  },
+  entrance: {
+    speed: 18,
+    bounciness: 2,
   },
 } as const;
 

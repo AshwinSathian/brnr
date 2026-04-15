@@ -9,6 +9,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Banner } from "../components/Banner";
+import { BottomSheet } from "../components/BottomSheet";
+import { ScreenTransition } from "../components/ScreenTransition";
 import { ChatScreen } from "../screens/ChatScreen";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
@@ -28,6 +30,7 @@ type Props = Readonly<{
   bootstrapState: BootstrapState;
   fontsLoaded: boolean;
   screen: Screen;
+  settingsOpen: boolean;
   onboardingInfoMode: boolean;
   snap: SessionState;
   retryBootstrap: () => void;
@@ -42,8 +45,7 @@ type Props = Readonly<{
   onCompleteOnboarding: () => void;
   onSkipOnboarding: () => void;
   onExitOnboardingInfo: () => void;
-  onOpenSettingsFromStart: () => void;
-  onOpenSettingsFromChat: () => void;
+  onOpenSettings: () => void;
   onCloseSettings: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   themeMode: ThemeMode;
@@ -66,10 +68,24 @@ export function AppView(props: Props): React.ReactElement {
         ? Copy.app.initializationFailedTapRetry
         : undefined;
 
+  // Determine transition type per screen change.
+  // onboarding → start: push (moving forward)
+  // start → chat:       push (entering chat)
+  // chat → start:       pop  (leaving chat)
+  // start/chat → onboarding (info): fade (overlay feel)
+  // back from onboarding info → start: fade
+  const screenTransitionType = React.useMemo(() => {
+    if (props.screen === "onboarding") return props.onboardingInfoMode ? "fade" : "none" as const;
+    if (props.screen === "start") return "pop" as const;
+    if (props.screen === "chat") return "push" as const;
+    return "none" as const;
+  }, [props.onboardingInfoMode, props.screen]);
+
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar barStyle={resolved === "light" ? "dark-content" : "light-content"} />
+
         {props.banner ? (
           <SafeAreaView edges={["top"]}>
             <Banner
@@ -80,6 +96,7 @@ export function AppView(props: Props): React.ReactElement {
           </SafeAreaView>
         ) : null}
 
+        {/* Splash — shown until fonts are loaded */}
         {!props.fontsLoaded ? (
           <View style={styles.splash}>
             <Text style={styles.splashTitle}>{Copy.app.brand}</Text>
@@ -92,7 +109,12 @@ export function AppView(props: Props): React.ReactElement {
             <Text style={styles.retryText}>
               {Copy.app.initializationDidNotComplete}
             </Text>
-            <Pressable onPress={props.retryBootstrap} style={styles.retryBtn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={Copy.app.retry}
+              onPress={props.retryBootstrap}
+              style={styles.retryBtn}
+            >
               <Text style={styles.retryBtnText}>{Copy.app.retry}</Text>
             </Pressable>
           </View>
@@ -100,7 +122,11 @@ export function AppView(props: Props): React.ReactElement {
 
         {props.fontsLoaded ? (
           <SafeAreaView style={styles.body} edges={["bottom", "left", "right"]}>
-            {props.screen === "onboarding" ? (
+            {/* Onboarding screen */}
+            <ScreenTransition
+              visible={props.screen === "onboarding"}
+              type={screenTransitionType}
+            >
               <OnboardingScreen
                 infoMode={props.onboardingInfoMode}
                 onContinue={
@@ -111,11 +137,50 @@ export function AppView(props: Props): React.ReactElement {
                 onSkip={props.onboardingInfoMode ? undefined : props.onSkipOnboarding}
                 onBack={props.onboardingInfoMode ? props.onExitOnboardingInfo : undefined}
               />
-            ) : null}
+            </ScreenTransition>
 
-            {props.screen === "settings" ? (
+            {/* Start screen */}
+            <ScreenTransition
+              visible={props.screen === "start"}
+              type={screenTransitionType}
+            >
+              <StartChatScreen
+                initialChatId={props.snap.chatId ?? undefined}
+                onConnect={props.onConnect}
+                actionsDisabled={startActionsDisabled}
+                statusText={startStatusText}
+                onOpenOnboardingInfo={props.onOpenOnboardingInfo}
+                onOpenSettings={props.onOpenSettings}
+              />
+            </ScreenTransition>
+
+            {/* Chat screen */}
+            <ScreenTransition
+              visible={props.screen === "chat"}
+              type={screenTransitionType}
+            >
+              {props.snap.chatId && props.snap.deviceId ? (
+                <ChatScreen
+                  chatId={props.snap.chatId}
+                  deviceId={props.snap.deviceId}
+                  connectionStatus={props.snap.connectionStatus}
+                  messages={props.snap.messages}
+                  decryptionFailedIds={props.snap.decryptionFailedIds}
+                  onSend={props.onSend}
+                  onDelete={props.onDelete}
+                  onDisconnect={props.onDisconnect}
+                  onPanicWipe={props.onPanicWipe}
+                  onRetryConnection={props.onRetryConnection}
+                />
+              ) : null}
+            </ScreenTransition>
+
+            {/* Settings — BottomSheet layered over current screen */}
+            <BottomSheet
+              visible={props.settingsOpen}
+              onClose={props.onCloseSettings}
+            >
               <SettingsScreen
-                onBack={props.onCloseSettings}
                 themeMode={props.themeMode}
                 hapticsEnabled={props.hapticsEnabled}
                 soundsEnabled={props.soundsEnabled}
@@ -124,33 +189,7 @@ export function AppView(props: Props): React.ReactElement {
                 onSoundsEnabledChange={props.onSoundsEnabledChange}
                 onResetOnboarding={props.onResetOnboarding}
               />
-            ) : null}
-
-            {props.screen === "chat" && props.snap.chatId && props.snap.deviceId ? (
-              <ChatScreen
-                chatId={props.snap.chatId}
-                deviceId={props.snap.deviceId}
-                connectionStatus={props.snap.connectionStatus}
-                messages={props.snap.messages}
-                decryptionFailedIds={props.snap.decryptionFailedIds}
-                onSend={props.onSend}
-                onDelete={props.onDelete}
-                onDisconnect={props.onDisconnect}
-                onPanicWipe={props.onPanicWipe}
-                onRetryConnection={props.onRetryConnection}
-              />
-            ) : null}
-
-            {props.screen === "start" ? (
-              <StartChatScreen
-                initialChatId={props.snap.chatId ?? undefined}
-                onConnect={props.onConnect}
-                actionsDisabled={startActionsDisabled}
-                statusText={startStatusText}
-                onOpenOnboardingInfo={props.onOpenOnboardingInfo}
-                onOpenSettings={props.onOpenSettingsFromStart}
-              />
-            ) : null}
+            </BottomSheet>
           </SafeAreaView>
         ) : null}
       </View>

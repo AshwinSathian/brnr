@@ -11,8 +11,9 @@ import { useAppTheme } from "../../theme/AppThemeContext";
 
 // Two independent breathing loops at different tempos give the atmosphere
 // a living, organic quality rather than a mechanical pulse.
-const TEMPO_A_MS = 6400;   // slow main breath
-const TEMPO_B_MS = 9200;   // slower secondary drift
+// Tighter scale range (0.94↔1.05) avoids the exaggerated pop on small screens.
+const TEMPO_A_MS = 7200;   // slow main breath
+const TEMPO_B_MS = 10400;  // slower secondary drift
 
 export function AmbientBackground(): React.ReactElement {
   const { colors: C } = useAppTheme();
@@ -34,13 +35,13 @@ export function AmbientBackground(): React.ReactElement {
     const loopA = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseA, {
-          toValue: 0.84,
+          toValue: 0.94,
           duration: TEMPO_A_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(pulseA, {
-          toValue: 1.1,
+          toValue: 1.05,
           duration: TEMPO_A_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
@@ -52,13 +53,13 @@ export function AmbientBackground(): React.ReactElement {
     const loopB = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseB, {
-          toValue: 1.14,
+          toValue: 1.05,
           duration: TEMPO_B_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(pulseB, {
-          toValue: 0.86,
+          toValue: 0.94,
           duration: TEMPO_B_MS,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
@@ -93,8 +94,8 @@ export function AmbientBackground(): React.ReactElement {
             transform: [
               {
                 scale: pulseA.interpolate({
-                  inputRange: [0.84, 1.1],
-                  outputRange: [1.12, 0.88],
+                  inputRange: [0.94, 1.05],
+                  outputRange: [1.05, 0.94],
                 }),
               },
             ],

@@ -28,8 +28,8 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 
       {props.chatId ? (
         <View style={styles.chatIdBlock}>
-          <Text style={styles.chatIdLabel}>Your chat code</Text>
-          <Text style={styles.chatIdValue} numberOfLines={1}>
+          <Text style={styles.chatIdLabel}>{Copy.components.emptyState.chatCodeLabel}</Text>
+          <Text style={styles.chatIdValue}>
             {props.chatId.toUpperCase()}
           </Text>
         </View>
@@ -90,6 +90,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     chatIdBlock: {
       marginTop: SR.S3,
+      alignSelf: "stretch",
       alignItems: "center",
       gap: rs(4),
     },
@@ -105,6 +106,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontSize: rf(20),
       color: C.fg,
       letterSpacing: 3,
+      // Trim trailing letterSpacing so the string centers visually, not metrically
+      marginRight: -3,
       textAlign: "center",
     },
     actionsRow: {

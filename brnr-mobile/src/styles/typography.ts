@@ -42,7 +42,7 @@ export const T: Readonly<{
     fontFamily: fonts.semibold,
   }),
   bodyLg: (C) => ({
-    color: C.fg,
+    color: C.textPrimary,
     fontSize: rf(16),
     lineHeight: rlh(16, 24),
     letterSpacing: 0.1,
@@ -84,13 +84,13 @@ export const T: Readonly<{
     fontFamily: fonts.semibold,
   }),
   body: (C) => ({
-    color: C.fg,
+    color: C.textPrimary,
     fontSize: rf(14),
     lineHeight: rlh(14, 21),
     fontFamily: fonts.regular,
   }),
   bodyStrong: (C) => ({
-    color: C.fg,
+    color: C.textPrimary,
     fontSize: rf(14),
     lineHeight: rlh(14, 21),
     fontFamily: fonts.semibold,
@@ -110,14 +110,14 @@ export const T: Readonly<{
     fontFamily: fonts.semibold,
   }),
   label: (C) => ({
-    color: C.fg,
+    color: C.textPrimary,
     fontSize: rf(14),
     lineHeight: rlh(14, 20),
     letterSpacing: 0.2,
     fontFamily: fonts.regular,
   }),
   labelCaps: (C) => ({
-    color: C.fg,
+    color: C.textPrimary,
     fontSize: rf(12),
     letterSpacing: 0.4,
     fontFamily: fonts.semibold,

@@ -148,7 +148,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     text: {
       ...T.bodyStrong(C),
-      color: C.fg,
+      color: C.textPrimary,
       fontWeight: "800",
     },
   });

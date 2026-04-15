@@ -45,6 +45,12 @@ export function createChatScreenStyles(
       letterSpacing: 0.6,
       fontSize: rf(11),
     },
+    shimmer: {
+      ...StyleSheet.absoluteFillObject,
+      width: rs(60),
+      backgroundColor: "rgba(255,255,255,0.18)",
+      transform: [{ skewX: "-18deg" }],
+    },
     connectionBanner: {
       marginHorizontal: SR.S3,
       marginTop: SR.S2,
@@ -62,7 +68,7 @@ export function createChatScreenStyles(
     },
     connectionBannerText: {
       ...T.meta(C),
-      color: C.fg,
+      color: C.textPrimary,
       textTransform: "none",
       flex: 1,
     },
@@ -114,7 +120,7 @@ export function createChatScreenStyles(
       ...T.bodyLg(C),
       fontSize: rf(16),
       lineHeight: INPUT_LINE_HEIGHT,
-      color: C.fg,
+      color: C.textPrimary,
       fontFamily: fonts.regular,
     },
     // Fades in when approaching the character limit; absolute so it never

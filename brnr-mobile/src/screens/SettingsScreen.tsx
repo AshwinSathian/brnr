@@ -4,14 +4,11 @@ import {
     ActivityIndicator,
     Animated,
     Easing,
-    ScrollView,
     StyleSheet,
     Text,
     useWindowDimensions,
     View
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import {
@@ -22,7 +19,7 @@ import {
 } from "../state/preferences";
 import { A11Y, buildThemeModeA11yLabel } from "../styles/accessibility";
 import { Copy } from "../styles/microcopy";
-import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
+import { getDuration } from "../styles/motion";
 import { rf, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { fonts, R, type MatrixColors } from "../styles/theme";
@@ -43,7 +40,6 @@ type Props = Readonly<{
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
-  onBack: () => void;
 }>;
 
 type NotificationState = "granted" | "denied" | "undetermined" | "unknown";
@@ -142,41 +138,12 @@ export function SettingsScreen(props: Props): React.ReactElement {
   const [requestingNotifications, setRequestingNotifications] =
     React.useState(false);
 
-  // Screen entrance
-  const screenOpacity = React.useRef(new Animated.Value(0)).current;
-  const screenY = React.useRef(new Animated.Value(rs(18))).current;
-  const hasEntered = React.useRef(false);
-
   React.useEffect(() => {
     void (async () => {
       const status = await getNotificationPermissionStatus();
       setNotificationState(status);
     })();
   }, []);
-
-  React.useEffect(() => {
-    if (hasEntered.current) return;
-    hasEntered.current = true;
-    if (reduceMotion) {
-      screenOpacity.setValue(1);
-      screenY.setValue(0);
-      return;
-    }
-    Animated.parallel([
-      Animated.timing(screenOpacity, {
-        toValue: 1,
-        duration: getDuration(MotionDurations.standard, reduceMotion),
-        easing: MotionCurves.out,
-        useNativeDriver: true,
-      }),
-      Animated.timing(screenY, {
-        toValue: 0,
-        duration: getDuration(MotionDurations.slow, reduceMotion),
-        easing: MotionCurves.out,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [reduceMotion, screenOpacity, screenY]);
 
   async function requestNotifications(): Promise<void> {
     if (requestingNotifications) return;
@@ -193,181 +160,156 @@ export function SettingsScreen(props: Props): React.ReactElement {
 
   const versionLabel = React.useMemo(readVersionLabel, []);
 
+  // Rendered inside a BottomSheet — no SafeAreaView or root background needed.
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <View style={styles.root}>
-        <AmbientBackground />
+    <View>
+      {/* Sheet header */}
+      <View style={styles.sheetHeader}>
+        <Text style={styles.title}>{Copy.settings.title}</Text>
+      </View>
 
-        {/* Header */}
-        <View style={styles.topRow}>
+      {/* Theme */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>{Copy.settings.theme}</Text>
+        <View style={styles.card}>
+          <View style={styles.segmentRow}>
+            {(
+              [THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const
+            ).map((mode, index) => {
+              const selected = props.themeMode === mode;
+              const label =
+                mode === THEME_MODE_SYSTEM
+                  ? Copy.settings.themeModeSystem
+                  : mode === THEME_MODE_LIGHT
+                    ? Copy.settings.themeModeLight
+                    : Copy.settings.themeModeDark;
+              return (
+                <PressableScale
+                  key={mode}
+                  accessibilityRole="button"
+                  accessibilityLabel={buildThemeModeA11yLabel(mode)}
+                  accessibilityHint={A11Y.hints.themeMode}
+                  onPress={() => props.onThemeModeChange(mode)}
+                  haptic="light"
+                  style={[
+                    styles.segmentBtn,
+                    index > 0 ? styles.segmentBtnDivider : null,
+                    selected ? styles.segmentBtnActive : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentBtnText,
+                      selected ? styles.segmentBtnTextActive : null,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      {/* Feedback */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>{Copy.settings.feedback}</Text>
+        <View style={styles.card}>
+          <View style={styles.switchRow}>
+            <Text style={styles.switchLabel}>{Copy.settings.haptics}</Text>
+            <ToggleSwitch
+              value={props.hapticsEnabled}
+              onToggle={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
+            />
+          </View>
+          <View style={styles.cardDivider} />
+          <View style={styles.switchRow}>
+            <View style={styles.switchLabelCol}>
+              <Text style={styles.switchLabel}>{Copy.settings.sounds}</Text>
+              <Text style={styles.switchMeta}>{Copy.settings.soundEffectsOffByDefault}</Text>
+            </View>
+            <ToggleSwitch
+              value={props.soundsEnabled}
+              onToggle={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
+            />
+          </View>
+        </View>
+      </View>
+
+      {/* Privacy */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>{Copy.settings.privacy}</Text>
+        <View style={styles.card}>
+          <Text style={styles.switchLabel}>{Copy.settings.captureProtection}</Text>
+          <Text style={styles.bodyText}>{Copy.settings.captureProtectionBody}</Text>
+        </View>
+      </View>
+
+      {/* Notifications */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>{Copy.settings.notifications}</Text>
+        <View style={styles.card}>
+          <View style={styles.statusRow}>
+            <Text style={styles.switchLabel}>{Copy.settings.notifications}</Text>
+            <View style={[
+              styles.statusBadge,
+              notificationState === "granted" ? styles.statusBadgeGood : styles.statusBadgeMuted,
+            ]}>
+              <Text style={[
+                styles.statusBadgeText,
+                notificationState === "granted" ? styles.statusBadgeTextGood : null,
+              ]}>
+                {formatNotificationStatus(notificationState)}
+              </Text>
+            </View>
+          </View>
+          {!notificationsSupportedInCurrentRuntime() ? (
+            <Text style={styles.bodyText}>{Copy.settings.expoGoNotificationUnsupported}</Text>
+          ) : null}
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={A11Y.labels.back}
-            accessibilityHint={A11Y.hints.back}
-            onPress={props.onBack}
-            style={styles.backBtn}
+            accessibilityLabel={A11Y.labels.requestNotificationPermission}
+            accessibilityHint={A11Y.hints.requestNotificationPermission}
+            onPress={() => void requestNotifications()}
+            disabled={requestingNotifications || !notificationsSupportedInCurrentRuntime()}
+            haptic="light"
+            sound="tap"
+            enableGlow
+            glowStyle="soft"
+            style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
           >
-            <Text style={styles.backBtnText}>{Copy.actions.back}</Text>
+            {requestingNotifications ? (
+              <ActivityIndicator color={C.fg} size="small" />
+            ) : (
+              <Text style={styles.inlineBtnText}>{Copy.settings.requestPermission}</Text>
+            )}
           </PressableScale>
-          <Text style={styles.title}>{Copy.settings.title}</Text>
-          <View style={styles.rightSpacer} />
         </View>
-
-        <Animated.ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          scrollIndicatorInsets={{ right: 1 }}
-          // Apply entrance animation via Animated.ScrollView
-        >
-          <Animated.View
-            style={{ opacity: screenOpacity, transform: [{ translateY: screenY }] }}
-          >
-            {/* Theme */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{Copy.settings.theme}</Text>
-              <View style={styles.card}>
-                <View style={styles.segmentRow}>
-                  {(
-                    [THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const
-                  ).map((mode, index) => {
-                    const selected = props.themeMode === mode;
-                    const label =
-                      mode === THEME_MODE_SYSTEM
-                        ? Copy.settings.themeModeSystem
-                        : mode === THEME_MODE_LIGHT
-                          ? Copy.settings.themeModeLight
-                          : Copy.settings.themeModeDark;
-                    return (
-                      <PressableScale
-                        key={mode}
-                        accessibilityRole="button"
-                        accessibilityLabel={buildThemeModeA11yLabel(mode)}
-                        accessibilityHint={A11Y.hints.themeMode}
-                        onPress={() => props.onThemeModeChange(mode)}
-                        haptic="light"
-                        style={[
-                          styles.segmentBtn,
-                          index > 0 ? styles.segmentBtnDivider : null,
-                          selected ? styles.segmentBtnActive : null,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.segmentBtnText,
-                            selected ? styles.segmentBtnTextActive : null,
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-
-            {/* Feedback */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{Copy.settings.feedback}</Text>
-              <View style={styles.card}>
-                <View style={styles.switchRow}>
-                  <Text style={styles.switchLabel}>{Copy.settings.haptics}</Text>
-                  <ToggleSwitch
-                    value={props.hapticsEnabled}
-                    onToggle={() => props.onHapticsEnabledChange(!props.hapticsEnabled)}
-                  />
-                </View>
-                <View style={styles.cardDivider} />
-                <View style={styles.switchRow}>
-                  <View style={styles.switchLabelCol}>
-                    <Text style={styles.switchLabel}>{Copy.settings.sounds}</Text>
-                    <Text style={styles.switchMeta}>{Copy.settings.soundEffectsOffByDefault}</Text>
-                  </View>
-                  <ToggleSwitch
-                    value={props.soundsEnabled}
-                    onToggle={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
-                  />
-                </View>
-              </View>
-            </View>
-
-            {/* Privacy */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{Copy.settings.privacy}</Text>
-              <View style={styles.card}>
-                <Text style={styles.switchLabel}>{Copy.settings.captureProtection}</Text>
-                <Text style={styles.bodyText}>{Copy.settings.captureProtectionBody}</Text>
-              </View>
-            </View>
-
-            {/* Notifications */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{Copy.settings.notifications}</Text>
-              <View style={styles.card}>
-                <View style={styles.statusRow}>
-                  <Text style={styles.switchLabel}>{Copy.settings.notifications}</Text>
-                  <View style={[
-                    styles.statusBadge,
-                    notificationState === "granted" ? styles.statusBadgeGood : styles.statusBadgeMuted,
-                  ]}>
-                    <Text style={[
-                      styles.statusBadgeText,
-                      notificationState === "granted" ? styles.statusBadgeTextGood : null,
-                    ]}>
-                      {formatNotificationStatus(notificationState)}
-                    </Text>
-                  </View>
-                </View>
-                {!notificationsSupportedInCurrentRuntime() ? (
-                  <Text style={styles.bodyText}>{Copy.settings.expoGoNotificationUnsupported}</Text>
-                ) : null}
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={A11Y.labels.requestNotificationPermission}
-                  accessibilityHint={A11Y.hints.requestNotificationPermission}
-                  onPress={() => void requestNotifications()}
-                  disabled={requestingNotifications || !notificationsSupportedInCurrentRuntime()}
-                  haptic="light"
-                  sound="tap"
-                  enableGlow
-                  glowStyle="soft"
-                  style={[styles.inlineBtn, requestingNotifications ? styles.dim : null]}
-                >
-                  {requestingNotifications ? (
-                    <ActivityIndicator color={C.fg} size="small" />
-                  ) : (
-                    <Text style={styles.inlineBtnText}>{Copy.settings.requestPermission}</Text>
-                  )}
-                </PressableScale>
-              </View>
-            </View>
-
-            {/* App */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{Copy.settings.app}</Text>
-              <View style={styles.card}>
-                <View style={styles.versionRow}>
-                  <Text style={styles.switchLabel}>{Copy.app.versionPrefix}</Text>
-                  <Text style={styles.versionText}>{versionLabel}</Text>
-                </View>
-                <View style={styles.cardDivider} />
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={A11Y.labels.resetOnboarding}
-                  accessibilityHint={A11Y.hints.resetOnboarding}
-                  onPress={props.onResetOnboarding}
-                  haptic="light"
-                  style={styles.inlineBtn}
-                >
-                  <Text style={styles.inlineBtnText}>{Copy.settings.resetOnboarding}</Text>
-                </PressableScale>
-              </View>
-            </View>
-          </Animated.View>
-        </Animated.ScrollView>
       </View>
-    </SafeAreaView>
+
+      {/* App */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>{Copy.settings.app}</Text>
+        <View style={styles.card}>
+          <View style={styles.versionRow}>
+            <Text style={styles.switchLabel}>{Copy.app.versionPrefix}</Text>
+            <Text style={styles.versionText}>{versionLabel}</Text>
+          </View>
+          <View style={styles.cardDivider} />
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={A11Y.labels.resetOnboarding}
+            accessibilityHint={A11Y.hints.resetOnboarding}
+            onPress={props.onResetOnboarding}
+            haptic="light"
+            style={styles.inlineBtn}
+          >
+            <Text style={styles.inlineBtnText}>{Copy.settings.resetOnboarding}</Text>
+          </PressableScale>
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -377,45 +319,16 @@ function createStyles(
   themeSegmentWidth: number,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: C.bg },
-    root: { flex: 1, backgroundColor: C.bg },
-    topRow: {
-      paddingHorizontal: SR.S4,
-      paddingTop: SR.S1,
-      paddingBottom: SR.S2,
-      flexDirection: "row",
+    // Sheet-specific header — no back button, just the title
+    sheetHeader: {
+      paddingBottom: SR.S3,
       alignItems: "center",
-      justifyContent: "space-between",
     },
     title: {
       fontFamily: fonts.bold,
       fontSize: rf(17),
-      color: C.fg,
+      color: C.textPrimary,
       letterSpacing: 0.3,
-    },
-    backBtn: {
-      borderWidth: 1,
-      borderColor: tokens.dividerSubtle,
-      borderRadius: R.pill,
-      paddingHorizontal: SR.S3,
-      paddingVertical: rs(7),
-      backgroundColor: tokens.surfaceRaised,
-      minWidth: rs(58),
-      minHeight: 40,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    backBtnText: {
-      ...Ty.bodyStrong(C),
-      color: C.fg,
-      fontSize: rf(14),
-    },
-    rightSpacer: { width: rs(58) },
-    scroll: { flex: 1 },
-    scrollContent: {
-      paddingHorizontal: SR.S4,
-      paddingBottom: SR.S5,
-      paddingTop: SR.S1,
     },
     section: {
       marginBottom: SR.S3,

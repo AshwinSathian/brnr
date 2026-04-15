@@ -271,7 +271,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingHorizontal: SR.S5,
       fontSize: rf(19),
       lineHeight: rlh(19, 26),
-      color: C.fg,
+      color: C.textPrimary,
       textAlign: "center",
       fontFamily: fonts.bold,
     },
