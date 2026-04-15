@@ -28,10 +28,10 @@ export function ChatEmptyState(props: Props): React.ReactElement {
 
       {props.chatId ? (
         <View style={styles.chatIdBlock}>
-          <Text style={styles.chatIdLabel}>{Copy.components.emptyState.chatCodeLabel}</Text>
-          <Text style={styles.chatIdValue}>
-            {props.chatId.toUpperCase()}
+          <Text style={styles.chatIdLabel}>
+            {Copy.components.emptyState.chatCodeLabel}
           </Text>
+          <Text style={styles.chatIdValue}>{props.chatId.toUpperCase()}</Text>
         </View>
       ) : null}
 
@@ -46,7 +46,9 @@ export function ChatEmptyState(props: Props): React.ReactElement {
           style={[styles.actionChip, styles.primaryActionChip]}
         >
           <MaterialIcons name="share" size={IconSizes.sm} color={C.fg} />
-          <Text style={styles.actionText}>{Copy.components.emptyState.share}</Text>
+          <Text style={styles.actionText}>
+            {Copy.components.emptyState.share}
+          </Text>
         </PressableScale>
 
         {props.onCopyChatId ? (
@@ -59,7 +61,11 @@ export function ChatEmptyState(props: Props): React.ReactElement {
             hitSlop={IconHitSlop.compact}
             style={[styles.actionChip, styles.secondaryActionChip]}
           >
-            <MaterialIcons name="content-copy" size={IconSizes.sm} color={C.muted} />
+            <MaterialIcons
+              name="content-copy"
+              size={IconSizes.sm}
+              color={C.muted}
+            />
             <Text style={[styles.actionText, styles.secondaryActionText]}>
               {Copy.components.emptyState.copyCode}
             </Text>
@@ -103,11 +109,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     chatIdValue: {
       ...T.mono(C),
-      fontSize: rf(20),
+      fontSize: rf(15),
       color: C.fg,
       letterSpacing: 3,
       // Trim trailing letterSpacing so the string centers visually, not metrically
       marginRight: -3,
+      marginTop: 5,
       textAlign: "center",
     },
     actionsRow: {

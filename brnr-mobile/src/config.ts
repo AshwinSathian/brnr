@@ -62,5 +62,15 @@ export function configIssues(): string[] {
   if (!CONFIG.API_BASE_URL) issues.push("API_BASE_URL is empty.");
   if (!CONFIG.WS_BASE_URL) issues.push("WS_BASE_URL is empty.");
 
+  // In production, enforce HTTPS/WSS to prevent cleartext traffic.
+  if (!__DEV__) {
+    if (CONFIG.API_BASE_URL && !/^https:\/\//i.test(CONFIG.API_BASE_URL)) {
+      issues.push("API_BASE_URL must use https:// in production.");
+    }
+    if (CONFIG.WS_BASE_URL && !/^https:\/\//i.test(CONFIG.WS_BASE_URL)) {
+      issues.push("WS_BASE_URL must use https:// in production.");
+    }
+  }
+
   return issues;
 }

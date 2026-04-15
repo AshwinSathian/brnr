@@ -40,8 +40,7 @@ function parseWakePayload(raw: unknown): WakePayload | null {
   const wakeToken = readString(raw.wakeToken);
   if (!wakeToken) return null;
 
-  const isDev = typeof __DEV__ !== "undefined" && __DEV__;
-  if (isDev) {
+  if (__DEV__) {
     const unexpected = Object.keys(raw)
       .filter((key) => !WAKE_ALLOWED_KEYS.has(key))
       .sort();

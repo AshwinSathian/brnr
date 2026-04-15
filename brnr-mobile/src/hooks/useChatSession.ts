@@ -38,6 +38,7 @@ import {
 } from "../crypto/e2ee/v2";
 import { usePanicWipe } from "../hooks/usePanicWipe";
 import type { SessionState } from "../state/session";
+import { Copy } from "../styles/microcopy";
 import { computeSinceISO, sessionStore } from "../state/session";
 import { registerWakePushHandler } from "../utils/notifications";
 import { sound } from "../utils/sound";
@@ -244,7 +245,7 @@ export function useChatSession({
       if (!latest.deviceId) {
         setBanner({
           kind: "warn",
-          text: "Still initializing. Tap Retry to continue.",
+          text: Copy.errors.stillInitializingRetryConnect,
         });
         runBootstrap({ clearBanner: false });
         return;
@@ -269,21 +270,21 @@ export function useChatSession({
       sessionStore.setConnectionStatus("connecting");
       setBanner({
         kind: "info",
-        text: opts.preserveScreen ? "Reconnecting..." : "Connecting...",
+        text: opts.preserveScreen ? Copy.chat.retrying : Copy.status.connecting,
       });
 
       const refreshResult = await ensureFreshAccessToken({ minTtlMs: 60_000 });
       const snapAfterRefresh = sessionStore.getSnapshot();
 
       if (!snapAfterRefresh.accessToken || !snapAfterRefresh.deviceId) {
-        handleFatalJoinFailure("Session unavailable. Try again.");
+        handleFatalJoinFailure(Copy.errors.sessionUnavailable);
         return;
       }
 
       if (!refreshResult.ok) {
         setBanner({
           kind: "warn",
-          text: "Session refresh failed. Retrying with current token...",
+          text: Copy.errors.sessionRefreshFailed,
         });
       }
 
@@ -293,7 +294,7 @@ export function useChatSession({
       try {
         participantId = await getOrCreateChatParticipantId(chatId);
       } catch {
-        handleFatalJoinFailure("Unable to initialize chat identity. Try again.");
+        handleFatalJoinFailure(Copy.errors.unableToInitChatIdentity);
         return;
       }
       sessionStore.setChatParticipantId(participantId);
@@ -335,7 +336,7 @@ export function useChatSession({
         }
 
         if (shouldTreatAsFatalFailure(opts.fatalOnFailure)) {
-          handleFatalJoinFailure("Connection timed out. Try again.");
+          handleFatalJoinFailure(Copy.errors.connectionTimedOut);
           return;
         }
 
@@ -343,7 +344,7 @@ export function useChatSession({
         sessionStore.setConnectionStatus("error");
         setBanner({
           kind: "error",
-          text: "Reconnection timed out. Tap Retry or disconnect.",
+          text: Copy.errors.reconnectionTimedOut,
         });
       }, CONNECT_TIMEOUT_MS);
     } catch (err) {
@@ -353,8 +354,8 @@ export function useChatSession({
       }
       const message =
         err instanceof Error && err.message
-          ? `Connection failed: ${err.message}`
-          : "Connection failed. Try again.";
+          ? Copy.errors.connectionFailedGeneric(err.message)
+          : Copy.errors.connectionFailedFallback;
       handleFatalJoinFailure(message);
     }
   }
@@ -366,10 +367,10 @@ export function useChatSession({
 
     if (!refreshResult.ok) {
       if (shouldTreatAsFatalFailure()) {
-        handleFatalJoinFailure("Authentication failed. Try again.");
+        handleFatalJoinFailure(Copy.errors.authFailed);
       } else {
         sessionStore.setConnectionStatus("error");
-        setBanner({ kind: "error", text: "Session refresh failed." });
+        setBanner({ kind: "error", text: Copy.errors.authFailedSimple });
       }
       return;
     }
@@ -435,7 +436,7 @@ export function useChatSession({
       setScreen("start");
       setBanner({
         kind: "warn",
-        text: "Panic wipe completed. Session cleared.",
+        text: Copy.errors.panicWipeCompleted,
       });
       runBootstrap({ clearBanner: false });
     },
@@ -561,7 +562,7 @@ export function useChatSession({
           sessionStore.clearChatState();
           setBanner({
             kind: "warn",
-            text: "This chat was wiped and cannot be rejoined.",
+            text: Copy.errors.chatWipedCannotRejoin,
           });
           setScreen("start");
           return;
@@ -572,16 +573,16 @@ export function useChatSession({
             pendingChatIdRef.current ?? sessionStore.getSnapshot().chatId;
           if (!reconnectChatId) {
             sessionStore.setConnectionStatus("error");
-            setBanner({ kind: "error", text: "Authentication failed." });
+            setBanner({ kind: "error", text: Copy.errors.authFailedSimple });
             return;
           }
 
           if (unauthRetryAttemptedRef.current) {
             if (shouldTreatAsFatalFailure()) {
-              handleFatalJoinFailure("Authentication failed. Try again.");
+              handleFatalJoinFailure(Copy.errors.authFailed);
             } else {
               sessionStore.setConnectionStatus("error");
-              setBanner({ kind: "error", text: "Authentication failed." });
+              setBanner({ kind: "error", text: Copy.errors.authFailedSimple });
             }
             return;
           }
@@ -593,8 +594,8 @@ export function useChatSession({
 
         const msg =
           payload.code === "RATE_LIMITED"
-            ? "You're doing that too fast. Try again."
-            : payload.message || "Connection failed. Try again.";
+            ? Copy.errors.rateLimited
+            : payload.message || Copy.errors.connectionFailedFallback;
 
         setBanner({ kind: "error", text: msg });
         sessionStore.setConnectionStatus("error");
@@ -644,11 +645,14 @@ export function useChatSession({
             payload.targetParticipantId,
             payload.bundle,
           );
-          await pinOrWarnDevice(
+          const pinResult = await pinOrWarnDevice(
             currentChatId,
             payload.targetParticipantId,
             payload.bundle,
           );
+          if (!pinResult.ok && pinResult.warning) {
+            setBanner({ kind: "error", text: pinResult.warning });
+          }
         })();
       },
 
@@ -661,7 +665,7 @@ export function useChatSession({
         sessionStore.clearChatState();
         setBanner({
           kind: "warn",
-          text: "This chat was wiped and cannot be rejoined.",
+          text: Copy.errors.chatWipedCannotRejoin,
         });
         setScreen("start");
       },
@@ -686,12 +690,12 @@ export function useChatSession({
         }
 
         if (pendingChatIdRef.current && shouldTreatAsFatalFailure()) {
-          handleFatalJoinFailure("Connection failed. Try again.");
+          handleFatalJoinFailure(Copy.errors.connectionFailedFallback);
           return;
         }
 
         if (sessionStore.getSnapshot().chatId) {
-          setBanner({ kind: "warn", text: "Disconnected. Tap Retry to reconnect." });
+          setBanner({ kind: "warn", text: Copy.errors.disconnectedTapRetry });
         }
       },
     };
@@ -856,11 +860,27 @@ export function useChatSession({
           if (__DEV__) {
             const msg =
               encryptErr instanceof Error ? encryptErr.message : String(encryptErr);
-            console.debug("[chat-send] e2ee_fallback_plaintext", latest.chatId, msg);
+            console.debug("[chat-send] e2ee_encrypt_failed", latest.chatId, msg);
           }
+          // Encryption failed unexpectedly — block the send rather than
+          // transmitting plaintext in a session that should be encrypted.
+          setBanner({ kind: "warn", text: Copy.errors.e2eeEncryptFailed });
+          throw new Error("E2EE_ENCRYPT_FAILED");
         }
+      } else if (peerParticipantId) {
+        // Both participants are present but the encryption session is not yet
+        // established (peer bundle not yet exchanged). Block the send so we
+        // never silently downgrade to plaintext mid-session.
+        if (__DEV__) {
+          console.debug("[chat-send] e2ee_not_ready_blocked", latest.chatId);
+        }
+        setBanner({ kind: "warn", text: Copy.errors.e2eeNotReady });
+        throw new Error("E2EE_NOT_READY");
       } else if (__DEV__) {
-        console.debug("[chat-send] peer_not_ready_fallback_plaintext", latest.chatId);
+        // No peer yet — first message before the other party has joined.
+        // Plaintext is acceptable here; the peer will decrypt from history once
+        // E2EE is established.
+        console.debug("[chat-send] no_peer_yet_plaintext_ok", latest.chatId);
       }
 
       const payload: SendMessagePayload = {

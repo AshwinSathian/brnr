@@ -183,6 +183,26 @@ export const Copy = {
     sendTimedOutReconnectRetry: "That took too long. Reconnect and try again.",
     sendFailedReconnectRetry: "Not sent. Reconnect and try again.",
     deleteFailedReconnectRetry: "Couldn't delete. Reconnect and try again.",
+    // Session lifecycle banners (useChatSession)
+    stillInitializingRetryConnect: "Still setting up. Tap Retry to continue.",
+    sessionUnavailable: "Session unavailable. Try again.",
+    unableToInitChatIdentity: "Unable to initialize chat identity. Try again.",
+    connectionTimedOut: "Connection timed out. Try again.",
+    reconnectionTimedOut: "Reconnection timed out. Tap Retry or disconnect.",
+    sessionRefreshFailed: "Session refresh failed. Retrying with current token…",
+    authFailed: "Authentication failed. Try again.",
+    authFailedSimple: "Authentication failed.",
+    rateLimited: "You're doing that too fast. Try again.",
+    disconnectedTapRetry: "Disconnected. Tap Retry to reconnect.",
+    connectionFailedGeneric: (reason: string): string =>
+      `Connection failed: ${reason}`,
+    connectionFailedFallback: "Connection failed. Try again.",
+    chatWipedCannotRejoin: "This chat was wiped and cannot be rejoined.",
+    panicWipeCompleted: "Panic wipe completed. Session cleared.",
+    e2eeEncryptFailed: "Encryption failed. Reconnect and try again.",
+    e2eeNotReady: "Encryption is setting up. Try sending again in a moment.",
+    identityChanged:
+      "A participant's security identity changed. Messages may be intercepted.",
   },
   toasts: {
     verificationComingSoon: "Identity check coming soon",
