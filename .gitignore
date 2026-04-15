@@ -45,3 +45,6 @@
 # Misc
 **/.temp/
 **/.tmp/
+
+# Claude Code
+.claude/
