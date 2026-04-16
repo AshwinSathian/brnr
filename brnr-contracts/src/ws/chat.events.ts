@@ -21,6 +21,7 @@ export const ChatEvents = {
   ChatWiped: "chat:wiped",
   Error: "chat:error",
   PrekeyBundleResponse: "chat:prekey_bundle_response",
+  ParticipantJoined: "chat:participant_joined",
 } as const;
 
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];

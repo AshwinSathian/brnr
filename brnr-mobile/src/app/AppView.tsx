@@ -41,6 +41,7 @@ type Props = Readonly<{
   onDisconnect: () => void;
   onPanicWipe: () => void;
   onRetryConnection: () => void;
+  participantJoinedAt: number | null;
   onOpenOnboardingInfo: () => void;
   onCompleteOnboarding: () => void;
   onSkipOnboarding: () => void;
@@ -171,6 +172,7 @@ export function AppView(props: Props): React.ReactElement {
                   onDisconnect={props.onDisconnect}
                   onPanicWipe={props.onPanicWipe}
                   onRetryConnection={props.onRetryConnection}
+                  participantJoinedAt={props.participantJoinedAt}
                 />
               ) : null}
             </ScreenTransition>

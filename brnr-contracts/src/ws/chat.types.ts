@@ -197,6 +197,11 @@ export type ServerHelloPayload = Readonly<{
   sync: SyncPayload;
 }>;
 
+export type ParticipantJoinedPayload = Readonly<{
+  chatId: ChatId;
+  participant: ChatParticipantPayload;
+}>;
+
 /**
  * Error codes used for WS events.
  *
@@ -209,6 +214,7 @@ export type ChatErrorCode =
   | "DEVICE_NOT_REGISTERED"
   | "RATE_LIMITED"
   | "CHAT_WIPED"
+  | "CHAT_FULL"
   | "BAD_CHAT_CONTEXT"
   | DeleteCapabilityErrorCode
   | "FORBIDDEN"

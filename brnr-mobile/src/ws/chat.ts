@@ -6,6 +6,7 @@ import type {
   DeleteMessagePayload,
   ErrorPayload,
   MessageEnvelope,
+  ParticipantJoinedPayload,
   PrekeyBundlePublishPayloadV2,
   PrekeyBundleRequestPayloadV2,
   PrekeyBundleResponsePayloadV2,
@@ -24,6 +25,7 @@ type Handlers = Readonly<{
   onMessageDeleted: (payload: DeleteEnvelope) => void;
   onError: (payload: ErrorPayload) => void;
   onChatWiped: (payload: { chatId: ChatId }) => void;
+  onParticipantJoined: (payload: ParticipantJoinedPayload) => void;
   onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
   onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
   onConnect: () => void;
@@ -223,6 +225,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     s.on(ChatEvents.MessageCreated, handlers.onMessageCreated);
     s.on(ChatEvents.MessageDeleted, handlers.onMessageDeleted);
     s.on(ChatEvents.ChatWiped, handlers.onChatWiped);
+    s.on(ChatEvents.ParticipantJoined, handlers.onParticipantJoined);
     s.on(ChatEvents.PrekeyBundleRequest, handlers.onPrekeyBundleRequest);
     s.on(ChatEvents.PrekeyBundleResponse, handlers.onPrekeyBundleResponse);
     s.on(ChatEvents.Error, (payload: ErrorPayload) => {

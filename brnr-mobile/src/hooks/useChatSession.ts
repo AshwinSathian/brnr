@@ -8,6 +8,7 @@ import {
   type ErrorPayload,
   type MessageEnvelope,
   type ParticipantId,
+  type ParticipantJoinedPayload,
   type PrekeyBundleRequestPayloadV2,
   type PrekeyBundleResponsePayloadV2,
   type SendMessagePayload,
@@ -75,6 +76,8 @@ type UseChatSessionResult = Readonly<{
   disconnectChat: () => Promise<void>;
   retryConnection: () => void;
   panicWipe: () => void;
+  /** Epoch ms timestamp updated each time a new participant joins. Null until first join. */
+  participantJoinedAt: number | null;
 }>;
 
 function isErrorPayload(v: unknown): v is ErrorPayload {
@@ -140,6 +143,8 @@ export function useChatSession({
     () => sessionStore.subscribe(() => setSnap(sessionStore.getSnapshot())),
     [],
   );
+
+  const [participantJoinedAt, setParticipantJoinedAt] = useState<number | null>(null);
 
   const socketRef = useRef<ChatSocketClient | null>(null);
   const connectChatRef = useRef(
@@ -552,7 +557,26 @@ export function useChatSession({
         messageQueueRef.current.delete(payload.messageId);
       },
 
+      onParticipantJoined: (_payload: ParticipantJoinedPayload) => {
+        setParticipantJoinedAt(Date.now());
+      },
+
       onError: (payload: ErrorPayload) => {
+        if (payload.code === "CHAT_FULL") {
+          pendingChatIdRef.current = null;
+          clearConnectTimer();
+          clearQueuedMessages();
+          destroySocketClient();
+          resetActiveChatTracking();
+          sessionStore.clearChatState();
+          setBanner({
+            kind: "error",
+            text: Copy.errors.chatFull,
+          });
+          setScreen("start");
+          return;
+        }
+
         if (payload.code === "CHAT_WIPED") {
           pendingChatIdRef.current = null;
           clearConnectTimer();
@@ -700,7 +724,7 @@ export function useChatSession({
       },
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [destroySocketClient, runBootstrap, setBanner, setScreen]);
+  }, [destroySocketClient, runBootstrap, setBanner, setScreen, setParticipantJoinedAt]);
 
   function ensureSocket(): ChatSocketClient {
     if (!socketRef.current) {
@@ -950,5 +974,6 @@ export function useChatSession({
     disconnectChat,
     retryConnection,
     panicWipe,
+    participantJoinedAt,
   };
 }

@@ -198,6 +198,7 @@ export const Copy = {
       `Connection failed: ${reason}`,
     connectionFailedFallback: "Connection failed. Try again.",
     chatWipedCannotRejoin: "This chat was wiped and cannot be rejoined.",
+    chatFull: "This chat is full. Only two people can join a chat.",
     panicWipeCompleted: "Panic wipe completed. Session cleared.",
     e2eeEncryptFailed: "Encryption failed. Reconnect and try again.",
     e2eeNotReady: "Encryption is setting up. Try sending again in a moment.",
@@ -206,6 +207,7 @@ export const Copy = {
   },
   toasts: {
     verificationComingSoon: "Identity check coming soon",
+    participantJoined: "Someone joined the chat",
   },
   components: {
     bannerDismiss: "Dismiss",

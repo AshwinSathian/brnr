@@ -65,6 +65,8 @@ type Props = Readonly<{
   onDisconnect: () => void;
   onPanicWipe: () => void;
   onRetryConnection?: () => void;
+  /** Epoch ms timestamp updated each time a new participant joins; triggers an in-chat toast. */
+  participantJoinedAt?: number | null;
 }>;
 
 export function ChatScreen(props: Props): React.ReactElement {
@@ -87,6 +89,12 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [secureNoticeVisible, setSecureNoticeVisible] = useState(false);
   const [retryingConnection, setRetryingConnection] = useState(false);
+
+  // Show a toast whenever a new participant joins the chat.
+  React.useEffect(() => {
+    if (!props.participantJoinedAt) return;
+    setToast({ message: Copy.toasts.participantJoined, kind: "success" });
+  }, [props.participantJoinedAt]);
 
   const remaining = useMemo(() => MAX_MESSAGE_LEN - text.length, [text]);
   const canSend = text.trim().length > 0;

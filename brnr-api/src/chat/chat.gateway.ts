@@ -1,4 +1,8 @@
-import type { ErrorPayload, MessageEnvelope } from '@brnr/contracts';
+import type {
+  ErrorPayload,
+  MessageEnvelope,
+  ParticipantJoinedPayload,
+} from '@brnr/contracts';
 import {
   ChatEvents,
   DeleteCapabilityErrorCode,
@@ -310,6 +314,18 @@ export class ChatGateway {
     ack?.(payload);
   }
 
+  private emitChatFullError(
+    client: ChatSocket,
+    ack?: (x: unknown) => void,
+  ): void {
+    const payload: ErrorPayload = {
+      code: 'CHAT_FULL',
+      message: 'This chat already has two participants.',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.(payload);
+  }
+
   private emitInternal(client: ChatSocket, ack?: (x: unknown) => void): void {
     const payload: ErrorPayload = {
       code: 'INTERNAL',
@@ -464,6 +480,23 @@ export class ChatGateway {
       return;
     }
 
+    // Capture pre-join roster to use for both the limit check and the join broadcast.
+    const preJoinEntries = this.roster.list(dto.chatId);
+    const distinctUserIds = new Set(preJoinEntries.map((e) => e.userId));
+    if (distinctUserIds.size >= 2 && !distinctUserIds.has(userId)) {
+      this.logger.warn('ws_hello_chat_full', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        chatId: dto.chatId,
+        userId,
+      });
+      this.emitChatFullError(client);
+      this.disconnectWithReason(client, 'hello_chat_full', {
+        chatId: dto.chatId,
+      });
+      return;
+    }
+
     client.data.userId = userId;
     client.data.deviceId = dto.deviceId;
     client.data.participantId = dto.participantId;
@@ -530,6 +563,21 @@ export class ChatGateway {
       syncCount: sync.messages.length,
       tombCount: sync.tombstones.length,
     });
+
+    // Notify existing participants when a genuinely new user joins.
+    // A "new user" means their userId was not present in the roster before this join.
+    const isFirstJoinForUser = !distinctUserIds.has(userId);
+    if (isFirstJoinForUser) {
+      const joinPayload: ParticipantJoinedPayload = {
+        chatId: dto.chatId,
+        participant: {
+          participantId: dto.participantId,
+          joinedAt,
+          e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
+        },
+      };
+      client.to(room).emit(ChatEvents.ParticipantJoined, joinPayload);
+    }
   }
 
   @SubscribeMessage(ChatEvents.SendMessage)

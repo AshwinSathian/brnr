@@ -59,6 +59,7 @@ export default function App(): React.ReactElement {
     disconnectChat,
     retryConnection,
     panicWipe,
+    participantJoinedAt,
   } = useChatSession({
     setScreen,
     setBanner,
@@ -203,6 +204,7 @@ export default function App(): React.ReactElement {
         onDisconnect={() => void disconnectChat()}
         onPanicWipe={panicWipe}
         onRetryConnection={retryConnection}
+        participantJoinedAt={participantJoinedAt}
         onOpenOnboardingInfo={handleOpenOnboardingInfo}
         onCompleteOnboarding={() => void handleCompleteOnboarding()}
         onSkipOnboarding={() => void handleCompleteOnboarding()}
