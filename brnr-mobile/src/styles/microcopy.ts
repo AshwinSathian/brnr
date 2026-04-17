@@ -205,6 +205,12 @@ export const Copy = {
     identityChanged:
       "A participant's security identity changed. Messages may be intercepted.",
   },
+  offline: {
+    title: "No connection",
+    defaultError: "BRNR couldn't reach its servers. Check your internet and try again.",
+    retryLabel: "Try again",
+    hint: "Signal lost",
+  },
   toasts: {
     verificationComingSoon: "Identity check coming soon",
     participantJoined: "Someone joined the chat",

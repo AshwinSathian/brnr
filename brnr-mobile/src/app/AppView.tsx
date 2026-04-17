@@ -1,7 +1,6 @@
 import type { ChatId, UUID } from "@brnr/contracts";
 import React from "react";
 import {
-    Pressable,
     StatusBar,
     StyleSheet,
     Text,
@@ -12,6 +11,7 @@ import { Banner } from "../components/Banner";
 import { BottomSheet } from "../components/BottomSheet";
 import { ScreenTransition } from "../components/ScreenTransition";
 import { ChatScreen } from "../screens/ChatScreen";
+import { OfflineScreen } from "../screens/OfflineScreen";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
@@ -87,7 +87,8 @@ export function AppView(props: Props): React.ReactElement {
       <View style={styles.root}>
         <StatusBar barStyle={resolved === "light" ? "dark-content" : "light-content"} />
 
-        {props.banner ? (
+        {/* Banner — only shown when not on the offline screen */}
+        {props.banner && props.bootstrapState !== "error" ? (
           <SafeAreaView edges={["top"]}>
             <Banner
               kind={props.banner.kind}
@@ -105,23 +106,15 @@ export function AppView(props: Props): React.ReactElement {
           </View>
         ) : null}
 
+        {/* Offline screen — full-screen takeover when bootstrap fails */}
         {props.fontsLoaded && props.bootstrapState === "error" ? (
-          <View style={styles.retryRow}>
-            <Text style={styles.retryText}>
-              {Copy.app.initializationDidNotComplete}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={Copy.app.retry}
-              onPress={props.retryBootstrap}
-              style={styles.retryBtn}
-            >
-              <Text style={styles.retryBtnText}>{Copy.app.retry}</Text>
-            </Pressable>
-          </View>
+          <OfflineScreen
+            errorMessage={props.banner?.text}
+            onRetry={props.retryBootstrap}
+          />
         ) : null}
 
-        {props.fontsLoaded ? (
+        {props.fontsLoaded && props.bootstrapState !== "error" ? (
           <SafeAreaView style={styles.body} edges={["bottom", "left", "right"]}>
             {/* Onboarding screen */}
             <ScreenTransition
@@ -229,34 +222,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       textTransform: "uppercase",
       fontSize: rs(11),
       fontFamily: fonts.semibold,
-    },
-    retryRow: {
-      marginHorizontal: SR.S4,
-      marginTop: SR.S3,
-      marginBottom: SR.S1,
-      alignItems: "center",
-    },
-    retryText: {
-      ...T.labelCaps(C),
-      color: C.muted,
-      textTransform: "uppercase",
-      letterSpacing: 0.6,
-      marginBottom: SR.S3,
-    },
-    retryBtn: {
-      borderRadius: rs(12),
-      paddingHorizontal: rs(14),
-      paddingVertical: rs(10),
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel2,
-    },
-    retryBtnText: {
-      ...T.labelCaps(C),
-      color: C.fg,
-      fontFamily: fonts.bold,
-      textTransform: "uppercase",
-      letterSpacing: 0.8,
     },
   });
 }
