@@ -12,10 +12,12 @@ function normalizeUrl(v: unknown): string | undefined {
 export default (): ExpoConfig => {
   const baseConfig = (base as BaseAppJson).expo;
 
-  const api = normalizeUrl(process.env.API_BASE_URL);
-  const ws = normalizeUrl(process.env.WS_BASE_URL);
-  // const api = "https://api-brnr.ashwinsathian.com";
-  // const ws = "https://api-brnr.ashwinsathian.com";
+  const api =
+    normalizeUrl(process.env.API_BASE_URL) ??
+    "https://brnr-api.ashwinsathian.com";
+  const ws =
+    normalizeUrl(process.env.WS_BASE_URL) ??
+    "https://brnr-api.ashwinsathian.com";
 
   return {
     ...baseConfig,
