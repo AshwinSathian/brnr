@@ -39,7 +39,6 @@ export function StartChatForm(props: Props): React.ReactElement {
 
   return (
     <>
-      {/* ── Primary CTA: Start New Chat ── */}
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={A11Y.labels.startNewChat}
@@ -55,14 +54,12 @@ export function StartChatForm(props: Props): React.ReactElement {
         <Text style={styles.primaryBtnText}>{Copy.actions.startNewChat}</Text>
       </PressableScale>
 
-      {/* ── Divider ── */}
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerLabel}>{Copy.start.orJoinWithCode}</Text>
         <View style={styles.dividerLine} />
       </View>
 
-      {/* ── Chat code input ── */}
       <TextInput
         value={props.chatId}
         onChangeText={(t) => props.onChatIdChange(t)}
@@ -84,7 +81,6 @@ export function StartChatForm(props: Props): React.ReactElement {
         )}
       />
 
-      {/* Paste affordance */}
       {props.showPasteAffordance && !props.actionsDisabled ? (
         <PressableScale
           accessibilityRole="button"
@@ -98,7 +94,6 @@ export function StartChatForm(props: Props): React.ReactElement {
         </PressableScale>
       ) : null}
 
-      {/* Validation hint */}
       {showValidationHint ? (
         <Text
           style={sx(
@@ -112,7 +107,6 @@ export function StartChatForm(props: Props): React.ReactElement {
         <View style={styles.validationSpacer} />
       )}
 
-      {/* ── Join button ── */}
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={A11Y.labels.joinChat}
@@ -145,7 +139,6 @@ function createStyles(
   tokens: SemanticTokens,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-    // Primary: full-bleed lime green — the single most important action
     primaryBtn: {
       minHeight: rs(56),
       backgroundColor: C.fg,
@@ -160,12 +153,10 @@ function createStyles(
     },
     primaryBtnText: {
       ...T.button(C),
-      color: C.bg,
-      fontFamily: fonts.extrabold,
-      letterSpacing: 0.4,
+      color: "#FFFFFF",
+      fontFamily: fonts.semibold,
       includeFontPadding: false,
     },
-    // Divider
     dividerRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -180,12 +171,10 @@ function createStyles(
     dividerLabel: {
       ...T.meta(C),
       color: C.muted,
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
+      letterSpacing: 0.4,
       fontSize: rf(11),
-      fontFamily: fonts.semibold,
+      fontFamily: fonts.medium,
     },
-    // Input: monospace code feel
     input: {
       fontFamily: fonts.semibold,
       fontSize: rf(18),
@@ -204,14 +193,13 @@ function createStyles(
     inputFocused: {
       borderColor: tokens.borderAccent,
       shadowColor: C.fg,
-      shadowOpacity: 0.18,
+      shadowOpacity: 0.16,
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 2 },
       elevation: 3,
     },
     inputBad: { borderColor: C.danger },
     inputDisabled: { opacity: 0.65 },
-    // Paste chip
     pasteChip: {
       minHeight: 40,
       alignSelf: "center",
@@ -227,19 +215,15 @@ function createStyles(
     pasteChipText: {
       ...T.labelCaps(C),
       color: C.fg,
-      letterSpacing: 0.4,
     },
-    // Validation
     validationHint: {
       ...T.meta(C),
       marginBottom: SR.S3,
       textAlign: "center",
-      letterSpacing: 0.2,
     },
     validationHintGood: { color: C.success },
     validationHintBad: { color: C.danger },
     validationSpacer: { height: rs(20) + SR.S3 },
-    // Join button: outlined ghost style
     joinBtn: {
       minHeight: rs(52),
       backgroundColor: tokens.surfaceRaised,

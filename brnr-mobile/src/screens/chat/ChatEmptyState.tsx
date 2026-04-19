@@ -18,7 +18,7 @@ type Props = Readonly<{
 }>;
 
 export function ChatEmptyState(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
 
   return (
@@ -104,15 +104,12 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.labelCaps(C),
       color: C.muted,
       fontSize: rf(10),
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
     },
     chatIdValue: {
       ...T.mono(C),
       fontSize: rf(15),
       color: C.fg,
       letterSpacing: 3,
-      // Trim trailing letterSpacing so the string centers visually, not metrically
       marginRight: -3,
       marginTop: 5,
       textAlign: "center",

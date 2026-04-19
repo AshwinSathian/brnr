@@ -14,7 +14,7 @@ type Props = Readonly<{
 }>;
 
 export function StatusPill({ status }: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = useMemo(() => createStyles(C), [C]);
   const pulse = useRef(new Animated.Value(1)).current;
@@ -28,16 +28,8 @@ export function StatusPill({ status }: Props): React.ReactElement {
 
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 0.35,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 700,
-          useNativeDriver: true,
-        }),
+        Animated.timing(pulse, { toValue: 0.3, duration: 700, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
       ]),
     );
 
@@ -54,31 +46,29 @@ export function StatusPill({ status }: Props): React.ReactElement {
 
   const pillStyle = useMemo(() => {
     switch (status) {
-      case "connected":
-        return styles.connected;
-      case "connecting":
-        return styles.connecting;
-      case "error":
-        return styles.error;
-      default:
-        return styles.disconnected;
+      case "connected": return styles.connected;
+      case "connecting": return styles.connecting;
+      case "error": return styles.error;
+      default: return styles.disconnected;
     }
-  }, [status, styles.connected, styles.connecting, styles.disconnected, styles.error]);
+  }, [status, styles]);
 
-  const glowStyle = useMemo(() => {
-    if (status === "connected") return styles.glowGreen;
-    return null;
-  }, [status, styles.glowGreen]);
+  const dotColor = useMemo(() => {
+    if (status === "connected") return C.success;
+    if (status === "error") return C.danger;
+    return C.muted;
+  }, [status, C]);
 
   return (
     <View style={[styles.pill, pillStyle]}>
       {status === "connecting" ? (
-        <Animated.View style={[styles.dot, { opacity: pulse }]} />
+        <Animated.View style={[styles.dot, { backgroundColor: dotColor, opacity: pulse }]} />
       ) : (
-        <View style={styles.dot} />
+        <View style={[styles.dot, { backgroundColor: dotColor }]} />
       )}
-      <Text style={styles.text}>{label}</Text>
-      {glowStyle ? <View pointerEvents="none" style={glowStyle} /> : null}
+      <Text style={[styles.text, status === "connected" ? { color: C.textPrimary } : null]}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -99,43 +89,26 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       width: rs(7),
       height: rs(7),
       borderRadius: R.pill,
-      backgroundColor: C.fg,
     },
     text: {
       ...T.labelCaps(C),
       fontSize: rf(11),
-      fontWeight: "800",
-      letterSpacing: 2,
-      textTransform: "uppercase",
-      color: C.fg,
+      letterSpacing: 0.6,
+      color: C.muted,
     },
-
     connected: {
       backgroundColor: C.panel,
       borderColor: C.border,
     },
-    glowGreen: {
-      position: "absolute",
-      right: -rs(24),
-      top: -rs(24),
-      width: rs(80),
-      height: rs(80),
-      borderRadius: R.pill,
-      backgroundColor: C.fg,
-      opacity: 0.12,
-    },
-
     connecting: {
       backgroundColor: C.panel,
       borderColor: C.border,
     },
-
     disconnected: {
       backgroundColor: C.panel2,
-      borderColor: C.olive,
-      opacity: 0.9,
+      borderColor: C.border,
+      opacity: 0.85,
     },
-
     error: {
       backgroundColor: C.panel2,
       borderColor: C.danger,

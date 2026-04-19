@@ -804,9 +804,8 @@ function createStyles(
     },
     msgMine: {
       alignSelf: "flex-end",
-      borderColor: tokens.borderAccent,
-      backgroundColor: tokens.surfaceAccent,
-      // Slight accent shadow so mine bubbles float
+      borderColor: tokens.bubbleSentBorder,
+      backgroundColor: tokens.bubbleSent,
       ...tokens.shadowAccent,
     },
     msgOther: {

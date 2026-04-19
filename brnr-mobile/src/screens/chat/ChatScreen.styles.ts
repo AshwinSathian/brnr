@@ -33,7 +33,7 @@ export function createChatScreenStyles(
       paddingHorizontal: SR.S4,
       paddingVertical: rs(7),
       shadowColor: C.fg,
-      shadowOpacity: 0.18,
+      shadowOpacity: 0.15,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 3 },
       elevation: 3,
@@ -41,14 +41,13 @@ export function createChatScreenStyles(
     secureNoticeText: {
       ...T.metaStrong(C),
       color: C.fg,
-      textTransform: "uppercase",
-      letterSpacing: 0.6,
-      fontSize: rf(11),
+      letterSpacing: 0.4,
+      fontSize: rf(12),
     },
     shimmer: {
       ...StyleSheet.absoluteFillObject,
       width: rs(60),
-      backgroundColor: "rgba(255,255,255,0.18)",
+      backgroundColor: "rgba(255,255,255,0.15)",
       transform: [{ skewX: "-18deg" }],
     },
     connectionBanner: {

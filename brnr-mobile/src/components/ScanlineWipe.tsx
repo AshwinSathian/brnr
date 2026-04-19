@@ -12,7 +12,7 @@ const BAND_HEIGHT = 34;
 
 function toRgba(hex: string, alpha: number): string {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!match) return `rgba(154,230,180,${alpha})`;
+  if (!match) return `rgba(255,92,58,${alpha})`;
   const int = Number.parseInt(match[1], 16);
   const r = (int >> 16) & 255;
   const g = (int >> 8) & 255;
@@ -64,7 +64,7 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     veil: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: toRgba(C.fg, 0.12),
+      backgroundColor: toRgba(C.fg, 0.10),
     },
     scanline: {
       position: "absolute",
@@ -73,9 +73,9 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       height: BAND_HEIGHT,
       borderTopWidth: 1,
       borderBottomWidth: 1,
-      borderTopColor: toRgba(C.fg, 0.5),
-      borderBottomColor: toRgba(C.fg, 0.85),
-      backgroundColor: toRgba(C.olive, 0.32),
+      borderTopColor: toRgba(C.fg, 0.45),
+      borderBottomColor: toRgba(C.fg, 0.75),
+      backgroundColor: toRgba(C.olive, 0.25),
       shadowColor: C.fg,
       shadowOpacity: 0.2,
       shadowRadius: 8,

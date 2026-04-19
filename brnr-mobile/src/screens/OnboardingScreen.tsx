@@ -42,10 +42,8 @@ export function OnboardingScreen(props: Props): React.ReactElement {
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
 
-  // Header + CTA block
   const headerOpacity = React.useRef(new Animated.Value(0)).current;
   const headerY = React.useRef(new Animated.Value(rs(10))).current;
-  // One animated value per row
   const rowOpacities = React.useRef(
     Array.from({ length: ROWS.length }, () => new Animated.Value(0)),
   ).current;
@@ -55,7 +53,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
   const rowScales = React.useRef(
     Array.from({ length: ROWS.length }, () => new Animated.Value(0.975)),
   ).current;
-  // CTA
   const ctaOpacity = React.useRef(new Animated.Value(0)).current;
   const ctaY = React.useRef(new Animated.Value(rs(10))).current;
 
@@ -115,7 +112,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Back / spacer */}
           {props.infoMode && props.onBack ? (
             <View style={styles.topRow}>
               <PressableScale
@@ -132,7 +128,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             <View style={styles.topSpacer} />
           )}
 
-          {/* Heading */}
           <Animated.View
             style={[styles.headerBlock, { opacity: headerOpacity, transform: [{ translateY: headerY }] }]}
           >
@@ -140,7 +135,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             <Text style={styles.subtitle}>{Copy.onboarding.subtitle}</Text>
           </Animated.View>
 
-          {/* Feature cards — each row is its own card */}
           <View style={styles.cardsStack}>
             {ROWS.map((row, i) => (
               <Animated.View
@@ -165,7 +159,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             ))}
           </View>
 
-          {/* CTA */}
           <Animated.View
             style={[styles.ctaBlock, { opacity: ctaOpacity, transform: [{ translateY: ctaY }] }]}
           >
@@ -233,7 +226,6 @@ function createStyles(
     },
     ghostBtnText: {
       ...T.bodyStrong(C),
-      color: C.textPrimary,
     },
     headerBlock: {
       marginBottom: SR.S4,
@@ -241,19 +233,17 @@ function createStyles(
     },
     h1: {
       fontFamily: fonts.extrabold,
-      fontSize: rf(30),
-      lineHeight: rf(30) * 1.2,
-      letterSpacing: 0.4,
-      color: C.fg,
+      fontSize: rf(28),
+      lineHeight: rf(28) * 1.15,
+      letterSpacing: -0.5,
+      color: C.textPrimary,
       textAlign: "center",
-      textTransform: "uppercase",
-      marginBottom: rs(6),
+      marginBottom: rs(8),
     },
     subtitle: {
       ...T.meta(C),
       color: C.muted,
       textAlign: "center",
-      letterSpacing: 0.4,
       maxWidth: 280,
     },
     cardsStack: {
@@ -263,7 +253,7 @@ function createStyles(
     featureCard: {
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: rs(14),
+      borderRadius: rs(R.md),
       backgroundColor: tokens.surfaceRaised,
       padding: SR.S3,
       ...tokens.shadowSoft,
@@ -285,9 +275,8 @@ function createStyles(
     },
     primaryBtnText: {
       ...T.button(C),
-      color: C.bg,
-      fontFamily: fonts.extrabold,
-      letterSpacing: 0.4,
+      color: "#FFFFFF",
+      fontFamily: fonts.semibold,
       includeFontPadding: false,
     },
     skipBtn: {

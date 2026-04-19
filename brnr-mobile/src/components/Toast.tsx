@@ -43,10 +43,10 @@ export function Toast(props: Props): React.ReactElement | null {
   const bg = useMemo(() => {
     const kind = toast?.kind ?? "info";
     if (kind === "success") return C.panel;
-    if (kind === "warning") return "#0C1007";
-    if (kind === "error") return "#120606";
+    if (kind === "warning") return C.panel2;
+    if (kind === "error") return C.panel2;
     return C.panel;
-  }, [C.panel, toast?.kind]);
+  }, [C.panel, C.panel2, toast?.kind]);
 
   const border = useMemo(() => {
     const kind = toast?.kind ?? "info";
@@ -61,30 +61,17 @@ export function Toast(props: Props): React.ReactElement | null {
 
     if (hideTimer.current) clearTimeout(hideTimer.current);
 
-    // reset
     y.setValue(position === "top" ? -rs(10) : rs(10));
     opacity.setValue(0);
 
     Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 140,
-        useNativeDriver: true,
-      }),
-      Animated.timing(y, {
-        toValue: 0,
-        duration: 140,
-        useNativeDriver: true,
-      }),
+      Animated.timing(opacity, { toValue: 1, duration: 140, useNativeDriver: true }),
+      Animated.timing(y, { toValue: 0, duration: 140, useNativeDriver: true }),
     ]).start();
 
     hideTimer.current = setTimeout(() => {
       Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 160,
-          useNativeDriver: true,
-        }),
+        Animated.timing(opacity, { toValue: 0, duration: 160, useNativeDriver: true }),
         Animated.timing(y, {
           toValue: position === "top" ? -rs(10) : rs(10),
           duration: 160,
@@ -137,7 +124,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     },
     top: { top: 0 },
     bottom: { bottom: 0 },
-
     toast: {
       alignSelf: "center",
       borderWidth: 1,
@@ -149,7 +135,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
     text: {
       ...T.bodyStrong(C),
       color: C.textPrimary,
-      fontWeight: "800",
     },
   });
 }

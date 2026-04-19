@@ -218,10 +218,9 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.meta(C),
       color: C.muted,
       marginTop: SR.S3,
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-      fontSize: rs(11),
-      fontFamily: fonts.semibold,
+      letterSpacing: 0.3,
+      fontSize: rs(12),
+      fontFamily: fonts.medium,
     },
   });
 }

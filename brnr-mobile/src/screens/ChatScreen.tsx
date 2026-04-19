@@ -21,7 +21,6 @@ import {
     SafeAreaView,
     useSafeAreaInsets
 } from "react-native-safe-area-context";
-import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
@@ -728,7 +727,6 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      <AmbientBackground />
       <Toast
         toast={toast}
         onHidden={() => setToast(null)}

@@ -14,27 +14,21 @@ type Props = Readonly<{
 }>;
 
 export function Banner(props: Props): React.ReactElement {
-  const { colors: C } = useAppTheme();
+  const { colors: C, tokens } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
 
   const bg =
     props.kind === "info"
       ? C.panel
       : props.kind === "warn"
-        ? C.panel2
-        : "rgba(180,35,24,0.14)";
-  const fg =
-    props.kind === "info"
-      ? C.fg
-      : props.kind === "warn"
-        ? C.fg
-        : C.danger;
+        ? C.panel
+        : tokens.dangerSubtle;
+  const textColor =
+    props.kind === "error" ? C.danger : C.textPrimary;
 
   return (
-    <View
-      style={[styles.root, { backgroundColor: bg, borderColor: C.border }]}
-    >
-      <Text style={[styles.text, { color: fg }]} numberOfLines={2}>
+    <View style={[styles.root, { backgroundColor: bg, borderColor: C.border }]}>
+      <Text style={[styles.text, { color: textColor }]} numberOfLines={2}>
         {props.text}
       </Text>
       {props.onDismiss ? (
@@ -44,7 +38,7 @@ export function Banner(props: Props): React.ReactElement {
           onPress={props.onDismiss}
           hitSlop={10}
         >
-          <Text style={[styles.dismiss, { color: fg }]}>
+          <Text style={[styles.dismiss, { color: textColor }]}>
             {Copy.components.bannerDismiss}
           </Text>
         </Pressable>
@@ -68,12 +62,11 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       ...T.body(C),
       flex: 1,
       marginRight: SR.S3,
-      fontWeight: "700",
+      fontWeight: "600",
     },
     dismiss: {
       ...T.bodyStrong(C),
       textDecorationLine: "underline",
-      fontWeight: "800",
       color: C.textPrimary,
     },
   });

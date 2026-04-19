@@ -20,6 +20,8 @@ export type SemanticTokens = Readonly<{
   dangerSubtle: string;
   warningSubtle: string;
   successSubtle: string;
+  bubbleSent: string;
+  bubbleSentBorder: string;
   shadowSoft: SemanticShadowSoft;
   shadowAccent: SemanticShadowSoft;
   glowSoft: string;
@@ -64,13 +66,13 @@ function alpha(color: string, opacity: number): string {
 export function createSemanticTokens(C: MatrixColors): SemanticTokens {
   const shadowSoft = (Platform.select<SemanticShadowSoft>({
     ios: {
-      shadowColor: C.fg,
-      shadowOpacity: 0.14,
+      shadowColor: "#000000",
+      shadowOpacity: 0.18,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 4 },
     },
     android: {
-      shadowColor: C.fg,
+      shadowColor: "#000000",
       elevation: 2,
     },
     default: {},
@@ -79,7 +81,7 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
   const shadowAccent = (Platform.select<SemanticShadowSoft>({
     ios: {
       shadowColor: C.fg,
-      shadowOpacity: 0.22,
+      shadowOpacity: 0.20,
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 4 },
     },
@@ -94,18 +96,20 @@ export function createSemanticTokens(C: MatrixColors): SemanticTokens {
     surface0: C.bg,
     surface1: C.panel,
     surface2: C.panel2,
-    surfaceRaised: alpha(C.panel, 0.96),
-    surfaceOverlay: alpha(C.panel2, 0.94),
-    surfaceAccent: alpha(C.fg, 0.09),
-    dividerSubtle: alpha(C.border, 0.75),
-    borderAccent: alpha(C.fg, 0.30),
+    surfaceRaised: alpha(C.panel, 0.97),
+    surfaceOverlay: alpha(C.panel2, 0.95),
+    surfaceAccent: alpha(C.fg, 0.10),
+    dividerSubtle: alpha(C.border, 0.8),
+    borderAccent: alpha(C.fg, 0.35),
     textMuted: C.muted,
-    textSecondary: alpha(C.textPrimary, 0.78),
-    dangerSubtle: alpha(C.danger, 0.16),
-    warningSubtle: alpha(C.olive, 0.20),
-    successSubtle: alpha(C.success, 0.16),
+    textSecondary: alpha(C.textPrimary, 0.72),
+    dangerSubtle: alpha(C.danger, 0.14),
+    warningSubtle: alpha(C.muted, 0.15),
+    successSubtle: alpha(C.success, 0.14),
+    bubbleSent: alpha(C.fg, 0.18),
+    bubbleSentBorder: alpha(C.fg, 0.32),
     shadowSoft,
     shadowAccent,
-    glowSoft: alpha(C.fg, 0.16),
+    glowSoft: alpha(C.fg, 0.14),
   };
 }

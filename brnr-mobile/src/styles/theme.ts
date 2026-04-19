@@ -1,55 +1,31 @@
-export const theme = {
-  colors: {
-    bg: "#0B0E14",
-    card: "#141824",
-    primary: "#5B8CFF",
-    accent: "#9AE6B4",
-    danger: "#FF5C5C",
-    text: "#E6EAF2",
-    muted: "#8A90A6",
-    border: "#1F2433",
-  },
-  spacing: {
-    xs: 6,
-    sm: 10,
-    md: 16,
-    lg: 24,
-  },
-  radius: {
-    sm: 10,
-    md: 14,
-    lg: 18,
-  },
-} as const;
-
 export type MatrixColors = Readonly<{
   bg: string;
-  fg: string;          // accent only: brand wordmark, CTAs, interactive elements, status accents
-  textPrimary: string; // body/label text — distinct from the lime accent
+  fg: string;          // accent only: brand wordmark, CTAs, interactive elements
+  textPrimary: string; // body/label text
   muted: string;
   border: string;
   panel: string;
   panel2: string;
   danger: string;
   success: string;
-  olive: string;
+  olive: string;       // warm secondary surface accent
   overlay: string;
 }>;
 
-// BRNR default dark "Matrix" theme.
+// BRNR "Cinder" dark theme — warm charcoal + ember orange.
 export const matrixDarkTheme = {
   colors: {
-    bg: "#050805",          // near-black with the faintest green tint — removes "void" flatness
-    fg: "#B6FF00",          // lime accent: brand, CTAs, interactive only
-    textPrimary: "#DFFFD0", // phosphor white: body/label text, feels emitted not painted
-    muted: "#6B9B52",       // lifted from #527A35 — more legible at small sizes
-    border: "#1E4A18",
-    panel: "#0D1809",       // tightened from #0E1C0B
-    panel2: "#0A1407",      // tightened from #0A1508
-    danger: "#FF3B30",
-    success: "#6BE675",
-    olive: "#3A5220",
-    overlay: "rgba(0, 0, 0, 0.72)",
+    bg: "#0D0B0A",          // warm near-black — charcoal, not blue-black
+    fg: "#FF5C3A",          // ember orange: brand, CTAs, interactive only
+    textPrimary: "#F5EDE8", // warm off-white: body/label text
+    muted: "#7A6055",       // warm mid-grey: placeholders, secondary chrome
+    border: "#2D201A",      // warm dark border
+    panel: "#161210",       // surface layer 1
+    panel2: "#1E1713",      // surface layer 2
+    danger: "#FF3B30",      // system red — clearly distinct from ember accent
+    success: "#30D158",     // system green
+    olive: "#4A2A1E",       // warm secondary accent: ambient, scanline, offline
+    overlay: "rgba(0, 0, 0, 0.68)",
   },
   spacing: {
     xs: 6,
@@ -58,27 +34,27 @@ export const matrixDarkTheme = {
     lg: 24,
   },
   radius: {
-    sm: 10,
-    md: 12,
-    lg: 16,
+    sm: 12,
+    md: 16,
+    lg: 22,
     pill: 999,
   },
 } as const;
 
-// BRNR light mode: daylight-readable while preserving the green identity.
+// BRNR "Cinder" light theme — warm white + deep ember.
 export const matrixLightTheme = {
   colors: {
-    bg: "#F2F6ED",
-    fg: "#3D8A1E",          // accent green for light mode (CTAs, brand, interactive)
-    textPrimary: "#1A2C14", // dark green body text
-    muted: "#4D6641",
-    border: "#A8C39A",
-    panel: "#E8F0E2",
-    panel2: "#DEE9D8",
-    danger: "#B42318",
-    success: "#257A2D",
-    olive: "#7B956D",
-    overlay: "rgba(11, 23, 8, 0.12)",
+    bg: "#FBF6F3",          // warm white
+    fg: "#D13A22",          // deeper ember for light-mode contrast
+    textPrimary: "#1A1210", // near-black with warmth
+    muted: "#8A7068",       // warm mid-tone
+    border: "#DDD0C8",
+    panel: "#F2EBE7",
+    panel2: "#EAE0DA",
+    danger: "#D92B20",
+    success: "#1A8A35",
+    olive: "#C4A898",       // warm light secondary
+    overlay: "rgba(20, 10, 8, 0.12)",
   },
   spacing: matrixDarkTheme.spacing,
   radius: matrixDarkTheme.radius,
@@ -88,10 +64,11 @@ export const matrixTheme = matrixDarkTheme;
 export const R = matrixDarkTheme.radius;
 
 export const fonts = {
-  regular: "Inter_400Regular",
-  semibold: "Inter_600SemiBold",
-  bold: "Inter_700Bold",
-  extrabold: "Inter_800ExtraBold",
+  regular: "PlusJakartaSans_400Regular",
+  medium: "PlusJakartaSans_500Medium",
+  semibold: "PlusJakartaSans_600SemiBold",
+  bold: "PlusJakartaSans_700Bold",
+  extrabold: "PlusJakartaSans_800ExtraBold",
 } as const;
 
 export { createSemanticTokens, type SemanticTokens } from "./tokens";

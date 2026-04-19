@@ -48,19 +48,13 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const { clipboardChatId, hasValidClipboardChatId } = useClipboardChatId();
 
   const normalizedChatId = useMemo(() => chatId.trim().toLowerCase(), [chatId]);
-  const isValid = useMemo(
-    () => isValidChatId(normalizedChatId),
-    [normalizedChatId],
-  );
+  const isValid = useMemo(() => isValidChatId(normalizedChatId), [normalizedChatId]);
   const hasInput = normalizedChatId.length > 0;
   const showPasteAffordance =
-    hasValidClipboardChatId &&
-    !hasInput &&
-    clipboardChatId !== normalizedChatId;
+    hasValidClipboardChatId && !hasInput && clipboardChatId !== normalizedChatId;
   const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
   const createDisabled = Boolean(props.actionsDisabled);
 
-  // Entrance animations
   const wordmarkOpacity = React.useRef(new Animated.Value(0)).current;
   const wordmarkY = React.useRef(new Animated.Value(rs(16))).current;
   const taglineOpacity = React.useRef(new Animated.Value(0)).current;
@@ -130,7 +124,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
       <View style={styles.root}>
         <AmbientBackground />
 
-        {/* Top utility row */}
         <View style={styles.topRow}>
           <PressableScale
             accessibilityRole="button"
@@ -161,7 +154,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero wordmark */}
           <Animated.View
             style={[
               styles.heroBlock,
@@ -172,7 +164,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
             <View style={styles.wordmarkRule} />
           </Animated.View>
 
-          {/* Tagline */}
           <Animated.View
             style={[
               styles.taglineBlock,
@@ -182,7 +173,6 @@ export function StartChatScreen(props: Props): React.ReactElement {
             <Text style={styles.tagline}>{Copy.start.tagline}</Text>
           </Animated.View>
 
-          {/* Form */}
           <Animated.View
             style={[
               styles.formBlock,
@@ -250,18 +240,17 @@ function createStyles(
     },
     wordmark: {
       fontFamily: fonts.extrabold,
-      fontSize: rf(64),
-      lineHeight: rlh(64, 68),
-      letterSpacing: 16,
+      fontSize: rf(60),
+      lineHeight: rlh(60, 64),
+      letterSpacing: 12,
       color: C.fg,
-      textTransform: "uppercase",
+      // ember orange wordmark — the one place fg dominates
       includeFontPadding: false,
-      // Trim the extra space from the right caused by letter-spacing
-      marginRight: -16,
+      marginRight: -12,
     },
     wordmarkRule: {
       marginTop: rs(10),
-      width: rs(48),
+      width: rs(40),
       height: 1,
       backgroundColor: tokens.borderAccent,
     },
@@ -272,11 +261,10 @@ function createStyles(
     tagline: {
       ...T.meta(C),
       color: C.muted,
-      letterSpacing: 1.2,
-      textTransform: "uppercase",
+      letterSpacing: 0.8,
       textAlign: "center",
-      fontSize: rf(11),
-      fontFamily: fonts.semibold,
+      fontSize: rf(12),
+      fontFamily: fonts.medium,
     },
     formBlock: {
       width: "100%",

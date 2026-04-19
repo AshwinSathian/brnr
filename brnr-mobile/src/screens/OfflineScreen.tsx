@@ -21,8 +21,6 @@ type Props = Readonly<{
   onRetry: () => void;
 }>;
 
-// Signal bar definitions: [height, peakAt] — peakAt is where in the 0→1 cycle this bar glows brightest.
-// Right-to-left drain effect: tallest bar (rightmost) loses signal first.
 const BARS: Array<{ height: number; peakAt: number }> = [
   { height: rs(10), peakAt: 0.7 },
   { height: rs(16), peakAt: 0.5 },
@@ -33,16 +31,14 @@ const BAR_WIDTH = rs(7);
 const BAR_GAP = rs(5);
 const BAR_RADIUS = rs(3);
 
-// Opacity floor/ceiling for animated bars
-const OPACITY_LOW = 0.1;
-const OPACITY_HIGH = 0.35;
+const OPACITY_LOW = 0.12;
+const OPACITY_HIGH = 0.40;
 
 export function OfflineScreen(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
   const { reduceMotion } = useReduceMotion();
 
-  // Single driver (0 → 1 → 0, looping)
   const driveAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -71,7 +67,6 @@ export function OfflineScreen(props: Props): React.ReactElement {
     return () => loop.stop();
   }, [driveAnim, reduceMotion]);
 
-  // Each bar gets its own opacity interpolation, peaking at different cycle points
   const barOpacities = BARS.map(({ peakAt }) => {
     const spread = 0.35;
     const lo = Math.max(0, peakAt - spread);
@@ -89,7 +84,6 @@ export function OfflineScreen(props: Props): React.ReactElement {
     });
   });
 
-  // Subtle scan-line: a thin horizontal bar that slides down the signal column
   const scanAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduceMotion) return;
@@ -106,7 +100,6 @@ export function OfflineScreen(props: Props): React.ReactElement {
     return () => loop.stop();
   }, [scanAnim, reduceMotion]);
 
-  // Scan line moves from top to bottom of the signal bars area (rs(30) tall)
   const scanTranslateY = scanAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0, rs(30)],
@@ -120,16 +113,13 @@ export function OfflineScreen(props: Props): React.ReactElement {
 
   return (
     <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
-      {/* Brand mark — deliberately quiet at the top */}
       <View style={styles.header}>
         <Text style={styles.brand} accessibilityRole="header">
           {Copy.app.brand}
         </Text>
       </View>
 
-      {/* Center: signal graphic + messaging */}
       <View style={styles.centerBlock}>
-        {/* Signal bars graphic */}
         <View style={styles.signalOuter}>
           <View style={styles.barsRow}>
             {BARS.map((bar, i) => (
@@ -143,7 +133,6 @@ export function OfflineScreen(props: Props): React.ReactElement {
             ))}
           </View>
 
-          {/* Horizontal scan line that sweeps down across the bars */}
           {!reduceMotion && (
             <Animated.View
               style={[
@@ -158,19 +147,13 @@ export function OfflineScreen(props: Props): React.ReactElement {
           )}
         </View>
 
-        {/* "SIGNAL LOST" label — small caps, muted */}
         <Text style={styles.signalLabel} accessibilityElementsHidden>
           {Copy.offline.hint}
         </Text>
-
-        {/* Main title */}
         <Text style={styles.title}>{Copy.offline.title}</Text>
-
-        {/* Dynamic error description from bootstrap */}
         <Text style={styles.description}>{errorText}</Text>
       </View>
 
-      {/* Footer: retry CTA */}
       <View style={styles.footer}>
         <Pressable
           style={({ pressed }) => [styles.retryBtn, pressed && styles.retryBtnPressed]}
@@ -188,15 +171,13 @@ export function OfflineScreen(props: Props): React.ReactElement {
 
 function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
   const barsWidth = BARS.length * BAR_WIDTH + (BARS.length - 1) * BAR_GAP;
-  const barsHeight = rs(30); // tallest bar height
+  const barsHeight = rs(30);
 
   return StyleSheet.create({
     root: {
       flex: 1,
       backgroundColor: C.bg,
     },
-
-    // — Header —
     header: {
       alignItems: "center",
       paddingTop: SR.S5,
@@ -207,10 +188,8 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       letterSpacing: 5,
       color: C.fg,
       opacity: 0.35,
-      marginRight: -5, // trim trailing letter-spacing
+      marginRight: -5,
     },
-
-    // — Center block —
     centerBlock: {
       flex: 1,
       alignItems: "center",
@@ -218,8 +197,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       paddingHorizontal: SR.S6,
       gap: SR.S4,
     },
-
-    // Signal bars outer container (clips scan line)
     signalOuter: {
       width: barsWidth + rs(2),
       height: barsHeight + rs(4),
@@ -238,8 +215,6 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       backgroundColor: C.fg,
       borderRadius: BAR_RADIUS,
     },
-
-    // Scan line: thin horizontal stripe that sweeps over the bars
     scanLine: {
       position: "absolute",
       top: 0,
@@ -248,40 +223,33 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       height: rs(1),
       backgroundColor: C.fg,
     },
-
     signalLabel: {
       fontFamily: fonts.semibold,
       fontSize: rf(10),
-      letterSpacing: 3,
+      letterSpacing: 2,
       color: C.muted,
       opacity: 0.6,
       textTransform: "uppercase",
       marginTop: -SR.S2,
     },
-
     title: {
       ...T.h2(C),
-      color: C.textPrimary,
       textAlign: "center",
     },
-
     description: {
       ...T.body(C),
       color: C.muted,
       textAlign: "center",
       lineHeight: rs(22),
     },
-
-    // — Footer —
     footer: {
       paddingHorizontal: SR.S5,
       paddingBottom: SR.S6,
       alignItems: "stretch",
     },
-
     retryBtn: {
       backgroundColor: C.fg,
-      borderRadius: rs(14),
+      borderRadius: rs(16),
       paddingVertical: rs(16),
       alignItems: "center",
     },
@@ -289,10 +257,10 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       opacity: 0.78,
     },
     retryBtnText: {
-      fontFamily: fonts.bold,
+      fontFamily: fonts.semibold,
       fontSize: rf(15),
-      letterSpacing: 0.3,
-      color: C.bg,
+      letterSpacing: 0.2,
+      color: "#FFFFFF",
     },
   });
 }
