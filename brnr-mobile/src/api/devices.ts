@@ -1,5 +1,7 @@
 import {
   BRNR_DEVICES_ROUTES,
+  type BrnrDeviceAvailabilityRequestDto,
+  type BrnrDeviceAvailabilityResponseDto,
   type BrnrDeviceRegisterRequestDto,
   type BrnrDeviceRegisterResponseDto,
 } from "@brnr/contracts";
@@ -15,6 +17,17 @@ export async function registerDevice(
   return apiRequest<BrnrDeviceRegisterResponseDto>({
     method: "POST",
     path: devicesPath(BRNR_DEVICES_ROUTES.register),
+    auth: true,
+    body: dto,
+  });
+}
+
+export async function setDeviceAvailability(
+  dto: BrnrDeviceAvailabilityRequestDto,
+): Promise<BrnrDeviceAvailabilityResponseDto> {
+  return apiRequest<BrnrDeviceAvailabilityResponseDto>({
+    method: "PATCH",
+    path: devicesPath(BRNR_DEVICES_ROUTES.availability),
     auth: true,
     body: dto,
   });

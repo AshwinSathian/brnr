@@ -2,7 +2,7 @@ import { BRNR_AUTH_ROUTES, type BrnrRefreshResponseDto } from "@brnr/contracts";
 import { CONFIG } from "../config";
 import { sessionStore } from "../state/session";
 
-type HttpMethod = "GET" | "POST";
+type HttpMethod = "GET" | "POST" | "PATCH";
 
 type RequestOptions = Readonly<{
   method: HttpMethod;

@@ -183,11 +183,13 @@ export function BottomSheet(props: Props): React.ReactElement | null {
       statusBarTranslucent
       onRequestClose={handleClose}
     >
-      {/* Scrim */}
+      {/* Scrim — accessible so VoiceOver and XCUITest can dismiss via backdrop tap */}
       <Pressable
+        testID="bottomsheet-backdrop"
         style={StyleSheet.absoluteFill}
         onPress={handleClose}
-        accessible={false}
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss"
       >
         <Animated.View
           style={[styles.backdrop, { opacity: backdropOpacity }]}

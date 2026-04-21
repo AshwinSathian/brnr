@@ -17,6 +17,8 @@ export type DeviceRecord = {
   token?: string;
   wakeToken?: string;
   deviceName?: string;
+  /** Whether this user has opted in to random chat matching. Defaults to false. */
+  randomChatAvailable?: boolean;
   createdAt: Date;
   updatedAt: Date;
   lastSeenAt: Date;
@@ -42,6 +44,12 @@ export abstract class DeviceRepo {
     userId: string,
     deviceId: string,
   ): Promise<PushTargetRecord | null>;
+
+  abstract setRandomChatAvailable(
+    userId: string,
+    deviceId: string,
+    available: boolean,
+  ): Promise<void>;
 }
 
 function mintWakeToken(): string {
@@ -126,6 +134,22 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       wakeToken,
     });
   }
+
+  setRandomChatAvailable(
+    userId: string,
+    deviceId: string,
+    available: boolean,
+  ): Promise<void> {
+    const key = `${userId}:${deviceId}`;
+    const rec = this.byKey.get(key);
+    if (!rec) return Promise.resolve();
+    this.byKey.set(key, {
+      ...rec,
+      randomChatAvailable: available,
+      updatedAt: new Date(),
+    });
+    return Promise.resolve();
+  }
 }
 
 type StoredDeviceRecord = {
@@ -135,6 +159,7 @@ type StoredDeviceRecord = {
   token?: string;
   wakeToken?: string;
   deviceName?: string;
+  randomChatAvailable?: boolean;
   createdAtMs: number;
   updatedAtMs: number;
   lastSeenAtMs: number;
@@ -173,6 +198,11 @@ export class RedisDeviceRepo implements DeviceRepo {
         ? input.deviceName
         : existing?.deviceName;
 
+    const nextRandomChatAvailable =
+      typeof input.randomChatAvailable === 'boolean'
+        ? input.randomChatAvailable
+        : existing?.randomChatAvailable;
+
     const stored: StoredDeviceRecord = {
       userId: input.userId,
       deviceId: input.deviceId,
@@ -180,6 +210,7 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: nextToken,
       wakeToken: nextWakeToken,
       deviceName: nextDeviceName,
+      randomChatAvailable: nextRandomChatAvailable,
       createdAtMs,
       updatedAtMs: nowMs,
       lastSeenAtMs: nowMs,
@@ -217,6 +248,7 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: stored.token,
       wakeToken: stored.wakeToken,
       deviceName: stored.deviceName,
+      randomChatAvailable: stored.randomChatAvailable,
       createdAt: new Date(stored.createdAtMs),
       updatedAt: new Date(stored.updatedAtMs),
       lastSeenAt: new Date(stored.lastSeenAtMs),
@@ -248,5 +280,24 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: rec.token,
       wakeToken,
     };
+  }
+
+  async setRandomChatAvailable(
+    userId: string,
+    deviceId: string,
+    available: boolean,
+  ): Promise<void> {
+    const rec = await this.getByUserDevice(userId, deviceId);
+    if (!rec) return;
+
+    await this.upsert({
+      userId,
+      deviceId,
+      platform: rec.platform,
+      token: rec.token,
+      wakeToken: rec.wakeToken,
+      deviceName: rec.deviceName,
+      randomChatAvailable: available,
+    });
   }
 }

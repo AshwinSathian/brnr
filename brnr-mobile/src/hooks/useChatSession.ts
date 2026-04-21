@@ -70,7 +70,7 @@ type UseChatSessionOptions = Readonly<{
 
 type UseChatSessionResult = Readonly<{
   snap: SessionState;
-  connectChat: (chatId: ChatId) => Promise<void>;
+  connectChat: (chatId: ChatId, preserveScreen?: boolean) => Promise<void>;
   sendMessage: (text: string, clientMessageId: UUID) => Promise<void>;
   deleteMessage: (messageId: UUID) => Promise<void>;
   disconnectChat: () => Promise<void>;
@@ -968,7 +968,8 @@ export function useChatSession({
 
   return {
     snap,
-    connectChat: (chatId: ChatId) => connectChat(chatId),
+    connectChat: (chatId: ChatId, preserveScreen?: boolean) =>
+      connectChat(chatId, { preserveScreen }),
     sendMessage,
     deleteMessage,
     disconnectChat,

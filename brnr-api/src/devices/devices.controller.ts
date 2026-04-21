@@ -1,9 +1,11 @@
 import {
   BRNR_DEVICES_ROUTES,
+  BrnrDeviceAvailabilityRequestDto,
+  BrnrDeviceAvailabilityResponseDto,
   BrnrDeviceRegisterRequestDto,
   BrnrDeviceRegisterResponseDto,
 } from '@brnr/contracts';
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Patch, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserId } from '../common/auth/user-id.decorator';
 import { DevicesService } from './devices.service';
@@ -19,5 +21,13 @@ export class DevicesController {
     @Body() dto: BrnrDeviceRegisterRequestDto,
   ): Promise<BrnrDeviceRegisterResponseDto> {
     return this.devices.register(userId, dto);
+  }
+
+  @Patch(BRNR_DEVICES_ROUTES.availability)
+  async setAvailability(
+    @UserId() userId: string,
+    @Body() dto: BrnrDeviceAvailabilityRequestDto,
+  ): Promise<BrnrDeviceAvailabilityResponseDto> {
+    return this.devices.setAvailability(userId, dto.deviceId, dto.available);
   }
 }

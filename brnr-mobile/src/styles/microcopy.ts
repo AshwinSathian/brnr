@@ -121,6 +121,19 @@ export const Copy = {
     serverMessageInfo: (status: string, timestampText: string): string =>
       `Status: ${status}. Time: ${timestampText}.`,
   },
+  randomChat: {
+    buttonLabel: "Random Chat",
+    waitingTitle: "Finding someone…",
+    waitingSubtitle: "Hang tight while we look for a match.",
+    cancelButton: "Cancel",
+    matched: "Found a match!",
+    errorTitle: "No match found",
+    errorRetry: "Try again",
+    notOptedInHint: "Turn on Random Chat in Settings to get matched with a stranger.",
+    settingsSectionLabel: "Random Chat",
+    availableToggleLabel: "Available for random chats",
+    availableToggleMeta: "Let strangers be matched with you",
+  },
   settings: {
     title: "Settings",
     theme: "Theme",

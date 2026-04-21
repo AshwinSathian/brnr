@@ -94,6 +94,19 @@ class InMemoryRedisService {
     );
   }
 
+  zRem(key: string, member: string): Promise<void> {
+    const list = this.zsets.get(key);
+    if (list) {
+      const filtered = list.filter((x) => x.member !== member);
+      if (filtered.length === 0) {
+        this.zsets.delete(key);
+      } else {
+        this.zsets.set(key, filtered);
+      }
+    }
+    return Promise.resolve();
+  }
+
   expire(key: string, ttlSec: number): Promise<void> {
     this.calls.push({ op: 'expire', args: [key, ttlSec] });
     this.ttlSec.set(key, ttlSec);

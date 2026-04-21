@@ -5,16 +5,19 @@ import {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
+import type { RandomMatchFoundPayload } from "@brnr/contracts";
 import { useFonts } from "expo-font";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
 import { ensureNaclPrng } from "./src/crypto/e2ee/prng";
 import { useAppBootstrap } from "./src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "./src/hooks/useCaptureProtection";
 import { useChatSession } from "./src/hooks/useChatSession";
+import { useMatchmaking } from "./src/hooks/useMatchmaking";
 import {
     DEFAULT_HAPTICS_ENABLED,
+    DEFAULT_RANDOM_CHAT_AVAILABLE,
     DEFAULT_SOUNDS_ENABLED,
     DEFAULT_THEME_MODE,
     loadPreferences,
@@ -44,10 +47,9 @@ export default function App(): React.ReactElement {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [onboardingCompleted, setOnboardingCompletedState] = useState(false);
-  const [hapticsEnabled, setHapticsEnabledState] = useState(
-    DEFAULT_HAPTICS_ENABLED,
-  );
+  const [hapticsEnabled, setHapticsEnabledState] = useState(DEFAULT_HAPTICS_ENABLED);
   const [soundsEnabled, setSoundsEnabledState] = useState(DEFAULT_SOUNDS_ENABLED);
+  const [randomChatAvailable, setRandomChatAvailableState] = useState(DEFAULT_RANDOM_CHAT_AVAILABLE);
 
   const [screen, setScreen] = useState<Screen>("onboarding");
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
@@ -68,6 +70,21 @@ export default function App(): React.ReactElement {
     runBootstrap,
   });
 
+  const connectChatFromMatch = useCallback(
+    async (payload: RandomMatchFoundPayload): Promise<void> => {
+      await connectChat(payload.chatId, true);
+    },
+    [connectChat],
+  );
+
+  const {
+    matchmakingStatus,
+    matchmakingError,
+    joinRandomQueue,
+    leaveRandomQueue,
+    toggleAvailability,
+  } = useMatchmaking({ setScreen, connectChatFromMatch });
+
   const prevConnectionStatusRef = useRef(snap.connectionStatus);
 
   useEffect(() => {
@@ -80,6 +97,7 @@ export default function App(): React.ReactElement {
       setOnboardingCompletedState(prefs.onboardingCompleted);
       setHapticsEnabledState(prefs.hapticsEnabled);
       setSoundsEnabledState(prefs.soundsEnabled);
+      setRandomChatAvailableState(prefs.randomChatAvailable);
       setFeedbackPrefs({ hapticsEnabled: prefs.hapticsEnabled });
       setSoundPrefs({ soundsEnabled: prefs.soundsEnabled });
       setOnboardingInfoMode(false);
@@ -137,6 +155,7 @@ export default function App(): React.ReactElement {
   }
 
   async function handleResetOnboarding(): Promise<void> {
+    setSettingsOpen(false);
     setOnboardingCompletedState(false);
     setOnboardingInfoMode(false);
     setScreen("onboarding");
@@ -173,6 +192,15 @@ export default function App(): React.ReactElement {
       await setSoundsEnabled(enabled);
     } catch {
       // ignore persistence failures
+    }
+  }
+
+  async function handleRandomChatAvailableChange(available: boolean): Promise<void> {
+    setRandomChatAvailableState(available);
+    try {
+      await toggleAvailability(available);
+    } catch {
+      // ignore
     }
   }
 
@@ -217,8 +245,15 @@ export default function App(): React.ReactElement {
         themeMode={themeMode}
         hapticsEnabled={hapticsEnabled}
         soundsEnabled={soundsEnabled}
+        randomChatAvailable={randomChatAvailable}
+        matchmakingStatus={matchmakingStatus}
+        matchmakingError={matchmakingError}
         onHapticsEnabledChange={(enabled) => void handleHapticsEnabledChange(enabled)}
         onSoundsEnabledChange={(enabled) => void handleSoundsEnabledChange(enabled)}
+        onRandomChatAvailableChange={(available) => void handleRandomChatAvailableChange(available)}
+        onRandomChat={() => void joinRandomQueue()}
+        onCancelMatchmaking={leaveRandomQueue}
+        onRetryMatchmaking={() => void joinRandomQueue()}
         onResetOnboarding={() => void handleResetOnboarding()}
       />
     </AppThemeProvider>

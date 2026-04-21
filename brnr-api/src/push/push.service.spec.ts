@@ -23,7 +23,6 @@ class InMemoryDeviceRepoForTest implements DeviceRepo {
   private readonly byKey = new Map<string, PushTargetRecord>();
 
   upsert(): Promise<void> {
-    // not used
     return Promise.resolve();
   }
 
@@ -40,6 +39,10 @@ class InMemoryDeviceRepoForTest implements DeviceRepo {
     deviceId: string,
   ): Promise<PushTargetRecord | null> {
     return Promise.resolve(this.byKey.get(`${userId}:${deviceId}`) ?? null);
+  }
+
+  setRandomChatAvailable(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

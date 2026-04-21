@@ -96,4 +96,57 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async ttl(key: string): Promise<number> {
     return this.client.ttl(key);
   }
+
+  async set(key: string, value: string, options?: { ex?: number }): Promise<void> {
+    if (options?.ex != null) {
+      await this.client.set(key, value, { EX: options.ex });
+    } else {
+      await this.client.set(key, value);
+    }
+  }
+
+  async get(key: string): Promise<string | null> {
+    return this.client.get(key);
+  }
+
+  /** GETDEL — atomically read and delete a key. Returns null if key didn't exist. */
+  async getDel(key: string): Promise<string | null> {
+    return this.client.getDel(key);
+  }
+
+  /** SET key value EX ttlSec NX — returns true if key was set (didn't exist). */
+  async setNx(key: string, value: string, ttlSec: number): Promise<boolean> {
+    const result = await this.client.set(key, value, { EX: ttlSec, NX: true });
+    return result === 'OK';
+  }
+
+  /** RPUSH — append to tail of list; returns new list length. */
+  async rPush(key: string, value: string): Promise<number> {
+    return this.client.rPush(key, value);
+  }
+
+  /** LPOP — remove and return head of list; returns null if empty. */
+  async lPop(key: string): Promise<string | null> {
+    return this.client.lPop(key);
+  }
+
+  /** LLEN — length of list. */
+  async lLen(key: string): Promise<number> {
+    return this.client.lLen(key);
+  }
+
+  /** LREM — remove up to count occurrences of value from list. */
+  async lRem(key: string, count: number, value: string): Promise<number> {
+    return this.client.lRem(key, count, value);
+  }
+
+  /**
+   * Evaluate a Lua script atomically.
+   * @param script  Lua source
+   * @param keys    KEYS[] array
+   * @param args    ARGV[] array
+   */
+  async eval(script: string, keys: string[], args: string[]): Promise<unknown> {
+    return this.client.eval(script, { keys, arguments: args });
+  }
 }

@@ -14,6 +14,6 @@ import { DeviceRepo, RedisDeviceRepo } from './repos/device.repo';
       useClass: RedisDeviceRepo,
     },
   ],
-  exports: [DeviceRepo],
+  exports: [DeviceRepo, DevicesService],
 })
 export class DevicesModule {}

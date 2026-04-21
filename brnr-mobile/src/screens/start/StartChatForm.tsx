@@ -1,3 +1,4 @@
+import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { PressableScale } from "../../components/PressableScale";
@@ -21,10 +22,12 @@ type Props = Readonly<{
   createDisabled: boolean;
   showPasteAffordance: boolean;
   statusText?: string;
+  randomChatAvailable: boolean;
   onPasteChatId: () => void;
   onChatIdChange: (value: string) => void;
   onJoin: () => void;
   onCreate: () => void;
+  onRandomChat?: () => void;
 }>;
 
 export function StartChatForm(props: Props): React.ReactElement {
@@ -53,6 +56,21 @@ export function StartChatForm(props: Props): React.ReactElement {
       >
         <Text style={styles.primaryBtnText}>{Copy.actions.startNewChat}</Text>
       </PressableScale>
+
+      {props.randomChatAvailable && props.onRandomChat ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={Copy.randomChat.buttonLabel}
+          onPress={props.onRandomChat}
+          disabled={props.actionsDisabled}
+          haptic="light"
+          sound="tap"
+          style={sx(styles.randomBtn, props.actionsDisabled ? styles.btnDisabled : null)}
+        >
+          <MaterialIcons name="shuffle" size={rs(16)} color="#FFFFFF" style={styles.randomBtnIcon} />
+          <Text style={styles.randomBtnText}>{Copy.randomChat.buttonLabel}</Text>
+        </PressableScale>
+      ) : null}
 
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
@@ -129,6 +147,10 @@ export function StartChatForm(props: Props): React.ReactElement {
 
       {props.statusText && !props.actionsDisabled ? (
         <Text style={styles.note}>{props.statusText}</Text>
+      ) : null}
+
+      {!props.randomChatAvailable && !props.actionsDisabled ? (
+        <Text style={styles.randomHint}>{Copy.randomChat.notOptedInHint}</Text>
       ) : null}
     </>
   );
@@ -247,6 +269,35 @@ function createStyles(
       ...T.meta(C),
       marginTop: SR.S4,
       textAlign: "center",
+    },
+    randomBtn: {
+      minHeight: rs(52),
+      marginTop: SR.S3,
+      backgroundColor: "transparent",
+      borderWidth: 1,
+      borderColor: C.fg,
+      borderRadius: R.md,
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: rs(6),
+    },
+    randomBtnIcon: {
+      opacity: 0.9,
+    },
+    randomBtnText: {
+      ...T.button(C),
+      color: C.fg,
+      fontFamily: fonts.semibold,
+      includeFontPadding: false,
+    },
+    randomHint: {
+      ...T.meta(C),
+      color: C.muted,
+      marginTop: SR.S4,
+      textAlign: "center",
+      fontSize: rf(12),
+      lineHeight: rf(12) * 1.6,
     },
   });
 }

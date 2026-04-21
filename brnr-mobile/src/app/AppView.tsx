@@ -11,12 +11,13 @@ import { Banner } from "../components/Banner";
 import { BottomSheet } from "../components/BottomSheet";
 import { ScreenTransition } from "../components/ScreenTransition";
 import { ChatScreen } from "../screens/ChatScreen";
+import { MatchmakingScreen } from "../screens/MatchmakingScreen";
 import { OfflineScreen } from "../screens/OfflineScreen";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { StartChatScreen } from "../screens/StartChatScreen";
 import type { ThemeMode } from "../state/preferences";
-import type { SessionState } from "../state/session";
+import type { MatchmakingStatus, SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
@@ -52,8 +53,15 @@ type Props = Readonly<{
   themeMode: ThemeMode;
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
+  randomChatAvailable: boolean;
+  matchmakingStatus: MatchmakingStatus;
+  matchmakingError: string | null;
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
+  onRandomChatAvailableChange: (available: boolean) => void;
+  onRandomChat: () => void;
+  onCancelMatchmaking: () => void;
+  onRetryMatchmaking: () => void;
   onResetOnboarding: () => void;
 }>;
 
@@ -78,6 +86,7 @@ export function AppView(props: Props): React.ReactElement {
   const screenTransitionType = React.useMemo(() => {
     if (props.screen === "onboarding") return props.onboardingInfoMode ? "fade" : "none" as const;
     if (props.screen === "start") return "pop" as const;
+    if (props.screen === "matchmaking") return "push" as const;
     if (props.screen === "chat") return "push" as const;
     return "none" as const;
   }, [props.onboardingInfoMode, props.screen]);
@@ -145,6 +154,21 @@ export function AppView(props: Props): React.ReactElement {
                 statusText={startStatusText}
                 onOpenOnboardingInfo={props.onOpenOnboardingInfo}
                 onOpenSettings={props.onOpenSettings}
+                randomChatAvailable={props.randomChatAvailable}
+                onRandomChat={props.onRandomChat}
+              />
+            </ScreenTransition>
+
+            {/* Matchmaking screen */}
+            <ScreenTransition
+              visible={props.screen === "matchmaking"}
+              type={screenTransitionType}
+            >
+              <MatchmakingScreen
+                matchmakingStatus={props.matchmakingStatus}
+                matchmakingError={props.matchmakingError}
+                onCancel={props.onCancelMatchmaking}
+                onRetry={props.onRetryMatchmaking}
               />
             </ScreenTransition>
 
@@ -179,9 +203,11 @@ export function AppView(props: Props): React.ReactElement {
                 themeMode={props.themeMode}
                 hapticsEnabled={props.hapticsEnabled}
                 soundsEnabled={props.soundsEnabled}
+                randomChatAvailable={props.randomChatAvailable}
                 onThemeModeChange={props.onThemeModeChange}
                 onHapticsEnabledChange={props.onHapticsEnabledChange}
                 onSoundsEnabledChange={props.onSoundsEnabledChange}
+                onRandomChatAvailableChange={props.onRandomChatAvailableChange}
                 onResetOnboarding={props.onResetOnboarding}
               />
             </BottomSheet>
