@@ -1,7 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { PressableScale } from "../../components/PressableScale";
+import type { AvailabilityStatus } from "../../hooks/useChatIdAvailability";
 import { A11Y } from "../../styles/accessibility";
 import { sx } from "../../styles/compose";
 import { Copy } from "../../styles/microcopy";
@@ -17,6 +24,7 @@ type Props = Readonly<{
   touched: boolean;
   hasInput: boolean;
   isValid: boolean;
+  availabilityStatus: AvailabilityStatus;
   actionsDisabled: boolean;
   joinDisabled: boolean;
   createDisabled: boolean;
@@ -30,15 +38,31 @@ type Props = Readonly<{
   onRandomChat?: () => void;
 }>;
 
+function getConnectLabel(
+  status: AvailabilityStatus,
+  actionsDisabled: boolean,
+): string {
+  if (actionsDisabled) return Copy.status.initializing;
+  if (status === "full") return Copy.customCode.connectFull;
+  if (status === "open") return Copy.customCode.connectStart;
+  return Copy.actions.joinChat;
+}
+
 export function StartChatForm(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const [isInputFocused, setIsInputFocused] = React.useState(false);
-  const showValidationHint = props.hasInput && !props.actionsDisabled;
+
   const isInputInvalid = props.touched && props.hasInput && !props.isValid;
-  const validationText = props.isValid
-    ? Copy.start.chatIdValidHint
-    : Copy.start.chatIdInvalidHint;
+  const showAvailability =
+    props.hasInput && props.isValid && props.availabilityStatus !== "idle" && !props.actionsDisabled;
+  const showValidationError =
+    props.touched && props.hasInput && !props.isValid && !props.actionsDisabled;
+
+  const connectLabel = getConnectLabel(
+    props.availabilityStatus,
+    props.actionsDisabled,
+  );
 
   return (
     <>
@@ -112,14 +136,11 @@ export function StartChatForm(props: Props): React.ReactElement {
         </PressableScale>
       ) : null}
 
-      {showValidationHint ? (
-        <Text
-          style={sx(
-            styles.validationHint,
-            props.isValid ? styles.validationHintGood : styles.validationHintBad,
-          )}
-        >
-          {validationText}
+      {showAvailability ? (
+        <AvailabilityRow status={props.availabilityStatus} styles={styles} C={C} />
+      ) : showValidationError ? (
+        <Text style={sx(styles.validationHint, styles.validationHintBad)}>
+          {Copy.start.chatIdInvalidHint}
         </Text>
       ) : (
         <View style={styles.validationSpacer} />
@@ -141,7 +162,7 @@ export function StartChatForm(props: Props): React.ReactElement {
             props.joinDisabled ? styles.joinBtnTextDisabled : null,
           )}
         >
-          {props.actionsDisabled ? Copy.status.initializing : Copy.actions.joinChat}
+          {connectLabel}
         </Text>
       </PressableScale>
 
@@ -153,6 +174,59 @@ export function StartChatForm(props: Props): React.ReactElement {
         <Text style={styles.randomHint}>{Copy.randomChat.notOptedInHint}</Text>
       ) : null}
     </>
+  );
+}
+
+const STATUS_DOT_COLORS: Record<
+  Exclude<AvailabilityStatus, "idle" | "checking">,
+  string
+> = {
+  open: "#22C55E",    // green-500
+  waiting: "#F59E0B", // amber-500
+  full: "#EF4444",    // red-500
+  error: "#6B7280",   // gray-500
+};
+
+function AvailabilityRow({
+  status,
+  styles,
+  C,
+}: {
+  status: AvailabilityStatus;
+  styles: ReturnType<typeof createStyles>;
+  C: MatrixColors;
+}): React.ReactElement | null {
+  if (status === "idle") return null;
+
+  const label =
+    status === "checking" ? Copy.customCode.statusChecking
+    : status === "open"   ? Copy.customCode.statusOpen
+    : status === "waiting" ? Copy.customCode.statusWaiting
+    : status === "full"    ? Copy.customCode.statusFull
+    :                        Copy.customCode.statusError;
+
+  const textColor =
+    status === "open"    ? "#22C55E"
+    : status === "waiting" ? "#F59E0B"
+    : status === "full"    ? "#EF4444"
+    :                        C.muted;
+
+  return (
+    <View style={styles.availabilityRow}>
+      {status === "checking" ? (
+        <ActivityIndicator size="small" color={C.muted} />
+      ) : (
+        <View
+          style={[
+            styles.availabilityDot,
+            { backgroundColor: STATUS_DOT_COLORS[status] },
+          ]}
+        />
+      )}
+      <Text style={[styles.availabilityText, { color: textColor }]}>
+        {label}
+      </Text>
+    </View>
   );
 }
 
@@ -238,12 +312,29 @@ function createStyles(
       ...T.labelCaps(C),
       color: C.fg,
     },
+    availabilityRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: rs(6),
+      marginBottom: SR.S3,
+      minHeight: rs(20),
+    },
+    availabilityDot: {
+      width: rs(7),
+      height: rs(7),
+      borderRadius: rs(4),
+    },
+    availabilityText: {
+      ...T.meta(C),
+      fontSize: rf(12),
+      fontFamily: fonts.medium,
+    },
     validationHint: {
       ...T.meta(C),
       marginBottom: SR.S3,
       textAlign: "center",
     },
-    validationHintGood: { color: C.success },
     validationHintBad: { color: C.danger },
     validationSpacer: { height: rs(20) + SR.S3 },
     joinBtn: {

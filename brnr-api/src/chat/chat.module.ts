@@ -5,6 +5,8 @@ import { PushModule } from 'src/push/push.module';
 import { DevicesModule } from '../devices/devices.module';
 import { MessagesModule } from '../messages/messages.module';
 import { ChatGateway } from './chat.gateway';
+import { ChatsController } from './chats.controller';
+import { ChatsService } from './chats.service';
 
 @Module({
   imports: [
@@ -14,6 +16,7 @@ import { ChatGateway } from './chat.gateway';
     PresenceModule,
     PushModule,
   ],
-  providers: [ChatGateway],
+  controllers: [ChatsController],
+  providers: [ChatGateway, ChatsService],
 })
 export class ChatModule {}

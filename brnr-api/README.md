@@ -4,12 +4,13 @@ Minimal, real-time, burner chat backend for BRNR.
 
 ## What this service does
 
-- **Real-time transport:** Socket.IO on the `/chat` namespace
+- **Real-time transport:** Socket.IO on the `/chat` and `/matchmaking` namespaces
 - **Storage:** Redis only — no relational database
 - **Message retention:** 24 hours, strictly enforced via Redis TTL
 - **Auth:** JWT access tokens (15 min) + refresh tokens (30 days) with rotation
 - **Push wake-up:** optional FCM (Android) + APNs (iOS), gated by `PUSH_ENABLED`
 - **Rate limiting:** 120 req/min globally; stricter on auth endpoints (5–10 req/min)
+- **Custom chat IDs:** users can choose their own 12-character chat code; live room availability checks prevent joining full rooms
 
 Privacy guardrails baked into the codebase:
 
@@ -29,8 +30,9 @@ brnr-api/src/
 ├── devices/                   Device registration + push token storage (Redis)
 ├── redis/                     Redis client module + typed helpers
 ├── messages/                  Message storage with TTL enforcement
-├── chat/                      Socket.IO gateway (/chat namespace)
-├── presence/                  Online/offline tracking (in-memory + Redis)
+├── chat/                      Socket.IO gateway (/chat namespace) + REST availability endpoint
+├── matchmaking/               Random chat queue + match orchestration (/matchmaking namespace)
+├── presence/                  Online/offline tracking (in-memory roster + registry)
 ├── push/                      FCM + APNs providers, wakeup orchestration
 └── health/                    GET /health liveness check
 ```
@@ -143,17 +145,26 @@ Base path: `/`
 
 ### Auth — `/auth`
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `POST` | `/auth/burner` | none | Create anonymous burner identity. Returns `accessToken` + `refreshToken`. Rate limited: 5/min |
-| `POST` | `/auth/refresh` | none | Rotate tokens. Body: `{ refreshToken }`. Rate limited: 10/min |
-| `GET` | `/auth/me` | Bearer | Returns authenticated user info |
+| Method | Path | Auth | Rate limit | Description |
+|---|---|---|---|---|
+| `POST` | `/auth/burner` | none | 5/min | Create anonymous burner identity. Returns `accessToken` + `refreshToken` |
+| `POST` | `/auth/refresh` | none | 10/min | Rotate tokens. Body: `{ refreshToken }` |
+| `GET` | `/auth/me` | Bearer | — | Returns authenticated user info |
 
 ### Devices — `/devices`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/devices/register` | Bearer | Register device for push wake-up. Body: `{ deviceId, platform, token?, deviceName? }` |
+| `PATCH` | `/devices/availability` | Bearer | Set random chat opt-in. Body: `{ deviceId, available }` |
+
+### Chats — `/chats`
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/chats/:chatId/availability` | Bearer | Check live room occupancy. Returns `{ participantCount, status }` where `status` is `open` \| `waiting` \| `full` |
+
+This endpoint powers the **custom chat ID** flow. Before connecting to a room with a user-chosen code, the client checks occupancy so it can show whether the room is free, has someone waiting, or is at capacity (2/2). The chatId must be a valid 12-character `[a-z0-9]` string; malformed IDs return `400`. The server is the final authority — the gateway rejects a third participant regardless of what the check returned.
 
 ### Health
 
@@ -165,36 +176,98 @@ Base path: `/`
 
 ## WebSocket — Socket.IO `/chat` namespace
 
-Connect with a valid JWT in the handshake auth:
-
-```js
-const socket = io("wss://brnr-api.ashwinsathian.com/chat", {
-  auth: { token: accessToken },
-});
-```
+Connect with a valid access token in the first `client_hello` payload (not in handshake auth — the token is sent as part of the event body).
 
 ### Client → Server events
 
-| Event | Description |
-|---|---|
-| `chat:client_hello` | Join a chat room. Required first event after connect |
-| `chat:send_message` | Send a message to the room |
-| `chat:delete_message` | Delete a specific message |
-| `chat:panic_wipe` | Wipe all messages in the room instantly |
-| `chat:prekey_bundle_publish` | Publish an E2E prekey bundle |
-| `chat:prekey_bundle_request` | Request a participant's prekey bundle |
+| Event | Payload | Description |
+|---|---|---|
+| `chat:client_hello` | `{ accessToken, deviceId, chatId, participantId, since?, e2eeDeviceBundle? }` | Join a chat room. Required first event after connect |
+| `chat:send_message` | `{ chatId, body, bodyType?, clientMessageId?, deleteTokenHash?, plaintextLen?, plaintextLenBucket? }` | Send a message to the room |
+| `chat:delete_message` | `{ chatId, messageId, deleteToken? }` | Delete a specific message |
+| `chat:panic_wipe` | `{ chatId }` | Wipe all messages in the room for all participants |
+| `chat:prekey_bundle_publish` | `{ chatId, participantId, bundle }` | Publish an E2EE prekey bundle (Double Ratchet) |
+| `chat:prekey_bundle_request` | `{ chatId, requesterParticipantId, targetParticipantId }` | Request a participant's prekey bundle |
 
 ### Server → Client events
 
-| Event | Description |
+| Event | Payload | Description |
+|---|---|---|
+| `chat:server_hello` | `{ ok, self, roster, sync }` | Ack to `client_hello`. Includes recent message backlog and current roster |
+| `chat:message_created` | `MessageEnvelope` | New message broadcast to all room participants |
+| `chat:message_deleted` | `DeleteEnvelope` | Tombstone broadcast when a message is deleted |
+| `chat:wiped` | `{ chatId }` | Broadcast when the room is panic-wiped; all clients disconnect |
+| `chat:participant_joined` | `{ chatId, participant }` | A new user joined the room |
+| `chat:prekey_bundle_response` | `PrekeyBundleResponsePayloadV2` | Response to a prekey bundle request |
+| `chat:error` | `{ code, message? }` | Error sent to the individual client |
+
+### Error codes (`chat:error`)
+
+| Code | Meaning |
 |---|---|
-| `chat:server_hello` | Ack to `client_hello`, includes backlog of recent messages |
-| `chat:message_created` | New message broadcast to all room participants |
-| `chat:message_deleted` | Tombstone broadcast when a message is deleted |
-| `chat:wiped` | Broadcast when the room is panic-wiped |
-| `chat:participant_joined` | Another participant joined the room |
-| `chat:prekey_bundle_response` | Response to a prekey bundle request |
-| `chat:error` | Error payload sent back to the client |
+| `UNAUTHENTICATED` | JWT missing, invalid, or expired |
+| `DEVICE_NOT_REGISTERED` | Device ID not found for this user |
+| `CHAT_FULL` | Room already has 2 distinct participants |
+| `CHAT_WIPED` | Room was previously wiped and cannot be rejoined |
+| `BAD_PAYLOAD` | Malformed event payload |
+| `RATE_LIMITED` | Too many events from this client |
+| `INTERNAL` | Server-side error |
+
+---
+
+## WebSocket — Socket.IO `/matchmaking` namespace
+
+Allows users who opt in to be matched anonymously with a random stranger.
+
+### Prerequisites
+
+The user must have opted in via `PATCH /devices/availability` with `available: true`.
+
+### Client → Server events
+
+| Event | Payload | Description |
+|---|---|---|
+| `matchmaking:join_random_queue` | `{ accessToken, deviceId }` | Join the random match queue. Rate limited: 1 join per 5 seconds |
+| `matchmaking:leave_random_queue` | `{ accessToken, deviceId }` | Leave the queue |
+| `matchmaking:set_random_availability` | `{ accessToken, deviceId, available }` | Update opt-in preference |
+
+### Server → Client events
+
+| Event | Payload | Description |
+|---|---|---|
+| `matchmaking:random_queue_joined` | `{ estimatedWaitMs? }` | Confirmed in queue |
+| `matchmaking:random_match_found` | `{ chatId, participantId, role }` | Match found. Client should connect to `/chat` with the provided `chatId` and `participantId` |
+| `matchmaking:random_queue_left` | — | Confirmed left queue |
+| `matchmaking:random_queue_error` | `{ code, message? }` | Error during matchmaking |
+
+### Matchmaking error codes
+
+| Code | Meaning |
+|---|---|
+| `NOT_OPTED_IN` | User has not set `available: true` |
+| `ALREADY_IN_QUEUE` | User is already queued |
+| `RATE_LIMITED` | Joined too recently (< 5 seconds) |
+| `UNAUTHENTICATED` | Invalid JWT or unregistered device |
+| `MATCH_EXPIRED` | A pending match was not claimed in time (60 s) |
+| `INTERNAL` | Server-side error |
+
+### Queue mechanics
+
+- Queue entries expire automatically after **120 seconds** (prevents ghost entries from disconnected clients).
+- Matching uses an atomic Lua script to prevent race conditions — no two clients can be matched to the same waiter.
+- If a match is found but the waiter went offline, the match is held for **60 seconds** in Redis. When the waiter reconnects, the pending match is delivered immediately.
+- Queue is capped at **1000 entries**; older entries are dropped on overflow.
+
+---
+
+## E2EE overview
+
+BRNR uses a **Double Ratchet** protocol (similar to Signal) implemented with TweetNaCl.
+
+1. On `server_hello`, each client publishes its prekey bundle to the in-memory store and requests its peer's bundle.
+2. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt.
+3. The server stores only ciphertext; it cannot decrypt messages.
+4. Prekey bundles are ephemeral (in-memory, 30-minute TTL) and tied to the chat room. They are never persisted to Redis.
 
 ---
 
@@ -272,12 +345,12 @@ pm2 restart brnr-api
 ### Manage the API process
 
 ```bash
-pm2 list                    # Status table
-pm2 logs brnr-api           # Live logs
-pm2 restart brnr-api        # Restart after code changes
-pm2 stop brnr-api           # Stop
-pm2 start ecosystem.config.js  # Start from saved config
-pm2 save                    # Persist process list for auto-start
+pm2 list                          # Status table
+pm2 logs brnr-api                 # Live logs
+pm2 restart brnr-api              # Restart after code changes
+pm2 stop brnr-api                 # Stop
+pm2 start ecosystem.config.js     # Start from saved config
+pm2 save                          # Persist process list for auto-start
 ```
 
 ### Manage the tunnel
@@ -286,11 +359,9 @@ pm2 save                    # Persist process list for auto-start
 # View live tunnel logs
 tail -f ~/.brnr/logs/cloudflared.err.log
 
-# Restart tunnel (and get a new URL)
+# Restart tunnel
 launchctl unload ~/Library/LaunchAgents/com.brnr.cloudflared.plist
 launchctl load  ~/Library/LaunchAgents/com.brnr.cloudflared.plist
-sleep 6
-grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' ~/.brnr/logs/cloudflared.err.log | tail -1
 ```
 
 ### launchd services (auto-start on login)
@@ -298,7 +369,7 @@ grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' ~/.brnr/logs/cloudflared.er
 | plist | What it does |
 |---|---|
 | `~/Library/LaunchAgents/com.brnr.pm2.plist` | Runs `pm2 resurrect` at login to restore all saved processes |
-| `~/Library/LaunchAgents/com.brnr.cloudflared.plist` | Starts the Cloudflare quick tunnel at login and keeps it alive |
+| `~/Library/LaunchAgents/com.brnr.cloudflared.plist` | Starts the Cloudflare tunnel at login and keeps it alive |
 
 ### PM2 ecosystem config
 
@@ -310,7 +381,7 @@ The PM2 config lives at `brnr-api/ecosystem.config.js`. It sets `NODE_ENV=produc
 |---|---|
 | `~/.brnr/logs/brnr-api.out.log` | API stdout |
 | `~/.brnr/logs/brnr-api.err.log` | API stderr / errors |
-| `~/.brnr/logs/cloudflared.err.log` | Tunnel URL + Cloudflare connection events |
+| `~/.brnr/logs/cloudflared.err.log` | Tunnel connection events |
 | `~/.brnr/logs/pm2-startup.err.log` | PM2 auto-start output on login |
 
 ### Resource usage (idle)
@@ -327,9 +398,9 @@ Stored in `~/.cloudflared/`:
 
 | File | Purpose |
 |---|---|
-| `cert.pem` | Origin certificate — authorizes this machine to run tunnels on `ashwinsathian.com` |
+| `cert.pem` | Origin certificate |
 | `7fbd8076-83de-4140-a17f-bc091a2bfeb3.json` | Tunnel credentials — keep secret, do not commit |
-| `config.yml` | Tunnel config: maps `brnr-api.ashwinsathian.com` → `http://localhost:3000` |
+| `config.yml` | Maps `brnr-api.ashwinsathian.com` → `http://localhost:3000` |
 
 ---
 
@@ -337,7 +408,7 @@ Stored in `~/.cloudflared/`:
 
 ### Redis not running
 
-Typical symptoms: API boot error `ECONNREFUSED 127.0.0.1:6379`, messages not persisting.
+Typical symptoms: API boot error `ECONNREFUSED 127.0.0.1:6379`.
 
 ```bash
 redis-cli PING                  # should return PONG
@@ -352,14 +423,11 @@ pm2 logs brnr-api --lines 50    # look for startup errors
 curl http://localhost:3000/health
 ```
 
-Common causes:
-- Missing or invalid env vars — check `pm2 logs` for Zod validation errors at startup
-- Redis not reachable — see above
-- Port already in use — change `PORT` in `.env`
+Common causes: missing/invalid env vars (Zod validation error at startup), Redis not reachable, port already in use.
 
 ### Tunnel URL changed after reboot
 
-Run `bash ~/.brnr/brnr-status.sh` to get the new URL, then update it wherever the mobile app reads the API base URL (`brnr-mobile/src/config.ts`).
+The named tunnel (`brnr`) uses a fixed subdomain — the URL does not change on reboot. If the tunnel fails to connect, check `~/.brnr/logs/cloudflared.err.log` and restart the launchd service.
 
 ### Physical device can't reach the API
 

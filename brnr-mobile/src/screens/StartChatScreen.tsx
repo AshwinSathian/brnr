@@ -4,7 +4,6 @@ import { MaterialIcons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import {
     Animated,
-    Easing,
     ScrollView,
     StyleSheet,
     Text,
@@ -13,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { PressableScale } from "../components/PressableScale";
+import { useChatIdAvailability } from "../hooks/useChatIdAvailability";
 import { useClipboardChatId } from "../hooks/useClipboardChatId";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { A11Y } from "../styles/accessibility";
@@ -54,7 +54,9 @@ export function StartChatScreen(props: Props): React.ReactElement {
   const hasInput = normalizedChatId.length > 0;
   const showPasteAffordance =
     hasValidClipboardChatId && !hasInput && clipboardChatId !== normalizedChatId;
-  const joinDisabled = Boolean(props.actionsDisabled) || !isValid;
+  const availabilityStatus = useChatIdAvailability(isValid ? normalizedChatId : null);
+  const joinDisabled =
+    Boolean(props.actionsDisabled) || !isValid || availabilityStatus === "full";
   const createDisabled = Boolean(props.actionsDisabled);
 
   const wordmarkOpacity = React.useRef(new Animated.Value(0)).current;
@@ -186,6 +188,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
               touched={touched}
               hasInput={hasInput}
               isValid={isValid}
+              availabilityStatus={availabilityStatus}
               actionsDisabled={Boolean(props.actionsDisabled)}
               joinDisabled={joinDisabled}
               createDisabled={createDisabled}

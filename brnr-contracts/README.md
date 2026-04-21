@@ -1,28 +1,191 @@
 # @brnr/contracts
 
-TypeScript-only shared contracts used by **BRNR API** and **BRNR Mobile**.
+TypeScript-only shared contracts for BRNR. Consumed by both `brnr-api` and `brnr-mobile`.
 
-This package contains the event names, DTO shapes, and shared constants (like message TTL and max length) so the backend and mobile app stay in lockstep.
+This package is the single source of truth for:
 
-## Scripts
+- Event names (WebSocket)
+- Route constants (REST)
+- DTO shapes (request and response types)
+- Shared business constants (message TTL, chat ID format, length limits)
+
+No runtime behaviour. No side effects. Keep it small and stable.
+
+---
+
+## Build
 
 From the repo root:
 
 ```bash
 npm -w @brnr/contracts run build
-npm -w @brnr/contracts run typecheck
 ```
 
-## Notes
+Output goes to `dist/`. Both the API and mobile app resolve `@brnr/contracts` to this compiled output.
 
-- Output is compiled to `dist/` and is workspace-consumed by the API and mobile packages.
-- Avoid adding runtime behavior here; keep this package as small and stable as possible.
+The root `postinstall` script builds contracts automatically after every `npm install`.
+
+---
+
+## What's exported
+
+### Chat ID
+
+```ts
+import { ChatId, CHAT_ID_LENGTH, CHAT_ID_REGEX, isValidChatId } from "@brnr/contracts";
+```
+
+| Export | Type | Value / Description |
+|---|---|---|
+| `ChatId` | `type` (opaque string) | Branded string type for a valid chat code |
+| `CHAT_ID_LENGTH` | `number` | `12` |
+| `CHAT_ID_REGEX` | `RegExp` | `/^[a-z0-9]{12}$/` |
+| `isValidChatId(v)` | `(v: string) => v is ChatId` | Validates against regex |
+
+### Limits
+
+```ts
+import { MESSAGE_TTL_SEC, MAX_MESSAGE_LEN } from "@brnr/contracts";
+```
+
+| Export | Value | Description |
+|---|---|---|
+| `MESSAGE_TTL_SEC` | `86400` | 24-hour Redis TTL for all messages |
+| `MAX_MESSAGE_LEN` | `2000` | Maximum plaintext message length (characters) |
+| `REDIS_PREFIX` | `"brnr:"` | Default Redis key namespace |
+
+### REST — Auth (`/auth`)
+
+```ts
+import { BRNR_AUTH_ROUTES, BrnrBurnerResponseDto, BrnrRefreshResponseDto } from "@brnr/contracts";
+```
+
+### REST — Devices (`/devices`)
+
+```ts
+import {
+  BRNR_DEVICES_ROUTES,
+  DevicePlatform,
+  BrnrDeviceRegisterRequestDto,
+  BrnrDeviceRegisterResponseDto,
+  BrnrDeviceAvailabilityRequestDto,
+  BrnrDeviceAvailabilityResponseDto,
+} from "@brnr/contracts";
+```
+
+### REST — Chats (`/chats`)
+
+```ts
+import {
+  BRNR_CHATS_ROUTES,
+  ChatRoomStatus,
+  BrnrChatAvailabilityResponseDto,
+} from "@brnr/contracts";
+```
+
+| Export | Description |
+|---|---|
+| `BRNR_CHATS_ROUTES.root` | `"chats"` |
+| `BRNR_CHATS_ROUTES.availabilityPattern` | `":chatId/availability"` — for use in NestJS `@Get()` decorator |
+| `BRNR_CHATS_ROUTES.availabilitySuffix` | `"availability"` — for client-side URL construction |
+| `ChatRoomStatus` | `"open" \| "waiting" \| "full"` |
+| `BrnrChatAvailabilityResponseDto` | `{ participantCount: 0 \| 1 \| 2, status: ChatRoomStatus }` |
+
+### WebSocket — Chat (`/chat` namespace)
+
+```ts
+import { ChatEvents, MessageBodyType, DeleteCapabilityErrorCode } from "@brnr/contracts";
+import type {
+  ClientHelloPayload,
+  ServerHelloPayload,
+  MessageEnvelope,
+  DeleteEnvelope,
+  ParticipantJoinedPayload,
+  ErrorPayload,
+  SendMessagePayload,
+  PrekeyBundlePublishPayloadV2,
+  PrekeyBundleRequestPayloadV2,
+  PrekeyBundleResponsePayloadV2,
+} from "@brnr/contracts";
+```
+
+`ChatEvents` enum contains all event name strings (e.g. `ChatEvents.ClientHello`, `ChatEvents.ServerHello`, etc.).
+
+### WebSocket — Matchmaking (`/matchmaking` namespace)
+
+```ts
+import { MatchmakingEvents, MatchmakingErrorCode, RandomChatRole } from "@brnr/contracts";
+import type {
+  RandomMatchFoundPayload,
+  RandomQueueJoinedPayload,
+  RandomQueueErrorPayload,
+  SetRandomAvailabilityPayload,
+} from "@brnr/contracts";
+```
+
+### E2EE types
+
+```ts
+import type {
+  ParticipantId,
+  DeviceKeyBundleV1,
+  E2eeDoubleRatchetMessageV2,
+  E2eeAssociatedDataV2,
+  E2eeHandshakeInitV2,
+} from "@brnr/contracts";
+import { PARTICIPANT_ID_REGEX } from "@brnr/contracts";
+```
+
+---
+
+## Usage patterns
+
+### Client-side URL construction
+
+```ts
+// GET /chats/{chatId}/availability
+const path = `${BRNR_CHATS_ROUTES.root}/${chatId}/${BRNR_CHATS_ROUTES.availabilitySuffix}`;
+
+// POST /devices/register
+const path = `${BRNR_DEVICES_ROUTES.root}/${BRNR_DEVICES_ROUTES.register}`;
+```
+
+### NestJS controller
+
+```ts
+@Controller(BRNR_CHATS_ROUTES.root)
+export class ChatsController {
+  @Get(BRNR_CHATS_ROUTES.availabilityPattern)
+  getAvailability(@Param('chatId') chatId: string): BrnrChatAvailabilityResponseDto { ... }
+}
+```
+
+### Chat ID validation
+
+```ts
+if (!isValidChatId(input)) {
+  // reject — not 12 lowercase alphanumeric chars
+}
+```
+
+---
+
+## Adding to this package
+
+1. Edit or add files under `src/`.
+2. Export from `src/index.ts`.
+3. Run `npm -w @brnr/contracts run build` to verify the output compiles.
+4. Both the API and mobile packages pick up the change automatically (they resolve the workspace package).
+
+**Do not add runtime behaviour, side effects, or npm dependencies beyond `class-validator` / `class-transformer`** (required for NestJS DTO validation decorators). This package must remain importable in both a NestJS and a React Native environment without polyfill overhead.
+
+---
 
 ## Troubleshooting
 
-### Workspace build issues
+### Type errors across packages after editing contracts
 
-If you see type errors across packages, rebuild contracts first:
+Rebuild contracts first:
 
 ```bash
 npm -w @brnr/contracts run build

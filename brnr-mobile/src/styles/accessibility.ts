@@ -81,10 +81,10 @@ export const A11Y: A11yCopy = {
   hints: {
     howItWorks: "Opens an overview of private chat basics.",
     openSettings: "Opens app settings.",
-    chatIdInput: "Paste or type a 12 character chat ID to join.",
-    pasteChatId: "Pastes a valid chat ID from your clipboard.",
-    joinChat: "Joins a chat with this ID.",
-    startNewChat: "Creates a new chat ID and enters chat.",
+    chatIdInput: "Paste or type a 12-character code to start or join a chat.",
+    pasteChatId: "Pastes a valid chat code from your clipboard.",
+    joinChat: "Starts or joins a chat with this code.",
+    startNewChat: "Creates a new chat with a random code and enters it.",
     back: "Returns to the previous screen.",
     requestNotificationPermission:
       "Opens the system prompt to allow notifications.",
