@@ -1,8 +1,10 @@
-// ─── Ember Glass design system v2 ─────────────────────────────────────────
+// ─── Electric Violet design system ─────────────────────────────────────────
+// Cool deep-dark base with electric violet/purple accent — cool-toned like top
+// messaging apps (Telegram, Signal, Discord), but distinctly BRNR.
+//
 // All backward-compatible names preserved (fg, textPrimary, muted, border,
-// panel, panel2) so existing components compile without change. New names
-// (ember, text1–4, surface1–3, border0–2, indigo, etc.) are preferred in any
-// new or updated code.
+// panel, panel2, ember*) so existing components compile without change. The
+// ember* aliases now point to the violet palette — no rename required.
 
 export type MatrixColors = Readonly<{
   // ── Backgrounds / surfaces ──────────────────────────────────────────────
@@ -12,27 +14,29 @@ export type MatrixColors = Readonly<{
   surface2: string;  // elevated cards (compat alias: panel2)
   surface3: string;  // modals, sheet interiors, tooltips
 
-  // ── Borders (4 levels) ─────────────────────────────────────────────────
+  // ── Borders (3 levels) ─────────────────────────────────────────────────
   border0: string;   // hairline dividers inside cards
   border1: string;   // card outlines (compat alias: border)
   border2: string;   // focused / hover borders
 
-  // ── Ember accent ────────────────────────────────────────────────────────
+  // ── Violet accent ────────────────────────────────────────────────────────
+  // ember* kept as backward-compat aliases — they now map to violet*.
   ember: string;      // brand, CTAs, primary interactive  (compat alias: fg)
-  emberMid: string;   // hover / lighter pressed
+  emberMid: string;   // lighter violet — glow, hover
   emberDeep: string;  // gradient endpoint, active states
 
-  // ── Security indigo — E2EE / lock / encryption ONLY ────────────────────
-  // Never mix with ember in the same component.
+  // ── Security emerald — E2EE / lock / encryption ONLY ───────────────────
+  // Emerald contrasts violet cleanly: green reads universally as "secure".
+  // Never mix with ember/violet in the same component.
   indigo: string;
   indigoSubtle: string;
   indigoBorder: string;
 
   // ── Text hierarchy ──────────────────────────────────────────────────────
   text1: string;   // headings, body, buttons           (compat alias: textPrimary)
-  text2: string;   // secondary labels, mono/monoLg     (~9.25:1 on bg)
+  text2: string;   // secondary labels, mono/monoLg
   text3: string;   // decorative chrome — non-text ONLY (compat alias: muted)
-  text4: string;   // barely-there texture
+  text4: string;   // barely-there texture / placeholder
 
   // ── Backward-compat aliases (always equal the new tokens above) ─────────
   fg: string;          // = ember
@@ -48,58 +52,58 @@ export type MatrixColors = Readonly<{
   warning: string;
   olive: string;
   overlay: string;
-  ambientGlow: string; // very faint ember warmth for background fills
+  ambientGlow: string; // very faint violet warmth for background fills
 
   // ── Chat bubble ─────────────────────────────────────────────────────────
   bubbleSentGradStart: string;
   bubbleSentGradEnd: string;
-  bubbleTextColor: string;     // text on sent gradient bubble (text1 value)
+  bubbleTextColor: string;     // text on sent gradient bubble — white on violet
   bubbleReceivedBg: string;
   bubbleReceivedBorder: string;
 }>;
 
 // ─── Dark theme (primary) ──────────────────────────────────────────────────
 
-const _darkEmber = "#FF5C3A";
-const _darkText1 = "#F5EDE8";
-const _darkText3 = "#7A6055";
-const _darkSurface1 = "#131110";
-const _darkSurface2 = "#1B1815";
-const _darkBorder1 = "#2D201A";
-const _darkEmberDeep = "#D94020";
+const _darkViolet    = "#8B5CF6";
+const _darkVioletDeep = "#6D28D9";
+const _darkText1     = "#F5F0FF";
+const _darkText3     = "#7C6A9A";
+const _darkSurface1  = "#12101C";
+const _darkSurface2  = "#1A1628";
+const _darkBorder1   = "#2A2242";
 
 export const matrixDarkTheme = {
   colors: {
-    // Surfaces
-    void:     "#060504",
-    bg:       "#0D0B0A",
+    // Surfaces — deep cool void → raised card
+    void:     "#080611",
+    bg:       "#0A0812",
     surface1: _darkSurface1,
     surface2: _darkSurface2,
-    surface3: "#242018",
+    surface3: "#241F38",
 
     // Borders
-    border0: "#1E1915",
+    border0: "#130F20",
     border1: _darkBorder1,
-    border2: "#3D2C22",
+    border2: "#3D3462",
 
-    // Ember
-    ember:     _darkEmber,
-    emberMid:  "#FF7855",
-    emberDeep: _darkEmberDeep,
+    // Violet accent (backward-compat: ember = violet)
+    ember:     _darkViolet,
+    emberMid:  "#A78BFA",   // lighter violet — hover / glow
+    emberDeep: _darkVioletDeep,
 
-    // Security indigo
-    indigo:       "#4040CC",
-    indigoSubtle: "rgba(64,64,204,0.14)",
-    indigoBorder: "rgba(64,64,204,0.35)",
+    // Security emerald — E2EE states
+    indigo:       "#10B981",
+    indigoSubtle: "rgba(16,185,129,0.13)",
+    indigoBorder: "rgba(16,185,129,0.32)",
 
-    // Text hierarchy
+    // Text hierarchy (violet-tinted whites)
     text1: _darkText1,
-    text2: "#C4A898",
-    text3: _darkText3,
-    text4: "#3D2820",
+    text2: "#C4B5FD",   // lavender — secondary labels, mono
+    text3: _darkText3,  // muted violet — non-text only
+    text4: "#3D2F60",   // deep violet — placeholder / texture
 
     // Backward-compat aliases
-    fg:          _darkEmber,
+    fg:          _darkViolet,
     textPrimary: _darkText1,
     muted:       _darkText3,
     border:      _darkBorder1,
@@ -107,17 +111,17 @@ export const matrixDarkTheme = {
     panel2:      _darkSurface2,
 
     // Semantic
-    danger:     "#FF3B30",
-    success:    "#34C759",
-    warning:    "#FF9F0A",
-    olive:      "#4A2A1E",
-    overlay:    "rgba(0, 0, 0, 0.68)",
-    ambientGlow: "rgba(255, 92, 58, 0.07)",
+    danger:     "#F87171",
+    success:    "#34D399",
+    warning:    "#FBBF24",
+    olive:      "#3D2F60",
+    overlay:    "rgba(0, 0, 0, 0.72)",
+    ambientGlow: "rgba(139, 92, 246, 0.07)",
 
-    // Bubble
-    bubbleSentGradStart:  _darkEmber,
-    bubbleSentGradEnd:    _darkEmberDeep,
-    bubbleTextColor:      _darkText1,
+    // Bubble — violet gradient sent, surface2 received
+    bubbleSentGradStart:  _darkViolet,
+    bubbleSentGradEnd:    _darkVioletDeep,
+    bubbleTextColor:      "#FFFFFF",
     bubbleReceivedBg:     _darkSurface2,
     bubbleReceivedBorder: _darkBorder1,
   },
@@ -139,46 +143,46 @@ export const matrixDarkTheme = {
 
 // ─── Light theme ──────────────────────────────────────────────────────────
 
-const _lightEmber = "#D13A22";
-const _lightText1 = "#1A1210";
-const _lightText3 = "#8A7068";
-const _lightSurface1 = "#F2EBE6";
-const _lightSurface2 = "#EAE0D8";
-const _lightBorder1 = "#DDD0C8";
-const _lightEmberDeep = "#A82410";
+const _lightViolet    = "#6D28D9";
+const _lightVioletDeep = "#4C1D95";
+const _lightText1    = "#1A0F2E";
+const _lightText3    = "#7C6A9A";
+const _lightSurface1 = "#EDE7FF";
+const _lightSurface2 = "#E3D9FF";
+const _lightBorder1  = "#C9BBEE";
 
 export const matrixLightTheme = {
   colors: {
-    // Surfaces
-    void:     "#F5ECE6",
-    bg:       "#FBF6F3",
+    // Surfaces — soft lavender whites
+    void:     "#EDE7FF",
+    bg:       "#FAF8FF",
     surface1: _lightSurface1,
     surface2: _lightSurface2,
-    surface3: "#E0D3C8",
+    surface3: "#D8CCFF",
 
     // Borders
-    border0: "#E8DDD8",
+    border0: "#E8E0FF",
     border1: _lightBorder1,
-    border2: "#C8B8AF",
+    border2: "#A899DD",
 
-    // Ember
-    ember:     _lightEmber,
-    emberMid:  "#C02E18",
-    emberDeep: _lightEmberDeep,
+    // Violet (darker for light-bg contrast)
+    ember:     _lightViolet,
+    emberMid:  "#5B21B6",
+    emberDeep: _lightVioletDeep,
 
-    // Security indigo
-    indigo:       "#3030AA",
-    indigoSubtle: "rgba(48,48,170,0.12)",
-    indigoBorder: "rgba(48,48,170,0.30)",
+    // Security emerald — light mode
+    indigo:       "#059669",
+    indigoSubtle: "rgba(5,150,105,0.12)",
+    indigoBorder: "rgba(5,150,105,0.30)",
 
     // Text hierarchy
     text1: _lightText1,
-    text2: "#5A3E35",
-    text3: _lightText3,
-    text4: "#C4A898",
+    text2: "#4A2D8A",   // dark violet — secondary
+    text3: _lightText3, // muted violet — non-text only
+    text4: "#C4B5FD",   // light lavender — placeholder / texture
 
     // Backward-compat aliases
-    fg:          _lightEmber,
+    fg:          _lightViolet,
     textPrimary: _lightText1,
     muted:       _lightText3,
     border:      _lightBorder1,
@@ -186,16 +190,16 @@ export const matrixLightTheme = {
     panel2:      _lightSurface2,
 
     // Semantic
-    danger:     "#D92B20",
-    success:    "#1A8A35",
-    warning:    "#C07000",
-    olive:      "#C4A898",
-    overlay:    "rgba(20, 10, 8, 0.12)",
-    ambientGlow: "rgba(209, 58, 34, 0.06)",
+    danger:     "#DC2626",
+    success:    "#059669",
+    warning:    "#D97706",
+    olive:      "#7C6A9A",
+    overlay:    "rgba(10, 5, 20, 0.12)",
+    ambientGlow: "rgba(109, 40, 217, 0.06)",
 
     // Bubble
-    bubbleSentGradStart:  _lightEmber,
-    bubbleSentGradEnd:    _lightEmberDeep,
+    bubbleSentGradStart:  _lightViolet,
+    bubbleSentGradEnd:    _lightVioletDeep,
     bubbleTextColor:      "#FFFFFF",
     bubbleReceivedBg:     _lightSurface1,
     bubbleReceivedBorder: _lightBorder1,

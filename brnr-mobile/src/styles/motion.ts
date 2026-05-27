@@ -31,12 +31,12 @@ export const MotionDurations = {
 export const MotionSprings = {
   snap:        { speed: 42, bounciness:  0 },
   snappy:      { speed: 35, bounciness:  0 },
-  pop:         { speed: 30, bounciness:  9 },
-  interactive: { speed: 28, bounciness:  6 },
-  confirm:     { speed: 22, bounciness:  8 },
-  celebrate:   { speed: 14, bounciness: 14 },
-  standard:    { speed: 22, bounciness:  4 },
-  entrance:    { speed: 18, bounciness:  2 },
+  pop:         { speed: 26, bounciness: 22 },  // Telegram-loud: sticker-like bubble pop
+  interactive: { speed: 30, bounciness: 15 },  // strong physical press feedback
+  confirm:     { speed: 24, bounciness: 16 },  // send-button pulse — deliberate overshoot
+  celebrate:   { speed: 14, bounciness: 26 },  // matchmaking success — max energy
+  standard:    { speed: 22, bounciness: 10 },
+  entrance:    { speed: 18, bounciness: 16 },  // scene entrances with visible snap
   sheet:       { speed: 16, bounciness:  0 },
   float:       { speed:  8, bounciness:  0 },
 } as const;

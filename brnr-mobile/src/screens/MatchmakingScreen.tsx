@@ -105,14 +105,14 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
                   styles.ring3,
                   {
                     opacity: ring3.interpolate({
-                      inputRange: [0, 0.4, 1],
-                      outputRange: [0, 0.12, 0],
+                      inputRange: [0, 0.3, 1],
+                      outputRange: [0, 0.22, 0],
                     }),
                     transform: [
                       {
                         scale: ring3.interpolate({
                           inputRange: [0, 1],
-                          outputRange: [0.7, 1.5],
+                          outputRange: [0.7, 2.2],
                         }),
                       },
                     ],
@@ -125,14 +125,14 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
                   styles.ring2,
                   {
                     opacity: ring2.interpolate({
-                      inputRange: [0, 0.4, 1],
-                      outputRange: [0, 0.22, 0],
+                      inputRange: [0, 0.3, 1],
+                      outputRange: [0, 0.35, 0],
                     }),
                     transform: [
                       {
                         scale: ring2.interpolate({
                           inputRange: [0, 1],
-                          outputRange: [0.8, 1.3],
+                          outputRange: [0.7, 1.75],
                         }),
                       },
                     ],
@@ -145,14 +145,14 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
                   styles.ring1,
                   {
                     opacity: ring1.interpolate({
-                      inputRange: [0, 0.4, 1],
-                      outputRange: [0, 0.4, 0],
+                      inputRange: [0, 0.3, 1],
+                      outputRange: [0, 0.55, 0],
                     }),
                     transform: [
                       {
                         scale: ring1.interpolate({
                           inputRange: [0, 1],
-                          outputRange: [0.9, 1.15],
+                          outputRange: [0.8, 1.4],
                         }),
                       },
                     ],

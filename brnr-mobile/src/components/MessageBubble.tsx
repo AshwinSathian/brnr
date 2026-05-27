@@ -38,8 +38,9 @@ export function MessageBubble({
   const { reduceMotion } = useReduceMotion();
   const styles = useMemo(() => createStyles(C, tokens), [C, tokens]);
 
-  const scale = useRef(new Animated.Value(reduceMotion ? 1 : 0.88)).current;
+  const scale = useRef(new Animated.Value(reduceMotion ? 1 : 0.65)).current;
   const opacity = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(reduceMotion ? 0 : 8)).current;
   const entered = useRef(false);
 
   useEffect(() => {
@@ -52,16 +53,22 @@ export function MessageBubble({
       Animated.spring(scale, {
         toValue: 1,
         useNativeDriver: true,
-        speed: MotionSprings.entrance.speed,
-        bounciness: MotionSprings.entrance.bounciness,
+        speed: MotionSprings.pop.speed,
+        bounciness: MotionSprings.pop.bounciness,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        useNativeDriver: true,
+        speed: MotionSprings.pop.speed,
+        bounciness: MotionSprings.pop.bounciness,
       }),
       Animated.timing(opacity, {
         toValue: 1,
-        duration: getDuration(120, reduceMotion),
+        duration: getDuration(80, reduceMotion),
         useNativeDriver: true,
       }),
     ]).start();
-  }, [scale, opacity, reduceMotion]);
+  }, [scale, translateY, opacity, reduceMotion]);
 
   const isSent = side === "sent";
   const isTransient = status === "sending";
@@ -101,7 +108,7 @@ export function MessageBubble({
       style={[
         styles.wrapper,
         isSent ? styles.wrapperSent : styles.wrapperReceived,
-        { opacity, transform: [{ scale }] },
+        { opacity, transform: [{ scale }, { translateY }] },
         style,
       ]}
       accessibilityRole="text"

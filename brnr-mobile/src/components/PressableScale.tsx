@@ -42,7 +42,7 @@ export function PressableScale({
   style,
   children,
   pressScale,
-  pressedScale = 0.97,
+  pressedScale = 0.91,
   enableGlow = false,
   glowStyle = "none",
   haptic = "light",
