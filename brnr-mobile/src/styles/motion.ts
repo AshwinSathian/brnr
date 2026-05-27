@@ -1,48 +1,62 @@
 import { Easing } from "react-native";
 
+// ── Durations ──────────────────────────────────────────────────────────────
+// Seven levels: instant → deliberate.
+// Pair spring presets with structural spring animations.
+// Use durations + MotionCurves for exits, fades, and timing-based transitions.
 export const MotionDurations = {
-  instant: 0,
-  fast: 120,
-  standard: 180,
-  slow: 260,
+  instant:    0,    // reduceMotion fallback
+  micro:      80,   // state changes — toggles, chip taps, badge flips
+  fast:       130,  // icon swaps, inline feedback flashes
+  moderate:   200,  // expand/collapse, short slides
+  standard:   220,  // default — most screen-level transitions
+  slow:       300,  // hero entrances, FAB pops
+  deliberate: 400,  // onboarding sequences, celebration reveals
 } as const;
 
-/**
- * Spring presets — four distinct characters.
- *
- * snappy      precision controls: toggles, segmented controls
- * interactive button presses, copy flashes, icon taps — feels physically responsive
- * standard    general UI elements entering/leaving a scene
- * entrance    screens and large panels — deliberate, no bounce
- *
- * Rule: bounciness > 0 only on interactive feedback (buttons, success states).
- *       Structural navigation and text transitions: bounciness 0.
- */
+// ── Spring presets ─────────────────────────────────────────────────────────
+// Rebound parameters (speed / bounciness) for Animated.spring.
+//
+// Zero-bounce rule: structural navigation + text = bounciness 0.
+//                   Feedback + celebration can bounce, but only where it adds meaning.
+//
+// Usage guide:
+//   snap / snappy      → zero-overshoot precision (toggles, segmented controls)
+//   pop / interactive  → light physical feedback (icon taps, button presses)
+//   confirm            → per-send send-button pulse — restrained, telegraphic
+//   celebrate          → matchmaking success ONLY — high energy, never structural
+//   standard / entrance → general scene entrances, element reveals
+//   sheet              → bottom-sheet slide-in — no bounce by design
+//   float              → slow ambient drift (background particles, breathing ring)
 export const MotionSprings = {
-  snappy: {
-    speed: 35,
-    bounciness: 0,
-  },
-  interactive: {
-    speed: 28,
-    bounciness: 6,
-  },
-  standard: {
-    speed: 22,
-    bounciness: 4,
-  },
-  entrance: {
-    speed: 18,
-    bounciness: 2,
-  },
+  snap:        { speed: 42, bounciness:  0 },
+  snappy:      { speed: 35, bounciness:  0 },
+  pop:         { speed: 30, bounciness:  9 },
+  interactive: { speed: 28, bounciness:  6 },
+  confirm:     { speed: 22, bounciness:  8 },
+  celebrate:   { speed: 14, bounciness: 14 },
+  standard:    { speed: 22, bounciness:  4 },
+  entrance:    { speed: 18, bounciness:  2 },
+  sheet:       { speed: 16, bounciness:  0 },
+  float:       { speed:  8, bounciness:  0 },
 } as const;
 
+// ── Easing curves ──────────────────────────────────────────────────────────
+// For Animated.timing — exits, fades, and non-spring timing-based transitions.
+//
+//   out        → enters fast, settles smoothly — default for entrances
+//   accelerate → slow start, fast exit — dismissals, element leaving screen
+//   inOut      → symmetrical — crossfades, opacity changes with no strong direction
+//   emphasized → large hero transitions (Material You inspired)
+//   decelerate → content reveal with strong initial velocity, slow final settle
 export const MotionCurves = {
-  out: Easing.bezier(0.22, 1, 0.36, 1),
-  inOut: Easing.bezier(0.4, 0, 0.2, 1),
+  out:        Easing.bezier(0.22, 1.00, 0.36, 1.00),
+  accelerate: Easing.bezier(0.40, 0.00, 1.00, 1.00),
+  inOut:      Easing.bezier(0.40, 0.00, 0.20, 1.00),
+  emphasized: Easing.bezier(0.20, 0.00, 0.00, 1.00),
+  decelerate: Easing.bezier(0.00, 0.00, 0.20, 1.00),
 } as const;
 
 export function getDuration(base: number, reduceMotion: boolean): number {
   return reduceMotion ? MotionDurations.instant : base;
 }
-
