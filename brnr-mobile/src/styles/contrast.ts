@@ -99,8 +99,10 @@ export function keyContrastPairs(
   const surfaceOverlay = alpha(themeColors.panel2, 0.9);
   return [
     // ── Existing pairs (backward-compat) ─────────────────────────────────
-    { name: "fg on bg",                         fg: themeColors.fg,    bg: themeColors.bg,   minRatio: 4.5 },
-    { name: "fg on panel",                      fg: themeColors.fg,    bg: themeColors.panel, minRatio: 4.5 },
+    // v2 note: fg = C.ember (accent). Used for the 60px wordmark (large text)
+    // and gradient accents — not body text. Large text threshold = 3:1.
+    { name: "fg on bg",                         fg: themeColors.fg,    bg: themeColors.bg,   minRatio: 3   },
+    { name: "fg on panel",                      fg: themeColors.fg,    bg: themeColors.panel, minRatio: 3   },
     { name: "muted on bg",                      fg: themeColors.muted, bg: themeColors.bg,   minRatio: 3   },
     { name: "textSecondary on surfaceRaised",   fg: textSecondary,     bg: surfaceRaised,    minRatio: 3   },
     { name: "textMuted on surfaceOverlay",      fg: themeColors.muted, bg: surfaceOverlay,   minRatio: 3   },
