@@ -29,10 +29,6 @@ type PressSound = "none" | "tap";
 type Props = Omit<PressableProps, "style" | "children"> & {
   style?: StyleProp<ViewStyle>;
   children: Children;
-  /**
-   * Scale amount when pressed.
-   * Keep subtle (Matrix UI should feel crisp, not bouncy).
-   */
   pressedScale?: number;
   pressScale?: number;
   enableGlow?: boolean;
@@ -49,7 +45,7 @@ export function PressableScale({
   pressedScale = 0.97,
   enableGlow = false,
   glowStyle = "none",
-  haptic = "none",
+  haptic = "light",
   sound = "none",
   disabledOpacity = 1,
   disabled,
