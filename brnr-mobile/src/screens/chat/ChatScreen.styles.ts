@@ -93,7 +93,7 @@ export function createChatScreenStyles(
       borderTopColor: tokens.dividerSubtle,
       paddingTop: SR.S2,
       paddingHorizontal: SR.S3,
-      backgroundColor: tokens.surfaceOverlay,
+      backgroundColor: tokens.glassHeader,
     },
     composerRow: {
       flexDirection: "row",
@@ -104,13 +104,14 @@ export function createChatScreenStyles(
       flex: 1,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: R.lg,
+      borderRadius: R.xl,
       backgroundColor: tokens.surfaceRaised,
       // Do NOT use overflow: 'hidden' — clips natural height growth on Android.
       ...tokens.shadowSoft,
     },
     inputShellFocused: {
-      borderColor: C.fg,
+      borderColor: C.ember,
+      ...tokens.shadowAccent,
     },
     input: {
       paddingHorizontal: INPUT_PADDING_H,
@@ -138,20 +139,21 @@ export function createChatScreenStyles(
       borderWidth: 1,
       alignItems: "center",
       justifyContent: "center",
+      overflow: "hidden",
     },
     sendBtnActive: {
-      backgroundColor: C.fg,
-      borderColor: C.fg,
-      shadowColor: C.fg,
-      shadowOpacity: 0.25,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 3,
+      borderColor: C.ember,
+      ...tokens.shadowAccent,
     },
     sendBtnIdle: {
       backgroundColor: tokens.surface2,
       borderColor: tokens.dividerSubtle,
       opacity: 0.5,
+    },
+    sendBtnGradient: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
     },
   });
 }

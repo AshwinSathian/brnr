@@ -2,7 +2,10 @@ import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import React from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
+import { AnimatedLockIcon } from "../../components/AnimatedLockIcon";
+import { GlassCard } from "../../components/GlassCard";
 import { PressableScale } from "../../components/PressableScale";
+import { SecureSessionPill, type SecurePillVariant } from "../../components/SecureSessionPill";
 import type { ConnectionStatus } from "../../state/session";
 import { A11Y } from "../../styles/accessibility";
 import { IconHitSlop, IconSizes, ICON_TOUCH_TARGET } from "../../styles/icons";
@@ -23,6 +26,7 @@ type Props = Readonly<{
   onCopyChatId?: () => void;
   reduceMotion?: boolean;
   e2eeActive?: boolean;
+  securePillVariant?: SecurePillVariant;
 }>;
 
 type HeaderStatus = "connected" | "connecting" | "offline" | "error";
@@ -122,7 +126,7 @@ export function ChatHeader(props: Props): React.ReactElement {
   }
 
   return (
-    <View style={styles.header}>
+    <GlassCard style={styles.header}>
       {/* Left: status pill + chat ID */}
       <View style={styles.headerLeft}>
         <Animated.View style={[styles.statusPulseWrap, { opacity: pillOpacity }]}>
@@ -169,11 +173,19 @@ export function ChatHeader(props: Props): React.ReactElement {
             style={styles.chatIdCopyIcon}
           />
         </PressableScale>
+
+        {/* Secure session pill — shown when e2ee state is known */}
+        {props.securePillVariant ? (
+          <SecureSessionPill
+            variant={props.securePillVariant}
+            style={styles.securePill}
+          />
+        ) : null}
       </View>
 
       {/* Right: action buttons */}
       <View style={styles.headerActions}>
-        {/* E2EE lock — always shown; dimmed when no E2EE active yet */}
+        {/* E2EE lock — always shown; state-aware animation */}
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={A11Y.labels.encryptionDetails}
@@ -186,10 +198,9 @@ export function ChatHeader(props: Props): React.ReactElement {
             props.e2eeActive ? styles.headerActionBtnE2EE : null,
           ]}
         >
-          <MaterialIcons
-            name={props.e2eeActive ? "lock" : "lock-open"}
+          <AnimatedLockIcon
+            state={props.e2eeActive ? "locked" : "unlocked"}
             size={IconSizes.md}
-            color={props.e2eeActive ? C.fg : C.muted}
           />
         </PressableScale>
 
@@ -227,7 +238,7 @@ export function ChatHeader(props: Props): React.ReactElement {
           />
         </PressableScale>
       </View>
-    </View>
+    </GlassCard>
   );
 }
 
@@ -246,7 +257,7 @@ function createStyles(
       alignItems: "center",
       justifyContent: "space-between",
       gap: SR.S2,
-      backgroundColor: tokens.surfaceOverlay,
+      borderRadius: 0,
       fontFamily: fonts.regular,
       ...tokens.shadowSoft,
     },
@@ -254,6 +265,9 @@ function createStyles(
       flex: 1,
       minWidth: 0,
       gap: rs(3),
+    },
+    securePill: {
+      alignSelf: "flex-start",
     },
     statusPulseWrap: {
       position: "relative",

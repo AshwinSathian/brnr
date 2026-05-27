@@ -1,6 +1,7 @@
 import type { UUID } from "@brnr/contracts";
 import { MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActionSheetIOS,
@@ -14,6 +15,7 @@ import {
     View, type NativeScrollEvent,
     type NativeSyntheticEvent
 } from "react-native";
+import { GlassCard } from "../../components/GlassCard";
 import { PressableScale } from "../../components/PressableScale";
 import { useReduceMotion } from "../../hooks/useReduceMotion";
 import { sessionStore } from "../../state/session";
@@ -88,6 +90,7 @@ type RowCellProps = Readonly<{
   styles: ReturnType<typeof createStyles>;
   failedBadgeColor: string;
   failedHintColor: string;
+  sentGradient: readonly [string, string];
   onOpenActions: (
     payload: Readonly<{
       messageId: UUID | null;
@@ -147,6 +150,32 @@ const ChatMessageRow = React.memo(
           }
         : undefined;
 
+      const localMeta = (props.item.showLabel || props.item.showTimestamp || statusText || isFailed) ? (
+        <View style={props.styles.metaRow}>
+          <Text style={[props.styles.msgMeta, !isFailed && props.styles.msgMetaOnGradient]}>
+            {props.item.showLabel ? Copy.chat.senderYou : null}
+            {props.item.showTimestamp
+              ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
+              : null}
+            {statusText
+              ? `${props.item.showLabel || props.item.showTimestamp ? " · " : ""}${statusText}`
+              : null}
+          </Text>
+          {isFailed ? (
+            <View style={props.styles.failedBadge}>
+              <MaterialIcons
+                name="warning-amber"
+                size={IconSizes.sm}
+                color={props.failedBadgeColor}
+              />
+              <Text style={props.styles.failedBadgeText}>
+                {Copy.chat.failedBadge}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null;
+
       return (
         <PressableScale
           accessible
@@ -169,54 +198,39 @@ const ChatMessageRow = React.memo(
           onPress={handlePress}
           onLongPress={handleLongPress}
           style={[
-            props.styles.msg,
-            props.styles.msgMine,
+            props.styles.msgWrapper,
+            props.styles.msgWrapperMine,
             props.item.compact ? props.styles.msgCompact : props.styles.msgSpaced,
-            isFailed ? props.styles.msgFailed : null,
           ]}
         >
-          {props.item.showLabel || props.item.showTimestamp || statusText || isFailed ? (
-            <View style={props.styles.metaRow}>
-              <Text style={props.styles.msgMeta}>
-                {props.item.showLabel ? Copy.chat.senderYou : null}
-                {props.item.showTimestamp
-                  ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
-                  : null}
-                {statusText
-                  ? `${props.item.showLabel || props.item.showTimestamp ? " · " : ""}${statusText}`
-                  : null}
-              </Text>
-              {isFailed ? (
-                <View style={props.styles.failedBadge}>
-                  <MaterialIcons
-                    name="warning-amber"
-                    size={IconSizes.sm}
-                    color={props.failedBadgeColor}
-                  />
-                  <Text style={props.styles.failedBadgeText}>
-                    {Copy.chat.failedBadge}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-          <Text
-            style={props.styles.msgBody}
-            lineBreakStrategyIOS="push-out"
-            android_hyphenationFrequency="normal"
-          >
-            {l.text}
-          </Text>
           {isFailed ? (
-            <View style={props.styles.failedHintRow}>
-              <MaterialIcons
-                name="content-copy"
-                size={IconSizes.sm}
-                color={props.failedHintColor}
-              />
-              <Text style={props.styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
+            <View style={[props.styles.msgBubble, props.styles.msgFailed]}>
+              {localMeta}
+              <Text style={props.styles.msgBody} lineBreakStrategyIOS="push-out" android_hyphenationFrequency="normal">
+                {l.text}
+              </Text>
+              <View style={props.styles.failedHintRow}>
+                <MaterialIcons name="content-copy" size={IconSizes.sm} color={props.failedHintColor} />
+                <Text style={props.styles.failedHintText}>{Copy.chat.tapToCopy}</Text>
+              </View>
             </View>
-          ) : null}
+          ) : (
+            <LinearGradient
+              colors={props.sentGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[props.styles.msgBubble, props.styles.msgBubbleSent]}
+            >
+              {localMeta}
+              <Text
+                style={[props.styles.msgBody, props.styles.msgBodyOnGradient]}
+                lineBreakStrategyIOS="push-out"
+                android_hyphenationFrequency="normal"
+              >
+                {l.text}
+              </Text>
+            </LinearGradient>
+          )}
         </PressableScale>
       );
     }
@@ -235,6 +249,29 @@ const ChatMessageRow = React.memo(
         : m.bodyType === MessageBodyType.E2EEv2
           ? Copy.chat.encryptedWaitingForKeys
           : Copy.chat.contentUnavailable);
+
+    const serverMeta = (props.item.showLabel || props.item.showTimestamp) ? (
+      <Text style={[props.styles.msgMeta, mine && props.styles.msgMetaOnGradient]}>
+        {props.item.showLabel
+          ? mine
+            ? Copy.chat.senderYou
+            : Copy.chat.senderThem
+          : null}
+        {props.item.showTimestamp
+          ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
+          : null}
+      </Text>
+    ) : null;
+
+    const bodyText = (
+      <Text
+        style={[props.styles.msgBody, mine && props.styles.msgBodyOnGradient]}
+        lineBreakStrategyIOS="push-out"
+        android_hyphenationFrequency="normal"
+      >
+        {messageText}
+      </Text>
+    );
 
     return (
       <PressableScale
@@ -259,31 +296,27 @@ const ChatMessageRow = React.memo(
           });
         }}
         style={[
-          props.styles.msg,
-          mine ? props.styles.msgMine : props.styles.msgOther,
+          props.styles.msgWrapper,
+          mine ? props.styles.msgWrapperMine : props.styles.msgWrapperOther,
           props.item.compact ? props.styles.msgCompact : props.styles.msgSpaced,
         ]}
       >
-        {props.item.showLabel || props.item.showTimestamp ? (
-          <Text style={props.styles.msgMeta}>
-            {props.item.showLabel
-              ? mine
-                ? Copy.chat.senderYou
-                : Copy.chat.senderThem
-              : null}
-            {props.item.showTimestamp
-              ? `${props.item.showLabel ? " · " : ""}${props.item.timestampText}`
-              : null}
-          </Text>
-        ) : null}
-
-        <Text
-          style={props.styles.msgBody}
-          lineBreakStrategyIOS="push-out"
-          android_hyphenationFrequency="normal"
-        >
-          {messageText}
-        </Text>
+        {mine ? (
+          <LinearGradient
+            colors={props.sentGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[props.styles.msgBubble, props.styles.msgBubbleSent]}
+          >
+            {serverMeta}
+            {bodyText}
+          </LinearGradient>
+        ) : (
+          <View style={[props.styles.msgBubble, props.styles.msgOther]}>
+            {serverMeta}
+            {bodyText}
+          </View>
+        )}
       </PressableScale>
     );
   },
@@ -599,6 +632,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
             styles={styles}
             failedBadgeColor={tokens.textSecondary}
             failedHintColor={tokens.textMuted}
+            sentGradient={tokens.gradientSent}
             onOpenActions={openActionMenu}
             onCopyFailedMessage={stableOnCopyFailedMessage}
           />
@@ -612,6 +646,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
       reduceMotion,
       stableOnCopyFailedMessage,
       styles,
+      tokens.gradientSent,
       tokens.textMuted,
       tokens.textSecondary,
     ],
@@ -726,13 +761,13 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
           <View pointerEvents="box-none" style={styles.actionSheetContainer}>
             <Animated.View
               style={[
-                styles.actionSheet,
                 {
                   opacity: androidSheetOpacity,
                   transform: [{ scale: androidSheetScale }],
                 },
               ]}
             >
+            <GlassCard style={styles.actionSheet}>
               {androidActionOptions.map((option) => (
                 <PressableScale
                   key={option.key}
@@ -764,6 +799,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
                   </Text>
                 </PressableScale>
               ))}
+            </GlassCard>
             </Animated.View>
           </View>
         </Modal>
@@ -788,13 +824,16 @@ function createStyles(
     listContentAnchored: {
       justifyContent: "flex-end",
     },
-    msg: {
-      paddingHorizontal: rs(12),
-      paddingVertical: rs(10),
-      borderRadius: rs(16),
-      borderWidth: 1,
+    // Outer wrapper: controls alignment and margin
+    msgWrapper: {
       maxWidth: "82%",
       minWidth: 0,
+    },
+    msgWrapperMine: {
+      alignSelf: "flex-end",
+    },
+    msgWrapperOther: {
+      alignSelf: "flex-start",
     },
     msgSpaced: {
       marginTop: rs(10),
@@ -802,20 +841,35 @@ function createStyles(
     msgCompact: {
       marginTop: rs(3),
     },
-    msgMine: {
-      alignSelf: "flex-end",
-      borderColor: tokens.bubbleSentBorder,
-      backgroundColor: tokens.bubbleSent,
+    // Inner bubble: padding + border + background
+    msgBubble: {
+      paddingHorizontal: rs(12),
+      paddingVertical: rs(10),
+      borderRadius: R.lg,
+      borderBottomRightRadius: R.xs,
+    },
+    msgBubbleSent: {
       ...tokens.shadowAccent,
     },
     msgOther: {
-      alignSelf: "flex-start",
+      borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       backgroundColor: tokens.surfaceRaised,
+      borderBottomRightRadius: R.lg,
+      borderBottomLeftRadius: R.xs,
     },
     msgFailed: {
+      borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       backgroundColor: tokens.warningSubtle,
+      borderBottomRightRadius: R.xs,
+    },
+    msgBodyOnGradient: {
+      color: tokens.bubbleTextColor,
+    },
+    msgMetaOnGradient: {
+      color: tokens.bubbleTextColor,
+      opacity: 0.75,
     },
     metaRow: {
       marginBottom: rs(6),
@@ -884,7 +938,6 @@ function createStyles(
       paddingBottom: SR.S4,
     },
     actionSheet: {
-      backgroundColor: tokens.surface1,
       borderRadius: R.lg,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,

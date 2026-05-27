@@ -21,9 +21,11 @@ import {
     SafeAreaView,
     useSafeAreaInsets
 } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
+import { StatusRibbon } from "../components/StatusRibbon";
 import { Toast, type ToastState } from "../components/Toast";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { sessionStore } from "../state/session";
@@ -757,6 +759,7 @@ export function ChatScreen(props: Props): React.ReactElement {
               }}
               reduceMotion={reduceMotion}
               e2eeActive={hasE2eeV2Message}
+              securePillVariant={hasE2eeV2Message ? "secured" : undefined}
             />
           </View>
 
@@ -821,6 +824,22 @@ export function ChatScreen(props: Props): React.ReactElement {
               setMessageListHeight(e.nativeEvent.layout.height);
             }}
           >
+            <StatusRibbon
+              kind={props.connectionStatus === "error" ? "error" : "warning"}
+              message={
+                props.connectionStatus === "connecting"
+                  ? Copy.chat.connectingBanner
+                  : props.connectionStatus === "error"
+                    ? Copy.chat.errorBanner
+                    : Copy.chat.offlineBanner
+              }
+              visible={props.connectionStatus !== "connected"}
+              onPress={
+                props.connectionStatus !== "connecting" && props.onRetryConnection
+                  ? handleRetryConnection
+                  : undefined
+              }
+            />
             <ChatMessageList
               rows={merged}
               deviceId={props.deviceId}
@@ -943,11 +962,18 @@ export function ChatScreen(props: Props): React.ReactElement {
                     canSend ? styles.sendBtnActive : styles.sendBtnIdle,
                   ]}
                 >
-                  <MaterialIcons
-                    name="send"
-                    size={IconSizes.md}
-                    color={canSend ? C.bg : C.muted}
-                  />
+                  {canSend ? (
+                    <LinearGradient
+                      colors={tokens.gradientEmber}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.sendBtnGradient}
+                    >
+                      <MaterialIcons name="send" size={IconSizes.md} color={C.text1} />
+                    </LinearGradient>
+                  ) : (
+                    <MaterialIcons name="send" size={IconSizes.md} color={C.muted} />
+                  )}
                 </PressableScale>
               </Animated.View>
             </View>
