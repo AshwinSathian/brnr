@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { GradientButton } from "../../components/GradientButton";
 import { PressableScale } from "../../components/PressableScale";
 import type { AvailabilityStatus } from "../../hooks/useChatIdAvailability";
 import { A11Y } from "../../styles/accessibility";
@@ -66,20 +67,13 @@ export function StartChatForm(props: Props): React.ReactElement {
 
   return (
     <>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={A11Y.labels.startNewChat}
-        accessibilityHint={A11Y.hints.startNewChat}
+      <GradientButton
+        label={Copy.actions.startNewChat}
         onPress={props.onCreate}
         disabled={props.createDisabled}
-        haptic="light"
-        sound="tap"
-        enableGlow
-        glowStyle="soft"
-        style={sx(styles.primaryBtn, props.createDisabled ? styles.btnDisabled : null)}
-      >
-        <Text style={styles.primaryBtnText}>{Copy.actions.startNewChat}</Text>
-      </PressableScale>
+        accessibilityLabel={A11Y.labels.startNewChat}
+        accessibilityHint={A11Y.hints.startNewChat}
+      />
 
       {props.randomChatAvailable && props.onRandomChat ? (
         <PressableScale
@@ -91,7 +85,7 @@ export function StartChatForm(props: Props): React.ReactElement {
           sound="tap"
           style={sx(styles.randomBtn, props.actionsDisabled ? styles.btnDisabled : null)}
         >
-          <MaterialIcons name="shuffle" size={rs(16)} color="#FFFFFF" style={styles.randomBtnIcon} />
+          <MaterialIcons name="shuffle" size={rs(16)} color={C.ember} style={styles.randomBtnIcon} />
           <Text style={styles.randomBtnText}>{Copy.randomChat.buttonLabel}</Text>
         </PressableScale>
       ) : null}
@@ -235,24 +229,6 @@ function createStyles(
   tokens: SemanticTokens,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
-    primaryBtn: {
-      minHeight: rs(56),
-      backgroundColor: C.fg,
-      borderRadius: R.md,
-      alignItems: "center",
-      justifyContent: "center",
-      shadowColor: C.fg,
-      shadowOpacity: 0.25,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 4,
-    },
-    primaryBtnText: {
-      ...T.button(C),
-      color: "#FFFFFF",
-      fontFamily: fonts.semibold,
-      includeFontPadding: false,
-    },
     dividerRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -277,7 +253,7 @@ function createStyles(
       letterSpacing: 3,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: R.md,
+      borderRadius: R.xl,
       paddingHorizontal: SR.S4,
       paddingVertical: rs(14),
       marginBottom: SR.S1,
@@ -287,12 +263,8 @@ function createStyles(
       textTransform: "uppercase",
     },
     inputFocused: {
-      borderColor: tokens.borderAccent,
-      shadowColor: C.fg,
-      shadowOpacity: 0.16,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 2 },
-      elevation: 3,
+      borderColor: C.ember,
+      ...tokens.shadowAccent,
     },
     inputBad: { borderColor: C.danger },
     inputDisabled: { opacity: 0.65 },
@@ -364,10 +336,10 @@ function createStyles(
     randomBtn: {
       minHeight: rs(52),
       marginTop: SR.S3,
-      backgroundColor: "transparent",
+      backgroundColor: tokens.surfaceAccent,
       borderWidth: 1,
-      borderColor: C.fg,
-      borderRadius: R.md,
+      borderColor: tokens.borderAccent,
+      borderRadius: R.lg,
       alignItems: "center",
       justifyContent: "center",
       flexDirection: "row",
@@ -378,7 +350,7 @@ function createStyles(
     },
     randomBtnText: {
       ...T.button(C),
-      color: C.fg,
+      color: C.ember,
       fontFamily: fonts.semibold,
       includeFontPadding: false,
     },

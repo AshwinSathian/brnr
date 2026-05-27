@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import {
     ActivityIndicator,
@@ -9,6 +10,7 @@ import {
     useWindowDimensions,
     View
 } from "react-native";
+import { GlassCard } from "../components/GlassCard";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import {
@@ -78,7 +80,7 @@ function ToggleSwitch(props: Readonly<{ value: boolean; onToggle: () => void; di
 
   const trackColor = thumb.interpolate({
     inputRange: [0, 1],
-    outputRange: ["rgba(255,255,255,0.08)", C.fg],
+    outputRange: ["rgba(255,255,255,0.08)", C.ember],
   });
   const thumbLeft = thumb.interpolate({
     inputRange: [0, 1],
@@ -174,7 +176,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
       {/* Theme */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.theme}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <View style={styles.segmentRow}>
             {(
               [THEME_MODE_SYSTEM, THEME_MODE_LIGHT, THEME_MODE_DARK] as const
@@ -197,9 +199,16 @@ export function SettingsScreen(props: Props): React.ReactElement {
                   style={[
                     styles.segmentBtn,
                     index > 0 ? styles.segmentBtnDivider : null,
-                    selected ? styles.segmentBtnActive : null,
                   ]}
                 >
+                  {selected ? (
+                    <LinearGradient
+                      colors={tokens.gradientEmber}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={[StyleSheet.absoluteFillObject, styles.segmentGradient]}
+                    />
+                  ) : null}
                   <Text
                     style={[
                       styles.segmentBtnText,
@@ -212,13 +221,13 @@ export function SettingsScreen(props: Props): React.ReactElement {
               );
             })}
           </View>
-        </View>
+        </GlassCard>
       </View>
 
-      {/* Feedback */}
+      {/*Feedback */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.feedback}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>{Copy.settings.haptics}</Text>
             <ToggleSwitch
@@ -237,13 +246,13 @@ export function SettingsScreen(props: Props): React.ReactElement {
               onToggle={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
             />
           </View>
-        </View>
+        </GlassCard>
       </View>
 
-      {/* Random Chat */}
+      {/*Random Chat */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.randomChat.settingsSectionLabel}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <View style={styles.switchRow}>
             <View style={styles.switchLabelCol}>
               <Text style={styles.switchLabel}>{Copy.randomChat.availableToggleLabel}</Text>
@@ -254,22 +263,22 @@ export function SettingsScreen(props: Props): React.ReactElement {
               onToggle={() => props.onRandomChatAvailableChange(!props.randomChatAvailable)}
             />
           </View>
-        </View>
+        </GlassCard>
       </View>
 
-      {/* Privacy */}
+      {/*Privacy */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.privacy}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <Text style={styles.switchLabel}>{Copy.settings.captureProtection}</Text>
           <Text style={styles.bodyText}>{Copy.settings.captureProtectionBody}</Text>
-        </View>
+        </GlassCard>
       </View>
 
-      {/* Notifications */}
+      {/*Notifications */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.notifications}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <View style={styles.statusRow}>
             <Text style={styles.switchLabel}>{Copy.settings.notifications}</Text>
             <View style={[
@@ -305,13 +314,13 @@ export function SettingsScreen(props: Props): React.ReactElement {
               <Text style={styles.inlineBtnText}>{Copy.settings.requestPermission}</Text>
             )}
           </PressableScale>
-        </View>
+        </GlassCard>
       </View>
 
-      {/* App */}
+      {/*App */}
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.app}</Text>
-        <View style={styles.card}>
+        <GlassCard style={styles.card}>
           <View style={styles.versionRow}>
             <Text style={styles.switchLabel}>{Copy.app.versionPrefix}</Text>
             <Text style={styles.versionText}>{versionLabel}</Text>
@@ -327,7 +336,7 @@ export function SettingsScreen(props: Props): React.ReactElement {
           >
             <Text style={styles.inlineBtnText}>{Copy.settings.resetOnboarding}</Text>
           </PressableScale>
-        </View>
+        </GlassCard>
       </View>
     </View>
   );
@@ -345,10 +354,7 @@ function createStyles(
       alignItems: "center",
     },
     title: {
-      fontFamily: fonts.bold,
-      fontSize: rf(17),
-      color: C.textPrimary,
-      letterSpacing: 0.3,
+      ...Ty.h3(C),
     },
     section: {
       marginBottom: SR.S3,
@@ -364,8 +370,6 @@ function createStyles(
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
       borderRadius: rs(14),
-      backgroundColor: tokens.surfaceRaised,
-      overflow: "hidden",
       ...tokens.shadowSoft,
     },
     cardDivider: {
@@ -383,21 +387,22 @@ function createStyles(
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "transparent",
+      overflow: "hidden",
+    },
+    segmentGradient: {
+      borderRadius: 0,
     },
     segmentBtnDivider: {
       borderLeftWidth: 1,
       borderLeftColor: tokens.dividerSubtle,
     },
-    segmentBtnActive: {
-      backgroundColor: C.fg,
-    },
     segmentBtnText: {
       ...Ty.labelCaps(C),
-      color: C.muted,
+      color: C.text3,
       letterSpacing: 0.5,
     },
     segmentBtnTextActive: {
-      color: C.bg,
+      color: "#FFFFFF",
     },
     // Switch rows
     switchRow: {

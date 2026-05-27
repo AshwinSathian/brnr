@@ -240,6 +240,9 @@ function createStyles(
       borderRadius: R.pill,
       alignItems: "center",
       justifyContent: "center",
+      backgroundColor: tokens.surface1,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
     },
     heroBlock: {
       alignItems: "center",

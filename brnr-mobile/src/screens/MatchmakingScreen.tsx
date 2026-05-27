@@ -1,9 +1,12 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
+import { GradientButton } from "../components/GradientButton";
 import { PressableScale } from "../components/PressableScale";
+import { TypingIndicator } from "../components/TypingIndicator";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import type { MatchmakingStatus } from "../state/session";
 import { Copy } from "../styles/microcopy";
@@ -159,15 +162,24 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
             </>
           ) : null}
 
-          <View
-            style={[
-              styles.core,
-              isError ? styles.coreError : null,
-              isMatched ? styles.coreMatched : null,
-            ]}
-          >
-            <MaterialIcons name={iconName} size={rs(28)} color="#FFFFFF" />
-          </View>
+          {isError ? (
+            <View style={[styles.core, styles.coreError]}>
+              <MaterialIcons name={iconName} size={rs(28)} color="#FFFFFF" />
+            </View>
+          ) : isMatched ? (
+            <View style={[styles.core, styles.coreMatched]}>
+              <MaterialIcons name={iconName} size={rs(28)} color="#FFFFFF" />
+            </View>
+          ) : (
+            <LinearGradient
+              colors={tokens.gradientEmber}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.core}
+            >
+              <MaterialIcons name={iconName} size={rs(28)} color="#FFFFFF" />
+            </LinearGradient>
+          )}
         </View>
 
         <View style={styles.textBlock}>
@@ -186,6 +198,7 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
               <Text style={styles.subtitle}>
                 {Copy.randomChat.waitingSubtitle}
               </Text>
+              {!reduceMotion ? <TypingIndicator /> : null}
             </>
           )}
         </View>
@@ -193,19 +206,10 @@ export function MatchmakingScreen(props: Props): React.ReactElement {
         <View style={styles.actions}>
           {isError ? (
             <>
-              <PressableScale
-                accessibilityRole="button"
+              <GradientButton
+                label={Copy.randomChat.errorRetry}
                 onPress={props.onRetry}
-                haptic="light"
-                sound="tap"
-                enableGlow
-                glowStyle="soft"
-                style={styles.primaryBtn}
-              >
-                <Text style={styles.primaryBtnText}>
-                  {Copy.randomChat.errorRetry}
-                </Text>
-              </PressableScale>
+              />
               <PressableScale
                 accessibilityRole="button"
                 onPress={props.onCancel}
@@ -255,7 +259,7 @@ function createStyles(
     ring: {
       position: "absolute",
       borderRadius: RING_BASE,
-      backgroundColor: C.fg,
+      backgroundColor: C.ember,
     },
     ring1: { width: RING_BASE, height: RING_BASE },
     ring2: {
@@ -272,14 +276,13 @@ function createStyles(
       width: rs(72),
       height: rs(72),
       borderRadius: rs(36),
-      backgroundColor: C.fg,
       alignItems: "center",
       justifyContent: "center",
-      shadowColor: C.fg,
-      shadowOpacity: 0.35,
-      shadowRadius: 20,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 6,
+      shadowColor: C.ember,
+      shadowOpacity: 0.45,
+      shadowRadius: 28,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 8,
     },
     coreError: {
       backgroundColor: C.danger,
@@ -296,40 +299,17 @@ function createStyles(
       gap: rs(8),
     },
     title: {
-      fontFamily: fonts.bold,
-      fontSize: rf(22),
-      color: C.textPrimary,
+      ...T.h2(C),
       textAlign: "center",
-      letterSpacing: 0.2,
     },
     subtitle: {
-      ...T.meta(C),
-      color: C.muted,
+      ...T.body(C),
+      color: C.text3,
       textAlign: "center",
-      fontSize: rf(14),
-      lineHeight: rf(14) * 1.6,
     },
     actions: {
       width: "100%",
       gap: SR.S2,
-    },
-    primaryBtn: {
-      minHeight: rs(52),
-      backgroundColor: C.fg,
-      borderRadius: R.md,
-      alignItems: "center",
-      justifyContent: "center",
-      shadowColor: C.fg,
-      shadowOpacity: 0.25,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 4,
-    },
-    primaryBtnText: {
-      ...T.button(C),
-      color: "#FFFFFF",
-      fontFamily: fonts.semibold,
-      includeFontPadding: false,
     },
     cancelBtn: {
       minHeight: rs(52),

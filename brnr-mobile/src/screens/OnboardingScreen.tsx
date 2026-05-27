@@ -8,6 +8,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
+import { GlassCard } from "../components/GlassCard";
+import { GradientButton } from "../components/GradientButton";
 import { OnboardingRow } from "../components/onboarding/OnboardingRow";
 import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
@@ -18,7 +20,7 @@ import { rf, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { fonts, R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
-import { T } from "../styles/typography";
+import { T, TMaxFontMultiplier } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
@@ -131,7 +133,12 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           <Animated.View
             style={[styles.headerBlock, { opacity: headerOpacity, transform: [{ translateY: headerY }] }]}
           >
-            <Text style={styles.h1}>{Copy.onboarding.title}</Text>
+            <Text
+              style={styles.h1}
+              maxFontSizeMultiplier={TMaxFontMultiplier.displaySm}
+            >
+              {Copy.onboarding.title}
+            </Text>
             <Text style={styles.subtitle}>{Copy.onboarding.subtitle}</Text>
           </Animated.View>
 
@@ -140,7 +147,6 @@ export function OnboardingScreen(props: Props): React.ReactElement {
               <Animated.View
                 key={row.icon}
                 style={[
-                  styles.featureCard,
                   {
                     opacity: rowOpacities[i],
                     transform: [
@@ -150,11 +156,13 @@ export function OnboardingScreen(props: Props): React.ReactElement {
                   },
                 ]}
               >
-                <OnboardingRow
-                  iconName={row.icon}
-                  title={Copy.onboarding.rows[row.titleKey]}
-                  body={Copy.onboarding.rows[row.bodyKey]}
-                />
+                <GlassCard style={styles.featureCard}>
+                  <OnboardingRow
+                    iconName={row.icon}
+                    title={Copy.onboarding.rows[row.titleKey]}
+                    body={Copy.onboarding.rows[row.bodyKey]}
+                  />
+                </GlassCard>
               </Animated.View>
             ))}
           </View>
@@ -162,19 +170,11 @@ export function OnboardingScreen(props: Props): React.ReactElement {
           <Animated.View
             style={[styles.ctaBlock, { opacity: ctaOpacity, transform: [{ translateY: ctaY }] }]}
           >
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+            <GradientButton
+              label={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
               onPress={props.onContinue}
-              haptic="light"
-              enableGlow
-              glowStyle="soft"
-              style={styles.primaryBtn}
-            >
-              <Text style={styles.primaryBtnText}>
-                {props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
-              </Text>
-            </PressableScale>
+              accessibilityLabel={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+            />
 
             {!props.infoMode && props.onSkip ? (
               <PressableScale
@@ -232,17 +232,13 @@ function createStyles(
       alignItems: "center",
     },
     h1: {
-      fontFamily: fonts.extrabold,
-      fontSize: rf(28),
-      lineHeight: rf(28) * 1.15,
-      letterSpacing: -0.5,
-      color: C.textPrimary,
+      ...T.displaySm(C),
       textAlign: "center",
       marginBottom: rs(8),
     },
     subtitle: {
-      ...T.meta(C),
-      color: C.muted,
+      ...T.body(C),
+      color: C.text3,
       textAlign: "center",
       maxWidth: 280,
     },
@@ -251,33 +247,12 @@ function createStyles(
       marginBottom: SR.S4,
     },
     featureCard: {
+      padding: SR.S3,
       borderWidth: 1,
       borderColor: tokens.dividerSubtle,
-      borderRadius: rs(R.md),
-      backgroundColor: tokens.surfaceRaised,
-      padding: SR.S3,
-      ...tokens.shadowSoft,
     },
     ctaBlock: {
       gap: SR.S2,
-    },
-    primaryBtn: {
-      minHeight: rs(54),
-      backgroundColor: C.fg,
-      borderRadius: R.md,
-      alignItems: "center",
-      justifyContent: "center",
-      shadowColor: C.fg,
-      shadowOpacity: 0.22,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 4,
-    },
-    primaryBtnText: {
-      ...T.button(C),
-      color: "#FFFFFF",
-      fontFamily: fonts.semibold,
-      includeFontPadding: false,
     },
     skipBtn: {
       minHeight: 44,
