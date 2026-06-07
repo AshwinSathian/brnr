@@ -48,3 +48,6 @@
 
 # Claude Code
 .claude/
+
+# Internal planning documents (never publish)
+INTERNAL_ROADMAP.md
