@@ -10,11 +10,13 @@ import { DevicesModule } from './devices/devices.module';
 import { HealthModule } from './health/health.module';
 import { MatchmakingModule } from './matchmaking/matchmaking.module';
 import { MessagesModule } from './messages/messages.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { RedisModule } from './redis/redis.module';
 import { ShareLinkModule } from './share-link/share-link.module';
 
 @Module({
   imports: [
+    MetricsModule,
     LoggerModule,
     ConfigModule.forRoot({
       isGlobal: true,

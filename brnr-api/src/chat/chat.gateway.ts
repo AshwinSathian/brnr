@@ -42,6 +42,7 @@ import {
   DeleteForbiddenError,
   MessageStoreService,
 } from '../messages/message-store.service';
+import { MetricsService } from '../metrics/metrics.service';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
@@ -116,6 +117,7 @@ export class ChatGateway {
     private readonly roster: ChatRosterRepo,
     private readonly push: PushService,
     private readonly prekeyRepo: PrekeyBundleRepo,
+    private readonly metrics: MetricsService,
   ) {}
 
   private wsKey(client: ChatSocket, event: string): string {
@@ -163,6 +165,7 @@ export class ChatGateway {
   }
 
   handleConnection(client: ChatSocket): void {
+    this.metrics.wsConnectionsActive.inc();
     this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
 
     // Disconnect sockets that never authenticate within 10 seconds.
@@ -175,6 +178,7 @@ export class ChatGateway {
   }
 
   handleDisconnect(client: ChatSocket): void {
+    this.metrics.wsConnectionsActive.dec();
     this.presence.unregisterSocket(client.id);
     this.evictRateLimitEntries(client);
     this.logger.log('ws_disconnected', {
@@ -760,6 +764,8 @@ export class ChatGateway {
         ttlSec: storedTtlSec,
       });
 
+      this.metrics.messagesSentTotal.inc();
+
       this.logger.log('ws_message_stored_broadcast', {
         chatId: dto.chatId,
         messageId,
@@ -821,6 +827,7 @@ export class ChatGateway {
     }
 
     ack?.({ ok: true });
+    this.metrics.wipesTotal.inc();
     this.logger.log('ws_chat_wiped', {
       chatId,
       requesterDeviceId: client.data.deviceId,

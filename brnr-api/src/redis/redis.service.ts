@@ -1,8 +1,9 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient, type RedisClientType } from 'redis';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
+import type { MetricsService } from '../metrics/metrics.service';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -12,6 +13,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly logger: AppLogger,
+    @Optional() private readonly metrics: MetricsService | null,
   ) {}
 
   get raw(): RedisClientType {
@@ -51,14 +53,24 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async setJsonEx(key: string, ttlSec: number, value: unknown): Promise<void> {
-    const payload = JSON.stringify(value);
-    await this.client.set(key, payload, { EX: ttlSec });
+    const end = this.metrics?.redisOpDuration.startTimer({ op: 'set_json' });
+    try {
+      const payload = JSON.stringify(value);
+      await this.client.set(key, payload, { EX: ttlSec });
+    } finally {
+      end?.();
+    }
   }
 
   async getJson<T>(key: string): Promise<T | null> {
-    const v = await this.client.get(key);
-    if (!v) return null;
-    return JSON.parse(v) as T;
+    const end = this.metrics?.redisOpDuration.startTimer({ op: 'get_json' });
+    try {
+      const v = await this.client.get(key);
+      if (!v) return null;
+      return JSON.parse(v) as T;
+    } finally {
+      end?.();
+    }
   }
 
   async del(key: string): Promise<number> {
@@ -97,7 +109,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return this.client.ttl(key);
   }
 
-  async set(key: string, value: string, options?: { ex?: number }): Promise<void> {
+  async set(
+    key: string,
+    value: string,
+    options?: { ex?: number },
+  ): Promise<void> {
     if (options?.ex != null) {
       await this.client.set(key, value, { EX: options.ex });
     } else {
@@ -147,7 +163,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * @param args    ARGV[] array
    */
   async eval(script: string, keys: string[], args: string[]): Promise<unknown> {
-    return this.client.eval(script, { keys, arguments: args });
+    const end = this.metrics?.redisOpDuration.startTimer({ op: 'eval' });
+    try {
+      return await this.client.eval(script, { keys, arguments: args });
+    } finally {
+      end?.();
+    }
   }
 
   /** PING — returns true if Redis responds within ~1 s. */

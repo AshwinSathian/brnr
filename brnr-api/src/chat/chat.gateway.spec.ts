@@ -27,20 +27,24 @@ function createMockRoster() {
   const store = new Map<string, ChatRosterEntry>();
 
   return {
-    upsert: jest.fn().mockImplementation(
-      async (chatId: string, entry: ChatRosterEntry) => {
+    upsert: jest
+      .fn()
+      .mockImplementation(async (chatId: string, entry: ChatRosterEntry) => {
         store.set(`${chatId}:${entry.participantId}`, entry);
-      },
-    ),
-    getByParticipantId: jest.fn().mockImplementation(
-      async (chatId: string, participantId: string) =>
-        store.get(`${chatId}:${participantId}`) ?? null,
-    ),
-    list: jest.fn().mockImplementation(async (chatId: string) =>
-      Array.from(store.values()).filter(
-        (e) => e.participantId.startsWith('p') || chatId,
+      }),
+    getByParticipantId: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, participantId: string) =>
+          store.get(`${chatId}:${participantId}`) ?? null,
       ),
-    ),
+    list: jest
+      .fn()
+      .mockImplementation(async (chatId: string) =>
+        Array.from(store.values()).filter(
+          (e) => e.participantId.startsWith('p') || chatId,
+        ),
+      ),
     listPublic: jest.fn().mockImplementation(async (chatId: string) => {
       const entries = Array.from(store.values());
       return entries.map((e) => ({
@@ -59,15 +63,22 @@ function createMockRoster() {
 function createMockPrekeyRepo() {
   const store = new Map<string, { bundle: unknown; createdAtMs: number }>();
   return {
-    upsert: jest.fn().mockImplementation(
-      async (chatId: string, participantId: string, bundle: unknown) => {
-        store.set(`${chatId}:${participantId}`, { bundle, createdAtMs: Date.now() });
-      },
-    ),
-    get: jest.fn().mockImplementation(
-      async (chatId: string, participantId: string) =>
-        store.get(`${chatId}:${participantId}`) ?? null,
-    ),
+    upsert: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, participantId: string, bundle: unknown) => {
+          store.set(`${chatId}:${participantId}`, {
+            bundle,
+            createdAtMs: Date.now(),
+          });
+        },
+      ),
+    get: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, participantId: string) =>
+          store.get(`${chatId}:${participantId}`) ?? null,
+      ),
     delete: jest.fn().mockResolvedValue(undefined),
   };
 }
@@ -130,6 +141,12 @@ describe('ChatGateway participant privacy', () => {
 
     const prekeyRepo = createMockPrekeyRepo();
 
+    const metrics = {
+      wsConnectionsActive: { inc: jest.fn(), dec: jest.fn() },
+      messagesSentTotal: { inc: jest.fn() },
+      wipesTotal: { inc: jest.fn() },
+    };
+
     const gateway = new ChatGateway(
       jwt as any,
       config as any,
@@ -140,6 +157,7 @@ describe('ChatGateway participant privacy', () => {
       roster as any,
       push as any,
       prekeyRepo as any,
+      metrics as any,
     );
 
     return { gateway, roster, presence, prekeyRepo };

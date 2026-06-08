@@ -25,3 +25,84 @@ services:
     volumes:
       - ./brnr-api/src:/app/brnr-api/src
       - ./brnr-contracts/src:/app/brnr-contracts/src
+
+  # ── Observability stack ────────────────────────────────────────────────────
+  # Start with: docker compose --profile observability up
+  # Grafana UI:   http://localhost:3100  (admin / admin)
+  # Prometheus:   http://localhost:9090
+  # GlitchTip:    http://localhost:8000  (set up a project, grab the DSN,
+  #                                       add GLITCHTIP_DSN to brnr-api/.env)
+
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    profiles: [observability]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+
+  grafana:
+    image: grafana/grafana-oss:12.0.1
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3100:3000"
+    depends_on:
+      - prometheus
+
+  # GlitchTip requires Postgres; uses the shared Redis instance for workers.
+  glitchtip_db:
+    image: postgres:16-alpine
+    profiles: [observability]
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip_dev
+    volumes:
+      - glitchtip_db:/var/lib/postgresql/data
+
+  glitchtip:
+    image: glitchtip/glitchtip:latest
+    profiles: [observability]
+    depends_on:
+      - glitchtip_db
+      - redis
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip_dev@glitchtip_db/glitchtip
+      REDIS_URL: redis://redis:6379/1
+      SECRET_KEY: "change-me-before-prod"
+      GLITCHTIP_DOMAIN: http://localhost:8000
+      DEFAULT_FROM_EMAIL: errors@brnr.local
+      # Console backend — no SMTP needed for local dev.
+      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+    ports:
+      - "8000:8000"
+    command: ./bin/run-migrate-and-start.sh
+
+  glitchtip_worker:
+    image: glitchtip/glitchtip:latest
+    profiles: [observability]
+    depends_on:
+      - glitchtip_db
+      - redis
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip_dev@glitchtip_db/glitchtip
+      REDIS_URL: redis://redis:6379/1
+      SECRET_KEY: "change-me-before-prod"
+    command: ./bin/run-worker.sh
+
+volumes:
+  grafana_data:
+  glitchtip_db:

@@ -25,6 +25,7 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { DevicesService } from '../devices/devices.service';
+import { MetricsService } from '../metrics/metrics.service';
 import { JoinRandomQueueDto, SetRandomAvailabilityDto } from './dto';
 import { MatchmakingService } from './matchmaking.service';
 
@@ -33,7 +34,12 @@ type MmSocketData = {
   deviceId?: string;
 };
 
-type MmSocket = Socket<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, MmSocketData>;
+type MmSocket = Socket<
+  DefaultEventsMap,
+  DefaultEventsMap,
+  DefaultEventsMap,
+  MmSocketData
+>;
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
@@ -75,11 +81,13 @@ export class MatchmakingGateway
     private readonly matchmaking: MatchmakingService,
     private readonly devices: DevicesService,
     private readonly logger: AppLogger,
+    private readonly metrics: MetricsService,
   ) {}
 
   // ─── Lifecycle ────────────────────────────────────────────────────────────
 
   handleConnection(client: MmSocket): void {
+    this.metrics.wsConnectionsActive.inc();
     this.logger.log('mm_ws_connected', {
       sid: client.id,
       nsp: client.nsp.name,
@@ -96,6 +104,7 @@ export class MatchmakingGateway
   }
 
   async handleDisconnect(client: MmSocket): Promise<void> {
+    this.metrics.wsConnectionsActive.dec();
     const userId = client.data.userId;
     if (userId) {
       this.socketByUserId.delete(userId);
@@ -181,10 +190,7 @@ export class MatchmakingGateway
 
   // ─── Emit Helpers ─────────────────────────────────────────────────────────
 
-  private emitError(
-    client: MmSocket,
-    payload: RandomQueueErrorPayload,
-  ): void {
+  private emitError(client: MmSocket, payload: RandomQueueErrorPayload): void {
     client.emit(MatchmakingEvents.RandomQueueError, payload);
   }
 
@@ -273,6 +279,9 @@ export class MatchmakingGateway
       const payload: RandomQueueJoinedPayload = {};
       client.emit(MatchmakingEvents.RandomQueueJoined, payload);
       this.logger.log('mm_user_queued', { userId });
+      void this.matchmaking.getQueueDepth().then((d) =>
+        this.metrics.matchmakingQueueDepth.set(d),
+      );
       return;
     }
 
@@ -289,6 +298,11 @@ export class MatchmakingGateway
       userB: matchedUserId,
       chatId,
     });
+
+    this.metrics.matchmakingMatchesTotal.inc();
+    void this.matchmaking.getQueueDepth().then((d) =>
+      this.metrics.matchmakingQueueDepth.set(d),
+    );
 
     // Notify the joiner (this client)
     const joinerPayload: RandomMatchFoundPayload = {
@@ -316,14 +330,14 @@ export class MatchmakingGateway
         participantId: initiatorParticipantId,
         role: 'initiator',
       });
-      this.logger.log('mm_stored_pending_for_offline_waiter', { matchedUserId });
+      this.logger.log('mm_stored_pending_for_offline_waiter', {
+        matchedUserId,
+      });
     }
   }
 
   @SubscribeMessage(MatchmakingEvents.LeaveRandomQueue)
-  async onLeaveQueue(
-    @ConnectedSocket() client: MmSocket,
-  ): Promise<void> {
+  async onLeaveQueue(@ConnectedSocket() client: MmSocket): Promise<void> {
     const userId = client.data.userId;
     if (!userId) return;
 

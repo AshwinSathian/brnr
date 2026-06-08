@@ -75,11 +75,11 @@ export class MatchmakingService {
   }
 
   async tryMatchOrEnqueue(userId: string): Promise<MatchResult> {
-    const result = await this.redis.eval(TRY_MATCH_LUA, [], [
-      this.prefix,
-      userId,
-      String(MATCHMAKING_LIMITS.QUEUE_ENTRY_TTL_SEC),
-    ]);
+    const result = await this.redis.eval(
+      TRY_MATCH_LUA,
+      [],
+      [this.prefix, userId, String(MATCHMAKING_LIMITS.QUEUE_ENTRY_TTL_SEC)],
+    );
 
     const resultStr = String(result);
 
@@ -105,6 +105,11 @@ export class MatchmakingService {
       this.redis.del(queuedKey),
     ]);
     this.logger.debug('mm_left_queue', { userId });
+  }
+
+  async getQueueDepth(): Promise<number> {
+    const queueKey = `${this.prefix}${MATCHMAKING_KEYS.QUEUE}`;
+    return this.redis.lLen(queueKey);
   }
 
   async isAvailable(userId: string): Promise<boolean> {
