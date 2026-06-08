@@ -1,0 +1,27 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+  api:
+    build:
+      context: .
+      dockerfile: brnr-api/Dockerfile
+      target: development
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file: ./brnr-api/.env.example
+    environment:
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./brnr-api/src:/app/brnr-api/src
+      - ./brnr-contracts/src:/app/brnr-contracts/src
