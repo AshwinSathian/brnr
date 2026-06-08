@@ -44,8 +44,10 @@ type Props = Readonly<{
   onRetryConnection: () => void;
   participantJoinedAt: number | null;
   isPeerTyping: boolean;
+  peerSeenMessageId: string | null;
   onTypingStart: () => void;
   onTypingStop: () => void;
+  onSendReadReceipt: (messageId: string) => void;
   onGetSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
   onOpenOnboardingInfo: () => void;
   onCompleteOnboarding: () => void;
@@ -58,11 +60,13 @@ type Props = Readonly<{
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
   randomChatAvailable: boolean;
+  showReadReceipts: boolean;
   matchmakingStatus: MatchmakingStatus;
   matchmakingError: string | null;
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
   onRandomChatAvailableChange: (available: boolean) => void;
+  onShowReadReceiptsChange: (enabled: boolean) => void;
   onRandomChat: () => void;
   onCancelMatchmaking: () => void;
   onRetryMatchmaking: () => void;
@@ -195,8 +199,10 @@ export function AppView(props: Props): React.ReactElement {
                   onRetryConnection={props.onRetryConnection}
                   participantJoinedAt={props.participantJoinedAt}
                   isPeerTyping={props.isPeerTyping}
+                  peerSeenMessageId={props.showReadReceipts ? props.peerSeenMessageId : null}
                   onTypingStart={props.onTypingStart}
                   onTypingStop={props.onTypingStop}
+                  onSendReadReceipt={props.showReadReceipts ? props.onSendReadReceipt : undefined}
                   onGetSafetyNumber={props.onGetSafetyNumber}
                 />
               ) : null}
@@ -212,10 +218,12 @@ export function AppView(props: Props): React.ReactElement {
                 hapticsEnabled={props.hapticsEnabled}
                 soundsEnabled={props.soundsEnabled}
                 randomChatAvailable={props.randomChatAvailable}
+                showReadReceipts={props.showReadReceipts}
                 onThemeModeChange={props.onThemeModeChange}
                 onHapticsEnabledChange={props.onHapticsEnabledChange}
                 onSoundsEnabledChange={props.onSoundsEnabledChange}
                 onRandomChatAvailableChange={props.onRandomChatAvailableChange}
+                onShowReadReceiptsChange={props.onShowReadReceiptsChange}
                 onResetOnboarding={props.onResetOnboarding}
               />
             </BottomSheet>

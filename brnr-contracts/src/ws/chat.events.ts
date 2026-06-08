@@ -18,6 +18,9 @@ export const ChatEvents = {
   TypingStart: "chat:typing_start",
   TypingStop: "chat:typing_stop",
 
+  // Client -> Server (read receipts — relay only, never stored)
+  MessageSeen: "chat:message_seen",
+
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",

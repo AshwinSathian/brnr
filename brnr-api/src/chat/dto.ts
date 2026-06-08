@@ -214,3 +214,15 @@ export class TypingDto {
   @Matches(PARTICIPANT_ID_REGEX)
   participantId!: string;
 }
+
+export class MessageSeenDto {
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsUUID()
+  messageId!: string;
+
+  @IsISO8601()
+  seenAt!: string;
+}

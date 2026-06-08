@@ -9,6 +9,7 @@ export const SETTINGS_HAPTICS_ENABLED_KEY = "brnr:settingsHapticsEnabled";
 export const SETTINGS_SOUNDS_ENABLED_KEY = "brnr:settingsSoundsEnabled";
 export const SETTINGS_RANDOM_CHAT_AVAILABLE_KEY =
   "brnr:settingsRandomChatAvailable";
+export const SETTINGS_SHOW_READ_RECEIPTS_KEY = "brnr:settingsShowReadReceipts";
 
 export const THEME_MODE_SYSTEM = "system";
 export const THEME_MODE_LIGHT = "light";
@@ -26,12 +27,15 @@ export type AppPreferences = Readonly<{
   soundsEnabled: boolean;
   /** Whether this user has opted in to random chat matching. Defaults to false. */
   randomChatAvailable: boolean;
+  /** Whether to send and display read receipts. Defaults to true. */
+  showReadReceipts: boolean;
 }>;
 
 export const DEFAULT_THEME_MODE: ThemeMode = THEME_MODE_DARK;
 export const DEFAULT_HAPTICS_ENABLED = true;
 export const DEFAULT_SOUNDS_ENABLED = false;
 export const DEFAULT_RANDOM_CHAT_AVAILABLE = false;
+export const DEFAULT_SHOW_READ_RECEIPTS = true;
 
 function parseBoolean(raw: string | null, fallback: boolean): boolean {
   if (raw === "true") return true;
@@ -52,6 +56,7 @@ export async function loadPreferences(): Promise<AppPreferences> {
   let hapticsEnabledRaw: string | null = null;
   let soundsEnabledRaw: string | null = null;
   let randomChatAvailableRaw: string | null = null;
+  let showReadReceiptsRaw: string | null = null;
 
   try {
     [
@@ -60,12 +65,14 @@ export async function loadPreferences(): Promise<AppPreferences> {
       hapticsEnabledRaw,
       soundsEnabledRaw,
       randomChatAvailableRaw,
+      showReadReceiptsRaw,
     ] = await Promise.all([
       SecureStore.getItemAsync(ONBOARDING_COMPLETED_KEY),
       SecureStore.getItemAsync(SETTINGS_THEME_MODE_KEY),
       SecureStore.getItemAsync(SETTINGS_HAPTICS_ENABLED_KEY),
       SecureStore.getItemAsync(SETTINGS_SOUNDS_ENABLED_KEY),
       SecureStore.getItemAsync(SETTINGS_RANDOM_CHAT_AVAILABLE_KEY),
+      SecureStore.getItemAsync(SETTINGS_SHOW_READ_RECEIPTS_KEY),
     ]);
   } catch {
     onboardingRaw = null;
@@ -73,6 +80,7 @@ export async function loadPreferences(): Promise<AppPreferences> {
     hapticsEnabledRaw = null;
     soundsEnabledRaw = null;
     randomChatAvailableRaw = null;
+    showReadReceiptsRaw = null;
   }
 
   if (onboardingRaw !== "true" && onboardingRaw !== "false") {
@@ -94,6 +102,7 @@ export async function loadPreferences(): Promise<AppPreferences> {
       randomChatAvailableRaw,
       DEFAULT_RANDOM_CHAT_AVAILABLE,
     ),
+    showReadReceipts: parseBoolean(showReadReceiptsRaw, DEFAULT_SHOW_READ_RECEIPTS),
   };
 }
 
@@ -122,4 +131,9 @@ export async function setSoundsEnabled(enabled: boolean): Promise<void> {
 export async function setRandomChatAvailable(available: boolean): Promise<void> {
   const value = available ? "true" : "false";
   await SecureStore.setItemAsync(SETTINGS_RANDOM_CHAT_AVAILABLE_KEY, value);
+}
+
+export async function setShowReadReceipts(enabled: boolean): Promise<void> {
+  const value = enabled ? "true" : "false";
+  await SecureStore.setItemAsync(SETTINGS_SHOW_READ_RECEIPTS_KEY, value);
 }

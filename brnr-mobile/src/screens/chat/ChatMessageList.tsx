@@ -39,7 +39,10 @@ type Props = Readonly<{
   chatId: string;
   listPaddingBottom: number;
   decryptionFailedIds: ReadonlySet<string>;
+  /** The messageId of the most recent message the peer has confirmed seeing. */
+  peerSeenMessageId: string | null;
   onRequestDelete: (messageId: UUID) => void;
+  onSendReadReceipt?: (messageId: string) => void;
   onShareChatId: () => void;
   onCopyChatId: () => void;
   onCopyFailedMessage: (messageText: string) => void;
@@ -63,6 +66,7 @@ type DecoratedRow = Readonly<{
   showTimestamp: boolean;
   compact: boolean;
   timestampText: string;
+  showSeenIndicator: boolean;
 }>;
 
 function getCreatedAt(row: Row): string {
@@ -386,6 +390,8 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
   const listRef = useRef<FlashListRef<DecoratedRow> | null>(null);
+  const onSendReadReceiptRef = useRef(props.onSendReadReceipt);
+  useEffect(() => { onSendReadReceiptRef.current = props.onSendReadReceipt; }, [props.onSendReadReceipt]);
   // Tracks keys present at first render — those skip entrance animation
   const seenKeysRef = useRef<Set<string>>(new Set<string>());
   const initialKeysSeededRef = useRef(false);
@@ -552,6 +558,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
       const groupStart = !groupedWithPrev;
       const status = row.kind === "local" ? row.l.status : null;
       const needsMeta = status === "pending" || status === "failed";
+      const rowId = row.kind === "local" ? null : row.m.messageId;
 
       out.push({
         row,
@@ -560,6 +567,10 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
         showTimestamp: groupStart || needsMeta,
         compact: !groupStart,
         timestampText: formatTime(createdAt),
+        showSeenIndicator:
+          props.peerSeenMessageId !== null &&
+          mine &&
+          rowId === props.peerSeenMessageId,
       });
 
       prev = row;
@@ -567,7 +578,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     }
 
     return out;
-  }, [props.rows, props.deviceId]);
+  }, [props.rows, props.deviceId, props.peerSeenMessageId]);
 
   const keyExtractor = useCallback((item: DecoratedRow): string => {
     return item.row.kind === "local" ? item.row.l.localId : item.row.m.messageId;
@@ -617,6 +628,23 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     setShowJumpToLatest(true);
   }, [isNearBottom, newestRowKey, scrollToLatest]);
 
+  // Send read receipt when the newest incoming message is visible near bottom
+  const newestIncomingMessageId = useMemo(() => {
+    for (let i = decoratedRows.length - 1; i >= 0; i--) {
+      const dr = decoratedRows[i];
+      if (dr && dr.row.kind === "server" && !isMineRow(dr.row, props.deviceId)) {
+        return dr.row.m.messageId;
+      }
+    }
+    return null;
+  }, [decoratedRows, props.deviceId]);
+
+  useEffect(() => {
+    if (isNearBottom && newestIncomingMessageId) {
+      onSendReadReceiptRef.current?.(newestIncomingMessageId);
+    }
+  }, [isNearBottom, newestIncomingMessageId]);
+
   const renderItem = useCallback(
     ({ item }: { item: DecoratedRow }) => {
       const rowKey = item.row.kind === "local" ? item.row.l.localId : item.row.m.messageId;
@@ -637,6 +665,9 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
             onOpenActions={openActionMenu}
             onCopyFailedMessage={stableOnCopyFailedMessage}
           />
+          {item.showSeenIndicator ? (
+            <Text style={styles.seenLabel}>{Copy.chat.statusSeen}</Text>
+          ) : null}
         </AnimatedMessageRow>
       );
     },
@@ -975,6 +1006,14 @@ function createStyles(
       ...T.metaStrong(C),
       color: C.fg,
     },
+    seenLabel: {
+      ...T.meta(C),
+      color: tokens.textMuted,
+      fontSize: rf(11),
+      alignSelf: "flex-end",
+      marginTop: rs(2),
+      marginRight: rs(4),
+    },
   });
 }
 
@@ -986,7 +1025,9 @@ export const ChatMessageList = React.memo(
     prev.chatId === next.chatId &&
     prev.decryptionFailedIds === next.decryptionFailedIds &&
     prev.listPaddingBottom === next.listPaddingBottom &&
+    prev.peerSeenMessageId === next.peerSeenMessageId &&
     prev.onRequestDelete === next.onRequestDelete &&
+    prev.onSendReadReceipt === next.onSendReadReceipt &&
     prev.onShareChatId === next.onShareChatId &&
     prev.onCopyChatId === next.onCopyChatId &&
     prev.onCopyFailedMessage === next.onCopyFailedMessage &&

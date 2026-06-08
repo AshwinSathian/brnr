@@ -284,3 +284,10 @@ export type TypingPayload = Readonly<{
   chatId: ChatId;
   participantId: ParticipantId;
 }>;
+
+/** Sent by client when it renders a message; relayed to peers, never persisted. */
+export type MessageSeenPayloadV1 = Readonly<{
+  chatId: ChatId;
+  messageId: UUID;
+  seenAt: ISODate;
+}>;

@@ -7,6 +7,7 @@ import {
   DELETE_TOKEN_HASH_ALGO,
   type ErrorPayload,
   type MessageEnvelope,
+  type MessageSeenPayloadV1,
   type ParticipantId,
   type ParticipantJoinedPayload,
   type PrekeyBundleRequestPayloadV2,
@@ -84,6 +85,10 @@ type UseChatSessionResult = Readonly<{
   isPeerTyping: boolean;
   typingStart: (payload: import("@brnr/contracts").TypingPayload) => void;
   typingStop: (payload: import("@brnr/contracts").TypingPayload) => void;
+  /** The most recent messageId the peer has confirmed seeing (null until first receipt arrives). */
+  peerSeenMessageId: string | null;
+  /** Send a read receipt for the given messageId (no-op if showReadReceipts is false). */
+  sendReadReceipt: (messageId: string) => void;
   /** Compute the safety number for the current chat session.
    *  Returns null if own or peer identity key is not yet available. */
   getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
@@ -155,6 +160,7 @@ export function useChatSession({
 
   const [participantJoinedAt, setParticipantJoinedAt] = useState<number | null>(null);
   const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const [peerSeenMessageId, setPeerSeenMessageId] = useState<string | null>(null);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const socketRef = useRef<ChatSocketClient | null>(null);
@@ -201,6 +207,7 @@ export function useChatSession({
     pendingDecryptRef.current.clear();
     seenMessageIdsRef.current.clear();
     clearQueuedMessages();
+    setPeerSeenMessageId(null);
   }
 
   function flushMessageQueue(): void {
@@ -711,6 +718,10 @@ export function useChatSession({
         setIsPeerTyping(false);
       },
 
+      onMessageSeen: (payload: MessageSeenPayloadV1) => {
+        setPeerSeenMessageId(payload.messageId);
+      },
+
       onChatWiped: () => {
         pendingChatIdRef.current = null;
         clearConnectTimer();
@@ -1040,6 +1051,16 @@ export function useChatSession({
     panicWipe,
     participantJoinedAt,
     isPeerTyping,
+    peerSeenMessageId,
+    sendReadReceipt: (messageId: string) => {
+      const chatId = snap.chatId;
+      if (!chatId) return;
+      socketRef.current?.messageSeen({
+        chatId,
+        messageId,
+        seenAt: new Date().toISOString(),
+      });
+    },
     typingStart: (payload: import("@brnr/contracts").TypingPayload) =>
       socketRef.current?.typingStart(payload),
     typingStop: (payload: import("@brnr/contracts").TypingPayload) =>

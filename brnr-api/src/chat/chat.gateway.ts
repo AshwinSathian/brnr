@@ -2,6 +2,7 @@ import type {
   DeviceKeyBundleV1,
   ErrorPayload,
   MessageEnvelope,
+  MessageSeenPayloadV1,
   ParticipantId,
   ParticipantJoinedPayload,
   TypingPayload,
@@ -49,6 +50,7 @@ import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import {
   ClientHelloDto,
   DeleteMessageDto,
+  MessageSeenDto,
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
   SendMessageDto,
@@ -1071,5 +1073,46 @@ export class ChatGateway {
       participantId: dto.participantId,
     };
     client.to(`chat:${dto.chatId}`).emit(ChatEvents.TypingStop, payload);
+  }
+
+  @SubscribeMessage(ChatEvents.MessageSeen)
+  async onMessageSeen(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.MessageSeen, {
+        limit: 60,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: MessageSeenDto;
+    try {
+      dto = await this.validateDto(raw, MessageSeenDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (dto.chatId !== client.data.chatId) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    const payload: MessageSeenPayloadV1 = {
+      chatId: dto.chatId,
+      messageId: dto.messageId,
+      seenAt: dto.seenAt,
+    };
+    // Relay-only — no Redis write, no payload logging
+    client.to(`chat:${dto.chatId}`).emit(ChatEvents.MessageSeen, payload);
   }
 }

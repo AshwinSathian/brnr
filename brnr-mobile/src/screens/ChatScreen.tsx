@@ -72,8 +72,12 @@ type Props = Readonly<{
   participantJoinedAt?: number | null;
   /** Whether the remote peer is currently typing. */
   isPeerTyping?: boolean;
+  /** The messageId of the most recent message the peer has seen. Null = no receipt yet or receipts disabled. */
+  peerSeenMessageId?: string | null;
   onTypingStart?: () => void;
   onTypingStop?: () => void;
+  /** Called when a message becomes visible; caller decides whether to emit the receipt. */
+  onSendReadReceipt?: (messageId: string) => void;
   /** Resolves to safety number data, or null if not yet available. */
   onGetSafetyNumber?: () => Promise<{ number: string; changed: boolean } | null>;
 }>;
@@ -874,6 +878,8 @@ export function ChatScreen(props: Props): React.ReactElement {
               chatId={props.chatId}
               decryptionFailedIds={props.decryptionFailedIds}
               listPaddingBottom={listBottomPad}
+              peerSeenMessageId={props.peerSeenMessageId ?? null}
+              onSendReadReceipt={props.onSendReadReceipt}
               onShareChatId={handleShareFromList}
               onCopyChatId={handleCopyChatIdFromList}
               onRequestDelete={handleRequestDelete}

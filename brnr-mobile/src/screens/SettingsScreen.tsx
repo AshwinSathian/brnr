@@ -39,10 +39,12 @@ type Props = Readonly<{
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
   randomChatAvailable: boolean;
+  showReadReceipts: boolean;
   onThemeModeChange: (mode: ThemeMode) => void;
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
   onRandomChatAvailableChange: (available: boolean) => void;
+  onShowReadReceiptsChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
 }>;
 
@@ -270,6 +272,17 @@ export function SettingsScreen(props: Props): React.ReactElement {
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>{Copy.settings.privacy}</Text>
         <GlassCard style={styles.card}>
+          <View style={styles.switchRow}>
+            <View style={styles.switchLabelCol}>
+              <Text style={styles.switchLabel}>{Copy.settings.readReceipts}</Text>
+              <Text style={styles.switchMeta}>{Copy.settings.readReceiptsBody}</Text>
+            </View>
+            <ToggleSwitch
+              value={props.showReadReceipts}
+              onToggle={() => props.onShowReadReceiptsChange(!props.showReadReceipts)}
+            />
+          </View>
+          <View style={styles.cardDivider} />
           <Text style={styles.switchLabel}>{Copy.settings.captureProtection}</Text>
           <Text style={styles.bodyText}>{Copy.settings.captureProtectionBody}</Text>
         </GlassCard>

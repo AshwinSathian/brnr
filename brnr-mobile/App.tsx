@@ -19,11 +19,13 @@ import { useMatchmaking } from "./src/hooks/useMatchmaking";
 import {
     DEFAULT_HAPTICS_ENABLED,
     DEFAULT_RANDOM_CHAT_AVAILABLE,
+    DEFAULT_SHOW_READ_RECEIPTS,
     DEFAULT_SOUNDS_ENABLED,
     DEFAULT_THEME_MODE,
     loadPreferences,
     setHapticsEnabled,
     setOnboardingCompleted,
+    setShowReadReceipts,
     setSoundsEnabled,
     setThemeMode,
     type ThemeMode
@@ -51,6 +53,7 @@ export default function App(): React.ReactElement {
   const [hapticsEnabled, setHapticsEnabledState] = useState(DEFAULT_HAPTICS_ENABLED);
   const [soundsEnabled, setSoundsEnabledState] = useState(DEFAULT_SOUNDS_ENABLED);
   const [randomChatAvailable, setRandomChatAvailableState] = useState(DEFAULT_RANDOM_CHAT_AVAILABLE);
+  const [showReadReceipts, setShowReadReceiptsState] = useState(DEFAULT_SHOW_READ_RECEIPTS);
 
   const [screen, setScreen] = useState<Screen>("onboarding");
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
@@ -66,6 +69,8 @@ export default function App(): React.ReactElement {
     panicWipe,
     participantJoinedAt,
     isPeerTyping,
+    peerSeenMessageId,
+    sendReadReceipt,
     typingStart,
     typingStop,
     getSafetyNumber,
@@ -126,6 +131,7 @@ export default function App(): React.ReactElement {
       setHapticsEnabledState(prefs.hapticsEnabled);
       setSoundsEnabledState(prefs.soundsEnabled);
       setRandomChatAvailableState(prefs.randomChatAvailable);
+      setShowReadReceiptsState(prefs.showReadReceipts);
       setFeedbackPrefs({ hapticsEnabled: prefs.hapticsEnabled });
       setSoundPrefs({ soundsEnabled: prefs.soundsEnabled });
       setOnboardingInfoMode(false);
@@ -232,6 +238,15 @@ export default function App(): React.ReactElement {
     }
   }
 
+  async function handleShowReadReceiptsChange(enabled: boolean): Promise<void> {
+    setShowReadReceiptsState(enabled);
+    try {
+      await setShowReadReceipts(enabled);
+    } catch {
+      // ignore persistence failures
+    }
+  }
+
   useCaptureProtection({
     enabled: settingsLoaded && screen === "chat" && onboardingCompleted,
     onScreenshot: () => {
@@ -264,6 +279,9 @@ export default function App(): React.ReactElement {
         onRetryConnection={retryConnection}
         participantJoinedAt={participantJoinedAt}
         isPeerTyping={isPeerTyping}
+        peerSeenMessageId={peerSeenMessageId}
+        showReadReceipts={showReadReceipts}
+        onSendReadReceipt={sendReadReceipt}
         onTypingStart={() => {
           const s = snap;
           if (s.chatId && s.chatParticipantId) {
@@ -288,6 +306,7 @@ export default function App(): React.ReactElement {
         hapticsEnabled={hapticsEnabled}
         soundsEnabled={soundsEnabled}
         randomChatAvailable={randomChatAvailable}
+        onShowReadReceiptsChange={(enabled) => void handleShowReadReceiptsChange(enabled)}
         matchmakingStatus={matchmakingStatus}
         matchmakingError={matchmakingError}
         onHapticsEnabledChange={(enabled) => void handleHapticsEnabledChange(enabled)}

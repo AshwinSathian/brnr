@@ -75,6 +75,7 @@ export const Copy = {
     contentUnavailable: "Message unavailable",
     statusSent: "Sent",
     statusReceived: "Delivered",
+    statusSeen: "Seen",
     jumpToLatest: "Jump to latest",
     senderYou: "You",
     senderThem: "Them",
@@ -167,6 +168,9 @@ export const Copy = {
     on: "On",
     off: "Off",
     soundEffectsOffByDefault: "Sound effects",
+    readReceipts: "Read receipts",
+    readReceiptsBody:
+      "Let contacts know when you've read their messages. Turning this off also hides receipts you receive.",
     captureProtection: "Screenshot protection",
     captureProtectionBody:
       "While a chat is open, your device is asked to block screenshots and screen recording. Some devices may not support this fully.",

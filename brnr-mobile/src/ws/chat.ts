@@ -6,6 +6,7 @@ import type {
   DeleteMessagePayload,
   ErrorPayload,
   MessageEnvelope,
+  MessageSeenPayloadV1,
   ParticipantJoinedPayload,
   PrekeyBundlePublishPayloadV2,
   PrekeyBundleRequestPayloadV2,
@@ -31,6 +32,7 @@ type Handlers = Readonly<{
   onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
   onTypingStart: (payload: TypingPayload) => void;
   onTypingStop: (payload: TypingPayload) => void;
+  onMessageSeen: (payload: MessageSeenPayloadV1) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -132,6 +134,7 @@ export type ChatSocketClient = Readonly<{
   prekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
+  messageSeen: (payload: MessageSeenPayloadV1) => void;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -235,6 +238,7 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     s.on(ChatEvents.PrekeyBundleResponse, handlers.onPrekeyBundleResponse);
     s.on(ChatEvents.TypingStart, handlers.onTypingStart);
     s.on(ChatEvents.TypingStop, handlers.onTypingStop);
+    s.on(ChatEvents.MessageSeen, handlers.onMessageSeen);
     s.on(ChatEvents.Error, (payload: ErrorPayload) => {
       if (__DEV__) {
         console.debug("[chat-ws] server_error", payload.code, payload.message ?? "");
@@ -416,6 +420,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     typingStop(payload) {
       if (socket.connected) {
         socket.emit(ChatEvents.TypingStop, payload);
+      }
+    },
+    messageSeen(payload) {
+      if (socket.connected) {
+        socket.emit(ChatEvents.MessageSeen, payload);
       }
     },
   };
