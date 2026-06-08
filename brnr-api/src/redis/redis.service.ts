@@ -149,4 +149,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async eval(script: string, keys: string[], args: string[]): Promise<unknown> {
     return this.client.eval(script, { keys, arguments: args });
   }
+
+  /** PING — returns true if Redis responds within ~1 s. */
+  async ping(): Promise<boolean> {
+    if (!this.isConnected) return false;
+    try {
+      const response = await Promise.race([
+        this.client.ping(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('ping timeout')), 1000),
+        ),
+      ]);
+      return response === 'PONG';
+    } catch {
+      return false;
+    }
+  }
 }
