@@ -12,6 +12,7 @@ import {
   DeviceRepo,
   type PushTargetRecord,
 } from '../devices/repos/device.repo';
+import type { ChatRosterEntry } from '../presence/chat-roster.repo';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { ApnsProvider } from './providers/apns.provider';
@@ -43,6 +44,48 @@ class InMemoryDeviceRepoForTest implements DeviceRepo {
 
   setRandomChatAvailable(): Promise<void> {
     return Promise.resolve();
+  }
+}
+
+/** In-memory roster that implements the async ChatRosterRepo interface without Redis. */
+class InMemoryRosterRepo {
+  private readonly store = new Map<string, ChatRosterEntry>();
+
+  async upsert(chatId: string, entry: ChatRosterEntry): Promise<void> {
+    this.store.set(`${chatId}:${entry.participantId}`, entry);
+  }
+
+  async getByParticipantId(
+    chatId: string,
+    participantId: string,
+  ): Promise<ChatRosterEntry | null> {
+    return this.store.get(`${chatId}:${participantId}`) ?? null;
+  }
+
+  async markOffline(
+    chatId: string,
+    participantId: string,
+    lastSeenAt: number,
+  ): Promise<void> {
+    const key = `${chatId}:${participantId}`;
+    const entry = this.store.get(key);
+    if (entry) this.store.set(key, { ...entry, lastSeenAt });
+  }
+
+  async list(chatId: string): Promise<ChatRosterEntry[]> {
+    return Array.from(this.store.entries())
+      .filter(([k]) => k.startsWith(`${chatId}:`))
+      .map(([, v]) => v);
+  }
+
+  async listPublic(chatId: string) {
+    const entries = await this.list(chatId);
+    return entries.map((e) => ({
+      participantId: e.participantId,
+      joinedAt: e.joinedAt,
+      lastSeenAt: e.lastSeenAt,
+      e2eeBundleAvailable: e.e2eeBundleAvailable,
+    }));
   }
 }
 
@@ -86,8 +129,8 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       providers: [
         AppLogger,
         PresenceRegistry,
-        ChatRosterRepo,
         PushService,
+        { provide: ChatRosterRepo, useClass: InMemoryRosterRepo },
         { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
         { provide: FcmProvider, useClass: FakeFcmProvider },
         { provide: ApnsProvider, useClass: FakeApnsProvider },
@@ -95,7 +138,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     }).compile();
 
     const presence = mod.get(PresenceRegistry);
-    const roster = mod.get(ChatRosterRepo);
+    const roster = mod.get<InMemoryRosterRepo>(ChatRosterRepo);
     const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
     const push = mod.get(PushService);
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
@@ -112,7 +155,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       wakeToken: 'wake-token-recipient',
     });
 
-    roster.upsert(chatId, {
+    await roster.upsert(chatId, {
       participantId: recipientParticipantId,
       joinedAt: Date.now(),
       e2eeBundleAvailable: false,
@@ -128,7 +171,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(
+    const offlineTargets = await presence.getOfflineTargets(
       chatId,
       senderParticipantId,
     );
@@ -177,8 +220,8 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       providers: [
         AppLogger,
         PresenceRegistry,
-        ChatRosterRepo,
         PushService,
+        { provide: ChatRosterRepo, useClass: InMemoryRosterRepo },
         { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
         { provide: FcmProvider, useClass: FakeFcmProvider },
         { provide: ApnsProvider, useClass: FakeApnsProvider },
@@ -186,7 +229,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     }).compile();
 
     const presence = mod.get(PresenceRegistry);
-    const roster = mod.get(ChatRosterRepo);
+    const roster = mod.get<InMemoryRosterRepo>(ChatRosterRepo);
     const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
     const push = mod.get(PushService);
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
@@ -203,7 +246,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       wakeToken: 'wake-token-recipient',
     });
 
-    roster.upsert(chatId, {
+    await roster.upsert(chatId, {
       participantId: recipientParticipantId,
       joinedAt: Date.now(),
       e2eeBundleAvailable: false,
@@ -224,7 +267,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: recipientParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(
+    const offlineTargets = await presence.getOfflineTargets(
       chatId,
       senderParticipantId,
     );
@@ -251,8 +294,8 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       providers: [
         AppLogger,
         PresenceRegistry,
-        ChatRosterRepo,
         PushService,
+        { provide: ChatRosterRepo, useClass: InMemoryRosterRepo },
         { provide: DeviceRepo, useClass: InMemoryDeviceRepoForTest },
         { provide: FcmProvider, useClass: FakeFcmProvider },
         { provide: ApnsProvider, useClass: FakeApnsProvider },
@@ -270,7 +313,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
     }).compile();
 
     const presence = mod.get(PresenceRegistry);
-    const roster = mod.get(ChatRosterRepo);
+    const roster = mod.get<InMemoryRosterRepo>(ChatRosterRepo);
     const devices = mod.get<InMemoryDeviceRepoForTest>(DeviceRepo);
     const push = mod.get(PushService);
     const fcm = mod.get<FakeFcmProvider>(FcmProvider);
@@ -287,7 +330,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       wakeToken: 'wake-token-recipient',
     });
 
-    roster.upsert(chatId, {
+    await roster.upsert(chatId, {
       participantId: recipientParticipantId,
       joinedAt: Date.now(),
       e2eeBundleAvailable: false,
@@ -302,7 +345,7 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
       participantId: senderParticipantId,
     });
 
-    const offlineTargets = presence.getOfflineTargets(
+    const offlineTargets = await presence.getOfflineTargets(
       chatId,
       senderParticipantId,
     );

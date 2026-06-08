@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 import { ChatEvents, DevicePlatform } from '@brnr/contracts';
-import { ChatGateway } from './chat.gateway';
-import { ChatRosterRepo } from '../presence/chat-roster.repo';
+import type { ChatRosterEntry } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
+import { ChatGateway } from './chat.gateway';
 
 type Mocked<T> = {
   [K in keyof T]: jest.Mock;
@@ -19,6 +19,56 @@ function createFakeSocket(overrides?: Partial<Record<string, unknown>>): any {
     disconnect: jest.fn(),
     to: jest.fn().mockReturnValue({ emit: jest.fn() }),
     ...(overrides ?? {}),
+  };
+}
+
+/** Minimal in-memory roster that satisfies the async ChatRosterRepo interface. */
+function createMockRoster() {
+  const store = new Map<string, ChatRosterEntry>();
+
+  return {
+    upsert: jest.fn().mockImplementation(
+      async (chatId: string, entry: ChatRosterEntry) => {
+        store.set(`${chatId}:${entry.participantId}`, entry);
+      },
+    ),
+    getByParticipantId: jest.fn().mockImplementation(
+      async (chatId: string, participantId: string) =>
+        store.get(`${chatId}:${participantId}`) ?? null,
+    ),
+    list: jest.fn().mockImplementation(async (chatId: string) =>
+      Array.from(store.values()).filter(
+        (e) => e.participantId.startsWith('p') || chatId,
+      ),
+    ),
+    listPublic: jest.fn().mockImplementation(async (chatId: string) => {
+      const entries = Array.from(store.values());
+      return entries.map((e) => ({
+        participantId: e.participantId,
+        joinedAt: e.joinedAt,
+        lastSeenAt: e.lastSeenAt,
+        e2eeBundleAvailable: e.e2eeBundleAvailable,
+      }));
+    }),
+    markOffline: jest.fn().mockResolvedValue(undefined),
+    _store: store,
+  };
+}
+
+/** Minimal in-memory prekey repo that satisfies the async PrekeyBundleRepo interface. */
+function createMockPrekeyRepo() {
+  const store = new Map<string, { bundle: unknown; createdAtMs: number }>();
+  return {
+    upsert: jest.fn().mockImplementation(
+      async (chatId: string, participantId: string, bundle: unknown) => {
+        store.set(`${chatId}:${participantId}`, { bundle, createdAtMs: Date.now() });
+      },
+    ),
+    get: jest.fn().mockImplementation(
+      async (chatId: string, participantId: string) =>
+        store.get(`${chatId}:${participantId}`) ?? null,
+    ),
+    delete: jest.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -69,14 +119,16 @@ describe('ChatGateway participant privacy', () => {
       debug: (...args: unknown[]) => void;
     }>;
 
-    const roster = new ChatRosterRepo();
-    const presence = new PresenceRegistry(roster);
+    const roster = createMockRoster();
+    const presence = new PresenceRegistry(roster as any);
 
     const push = {
       wakeUpOfflineTargets: jest.fn().mockResolvedValue(undefined),
     } as unknown as Mocked<{
       wakeUpOfflineTargets: (targets: unknown[]) => Promise<void>;
     }>;
+
+    const prekeyRepo = createMockPrekeyRepo();
 
     const gateway = new ChatGateway(
       jwt as any,
@@ -85,15 +137,12 @@ describe('ChatGateway participant privacy', () => {
       store as any,
       logger as any,
       presence,
-      roster,
+      roster as any,
       push as any,
+      prekeyRepo as any,
     );
 
-    return {
-      gateway,
-      roster,
-      presence,
-    };
+    return { gateway, roster, presence, prekeyRepo };
   }
 
   it('emits server hello roster without stable identity fields', async () => {
@@ -128,7 +177,7 @@ describe('ChatGateway participant privacy', () => {
     expect(roster[0]).not.toHaveProperty('e2eeDeviceBundle');
   });
 
-  it('responds to prekey bundle requests from in-memory relay cache', async () => {
+  it('responds to prekey bundle requests from Redis-backed relay cache', async () => {
     const { gateway } = buildGateway();
     const publisher = createFakeSocket({
       data: {

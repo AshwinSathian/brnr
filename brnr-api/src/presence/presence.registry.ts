@@ -52,7 +52,7 @@ export class PresenceRegistry {
       participantSet.delete(socketId);
       if (participantSet.size === 0) {
         this.socketsByParticipant.delete(pKey);
-        this.roster.markOffline(
+        void this.roster.markOffline(
           binding.chatId,
           binding.participantId,
           Date.now(),
@@ -75,11 +75,11 @@ export class PresenceRegistry {
     );
   }
 
-  getOfflineTargets(
+  async getOfflineTargets(
     chatId: string,
     excludeParticipantId: string,
-  ): Array<ChatRosterEntry> {
-    const roster = this.roster.list(chatId);
+  ): Promise<Array<ChatRosterEntry>> {
+    const roster = await this.roster.list(chatId);
     return roster.filter(
       (t) =>
         t.participantId !== excludeParticipantId &&

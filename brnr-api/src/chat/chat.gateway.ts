@@ -1,6 +1,8 @@
 import type {
+  DeviceKeyBundleV1,
   ErrorPayload,
   MessageEnvelope,
+  ParticipantId,
   ParticipantJoinedPayload,
   TypingPayload,
 } from '@brnr/contracts';
@@ -8,7 +10,6 @@ import {
   ChatEvents,
   DeleteCapabilityErrorCode,
   DevicePlatform,
-  type PrekeyBundlePublishPayloadV2,
   type PrekeyBundleResponsePayloadV2,
   MESSAGE_TTL_SEC,
   MessageBodyType,
@@ -44,6 +45,7 @@ import {
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
+import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import {
   ClientHelloDto,
   DeleteMessageDto,
@@ -102,13 +104,6 @@ export class ChatGateway {
     string,
     { windowMs: number; resetAt: number; count: number }
   >();
-  private readonly prekeyBundlesByChat = new Map<
-    string,
-    Map<string, { payload: PrekeyBundlePublishPayloadV2; createdAtMs: number }>
-  >();
-  // 30-minute TTL: long enough to survive idle gaps without forcing silent
-  // plaintext fallback, short enough to rotate reasonably often.
-  private readonly prekeyBundleTtlMs = 30 * 60 * 1000;
 
   constructor(
     private readonly jwt: JwtService,
@@ -119,6 +114,7 @@ export class ChatGateway {
     private readonly presence: PresenceRegistry,
     private readonly roster: ChatRosterRepo,
     private readonly push: PushService,
+    private readonly prekeyRepo: PrekeyBundleRepo,
   ) {}
 
   private wsKey(client: ChatSocket, event: string): string {
@@ -163,37 +159,6 @@ export class ChatGateway {
     };
     client.emit(ChatEvents.Error, payload);
     return false;
-  }
-
-  private getFreshPrekeyBundle(
-    chatId: string,
-    participantId: string,
-  ): PrekeyBundlePublishPayloadV2 | null {
-    const chatMap = this.prekeyBundlesByChat.get(chatId);
-    if (!chatMap) return null;
-    const existing = chatMap.get(participantId);
-    if (!existing) return null;
-    const now = Date.now();
-    if (now - existing.createdAtMs > this.prekeyBundleTtlMs) {
-      chatMap.delete(participantId);
-      if (chatMap.size === 0) this.prekeyBundlesByChat.delete(chatId);
-      return null;
-    }
-    return existing.payload;
-  }
-
-  private upsertPrekeyBundle(payload: PrekeyBundlePublishPayloadV2): void {
-    const chatMap =
-      this.prekeyBundlesByChat.get(payload.chatId) ??
-      new Map<
-        string,
-        { payload: PrekeyBundlePublishPayloadV2; createdAtMs: number }
-      >();
-    chatMap.set(payload.participantId, {
-      payload,
-      createdAtMs: Date.now(),
-    });
-    this.prekeyBundlesByChat.set(payload.chatId, chatMap);
   }
 
   handleConnection(client: ChatSocket): void {
@@ -473,7 +438,7 @@ export class ChatGateway {
 
     const platform = deviceUnknown.platform;
 
-    const existingParticipant = this.roster.getByParticipantId(
+    const existingParticipant = await this.roster.getByParticipantId(
       dto.chatId,
       dto.participantId,
     );
@@ -494,7 +459,7 @@ export class ChatGateway {
     }
 
     // Capture pre-join roster to use for both the limit check and the join broadcast.
-    const preJoinEntries = this.roster.list(dto.chatId);
+    const preJoinEntries = await this.roster.list(dto.chatId);
     const distinctUserIds = new Set(preJoinEntries.map((e) => e.userId));
     if (distinctUserIds.size >= 2 && !distinctUserIds.has(userId)) {
       this.logger.warn('ws_hello_chat_full', {
@@ -520,7 +485,7 @@ export class ChatGateway {
 
     // Epic 4: roster + presence
     const joinedAt = Date.now();
-    this.roster.upsert(dto.chatId, {
+    await this.roster.upsert(dto.chatId, {
       participantId: dto.participantId,
       joinedAt,
       e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
@@ -565,7 +530,7 @@ export class ChatGateway {
         joinedAt,
         e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
       },
-      roster: this.roster.listPublic(dto.chatId),
+      roster: await this.roster.listPublic(dto.chatId),
       sync,
     });
 
@@ -744,7 +709,7 @@ export class ChatGateway {
       // Everyone else in the room must not receive the correlation id.
       client.to(room).emit(ChatEvents.MessageCreated, env);
 
-      const offline = this.presence.getOfflineTargets(
+      const offline = await this.presence.getOfflineTargets(
         dto.chatId,
         client.data.participantId,
       );
@@ -954,7 +919,11 @@ export class ChatGateway {
       return;
     }
 
-    this.upsertPrekeyBundle(dto as PrekeyBundlePublishPayloadV2);
+    await this.prekeyRepo.upsert(
+      dto.chatId,
+      dto.participantId as ParticipantId,
+      dto.bundle as DeviceKeyBundleV1,
+    );
   }
 
   @SubscribeMessage(ChatEvents.PrekeyBundleRequest)
@@ -992,20 +961,20 @@ export class ChatGateway {
       return;
     }
 
-    const published = this.getFreshPrekeyBundle(
+    const stored = await this.prekeyRepo.get(
       dto.chatId,
-      dto.targetParticipantId,
+      dto.targetParticipantId as ParticipantId,
     );
     const response: PrekeyBundleResponsePayloadV2 = {
       v: 2,
       chatId: dto.chatId,
       requesterParticipantId: dto.requesterParticipantId,
       targetParticipantId: dto.targetParticipantId,
-      found: Boolean(published),
-      ...(published ? { bundle: published.bundle } : {}),
+      found: Boolean(stored),
+      ...(stored ? { bundle: stored.bundle } : {}),
     };
 
-    if (published) {
+    if (stored) {
       client.emit(ChatEvents.PrekeyBundleResponse, response);
     } else {
       const targetSocketIds = this.presence.getSocketIdsForParticipant(
@@ -1059,7 +1028,7 @@ export class ChatGateway {
       participantId: dto.participantId,
     };
     // Relay to room excluding sender — no storage, no logging of content
-    client.to(dto.chatId).emit(ChatEvents.TypingStart, payload);
+    client.to(`chat:${dto.chatId}`).emit(ChatEvents.TypingStart, payload);
   }
 
   @SubscribeMessage(ChatEvents.TypingStop)
@@ -1101,6 +1070,6 @@ export class ChatGateway {
       chatId: dto.chatId,
       participantId: dto.participantId,
     };
-    client.to(dto.chatId).emit(ChatEvents.TypingStop, payload);
+    client.to(`chat:${dto.chatId}`).emit(ChatEvents.TypingStop, payload);
   }
 }

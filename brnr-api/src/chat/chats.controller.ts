@@ -19,9 +19,9 @@ export class ChatsController {
   constructor(private readonly chats: ChatsService) {}
 
   @Get(BRNR_CHATS_ROUTES.availabilityPattern)
-  getAvailability(
+  async getAvailability(
     @Param('chatId') chatId: string,
-  ): BrnrChatAvailabilityResponseDto {
+  ): Promise<BrnrChatAvailabilityResponseDto> {
     if (!CHAT_ID_REGEX.test(chatId)) {
       throw new BadRequestException('Invalid chat ID format');
     }
