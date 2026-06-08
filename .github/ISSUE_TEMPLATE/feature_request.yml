@@ -1,0 +1,50 @@
+name: Feature Request
+description: Suggest a new feature or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, check the roadmap and open issues to avoid duplicates.
+        All features must comply with the project's hard constraints (zero PII, no analytics,
+        self-hosted only, permanently free).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or opportunity
+      description: What problem does this solve, or what opportunity does it open?
+      placeholder: As a user I want to... so that...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How would you like this to work?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What other approaches did you consider and why did you rule them out?
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Hard-constraint checklist
+      description: The feature must not violate any of these constraints.
+      options:
+        - label: Does not store PII (no names, emails, phone numbers)
+          required: true
+        - label: Does not add third-party analytics that can identify users
+          required: true
+        - label: Does not require a paid external service
+          required: true
+        - label: Does not weaken E2EE or add a silent plaintext fallback
+          required: true
+        - label: Does not remove or bypass the panic-wipe two-step confirmation
+          required: true

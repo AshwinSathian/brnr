@@ -1,0 +1,99 @@
+# Changelog
+
+All notable changes to BRNR are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+<!-- Future releases are automated by release-please GitHub Action. -->
+
+---
+
+## [Unreleased]
+
+### Added
+- Per-route throttle overrides: `POST /auth/burner` 5/min, `POST /auth/refresh` 20/min,
+  `GET /chats/:id/availability` 30/min (T2-H)
+- Observability stack: Prometheus metrics endpoint (`GET /metrics`), Grafana dashboard,
+  GlitchTip self-hosted error tracking via `@sentry/node` (T2-F)
+- Per-chat TTL selector: 1h / 4h / 24h / session options in the Start screen (T2-G)
+- Reanimated 4 migration: composer keyboard tracking, ScanlineWipe, onboarding stagger
+  animations all run on the UI thread (T2-C)
+- Turborepo pipelines: `build`, `test`, `lint`, `typecheck` with `^build` dependency
+  ordering (R-4)
+- GitHub issue templates (bug, feature request, security redirect) and PR template (R-6)
+- CHANGELOG.md with backfill from git history (R-3)
+
+---
+
+## [0.10.0] — Design System v2 + Production Hardening
+
+### Added
+- **Ember Glass v2 design system** (Phases 1–5): ember palette, Plus Jakarta Sans,
+  glass-morphism components, ambient background, contrast test harness
+- **Electric Violet palette** + Telegram-style animation physics
+- Root README with Mermaid architecture diagram and badges (R-1)
+- Conventional commits enforcement via commitlint + Husky (R-2)
+- EditorConfig + VS Code workspace settings (R-5)
+- Swagger / OpenAPI docs at `GET /v1/docs` (T3-D)
+- Docker Compose local dev stack + `DEVELOPMENT.md` (T2-E)
+- Privacy-respecting read receipts (T2-B)
+- FlashList v2 for message list — improved scroll performance (T2-D)
+- Safety Numbers UI in ChatScreen for E2EE key verification (T1-F)
+- Deep linking and share links via universal links (T1-G)
+- Typing indicators wired end-to-end (T1-C)
+- Refresh token family tracking and reuse detection (T1-E)
+- Roster and prekey bundles migrated from in-memory to Redis (T1-D)
+- GitHub Actions CI, Dependabot, message limit raised to 1000, API versioning (`/v1`),
+  WS connection timeout (T1-A/B/H/I)
+- Health check with Redis dependency verification (T2-I)
+- AGPL-3.0 license, CORS hardening, SECURITY.md, CONTRIBUTING.md (pre-release blockers)
+- PM2 + Cloudflare Tunnel self-hosted backend setup
+- Idempotent macOS backend setup script (`scripts/server-setup.sh`)
+
+### Changed
+- Message character limit raised from 160 to 1000
+- Health endpoint response restructured: `{ status, checks: { redis } }`
+
+---
+
+## [0.9.0] — Random Chat + User-Defined Chat IDs
+
+### Added
+- Random Chat matchmaking (atomic Lua + Redis queue)
+- User-defined chat IDs
+- Participant join notification
+- Two-person chat limit enforcement server-side
+- Startup offline screen with animated signal-lost UI
+
+---
+
+## [0.8.0] — E2EE v1 + Major UX Overhaul
+
+### Added
+- End-to-end encryption v1 (X3DH + Double Ratchet)
+- Onboarding and Settings screens
+- Optimistic message delivery with pending/failed states
+- Message deletion (self-delete with two-step confirm)
+- Screen capture protection (`expo-screen-capture`)
+- Panic wipe — two-step confirmation, server-side hard delete
+- Short (12-char) alphanumeric chat IDs
+- Android keyboard inset / safe-area fixes
+
+---
+
+## [0.7.0] — Chat Core + Push
+
+### Added
+- Real-time chat over Socket.IO with reconnect and message sync
+- Presence tracking and wake-up-only push notifications (FCM + APNs)
+- Device registration with Redis-persisted device keys
+- Refresh token family in Redis
+
+---
+
+## [0.6.0] — Foundation
+
+### Added
+- Monorepo workspace (`brnr-api`, `brnr-mobile`, `brnr-contracts`)
+- NestJS 11 API with JWT auth, rate limiting, Redis message store
+- Expo SDK 54 / React Native 0.81 mobile shell
+- Contracts package as single source of truth for shared types and events

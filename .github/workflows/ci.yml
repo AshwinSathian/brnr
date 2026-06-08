@@ -7,55 +7,25 @@ on:
     branches: ["main"]
 
 jobs:
-  contracts:
-    name: Contracts — build
+  ci:
+    name: Build, lint, typecheck, test
     runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      JWT_ACCESS_SECRET: ci-access-secret-placeholder-aaaaaaaaaaaaa
+      JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-bbbbbbbbbbbbb
+      REDIS_URL: redis://localhost:6379
+      PUSH_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: ".nvmrc"
-          cache: "npm"
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm -w @brnr/contracts run build
 
-  api:
-    name: API — typecheck, lint, test
-    needs: contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
           cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm -w @brnr/contracts run build
-      - run: cd brnr-api && npx tsc --noEmit
-      - run: cd brnr-api && npm run lint
-      - run: cd brnr-api && npm test -- --passWithNoTests
-        env:
-          NODE_ENV: test
-          JWT_ACCESS_SECRET: ci-access-secret-placeholder-aaaaaaaaaaaaa
-          JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-bbbbbbbbbbbbb
-          REDIS_URL: redis://localhost:6379
-          PUSH_ENABLED: "false"
 
-  mobile:
-    name: Mobile — typecheck, lint, test
-    needs: contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: ".nvmrc"
-          cache: "npm"
-          cache-dependency-path: package-lock.json
       - run: npm ci
-      - run: npm -w @brnr/contracts run build
-      - run: cd brnr-mobile && npm run typecheck
-      - run: cd brnr-mobile && npm run lint
-      - run: cd brnr-mobile && npm test -- --passWithNoTests
+
+      - name: Build, lint, typecheck, test (Turborepo)
+        run: npx turbo run build lint typecheck test

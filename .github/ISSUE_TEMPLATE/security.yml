@@ -1,0 +1,12 @@
+name: Security Vulnerability
+description: Report a security or privacy issue — redirects to responsible disclosure process
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Please do not file security vulnerabilities as public GitHub issues.
+
+        Report security and privacy issues through the responsible disclosure process
+        described in [SECURITY.md](../../SECURITY.md).
+
+        This keeps details private until a fix is available and protects users.
