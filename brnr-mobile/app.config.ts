@@ -21,9 +21,30 @@ export default (): ExpoConfig => {
 
   return {
     ...baseConfig,
+    scheme: "brnr",
     android: {
       ...(baseConfig.android ?? {}),
       softwareKeyboardLayoutMode: "resize",
+      intentFilters: [
+        {
+          action: "VIEW",
+          autoVerify: true,
+          data: [{ scheme: "brnr", host: "chat" }],
+          category: ["BROWSABLE", "DEFAULT"],
+        },
+        {
+          action: "VIEW",
+          autoVerify: true,
+          data: [
+            {
+              scheme: "https",
+              host: "brnr-api.ashwinsathian.com",
+              pathPrefix: "/c/",
+            },
+          ],
+          category: ["BROWSABLE", "DEFAULT"],
+        },
+      ],
     },
     extra: {
       ...(baseConfig.extra ?? {}),

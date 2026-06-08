@@ -133,7 +133,7 @@ export const Copy = {
     copyChatIdHint: "Copies the chat code to clipboard",
     decryptionFailed: "Couldn't decrypt this message",
     shareChatTemplate: (chatId: string): string =>
-      `Join my BRNR chat: ${chatId}`,
+      `Join my BRNR chat: https://brnr-api.ashwinsathian.com/c/${chatId}`,
     localMessageInfo: (status: string, timestampText: string): string =>
       `Status: ${status}. Time: ${timestampText}.`,
     serverMessageInfo: (status: string, timestampText: string): string =>

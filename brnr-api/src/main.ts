@@ -21,7 +21,7 @@ async function bootstrap() {
     }),
   );
 
-  app.setGlobalPrefix('v1');
+  app.setGlobalPrefix('v1', { exclude: ['c/:chatId'] });
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);

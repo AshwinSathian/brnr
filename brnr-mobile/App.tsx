@@ -8,6 +8,7 @@ import {
 import type { RandomMatchFoundPayload } from "@brnr/contracts";
 import { useFonts } from "expo-font";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Linking } from "react-native";
 import { AppView } from "./src/app/AppView";
 import type { Screen } from "./src/app/types";
 import { ensureNaclPrng } from "./src/crypto/e2ee/prng";
@@ -80,6 +81,29 @@ export default function App(): React.ReactElement {
     },
     [connectChat],
   );
+
+  const handleDeepLink = useCallback(
+    (url: string | null): void => {
+      if (!url) return;
+      // Handles brnr://chat/:chatId and https://brnr-api.../c/:chatId
+      const chatMatch =
+        /^brnr:\/\/chat\/([A-Za-z0-9]{12})$/.exec(url) ??
+        /\/c\/([A-Za-z0-9]{12})$/.exec(url);
+      const chatId = chatMatch?.[1];
+      if (chatId) {
+        setScreen("start");
+        void connectChat(chatId);
+      }
+    },
+    [connectChat],
+  );
+
+  // Handle deep links that launch the app (cold start)
+  useEffect(() => {
+    void Linking.getInitialURL().then(handleDeepLink);
+    const sub = Linking.addEventListener("url", ({ url }) => handleDeepLink(url));
+    return () => sub.remove();
+  }, [handleDeepLink]);
 
   const {
     matchmakingStatus,

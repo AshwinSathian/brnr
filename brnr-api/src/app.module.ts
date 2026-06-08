@@ -11,6 +11,7 @@ import { HealthModule } from './health/health.module';
 import { MatchmakingModule } from './matchmaking/matchmaking.module';
 import { MessagesModule } from './messages/messages.module';
 import { RedisModule } from './redis/redis.module';
+import { ShareLinkModule } from './share-link/share-link.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { RedisModule } from './redis/redis.module';
     MessagesModule,
     ChatModule,
     MatchmakingModule,
+    ShareLinkModule,
   ],
   providers: [
     {
