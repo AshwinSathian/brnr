@@ -35,7 +35,7 @@ async function parseJsonSafe(res: Response): Promise<Json | null> {
 }
 
 async function requestOnce<T>(opts: RequestOptions): Promise<T> {
-  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, "")}/${opts.path.replace(/^\/+/, "")}`;
+  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, "")}/v1/${opts.path.replace(/^\/+/, "")}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

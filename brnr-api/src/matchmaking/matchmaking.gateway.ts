@@ -84,6 +84,15 @@ export class MatchmakingGateway
       sid: client.id,
       nsp: client.nsp.name,
     });
+
+    // Disconnect sockets that never authenticate within 10 seconds.
+    const helloTimeout = setTimeout(() => {
+      if (!client.data.userId) {
+        client.emit('error', { code: 'hello_timeout' });
+        client.disconnect(true);
+      }
+    }, 10_000);
+    client.once('disconnect', () => clearTimeout(helloTimeout));
   }
 
   async handleDisconnect(client: MmSocket): Promise<void> {

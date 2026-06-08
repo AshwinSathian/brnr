@@ -196,6 +196,14 @@ export class ChatGateway {
 
   handleConnection(client: ChatSocket): void {
     this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
+
+    // Disconnect sockets that never authenticate within 10 seconds.
+    const helloTimeout = setTimeout(() => {
+      if (!client.data.userId) {
+        this.disconnectWithReason(client, 'hello_timeout');
+      }
+    }, 10_000);
+    client.once('disconnect', () => clearTimeout(helloTimeout));
   }
 
   handleDisconnect(client: ChatSocket): void {

@@ -12,7 +12,7 @@ export async function getHealth(opts?: {
 }): Promise<HealthResponse> {
   const timeoutMs = opts?.timeoutMs ?? 4000;
 
-  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, "")}/health`;
+  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, "")}/v1/health`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
