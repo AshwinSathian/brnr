@@ -24,6 +24,7 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
+import { SafetyNumberSheet } from "../components/SafetyNumberSheet";
 import { ScanlineWipe } from "../components/ScanlineWipe";
 import { StatusRibbon } from "../components/StatusRibbon";
 import { Toast, type ToastState } from "../components/Toast";
@@ -73,6 +74,8 @@ type Props = Readonly<{
   isPeerTyping?: boolean;
   onTypingStart?: () => void;
   onTypingStop?: () => void;
+  /** Resolves to safety number data, or null if not yet available. */
+  onGetSafetyNumber?: () => Promise<{ number: string; changed: boolean } | null>;
 }>;
 
 export function ChatScreen(props: Props): React.ReactElement {
@@ -95,6 +98,13 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [secureNoticeVisible, setSecureNoticeVisible] = useState(false);
   const [retryingConnection, setRetryingConnection] = useState(false);
+  const [safetyNumberOpen, setSafetyNumberOpen] = useState(false);
+  const [safetyNumberState, setSafetyNumberState] = useState<
+    | { kind: "loading" }
+    | { kind: "unavailable" }
+    | { kind: "ok"; number: string }
+    | { kind: "changed"; number: string }
+  >({ kind: "loading" });
 
   // Show a toast whenever a new participant joins the chat.
   React.useEffect(() => {
@@ -555,12 +565,36 @@ export function ChatScreen(props: Props): React.ReactElement {
     setConfirmOpen(true);
   }, []);
 
+  const openSafetyNumberSheet = useCallback((): void => {
+    setSafetyNumberState({ kind: "loading" });
+    setSafetyNumberOpen(true);
+    void (async () => {
+      if (!props.onGetSafetyNumber) {
+        setSafetyNumberState({ kind: "unavailable" });
+        return;
+      }
+      try {
+        const result = await props.onGetSafetyNumber();
+        if (!result) {
+          setSafetyNumberState({ kind: "unavailable" });
+        } else if (result.changed) {
+          setSafetyNumberState({ kind: "changed", number: result.number });
+        } else {
+          setSafetyNumberState({ kind: "ok", number: result.number });
+        }
+      } catch {
+        setSafetyNumberState({ kind: "unavailable" });
+      }
+    })();
+  }, [props]);
+
   const handleOpenSecuritySheet = useCallback((): void => {
     feedback.selection();
-    const verifyLabel = __DEV__
-      ? Copy.chat.verificationComingSoon
-      : Copy.chat.encryptionDetails;
-    const options = [Copy.chat.encryptionOn, verifyLabel, Copy.alerts.cancel];
+    const options = [
+      Copy.chat.encryptionOn,
+      Copy.chat.verifyIdentity,
+      Copy.alerts.cancel,
+    ];
     const cancelButtonIndex = 2;
 
     if (Platform.OS === "ios") {
@@ -572,12 +606,7 @@ export function ChatScreen(props: Props): React.ReactElement {
           message: Copy.chat.securityMessage,
         },
         (selectedIndex) => {
-          if (selectedIndex === 1 && __DEV__) {
-            setToast({
-              message: Copy.toasts.verificationComingSoon,
-              kind: "success",
-            });
-          }
+          if (selectedIndex === 1) openSafetyNumberSheet();
         },
       );
       return;
@@ -588,21 +617,14 @@ export function ChatScreen(props: Props): React.ReactElement {
       Copy.chat.securityMessage,
       [
         {
-          text: verifyLabel,
-          onPress: () => {
-            if (__DEV__) {
-              setToast({
-                message: Copy.toasts.verificationComingSoon,
-                kind: "success",
-              });
-            }
-          },
+          text: Copy.chat.verifyIdentity,
+          onPress: openSafetyNumberSheet,
         },
         { text: Copy.chat.ok, style: "cancel" },
       ],
       { cancelable: true },
     );
-  }, []);
+  }, [openSafetyNumberSheet]);
 
   const handleOpenOverflowMenu = useCallback((): void => {
     feedback.selection();
@@ -1061,6 +1083,11 @@ export function ChatScreen(props: Props): React.ReactElement {
           setPanicConfirmStep(0);
         }}
         onConfirm={() => void runConfirm()}
+      />
+      <SafetyNumberSheet
+        visible={safetyNumberOpen}
+        onClose={() => setSafetyNumberOpen(false)}
+        state={safetyNumberState}
       />
     </SafeAreaView>
   );

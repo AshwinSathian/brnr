@@ -23,7 +23,9 @@ import * as naclUtil from "tweetnacl-util";
 import type { BannerState, Screen } from "../app/types";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
 import {
+  computeSafetyNumber,
   getOrCreateChatParticipantId,
+  getOwnIdentitySignPk,
   initDeviceIdentity,
   pinOrWarnDevice,
 } from "../crypto/e2ee";
@@ -82,6 +84,9 @@ type UseChatSessionResult = Readonly<{
   isPeerTyping: boolean;
   typingStart: (payload: import("@brnr/contracts").TypingPayload) => void;
   typingStop: (payload: import("@brnr/contracts").TypingPayload) => void;
+  /** Compute the safety number for the current chat session.
+   *  Returns null if own or peer identity key is not yet available. */
+  getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
 }>;
 
 function isErrorPayload(v: unknown): v is ErrorPayload {
@@ -992,6 +997,38 @@ export function useChatSession({
     });
   }
 
+  async function getSafetyNumber(): Promise<{ number: string; changed: boolean } | null> {
+    const latest = sessionStore.getSnapshot();
+    const chatId = latest.chatId;
+    const peerParticipantId = peerParticipantIdRef.current;
+    if (!chatId || !peerParticipantId) return null;
+
+    const [ownKey, peerBundle] = await Promise.all([
+      getOwnIdentitySignPk(),
+      maybeGetPeerBundleForChat(chatId, peerParticipantId),
+    ]);
+    if (!ownKey || !peerBundle?.identitySignPkB64) return null;
+
+    const number = await computeSafetyNumber(ownKey, peerBundle.identitySignPkB64);
+
+    // Check if the peer's identity changed since we first pinned it
+    const pinsRaw = await import("expo-secure-store").then((m) =>
+      m.getItemAsync(`brnr.e2ee.pins.${chatId}`),
+    );
+    let changed = false;
+    if (pinsRaw) {
+      try {
+        const pins = JSON.parse(pinsRaw) as { pins: Record<string, { status?: string }> };
+        const pin = pins.pins[peerParticipantId];
+        changed = pin?.status === "identity_changed";
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    return { number, changed };
+  }
+
   return {
     snap,
     connectChat: (chatId: ChatId, preserveScreen?: boolean) =>
@@ -1007,5 +1044,6 @@ export function useChatSession({
       socketRef.current?.typingStart(payload),
     typingStop: (payload: import("@brnr/contracts").TypingPayload) =>
       socketRef.current?.typingStop(payload),
+    getSafetyNumber,
   };
 }

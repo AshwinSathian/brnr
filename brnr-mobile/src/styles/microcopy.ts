@@ -91,6 +91,15 @@ export const Copy = {
     securityMessage:
       "Your messages can only be read by people in this chat.",
     verificationUiComingSoon: "Identity check coming soon",
+    verifyIdentity: "Verify identity",
+    safetyNumberTitle: "Safety number",
+    safetyNumberBody:
+      "Compare this number with your contact over a separate channel. If it matches, your conversation is secure.",
+    safetyNumberLoading: "Computing safety number…",
+    safetyNumberUnavailable: "Safety number unavailable until both parties have exchanged keys.",
+    safetyNumberChanged: "Safety number changed",
+    safetyNumberChangedBody:
+      "Your contact's security identity has changed. Verify the number below before continuing.",
     chatActionsTitle: "Chat options",
     chatActionsMessage: "Choose an action.",
     disconnect: "Leave chat",

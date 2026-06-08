@@ -46,6 +46,7 @@ type Props = Readonly<{
   isPeerTyping: boolean;
   onTypingStart: () => void;
   onTypingStop: () => void;
+  onGetSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
   onOpenOnboardingInfo: () => void;
   onCompleteOnboarding: () => void;
   onSkipOnboarding: () => void;
@@ -196,6 +197,7 @@ export function AppView(props: Props): React.ReactElement {
                   isPeerTyping={props.isPeerTyping}
                   onTypingStart={props.onTypingStart}
                   onTypingStop={props.onTypingStop}
+                  onGetSafetyNumber={props.onGetSafetyNumber}
                 />
               ) : null}
             </ScreenTransition>

@@ -459,3 +459,44 @@ export async function clearChatSecrets(chatId: ChatId): Promise<void> {
     SecureStore.deleteItemAsync(CHAT_KEYS.pins(chatId)),
   ]);
 }
+
+/**
+ * Derives a display-safe safety number from two base64 identity sign public keys.
+ * Sorts keys before hashing so both participants always see the same value.
+ * Returns 12 groups of 5 decimal digits (60 digits total), separated by spaces,
+ * in 3 rows of 4 groups each.
+ */
+export async function computeSafetyNumber(
+  keyA: string,
+  keyB: string,
+): Promise<string> {
+  const sorted = [keyA, keyB].sort();
+  const input = sorted.join(":");
+  const hex = await Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    input,
+    { encoding: Crypto.CryptoEncoding.HEX },
+  );
+  // Convert first 24 hex byte-pairs (48 chars) into 12 five-digit groups
+  const groups: string[] = [];
+  for (let i = 0; i < 48; i += 4) {
+    const high = parseInt(hex.slice(i, i + 2), 16);
+    const low = parseInt(hex.slice(i + 2, i + 4), 16);
+    const num = ((high << 8) | low) % 100000;
+    groups.push(num.toString().padStart(5, "0"));
+  }
+  // Display as 3 rows of 4 groups
+  return [
+    groups.slice(0, 4).join(" "),
+    groups.slice(4, 8).join(" "),
+    groups.slice(8, 12).join(" "),
+  ].join("\n");
+}
+
+/**
+ * Returns the device's own identity sign public key from SecureStore.
+ * Returns null if the key is not yet initialized.
+ */
+export async function getOwnIdentitySignPk(): Promise<string | null> {
+  return SecureStore.getItemAsync(SECURE_KEYS.identitySignPkB64);
+}

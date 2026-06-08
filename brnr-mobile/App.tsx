@@ -67,6 +67,7 @@ export default function App(): React.ReactElement {
     isPeerTyping,
     typingStart,
     typingStop,
+    getSafetyNumber,
   } = useChatSession({
     setScreen,
     setBanner,
@@ -251,6 +252,7 @@ export default function App(): React.ReactElement {
             typingStop({ chatId: s.chatId, participantId: s.chatParticipantId });
           }
         }}
+        onGetSafetyNumber={getSafetyNumber}
         onOpenOnboardingInfo={handleOpenOnboardingInfo}
         onCompleteOnboarding={() => void handleCompleteOnboarding()}
         onSkipOnboarding={() => void handleCompleteOnboarding()}
