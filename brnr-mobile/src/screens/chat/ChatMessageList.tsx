@@ -1,13 +1,14 @@
 import type { UUID } from "@brnr/contracts";
 import { MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActionSheetIOS,
     Animated,
     Easing,
-    FlatList, Modal,
+    Modal,
     Platform,
     Pressable,
     StyleSheet,
@@ -384,7 +385,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
-  const listRef = useRef<FlatList<DecoratedRow> | null>(null);
+  const listRef = useRef<FlashListRef<DecoratedRow> | null>(null);
   // Tracks keys present at first render — those skip entrance animation
   const seenKeysRef = useRef<Set<string>>(new Set<string>());
   const initialKeysSeededRef = useRef(false);
@@ -700,19 +701,16 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
 
   return (
     <>
-      <FlatList
+      <FlashList
         ref={(r) => {
           listRef.current = r;
         }}
         style={styles.list}
-        contentContainerStyle={[
-          styles.listContent,
-          decoratedRows.length > 0 ? styles.listContentAnchored : null,
-          {
-            paddingTop: LIST_EDGE_GAP,
-            paddingBottom: props.listPaddingBottom + LIST_EDGE_GAP,
-          },
-        ]}
+        contentContainerStyle={{
+          ...styles.listContent,
+          paddingTop: LIST_EDGE_GAP,
+          paddingBottom: props.listPaddingBottom + LIST_EDGE_GAP,
+        }}
         data={decoratedRows}
         keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
@@ -721,11 +719,6 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
         ListEmptyComponent={renderEmpty}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        initialNumToRender={16}
-        maxToRenderPerBatch={24}
-        updateCellsBatchingPeriod={16}
-        windowSize={9}
-        removeClippedSubviews={false}
       />
       {showJumpToLatest ? (
         <View pointerEvents="box-none" style={styles.jumpToLatestWrap}>
@@ -820,9 +813,6 @@ function createStyles(
     listContent: {
       flexGrow: 1,
       paddingHorizontal: SR.S3,
-    },
-    listContentAnchored: {
-      justifyContent: "flex-end",
     },
     // Outer wrapper: controls alignment and margin
     msgWrapper: {
