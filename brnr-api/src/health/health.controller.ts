@@ -1,14 +1,15 @@
-import {
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Res,
-} from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Res } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { RedisService } from '../redis/redis.service';
+
+type CheckResult = 'ok' | 'fail';
+
+type HealthResponse = Readonly<{
+  status: 'ok' | 'degraded';
+  checks: { redis: CheckResult };
+}>;
 
 @ApiTags('infra')
 @Controller('health')
@@ -16,19 +17,25 @@ import { RedisService } from '../redis/redis.service';
 export class HealthController {
   constructor(private readonly redis: RedisService) {}
 
-  @ApiOperation({ summary: 'Health check', description: 'Returns 200 when Redis is reachable, 503 otherwise.' })
-  @ApiResponse({ status: 200, description: 'Service healthy.' })
-  @ApiResponse({ status: 503, description: 'Redis unreachable.' })
+  @ApiOperation({
+    summary: 'Health check',
+    description:
+      'Returns status "ok" (HTTP 200) when all dependencies are healthy, ' +
+      '"degraded" (HTTP 503) if Redis is unreachable.',
+  })
+  @ApiResponse({ status: 200, description: 'All checks passed.' })
+  @ApiResponse({ status: 503, description: 'One or more checks failed.' })
   @Get()
   @HttpCode(HttpStatus.OK)
-  async getHealth(@Res({ passthrough: true }) res: Response): Promise<object> {
+  async getHealth(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {
     const redisOk = await this.redis.ping();
+    const redisCheck: CheckResult = redisOk ? 'ok' : 'fail';
 
     if (!redisOk) {
       res.status(HttpStatus.SERVICE_UNAVAILABLE);
-      return { ok: false, redis: 'down' };
+      return { status: 'degraded', checks: { redis: redisCheck } };
     }
 
-    return { ok: true, redis: 'up' };
+    return { status: 'ok', checks: { redis: redisCheck } };
   }
 }

@@ -6,7 +6,12 @@ import {
   BrnrRefreshResponseDto,
 } from '@brnr/contracts';
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserId } from '../common/auth/user-id.decorator';
 import { AuthService } from './auth.service';
@@ -17,7 +22,11 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  @ApiOperation({ summary: 'Create a burner identity', description: 'Issues a new anonymous userId + access/refresh token pair. No PII is required or stored.' })
+  @ApiOperation({
+    summary: 'Create a burner identity',
+    description:
+      'Issues a new anonymous userId + access/refresh token pair. No PII is required or stored.',
+  })
   @ApiResponse({ status: 201, description: 'Burner created successfully.' })
   @Throttle({ default: { limit: 5, ttl: 60 } })
   @Post(BRNR_AUTH_ROUTES.burner)
@@ -25,10 +34,17 @@ export class AuthController {
     return this.auth.createBurner();
   }
 
-  @ApiOperation({ summary: 'Refresh tokens', description: 'Rotates the access + refresh token pair. Detects and revokes reused refresh tokens (family tracking).' })
+  @ApiOperation({
+    summary: 'Refresh tokens',
+    description:
+      'Rotates the access + refresh token pair. Detects and revokes reused refresh tokens (family tracking).',
+  })
   @ApiResponse({ status: 200, description: 'Tokens rotated.' })
-  @ApiResponse({ status: 401, description: 'Invalid or expired refresh token.' })
-  @Throttle({ default: { limit: 10, ttl: 60 } })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid or expired refresh token.',
+  })
+  @Throttle({ default: { limit: 20, ttl: 60 } })
   @Post(BRNR_AUTH_ROUTES.refresh)
   async refresh(
     @Body() dto: BrnrRefreshRequestDto,
@@ -36,7 +52,10 @@ export class AuthController {
     return this.auth.refresh(dto);
   }
 
-  @ApiOperation({ summary: 'Get current identity', description: 'Returns the userId associated with the bearer token.' })
+  @ApiOperation({
+    summary: 'Get current identity',
+    description: 'Returns the userId associated with the bearer token.',
+  })
   @ApiResponse({ status: 200, description: 'Identity returned.' })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @ApiBearerAuth()
