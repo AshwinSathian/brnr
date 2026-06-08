@@ -27,6 +27,7 @@ import { PressableScale } from "../components/PressableScale";
 import { ScanlineWipe } from "../components/ScanlineWipe";
 import { StatusRibbon } from "../components/StatusRibbon";
 import { Toast, type ToastState } from "../components/Toast";
+import { TypingIndicator } from "../components/TypingIndicator";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { sessionStore } from "../state/session";
 import { A11Y } from "../styles/accessibility";
@@ -68,6 +69,10 @@ type Props = Readonly<{
   onRetryConnection?: () => void;
   /** Epoch ms timestamp updated each time a new participant joins; triggers an in-chat toast. */
   participantJoinedAt?: number | null;
+  /** Whether the remote peer is currently typing. */
+  isPeerTyping?: boolean;
+  onTypingStart?: () => void;
+  onTypingStop?: () => void;
 }>;
 
 export function ChatScreen(props: Props): React.ReactElement {
@@ -135,6 +140,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   const chatOpacity = useRef(new Animated.Value(1)).current;
   const secureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasShownSecureMomentRef = useRef(false);
   const prevConnectionStatusRef = useRef(props.connectionStatus);
 
@@ -861,6 +867,11 @@ export function ChatScreen(props: Props): React.ReactElement {
             ) : null}
           </View>
 
+          {/* Typing indicator — shown above the composer when peer is typing */}
+          {props.isPeerTyping && !reduceMotion ? (
+            <TypingIndicator style={styles.typingIndicator} />
+          ) : null}
+
           {/* Telegram-style composer — starts at one line, grows row by row up to
               COMPOSER_MAX_H, then scrolls internally. The bar tracks the keyboard
               via composerPadAnim so it slides up/down in sync. */}
@@ -886,7 +897,22 @@ export function ChatScreen(props: Props): React.ReactElement {
                   }}
                   value={text}
                   onChangeText={(t) => {
-                    setText(t.slice(0, MAX_MESSAGE_LEN));
+                    const trimmed = t.slice(0, MAX_MESSAGE_LEN);
+                    setText(trimmed);
+                    if (trimmed.length > 0) {
+                      if (typingDebounceRef.current)
+                        clearTimeout(typingDebounceRef.current);
+                      typingDebounceRef.current = setTimeout(() => {
+                        props.onTypingStart?.();
+                        typingDebounceRef.current = null;
+                      }, 500);
+                    } else {
+                      if (typingDebounceRef.current) {
+                        clearTimeout(typingDebounceRef.current);
+                        typingDebounceRef.current = null;
+                      }
+                      props.onTypingStop?.();
+                    }
                   }}
                   accessibilityLabel={A11Y.labels.messageComposer}
                   accessibilityHint={A11Y.hints.messageComposer}
@@ -916,7 +942,14 @@ export function ChatScreen(props: Props): React.ReactElement {
                     });
                   }}
                   onFocus={() => setIsComposerFocused(true)}
-                  onBlur={() => setIsComposerFocused(false)}
+                  onBlur={() => {
+                    setIsComposerFocused(false);
+                    if (typingDebounceRef.current) {
+                      clearTimeout(typingDebounceRef.current);
+                      typingDebounceRef.current = null;
+                    }
+                    props.onTypingStop?.();
+                  }}
                   style={[
                     styles.input,
                     // iOS: NEVER set explicit height on a multiline TextInput with

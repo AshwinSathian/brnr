@@ -279,3 +279,8 @@ export type PrekeyBundleResponsePayloadV2 = Readonly<{
   found: boolean;
   bundle?: DeviceKeyBundleV1;
 }>;
+
+export type TypingPayload = Readonly<{
+  chatId: ChatId;
+  participantId: ParticipantId;
+}>;

@@ -2,6 +2,7 @@ import type {
   ErrorPayload,
   MessageEnvelope,
   ParticipantJoinedPayload,
+  TypingPayload,
 } from '@brnr/contracts';
 import {
   ChatEvents,
@@ -49,6 +50,7 @@ import {
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
   SendMessageDto,
+  TypingDto,
 } from './dto';
 
 function isDevicePlatform(v: unknown): v is DevicePlatform {
@@ -1015,5 +1017,90 @@ export class ChatGateway {
       }
       client.emit(ChatEvents.PrekeyBundleResponse, response);
     }
+  }
+
+  @SubscribeMessage(ChatEvents.TypingStart)
+  async onTypingStart(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.TypingStart, {
+        limit: 20,
+        windowMs: 10_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: TypingDto;
+    try {
+      dto = await this.validateDto(raw, TypingDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.participantId !== client.data.participantId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    const payload: TypingPayload = {
+      chatId: dto.chatId,
+      participantId: dto.participantId,
+    };
+    // Relay to room excluding sender — no storage, no logging of content
+    client.to(dto.chatId).emit(ChatEvents.TypingStart, payload);
+  }
+
+  @SubscribeMessage(ChatEvents.TypingStop)
+  async onTypingStop(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.TypingStop, {
+        limit: 20,
+        windowMs: 10_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: TypingDto;
+    try {
+      dto = await this.validateDto(raw, TypingDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.participantId !== client.data.participantId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    const payload: TypingPayload = {
+      chatId: dto.chatId,
+      participantId: dto.participantId,
+    };
+    client.to(dto.chatId).emit(ChatEvents.TypingStop, payload);
   }
 }

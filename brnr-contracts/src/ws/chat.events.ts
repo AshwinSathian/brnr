@@ -14,6 +14,10 @@ export const ChatEvents = {
   PrekeyBundlePublish: "chat:prekey_bundle_publish",
   PrekeyBundleRequest: "chat:prekey_bundle_request",
 
+  // Client -> Server (typing)
+  TypingStart: "chat:typing_start",
+  TypingStop: "chat:typing_stop",
+
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",

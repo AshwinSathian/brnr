@@ -64,6 +64,9 @@ export default function App(): React.ReactElement {
     retryConnection,
     panicWipe,
     participantJoinedAt,
+    isPeerTyping,
+    typingStart,
+    typingStop,
   } = useChatSession({
     setScreen,
     setBanner,
@@ -235,6 +238,19 @@ export default function App(): React.ReactElement {
         onPanicWipe={panicWipe}
         onRetryConnection={retryConnection}
         participantJoinedAt={participantJoinedAt}
+        isPeerTyping={isPeerTyping}
+        onTypingStart={() => {
+          const s = snap;
+          if (s.chatId && s.chatParticipantId) {
+            typingStart({ chatId: s.chatId, participantId: s.chatParticipantId });
+          }
+        }}
+        onTypingStop={() => {
+          const s = snap;
+          if (s.chatId && s.chatParticipantId) {
+            typingStop({ chatId: s.chatId, participantId: s.chatParticipantId });
+          }
+        }}
         onOpenOnboardingInfo={handleOpenOnboardingInfo}
         onCompleteOnboarding={() => void handleCompleteOnboarding()}
         onSkipOnboarding={() => void handleCompleteOnboarding()}

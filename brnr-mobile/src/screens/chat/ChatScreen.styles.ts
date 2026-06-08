@@ -88,6 +88,10 @@ export function createChatScreenStyles(
       ...T.labelCaps(C),
       textAlign: "center",
     },
+    typingIndicator: {
+      paddingHorizontal: SR.S4,
+      paddingBottom: SR.S1,
+    },
     composer: {
       borderTopWidth: 1,
       borderTopColor: tokens.dividerSubtle,

@@ -13,6 +13,7 @@ import type {
   SendMessageAck,
   SendMessagePayload,
   ServerHelloPayload,
+  TypingPayload,
 } from "@brnr/contracts";
 import { ChatEvents } from "@brnr/contracts";
 import { io, type Socket } from "socket.io-client";
@@ -28,6 +29,8 @@ type Handlers = Readonly<{
   onParticipantJoined: (payload: ParticipantJoinedPayload) => void;
   onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
   onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
+  onTypingStart: (payload: TypingPayload) => void;
+  onTypingStop: (payload: TypingPayload) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }>;
@@ -127,6 +130,8 @@ export type ChatSocketClient = Readonly<{
   panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
   prekeyBundlePublish: (payload: PrekeyBundlePublishPayloadV2) => void;
   prekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
+  typingStart: (payload: TypingPayload) => void;
+  typingStop: (payload: TypingPayload) => void;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -228,6 +233,8 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     s.on(ChatEvents.ParticipantJoined, handlers.onParticipantJoined);
     s.on(ChatEvents.PrekeyBundleRequest, handlers.onPrekeyBundleRequest);
     s.on(ChatEvents.PrekeyBundleResponse, handlers.onPrekeyBundleResponse);
+    s.on(ChatEvents.TypingStart, handlers.onTypingStart);
+    s.on(ChatEvents.TypingStop, handlers.onTypingStop);
     s.on(ChatEvents.Error, (payload: ErrorPayload) => {
       if (__DEV__) {
         console.debug("[chat-ws] server_error", payload.code, payload.message ?? "");
@@ -400,6 +407,16 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     prekeyBundleRequest(payload) {
       socket.emit(ChatEvents.PrekeyBundleRequest, payload);
+    },
+    typingStart(payload) {
+      if (socket.connected) {
+        socket.emit(ChatEvents.TypingStart, payload);
+      }
+    },
+    typingStop(payload) {
+      if (socket.connected) {
+        socket.emit(ChatEvents.TypingStop, payload);
+      }
     },
   };
 }

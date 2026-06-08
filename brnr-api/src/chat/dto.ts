@@ -204,3 +204,13 @@ export class PrekeyBundleRequestDto {
   @Matches(PARTICIPANT_ID_REGEX)
   targetParticipantId!: string;
 }
+
+export class TypingDto {
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  participantId!: string;
+}

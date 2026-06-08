@@ -43,6 +43,9 @@ type Props = Readonly<{
   onPanicWipe: () => void;
   onRetryConnection: () => void;
   participantJoinedAt: number | null;
+  isPeerTyping: boolean;
+  onTypingStart: () => void;
+  onTypingStop: () => void;
   onOpenOnboardingInfo: () => void;
   onCompleteOnboarding: () => void;
   onSkipOnboarding: () => void;
@@ -190,6 +193,9 @@ export function AppView(props: Props): React.ReactElement {
                   onPanicWipe={props.onPanicWipe}
                   onRetryConnection={props.onRetryConnection}
                   participantJoinedAt={props.participantJoinedAt}
+                  isPeerTyping={props.isPeerTyping}
+                  onTypingStart={props.onTypingStart}
+                  onTypingStop={props.onTypingStop}
                 />
               ) : null}
             </ScreenTransition>

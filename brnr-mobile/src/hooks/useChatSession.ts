@@ -78,6 +78,10 @@ type UseChatSessionResult = Readonly<{
   panicWipe: () => void;
   /** Epoch ms timestamp updated each time a new participant joins. Null until first join. */
   participantJoinedAt: number | null;
+  /** True while the remote peer is actively typing. Auto-clears after 4 s of silence. */
+  isPeerTyping: boolean;
+  typingStart: (payload: import("@brnr/contracts").TypingPayload) => void;
+  typingStop: (payload: import("@brnr/contracts").TypingPayload) => void;
 }>;
 
 function isErrorPayload(v: unknown): v is ErrorPayload {
@@ -145,6 +149,8 @@ export function useChatSession({
   );
 
   const [participantJoinedAt, setParticipantJoinedAt] = useState<number | null>(null);
+  const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const socketRef = useRef<ChatSocketClient | null>(null);
   const connectChatRef = useRef(
@@ -680,6 +686,26 @@ export function useChatSession({
         })();
       },
 
+      onTypingStart: () => {
+        if (peerTypingTimerRef.current) {
+          clearTimeout(peerTypingTimerRef.current);
+        }
+        setIsPeerTyping(true);
+        // Auto-clear after 4 s if no further typing events arrive
+        peerTypingTimerRef.current = setTimeout(() => {
+          setIsPeerTyping(false);
+          peerTypingTimerRef.current = null;
+        }, 4_000);
+      },
+
+      onTypingStop: () => {
+        if (peerTypingTimerRef.current) {
+          clearTimeout(peerTypingTimerRef.current);
+          peerTypingTimerRef.current = null;
+        }
+        setIsPeerTyping(false);
+      },
+
       onChatWiped: () => {
         pendingChatIdRef.current = null;
         clearConnectTimer();
@@ -976,5 +1002,10 @@ export function useChatSession({
     retryConnection,
     panicWipe,
     participantJoinedAt,
+    isPeerTyping,
+    typingStart: (payload: import("@brnr/contracts").TypingPayload) =>
+      socketRef.current?.typingStart(payload),
+    typingStop: (payload: import("@brnr/contracts").TypingPayload) =>
+      socketRef.current?.typingStop(payload),
   };
 }
