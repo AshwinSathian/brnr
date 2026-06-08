@@ -76,7 +76,10 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 @WebSocketGateway({
   namespace: '/chat',
-  cors: { origin: '*' },
+  cors: {
+    origin:
+      process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr-api.ashwinsathian.com',
+  },
 })
 export class ChatGateway {
   @WebSocketServer()

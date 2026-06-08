@@ -5,6 +5,7 @@
     "email": "ashwinsathyan19@gmail.com"
   },
   "private": true,
+  "license": "AGPL-3.0-only",
   "workspaces": [
     "brnr-api",
     "brnr-mobile",

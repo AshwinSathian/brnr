@@ -41,7 +41,10 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 @WebSocketGateway({
   namespace: '/matchmaking',
-  cors: { origin: '*' },
+  cors: {
+    origin:
+      process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr-api.ashwinsathian.com',
+  },
 })
 export class MatchmakingGateway
   implements OnGatewayConnection, OnGatewayDisconnect

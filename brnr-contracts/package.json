@@ -5,9 +5,8 @@
     "name": "Ashwin Sathian",
     "email": "ashwinsathyan19@gmail.com"
   },
-  "private": true,
   "description": "Shared TypeScript-only contracts for BRNR (backend + mobile).",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "main": "./dist/index.js",
   "exports": {
     ".": {

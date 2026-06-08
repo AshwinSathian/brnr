@@ -1,3 +1,43 @@
+# Security Policy
+
+## Responsible Disclosure
+
+BRNR is an end-to-end encrypted messaging application. Security vulnerabilities could directly
+harm real users. We take security reports seriously and will respond promptly.
+
+**Contact:** ashwinsathyan19@gmail.com  
+**Response commitment:** We will acknowledge your report within 48 hours and provide a status
+update within 7 days. We aim to resolve critical issues within 30 days.
+
+### In-scope
+
+- E2EE vulnerabilities (key leakage, broken forward secrecy, ratchet bypass)
+- Authentication bypass or session hijacking
+- Data exposure (messages, tokens, device identifiers)
+- Server-side injection vulnerabilities (Redis injection, header injection)
+- CORS or WebSocket origin bypass that allows cross-origin data access
+- Panic wipe bypass or circumvention
+
+### Out-of-scope
+
+- Social engineering attacks
+- Physical device access attacks
+- Denial-of-service attacks against the self-hosted backend
+- Vulnerabilities in third-party dependencies (report those upstream)
+- Issues that require a fully compromised device
+
+### Process
+
+1. Email your findings to ashwinsathyan19@gmail.com with subject `[BRNR Security]`
+2. Include: description, reproduction steps, potential impact, and any proof-of-concept
+3. Do **not** open a public GitHub issue for security vulnerabilities
+4. We will coordinate a disclosure timeline with you before any public release
+
+We do not currently offer a bug bounty programme, but we will credit you in the release
+notes (with your permission).
+
+---
+
 # BRNR E2EE Security Notes
 
 ## What is protected
