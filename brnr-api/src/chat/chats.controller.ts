@@ -10,14 +10,22 @@ import {
   Param,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ChatsService } from './chats.service';
 
+@ApiTags('chats')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller(BRNR_CHATS_ROUTES.root)
 export class ChatsController {
   constructor(private readonly chats: ChatsService) {}
 
+  @ApiOperation({ summary: 'Check chat availability', description: 'Returns whether a chat has room for another participant (max 2 per chat).' })
+  @ApiParam({ name: 'chatId', description: '12-character alphanumeric chat ID' })
+  @ApiResponse({ status: 200, description: 'Availability status returned.' })
+  @ApiResponse({ status: 400, description: 'Invalid chat ID format.' })
+  @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Get(BRNR_CHATS_ROUTES.availabilityPattern)
   async getAvailability(
     @Param('chatId') chatId: string,
