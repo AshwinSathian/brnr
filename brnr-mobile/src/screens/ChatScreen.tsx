@@ -9,7 +9,6 @@ import {
     Alert,
     Animated,
     Easing,
-    Keyboard,
     KeyboardAvoidingView,
     Platform,
     Share,
@@ -17,6 +16,12 @@ import {
     TextInput,
     View
 } from "react-native";
+import Reanimated, {
+    KeyboardState,
+    useAnimatedKeyboard,
+    useAnimatedStyle,
+    withTiming,
+} from "react-native-reanimated";
 import {
     SafeAreaView,
     useSafeAreaInsets
@@ -140,11 +145,21 @@ export function ChatScreen(props: Props): React.ReactElement {
   };
   const inputRef = useRef<ScrollableInputRef | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
-  // Animated bottom padding for the composer bar — drives safe-area removal in
-  // sync with the keyboard slide so the bar tracks the keyboard smoothly.
-  const composerPadAnim = useRef(
-    new Animated.Value(Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP)),
-  ).current;
+
+  // Reanimated: composer bottom padding tracks keyboard via UI-thread animation
+  const baseComposerPad = Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
+  const keyboard = useAnimatedKeyboard();
+  const composerPadStyle = useAnimatedStyle(() => {
+    const isKeyboardVisible =
+      keyboard.state.value === KeyboardState.OPEN ||
+      keyboard.state.value === KeyboardState.OPENING;
+    return {
+      paddingBottom: withTiming(
+        isKeyboardVisible ? COMPOSER_KEYBOARD_GAP : baseComposerPad,
+        { duration: 220 },
+      ),
+    };
+  });
   const [isWiping, setIsWiping] = useState(false);
   const [messageListHeight, setMessageListHeight] = useState(0);
   const wipeProgress = useRef(new Animated.Value(0)).current;
@@ -464,46 +479,6 @@ export function ChatScreen(props: Props): React.ReactElement {
       setPending(nextPending);
     }
   }, [pending, props.messages, props.chatId, reduceMotion]);
-
-  React.useEffect(() => {
-    const basePad = Math.max(insets.bottom, COMPOSER_KEYBOARD_GAP);
-
-    function onKeyboardShow(e: { duration?: number }): void {
-      if (Platform.OS === "ios") {
-        Animated.timing(composerPadAnim, {
-          toValue: COMPOSER_KEYBOARD_GAP,
-          duration: e.duration ?? 250,
-          useNativeDriver: false,
-        }).start();
-      } else {
-        composerPadAnim.setValue(COMPOSER_KEYBOARD_GAP);
-      }
-    }
-
-    function onKeyboardHide(e: { duration?: number }): void {
-      if (Platform.OS === "ios") {
-        Animated.timing(composerPadAnim, {
-          toValue: basePad,
-          duration: e.duration ?? 250,
-          useNativeDriver: false,
-        }).start();
-      } else {
-        composerPadAnim.setValue(basePad);
-      }
-    }
-
-    const showEvent =
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent =
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, onKeyboardShow);
-    const hideSub = Keyboard.addListener(hideEvent, onKeyboardHide);
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [composerPadAnim, insets.bottom]);
 
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();
@@ -902,9 +877,9 @@ export function ChatScreen(props: Props): React.ReactElement {
 
           {/* Telegram-style composer — starts at one line, grows row by row up to
               COMPOSER_MAX_H, then scrolls internally. The bar tracks the keyboard
-              via composerPadAnim so it slides up/down in sync. */}
-          <Animated.View
-            style={[styles.composer, { paddingBottom: composerPadAnim }]}
+              via composerPadStyle (Reanimated) so it slides up/down on the UI thread. */}
+          <Reanimated.View
+            style={[styles.composer, composerPadStyle]}
           >
             <View style={styles.composerRow}>
               {/* Input shell — Animated.View drives the smooth focus border transition. */}
@@ -1038,7 +1013,7 @@ export function ChatScreen(props: Props): React.ReactElement {
                 </PressableScale>
               </Animated.View>
             </View>
-          </Animated.View>
+          </Reanimated.View>
         </Animated.View>
       </KeyboardAvoidingView>
 
