@@ -94,10 +94,25 @@ export class AuthService {
 
     // rotate refresh token: must match the latest stored hash + jti
     if (existing.tokenHash !== providedHash || existing.jti !== decoded.jti) {
+      // Check whether this jti was previously rotated — indicates a replay attack.
+      const reuse = await this.refreshTokens.isConsumed(decoded.sub, decoded.jti);
+      if (reuse) {
+        // Token family compromised: revoke current token to force re-login.
+        await this.refreshTokens.deleteByUserId(decoded.sub);
+        this.logger.warn(`refresh_token_reuse_detected userId=${decoded.sub}`);
+      }
       throw new UnauthorizedException();
     }
 
+    const remainingTtlSec = Math.max(
+      1,
+      Math.floor((existing.expiresAt.getTime() - now) / 1000),
+    );
+
     const issued = this.issueTokens(decoded.sub, accessTtl, refreshTtl);
+
+    // Mark the old jti as consumed before issuing the new one.
+    await this.refreshTokens.markConsumed(decoded.sub, existing.jti, remainingTtlSec);
 
     await this.refreshTokens.upsert({
       userId: decoded.sub,
@@ -178,8 +193,6 @@ export class AuthService {
     return parseNumber(raw, 2_592_000);
   }
 }
-
-// TODO(Epic later): refresh token “family” + reuse detection.
 
 const parseNumber = (value: unknown, fallback: number): number => {
   if (typeof value === 'number' && Number.isFinite(value)) return value;

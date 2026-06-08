@@ -16,11 +16,16 @@ export abstract class RefreshTokenRepo {
   abstract upsert(record: RefreshTokenRecord): Promise<void>;
   abstract getByUserId(userId: string): Promise<RefreshTokenRecord | null>;
   abstract deleteByUserId(userId: string): Promise<void>;
+  /** Mark a jti as consumed (already rotated) so later replay is detectable. */
+  abstract markConsumed(userId: string, jti: string, ttlSec: number): Promise<void>;
+  /** Returns true when the jti was previously consumed (issued but already rotated). */
+  abstract isConsumed(userId: string, jti: string): Promise<boolean>;
 }
 
 @Injectable()
 export class InMemoryRefreshTokenRepo implements RefreshTokenRepo {
   private readonly byUserId = new Map<string, RefreshTokenRecord>();
+  private readonly consumed = new Map<string, number>();
 
   upsert(record: RefreshTokenRecord): Promise<void> {
     this.byUserId.set(record.userId, record);
@@ -35,6 +40,21 @@ export class InMemoryRefreshTokenRepo implements RefreshTokenRepo {
     this.byUserId.delete(userId);
     return Promise.resolve();
   }
+
+  markConsumed(userId: string, jti: string, ttlSec: number): Promise<void> {
+    this.consumed.set(`${userId}:${jti}`, Date.now() + ttlSec * 1000);
+    return Promise.resolve();
+  }
+
+  isConsumed(userId: string, jti: string): Promise<boolean> {
+    const expiresAt = this.consumed.get(`${userId}:${jti}`);
+    if (!expiresAt) return Promise.resolve(false);
+    if (Date.now() > expiresAt) {
+      this.consumed.delete(`${userId}:${jti}`);
+      return Promise.resolve(false);
+    }
+    return Promise.resolve(true);
+  }
 }
 
 type StoredRefreshToken = {
@@ -47,6 +67,10 @@ type StoredRefreshToken = {
 
 function rtKey(prefix: string, userId: string): string {
   return `${prefix}:rt:${userId}`;
+}
+
+function rtConsumedKey(prefix: string, userId: string, jti: string): string {
+  return `${prefix}:rt:consumed:${userId}:${jti}`;
 }
 
 @Injectable()
@@ -108,5 +132,17 @@ export class RedisRefreshTokenRepo implements RefreshTokenRepo {
     const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
     const key = rtKey(prefix, userId);
     await this.redis.del(key);
+  }
+
+  async markConsumed(userId: string, jti: string, ttlSec: number): Promise<void> {
+    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
+    const key = rtConsumedKey(prefix, userId, jti);
+    await this.redis.set(key, '1', { ex: Math.max(1, ttlSec) });
+  }
+
+  async isConsumed(userId: string, jti: string): Promise<boolean> {
+    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
+    const key = rtConsumedKey(prefix, userId, jti);
+    return (await this.redis.get(key)) !== null;
   }
 }
