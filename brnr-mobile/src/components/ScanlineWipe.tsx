@@ -1,10 +1,15 @@
 import React from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import Reanimated, {
+  interpolate,
+  useAnimatedStyle,
+  type SharedValue,
+} from "react-native-reanimated";
 import { type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
-  progress: Animated.Value;
+  progress: SharedValue<number>;
   height: number;
 }>;
 
@@ -24,33 +29,30 @@ export function ScanlineWipe(props: Props): React.ReactElement {
   const { colors: C } = useAppTheme();
   const styles = React.useMemo(() => createStyles(C), [C]);
 
-  const translateY = props.progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-BAND_HEIGHT, props.height + BAND_HEIGHT],
-  });
+  const veilStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(props.progress.value, [0, 0.3, 1], [0, 1, 0]),
+  }));
 
-  const veilOpacity = props.progress.interpolate({
-    inputRange: [0, 0.3, 1],
-    outputRange: [0, 1, 0],
-  });
-
-  const lineOpacity = props.progress.interpolate({
-    inputRange: [0, 0.12, 0.88, 1],
-    outputRange: [0, 1, 1, 0],
-  });
+  const scanlineStyle = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(props.progress.value, [0, 0.12, 0.88, 1], [0, 1, 1, 0]),
+      transform: [
+        {
+          translateY: interpolate(
+            props.progress.value,
+            [0, 1],
+            [-BAND_HEIGHT, props.height + BAND_HEIGHT],
+          ),
+        },
+      ],
+    }),
+    [props.height],
+  );
 
   return (
     <View pointerEvents="none" style={styles.overlay}>
-      <Animated.View style={[styles.veil, { opacity: veilOpacity }]} />
-      <Animated.View
-        style={[
-          styles.scanline,
-          {
-            opacity: lineOpacity,
-            transform: [{ translateY }],
-          },
-        ]}
-      />
+      <Reanimated.View style={[styles.veil, veilStyle]} />
+      <Reanimated.View style={[styles.scanline, scanlineStyle]} />
     </View>
   );
 }

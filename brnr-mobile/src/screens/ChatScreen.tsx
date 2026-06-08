@@ -17,9 +17,12 @@ import {
     View
 } from "react-native";
 import Reanimated, {
+    cancelAnimation,
     KeyboardState,
+    runOnJS,
     useAnimatedKeyboard,
     useAnimatedStyle,
+    useSharedValue,
     withTiming,
 } from "react-native-reanimated";
 import {
@@ -162,7 +165,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   });
   const [isWiping, setIsWiping] = useState(false);
   const [messageListHeight, setMessageListHeight] = useState(0);
-  const wipeProgress = useRef(new Animated.Value(0)).current;
+  const wipeProgress = useSharedValue(0);
   const secureNoticeOpacity = useRef(new Animated.Value(0)).current;
   // Shimmer sweep across secure notice pill — fires once after fade-in
   const shimmerTranslateX = useRef(new Animated.Value(-120)).current;
@@ -174,8 +177,8 @@ export function ChatScreen(props: Props): React.ReactElement {
   const prevConnectionStatusRef = useRef(props.connectionStatus);
 
   function startWipeAnimation(onComplete?: () => void): void {
-    wipeProgress.stopAnimation();
-    wipeProgress.setValue(0);
+    cancelAnimation(wipeProgress);
+    wipeProgress.value = 0;
 
     if (reduceMotion) {
       onComplete?.();
@@ -183,17 +186,16 @@ export function ChatScreen(props: Props): React.ReactElement {
     }
 
     setIsWiping(true);
-    Animated.timing(wipeProgress, {
-      toValue: 1,
-      duration: WIPE_ANIMATION_MS,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      setIsWiping(false);
-      wipeProgress.setValue(0);
-      if (finished) {
-        onComplete?.();
-      }
-    });
+    wipeProgress.value = withTiming(
+      1,
+      { duration: WIPE_ANIMATION_MS },
+      (finished) => {
+        runOnJS(setIsWiping)(false);
+        if (finished && onComplete) {
+          runOnJS(onComplete)();
+        }
+      },
+    );
   }
 
   const showSecureNotice = useCallback((): void => {

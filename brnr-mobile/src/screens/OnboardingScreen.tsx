@@ -1,11 +1,18 @@
 import React from "react";
 import {
-    Animated,
     ScrollView,
     StyleSheet,
     Text,
     View
 } from "react-native";
+import Reanimated, {
+    Easing,
+    useAnimatedStyle,
+    useSharedValue,
+    withDelay,
+    withTiming,
+    type SharedValue,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AmbientBackground } from "../components/ambient/AmbientBackground";
 import { GlassCard } from "../components/GlassCard";
@@ -15,10 +22,10 @@ import { PressableScale } from "../components/PressableScale";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { A11Y } from "../styles/accessibility";
 import { Copy } from "../styles/microcopy";
-import { getDuration, MotionCurves, MotionDurations } from "../styles/motion";
-import { rf, rs } from "../styles/scale";
+import { getDuration, MotionDurations } from "../styles/motion";
+import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { fonts, R, type MatrixColors } from "../styles/theme";
+import { R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
 import { T, TMaxFontMultiplier } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -38,25 +45,46 @@ const ROWS = [
 ] as const;
 
 const STAGGER_MS = 64;
+// Spring-like ease replicating Material You's decelerate curve.
+const EASE_OUT = Easing.bezier(0.22, 1.0, 0.36, 1.0);
+
+type FadeSlideProps = Readonly<{
+  progress: SharedValue<number>;
+  dy?: number;
+  dScale?: number;
+  children: React.ReactNode;
+}>;
+
+function FadeSlide({ progress, dy = rs(10), dScale = 0, children }: FadeSlideProps): React.ReactElement {
+  const style = useAnimatedStyle(() => {
+    const t = progress.value;
+    if (dScale > 0) {
+      return {
+        opacity: t,
+        transform: [{ translateY: (1 - t) * dy }, { scale: 1 - dScale * (1 - t) }],
+      };
+    }
+    return {
+      opacity: t,
+      transform: [{ translateY: (1 - t) * dy }],
+    };
+  });
+  return <Reanimated.View style={style}>{children}</Reanimated.View>;
+}
 
 export function OnboardingScreen(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = React.useMemo(() => createStyles(C, tokens), [C, tokens]);
 
-  const headerOpacity = React.useRef(new Animated.Value(0)).current;
-  const headerY = React.useRef(new Animated.Value(rs(10))).current;
-  const rowOpacities = React.useRef(
-    Array.from({ length: ROWS.length }, () => new Animated.Value(0)),
-  ).current;
-  const rowTranslateY = React.useRef(
-    Array.from({ length: ROWS.length }, () => new Animated.Value(rs(14))),
-  ).current;
-  const rowScales = React.useRef(
-    Array.from({ length: ROWS.length }, () => new Animated.Value(0.975)),
-  ).current;
-  const ctaOpacity = React.useRef(new Animated.Value(0)).current;
-  const ctaY = React.useRef(new Animated.Value(rs(10))).current;
+  const headerProgress = useSharedValue(0);
+  // Four shared values, one per row — hooks cannot be called in loops.
+  const rowP0 = useSharedValue(0);
+  const rowP1 = useSharedValue(0);
+  const rowP2 = useSharedValue(0);
+  const rowP3 = useSharedValue(0);
+  const rowProgress = [rowP0, rowP1, rowP2, rowP3] as const;
+  const ctaProgress = useSharedValue(0);
 
   const hasRun = React.useRef(false);
 
@@ -65,46 +93,30 @@ export function OnboardingScreen(props: Props): React.ReactElement {
     hasRun.current = true;
 
     const dur = getDuration(MotionDurations.slow, reduceMotion);
-    const ease = MotionCurves.out;
+    const ctaDur = getDuration(MotionDurations.standard, reduceMotion);
 
     if (reduceMotion) {
-      headerOpacity.setValue(1);
-      headerY.setValue(0);
-      rowOpacities.forEach((v) => v.setValue(1));
-      rowTranslateY.forEach((v) => v.setValue(0));
-      rowScales.forEach((v) => v.setValue(1));
-      ctaOpacity.setValue(1);
-      ctaY.setValue(0);
+      headerProgress.value = 1;
+      rowProgress.forEach((p) => { p.value = 1; });
+      ctaProgress.value = 1;
       return;
     }
 
-    const rowAnims = rowOpacities.map((op, i) =>
-      Animated.parallel([
-        Animated.timing(op, { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
-        Animated.timing(rowTranslateY[i], { toValue: 0, duration: dur, easing: ease, useNativeDriver: true }),
-        Animated.timing(rowScales[i], { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
-      ]),
-    );
+    headerProgress.value = withTiming(1, { duration: dur, easing: EASE_OUT });
 
-    Animated.sequence([
-      Animated.parallel([
-        Animated.timing(headerOpacity, { toValue: 1, duration: dur, easing: ease, useNativeDriver: true }),
-        Animated.timing(headerY, { toValue: 0, duration: dur, easing: ease, useNativeDriver: true }),
-      ]),
-      Animated.stagger(STAGGER_MS, [
-        ...rowAnims,
-        Animated.parallel([
-          Animated.timing(ctaOpacity, { toValue: 1, duration: getDuration(MotionDurations.standard, reduceMotion), easing: ease, useNativeDriver: true }),
-          Animated.timing(ctaY, { toValue: 0, duration: getDuration(MotionDurations.standard, reduceMotion), easing: ease, useNativeDriver: true }),
-        ]),
-      ]),
-    ]).start();
-  }, [
-    ctaOpacity, ctaY,
-    headerOpacity, headerY,
-    reduceMotion,
-    rowOpacities, rowScales, rowTranslateY,
-  ]);
+    rowProgress.forEach((p, i) => {
+      p.value = withDelay(
+        dur + i * STAGGER_MS,
+        withTiming(1, { duration: dur, easing: EASE_OUT }),
+      );
+    });
+
+    ctaProgress.value = withDelay(
+      dur + ROWS.length * STAGGER_MS,
+      withTiming(1, { duration: ctaDur, easing: EASE_OUT }),
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -130,32 +142,21 @@ export function OnboardingScreen(props: Props): React.ReactElement {
             <View style={styles.topSpacer} />
           )}
 
-          <Animated.View
-            style={[styles.headerBlock, { opacity: headerOpacity, transform: [{ translateY: headerY }] }]}
-          >
-            <Text
-              style={styles.h1}
-              maxFontSizeMultiplier={TMaxFontMultiplier.displaySm}
-            >
-              {Copy.onboarding.title}
-            </Text>
-            <Text style={styles.subtitle}>{Copy.onboarding.subtitle}</Text>
-          </Animated.View>
+          <FadeSlide progress={headerProgress}>
+            <View style={styles.headerBlock}>
+              <Text
+                style={styles.h1}
+                maxFontSizeMultiplier={TMaxFontMultiplier.displaySm}
+              >
+                {Copy.onboarding.title}
+              </Text>
+              <Text style={styles.subtitle}>{Copy.onboarding.subtitle}</Text>
+            </View>
+          </FadeSlide>
 
           <View style={styles.cardsStack}>
             {ROWS.map((row, i) => (
-              <Animated.View
-                key={row.icon}
-                style={[
-                  {
-                    opacity: rowOpacities[i],
-                    transform: [
-                      { translateY: rowTranslateY[i] },
-                      { scale: rowScales[i] },
-                    ],
-                  },
-                ]}
-              >
+              <FadeSlide key={row.icon} progress={rowProgress[i]} dy={rs(14)} dScale={0.025}>
                 <GlassCard style={styles.featureCard}>
                   <OnboardingRow
                     iconName={row.icon}
@@ -163,30 +164,30 @@ export function OnboardingScreen(props: Props): React.ReactElement {
                     body={Copy.onboarding.rows[row.bodyKey]}
                   />
                 </GlassCard>
-              </Animated.View>
+              </FadeSlide>
             ))}
           </View>
 
-          <Animated.View
-            style={[styles.ctaBlock, { opacity: ctaOpacity, transform: [{ translateY: ctaY }] }]}
-          >
-            <GradientButton
-              label={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
-              onPress={props.onContinue}
-              accessibilityLabel={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
-            />
+          <FadeSlide progress={ctaProgress}>
+            <View style={styles.ctaBlock}>
+              <GradientButton
+                label={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+                onPress={props.onContinue}
+                accessibilityLabel={props.infoMode ? Copy.actions.backToStart : Copy.actions.continue}
+              />
 
-            {!props.infoMode && props.onSkip ? (
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={Copy.actions.skip}
-                onPress={props.onSkip}
-                style={styles.skipBtn}
-              >
-                <Text style={styles.skipBtnText}>{Copy.actions.skip}</Text>
-              </PressableScale>
-            ) : null}
-          </Animated.View>
+              {!props.infoMode && props.onSkip ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={Copy.actions.skip}
+                  onPress={props.onSkip}
+                  style={styles.skipBtn}
+                >
+                  <Text style={styles.skipBtnText}>{Copy.actions.skip}</Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          </FadeSlide>
         </ScrollView>
       </View>
     </SafeAreaView>
