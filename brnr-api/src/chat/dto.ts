@@ -1,5 +1,6 @@
 import {
   CHAT_ID_REGEX,
+  CHAT_TTL_OPTIONS,
   DELETE_TOKEN_MAX_LEN,
   DELETE_TOKEN_MIN_LEN,
   DELETE_TOKEN_SHA256_HEX_LEN,
@@ -109,6 +110,10 @@ export class ClientHelloDto {
   @ValidateNested()
   @Type(() => DeviceKeyBundleDto)
   e2eeDeviceBundle?: DeviceKeyBundleDto;
+
+  @IsOptional()
+  @IsIn([...CHAT_TTL_OPTIONS])
+  chatTtl?: (typeof CHAT_TTL_OPTIONS)[number];
 }
 
 export class SendMessageDto {

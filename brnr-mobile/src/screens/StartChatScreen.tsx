@@ -1,4 +1,4 @@
-import type { ChatId } from "@brnr/contracts";
+import type { ChatId, ChatTtlOption } from "@brnr/contracts";
 import { isValidChatId } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
@@ -31,7 +31,7 @@ import { StartChatForm } from "./start/StartChatForm";
 
 type Props = Readonly<{
   initialChatId?: string;
-  onConnect: (chatId: ChatId) => void;
+  onConnect: (chatId: ChatId, ttl?: ChatTtlOption) => void;
   actionsDisabled?: boolean;
   statusText?: string;
   onOpenOnboardingInfo: () => void;
@@ -47,6 +47,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
 
   const [chatId, setChatId] = useState(props.initialChatId ?? "");
   const [touched, setTouched] = useState(false);
+  const [selectedTtl, setSelectedTtl] = useState<ChatTtlOption>("24h");
   const { clipboardChatId, hasValidClipboardChatId } = useClipboardChatId();
 
   const normalizedChatId = useMemo(() => chatId.trim().toLowerCase(), [chatId]);
@@ -108,7 +109,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
     if (createDisabled) return;
     feedback.tap();
     const id = generateChatId();
-    props.onConnect(id);
+    props.onConnect(id, selectedTtl);
   }
 
   function handleJoin(): void {
@@ -195,6 +196,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
               showPasteAffordance={showPasteAffordance}
               statusText={props.statusText}
               randomChatAvailable={props.randomChatAvailable ?? false}
+              selectedTtl={selectedTtl}
               onRandomChat={props.onRandomChat}
               onPasteChatId={handlePasteChatId}
               onChatIdChange={(value) => {
@@ -203,6 +205,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
               }}
               onJoin={handleJoin}
               onCreate={handleCreate}
+              onTtlChange={setSelectedTtl}
             />
           </Animated.View>
         </ScrollView>

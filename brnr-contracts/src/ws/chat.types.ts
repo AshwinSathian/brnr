@@ -1,3 +1,4 @@
+import type { ChatTtlOption } from "../limits";
 import type { ChatId } from "../chat-id";
 
 export type UUID = string;
@@ -173,6 +174,8 @@ export type ClientHelloPayload = Readonly<{
   participantId: ParticipantId;
   since?: ISODate;
   e2eeDeviceBundle?: DeviceKeyBundleV1;
+  /** Set by the chat creator on first join. Ignored for subsequent joins. */
+  chatTtl?: ChatTtlOption;
 }>;
 
 export type SyncPayload = Readonly<{

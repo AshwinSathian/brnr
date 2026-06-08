@@ -1,5 +1,10 @@
-import type { DeleteEnvelope, MessageEnvelope } from '@brnr/contracts';
+import type {
+  ChatTtlOption,
+  DeleteEnvelope,
+  MessageEnvelope,
+} from '@brnr/contracts';
 import {
+  CHAT_TTL_SEC,
   DELETE_TOKEN_HASH_ALGO,
   MESSAGE_TTL_SEC,
   REDIS_PREFIX,
@@ -13,6 +18,7 @@ import { RedisService } from '../redis/redis.service';
 import {
   chatMsgsIndexKey,
   chatTombstoneKey,
+  chatTtlKey,
   chatWipeKey,
   msgKey,
 } from './redis-keys';
@@ -110,6 +116,45 @@ export class MessageStoreService {
       .digest('hex');
   }
 
+  async setChatTtl(chatId: string, ttl: ChatTtlOption): Promise<void> {
+    const prefix = this.keyPrefix();
+    const kTtl = chatTtlKey(prefix, chatId);
+    const value = ttl === 'session' ? 'session' : String(CHAT_TTL_SEC[ttl]);
+    await this.redis.set(kTtl, value, { ex: MESSAGE_TTL_SEC });
+  }
+
+  async getChatTtlSec(chatId: string): Promise<number> {
+    const prefix = this.keyPrefix();
+    const kTtl = chatTtlKey(prefix, chatId);
+    const raw = await this.redis.get(kTtl);
+    if (!raw || raw === 'session') return MESSAGE_TTL_SEC;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : MESSAGE_TTL_SEC;
+  }
+
+  async isChatSessionTtl(chatId: string): Promise<boolean> {
+    const prefix = this.keyPrefix();
+    const kTtl = chatTtlKey(prefix, chatId);
+    const raw = await this.redis.get(kTtl);
+    return raw === 'session';
+  }
+
+  async sessionExpire(chatId: string): Promise<void> {
+    const prefix = this.keyPrefix();
+    const kIdx = chatMsgsIndexKey(prefix, chatId);
+    const messageIds = await this.redis.zRange(kIdx, 0, -1);
+    const multi = this.redis.raw.multi();
+    for (const messageId of messageIds) {
+      multi.del(msgKey(prefix, chatId, messageId));
+    }
+    multi.del(kIdx);
+    await multi.exec();
+    this.logger.log('redis session_expire', {
+      chatId,
+      messageCount: messageIds.length,
+    });
+  }
+
   hashEquals(storedHash: string, token: string): boolean {
     try {
       const expectedHash = this.hashDeleteToken(token);
@@ -146,10 +191,10 @@ export class MessageStoreService {
   async putMessage(
     envelope: MessageEnvelope,
     opts?: Readonly<{ deleteTokenHash?: string }>,
-  ): Promise<void> {
+  ): Promise<{ ttlSec: number }> {
     await this.ensureChatNotWiped(envelope.chatId);
 
-    const ttlSec = MESSAGE_TTL_SEC;
+    const ttlSec = await this.getChatTtlSec(envelope.chatId);
 
     const normalized: MessageEnvelope = {
       ...envelope,
@@ -186,6 +231,8 @@ export class MessageStoreService {
 
     // Keep indexes bounded by TTL window; reset on write.
     await this.redis.expire(kIdx, ttlSec);
+
+    return { ttlSec };
   }
 
   async getMessage(
@@ -267,7 +314,7 @@ export class MessageStoreService {
       throw new DeleteForbiddenError(chatId, messageId);
     }
 
-    const ttlSec = MESSAGE_TTL_SEC;
+    const ttlSec = await this.getChatTtlSec(chatId);
     const prefix = this.keyPrefix();
 
     const kMsg = msgKey(prefix, chatId, messageId);

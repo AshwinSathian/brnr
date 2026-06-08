@@ -26,3 +26,8 @@ export function chatWipeKey(prefixRaw: string, chatId: string): string {
   const prefix = normalizeRedisPrefix(prefixRaw);
   return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.WIPED}`;
 }
+
+export function chatTtlKey(prefixRaw: string, chatId: string): string {
+  const prefix = normalizeRedisPrefix(prefixRaw);
+  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.TTL}`;
+}

@@ -4,6 +4,7 @@ export const REDIS_KEYS = {
   MSGS: 'msgs',
   TOMB: 'tomb',
   WIPED: 'wiped',
+  TTL: 'ttl',
 } as const;
 
 export const MATCHMAKING_KEYS = {

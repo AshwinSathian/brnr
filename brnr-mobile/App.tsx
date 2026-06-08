@@ -5,7 +5,7 @@ import {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
-import type { RandomMatchFoundPayload } from "@brnr/contracts";
+import type { ChatTtlOption, RandomMatchFoundPayload } from "@brnr/contracts";
 import { useFonts } from "expo-font";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
@@ -82,7 +82,7 @@ export default function App(): React.ReactElement {
 
   const connectChatFromMatch = useCallback(
     async (payload: RandomMatchFoundPayload): Promise<void> => {
-      await connectChat(payload.chatId, true);
+      await connectChat(payload.chatId, { preserveScreen: true });
     },
     [connectChat],
   );
@@ -271,7 +271,7 @@ export default function App(): React.ReactElement {
         snap={snap}
         retryBootstrap={runBootstrap}
         onBannerDismiss={() => setBanner(null)}
-        onConnect={(chatId) => void connectChat(chatId)}
+        onConnect={(chatId: string, ttl?: ChatTtlOption) => void connectChat(chatId, { ttl })}
         onSend={(text, clientMessageId) => sendMessage(text, clientMessageId)}
         onDelete={(id) => deleteMessage(id)}
         onDisconnect={() => void disconnectChat()}

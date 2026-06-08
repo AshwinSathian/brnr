@@ -1,4 +1,4 @@
-import type { ChatId, UUID } from "@brnr/contracts";
+import type { ChatId, ChatTtlOption, UUID } from "@brnr/contracts";
 import React from "react";
 import {
     StatusBar,
@@ -36,7 +36,7 @@ type Props = Readonly<{
   snap: SessionState;
   retryBootstrap: () => void;
   onBannerDismiss: () => void;
-  onConnect: (chatId: ChatId) => void;
+  onConnect: (chatId: ChatId, ttl?: ChatTtlOption) => void;
   onSend: (text: string, clientMessageId: UUID) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;

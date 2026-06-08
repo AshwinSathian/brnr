@@ -1,5 +1,6 @@
 import {
   type ChatId,
+  type ChatTtlOption,
   type DeleteCapabilityErrorCode as DeleteCapabilityErrorCodeType,
   type DeviceKeyBundleV1,
   type DeleteEnvelope,
@@ -52,6 +53,7 @@ type ConnectChatOptions = Readonly<{
   preserveScreen?: boolean;
   fatalOnFailure?: boolean;
   skipUnauthReset?: boolean;
+  ttl?: ChatTtlOption;
 }>;
 
 type BundleByParticipant = Record<string, DeviceKeyBundleV1>;
@@ -73,7 +75,7 @@ type UseChatSessionOptions = Readonly<{
 
 type UseChatSessionResult = Readonly<{
   snap: SessionState;
-  connectChat: (chatId: ChatId, preserveScreen?: boolean) => Promise<void>;
+  connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) => Promise<void>;
   sendMessage: (text: string, clientMessageId: UUID) => Promise<void>;
   deleteMessage: (messageId: UUID) => Promise<void>;
   disconnectChat: () => Promise<void>;
@@ -337,6 +339,7 @@ export function useChatSession({
         participantId,
         since,
         e2eeDeviceBundle,
+        chatTtl: opts.ttl,
       });
 
       socket.connect();
@@ -1042,8 +1045,8 @@ export function useChatSession({
 
   return {
     snap,
-    connectChat: (chatId: ChatId, preserveScreen?: boolean) =>
-      connectChat(chatId, { preserveScreen }),
+    connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) =>
+      connectChat(chatId, opts ?? {}),
     sendMessage,
     deleteMessage,
     disconnectChat,

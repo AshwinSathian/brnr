@@ -47,6 +47,17 @@ class InMemoryRedisService {
     return Promise.resolve(v ? (JSON.parse(v) as T) : null);
   }
 
+  set(key: string, value: string, opts?: { ex?: number }): Promise<void> {
+    this.calls.push({ op: 'set', args: [key, opts?.ex] });
+    this.kv.set(key, value);
+    if (opts?.ex != null) this.ttlSec.set(key, opts.ex);
+    return Promise.resolve();
+  }
+
+  get(key: string): Promise<string | null> {
+    return Promise.resolve(this.kv.get(key) ?? null);
+  }
+
   del(key: string): Promise<number> {
     this.calls.push({ op: 'del', args: [key] });
     const existed = this.kv.delete(key);

@@ -55,6 +55,12 @@ export const Copy = {
     chatIdPlaceholder: "12-character code",
     chatIdValidHint: "Looks good",
     chatIdInvalidHint: "Must be 12 letters and numbers",
+    ttlLabel: "Messages expire after",
+    ttlOption1h: "1 hr",
+    ttlOption4h: "4 hrs",
+    ttlOption24h: "24 hrs",
+    ttlOptionSession: "Session",
+    ttlSessionHint: "Deleted when everyone leaves",
   },
   customCode: {
     statusChecking: "Checking…",

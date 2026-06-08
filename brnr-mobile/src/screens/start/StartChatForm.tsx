@@ -1,3 +1,5 @@
+import type { ChatTtlOption } from "@brnr/contracts";
+import { CHAT_TTL_OPTIONS } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
 import {
@@ -32,10 +34,12 @@ type Props = Readonly<{
   showPasteAffordance: boolean;
   statusText?: string;
   randomChatAvailable: boolean;
+  selectedTtl: ChatTtlOption;
   onPasteChatId: () => void;
   onChatIdChange: (value: string) => void;
   onJoin: () => void;
   onCreate: () => void;
+  onTtlChange: (ttl: ChatTtlOption) => void;
   onRandomChat?: () => void;
 }>;
 
@@ -48,6 +52,13 @@ function getConnectLabel(
   if (status === "open") return Copy.customCode.connectStart;
   return Copy.actions.joinChat;
 }
+
+const TTL_LABELS: Record<ChatTtlOption, string> = {
+  "1h": Copy.start.ttlOption1h,
+  "4h": Copy.start.ttlOption4h,
+  "24h": Copy.start.ttlOption24h,
+  session: Copy.start.ttlOptionSession,
+};
 
 export function StartChatForm(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
@@ -74,6 +85,38 @@ export function StartChatForm(props: Props): React.ReactElement {
         accessibilityLabel={A11Y.labels.startNewChat}
         accessibilityHint={A11Y.hints.startNewChat}
       />
+
+      <View style={styles.ttlRow}>
+        <Text style={styles.ttlLabel}>{Copy.start.ttlLabel}</Text>
+        <View style={styles.ttlPills}>
+          {CHAT_TTL_OPTIONS.map((opt) => {
+            const active = props.selectedTtl === opt;
+            return (
+              <PressableScale
+                key={opt}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={TTL_LABELS[opt]}
+                onPress={() => props.onTtlChange(opt)}
+                disabled={props.actionsDisabled}
+                haptic="light"
+                style={sx(
+                  styles.ttlPill,
+                  active ? styles.ttlPillActive : null,
+                  props.actionsDisabled ? styles.ttlPillDisabled : null,
+                )}
+              >
+                <Text style={sx(styles.ttlPillText, active ? styles.ttlPillTextActive : null)}>
+                  {TTL_LABELS[opt]}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+        {props.selectedTtl === "session" ? (
+          <Text style={styles.ttlHint}>{Copy.start.ttlSessionHint}</Text>
+        ) : null}
+      </View>
 
       {props.randomChatAvailable && props.onRandomChat ? (
         <PressableScale
@@ -229,6 +272,54 @@ function createStyles(
   tokens: SemanticTokens,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
+    ttlRow: {
+      marginTop: rs(10),
+      marginBottom: SR.S1,
+      gap: rs(8),
+    },
+    ttlLabel: {
+      ...T.meta(C),
+      color: C.muted,
+      fontSize: rf(11),
+      fontFamily: fonts.medium,
+      letterSpacing: 0.3,
+    },
+    ttlPills: {
+      flexDirection: "row",
+      gap: rs(6),
+      flexWrap: "wrap",
+    },
+    ttlPill: {
+      paddingHorizontal: rs(12),
+      paddingVertical: rs(6),
+      borderRadius: R.pill,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      backgroundColor: tokens.surface1,
+    },
+    ttlPillActive: {
+      borderColor: C.ember,
+      backgroundColor: tokens.surfaceAccent,
+    },
+    ttlPillDisabled: {
+      opacity: 0.5,
+    },
+    ttlPillText: {
+      ...T.labelCaps(C),
+      fontSize: rf(11),
+      color: C.muted,
+      fontFamily: fonts.semibold,
+    },
+    ttlPillTextActive: {
+      color: C.ember,
+    },
+    ttlHint: {
+      ...T.meta(C),
+      color: C.muted,
+      fontSize: rf(10),
+      fontFamily: fonts.regular,
+      fontStyle: "italic",
+    },
     dividerRow: {
       flexDirection: "row",
       alignItems: "center",

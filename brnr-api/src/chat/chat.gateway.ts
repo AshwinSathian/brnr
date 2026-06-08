@@ -3,7 +3,6 @@ import type {
   ErrorPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
-  ParticipantId,
   ParticipantJoinedPayload,
   TypingPayload,
 } from '@brnr/contracts';
@@ -185,6 +184,26 @@ export class ChatGateway {
       participantId: client.data.participantId ?? null,
       reason: client.data.disconnectReason ?? null,
     });
+
+    if (client.data.chatId) {
+      void this.maybeSessionExpire(client.data.chatId);
+    }
+  }
+
+  private async maybeSessionExpire(chatId: string): Promise<void> {
+    try {
+      const isSession = await this.store.isChatSessionTtl(chatId);
+      if (!isSession) return;
+      const room = `chat:${chatId}`;
+      const sockets = await this.server.in(room).fetchSockets();
+      if (sockets.length > 0) return;
+      await this.store.sessionExpire(chatId);
+    } catch (err) {
+      this.logger.warn('ws_session_expire_failed', {
+        chatId,
+        error: err instanceof Error ? err.message : 'unknown',
+      });
+    }
   }
 
   /**
@@ -462,6 +481,7 @@ export class ChatGateway {
 
     // Capture pre-join roster to use for both the limit check and the join broadcast.
     const preJoinEntries = await this.roster.list(dto.chatId);
+    const isFirstParticipant = preJoinEntries.length === 0;
     const distinctUserIds = new Set(preJoinEntries.map((e) => e.userId));
     if (distinctUserIds.size >= 2 && !distinctUserIds.has(userId)) {
       this.logger.warn('ws_hello_chat_full', {
@@ -495,6 +515,11 @@ export class ChatGateway {
       deviceId: dto.deviceId,
       platform,
     });
+
+    if (isFirstParticipant && dto.chatTtl) {
+      await this.store.setChatTtl(dto.chatId, dto.chatTtl);
+    }
+
     this.presence.register({
       socketId: client.id,
       chatId: dto.chatId,
@@ -669,10 +694,12 @@ export class ChatGateway {
         plaintextLenBucket: announcedPlaintextLenBucket,
       };
 
+      let storedTtlSec: number = MESSAGE_TTL_SEC;
       try {
-        await this.store.putMessage(env, {
+        const stored = await this.store.putMessage(env, {
           deleteTokenHash: dto.deleteTokenHash,
         });
+        storedTtlSec = stored.ttlSec;
       } catch (err) {
         if (err instanceof ChatWipedError) {
           this.emitChatWipedError(client, ack);
@@ -730,7 +757,7 @@ export class ChatGateway {
         ok: true,
         messageId,
         createdAt: env.createdAt,
-        ttlSec: MESSAGE_TTL_SEC,
+        ttlSec: storedTtlSec,
       });
 
       this.logger.log('ws_message_stored_broadcast', {
@@ -923,7 +950,7 @@ export class ChatGateway {
 
     await this.prekeyRepo.upsert(
       dto.chatId,
-      dto.participantId as ParticipantId,
+      dto.participantId,
       dto.bundle as DeviceKeyBundleV1,
     );
   }
@@ -965,7 +992,7 @@ export class ChatGateway {
 
     const stored = await this.prekeyRepo.get(
       dto.chatId,
-      dto.targetParticipantId as ParticipantId,
+      dto.targetParticipantId,
     );
     const response: PrekeyBundleResponsePayloadV2 = {
       v: 2,
