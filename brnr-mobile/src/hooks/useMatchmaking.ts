@@ -1,7 +1,6 @@
 import type { RandomMatchFoundPayload, RandomQueueErrorPayload } from "@brnr/contracts";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
-import type { Screen } from "../app/types";
 import { sessionStore } from "../state/session";
 import { setRandomChatAvailable } from "../state/preferences";
 import { setDeviceAvailability } from "../api/devices";
@@ -10,7 +9,7 @@ import { createMatchmakingSocket, type MatchmakingSocketClient } from "../ws/mat
 const QUEUE_TIMEOUT_MS = 120_000;
 
 type UseMatchmakingOptions = Readonly<{
-  setScreen: React.Dispatch<React.SetStateAction<Screen>>;
+  navigate: (to: 'start' | 'matchmaking') => void;
   connectChatFromMatch: (payload: RandomMatchFoundPayload) => Promise<void>;
 }>;
 
@@ -23,7 +22,7 @@ type UseMatchmakingResult = Readonly<{
 }>;
 
 export function useMatchmaking({
-  setScreen,
+  navigate,
   connectChatFromMatch,
 }: UseMatchmakingOptions): UseMatchmakingResult {
   const socketRef = useRef<MatchmakingSocketClient | null>(null);
@@ -84,7 +83,7 @@ export function useMatchmaking({
     if (!deviceId || !accessToken) return;
 
     setMmError(null);
-    setScreen("matchmaking");
+    navigate("matchmaking");
 
     // Ensure token is fresh before emitting (accessToken short-lived)
     let freshToken = accessToken;
@@ -133,14 +132,14 @@ export function useMatchmaking({
       // Socket already connected — emit directly
       socketRef.current.joinQueue({ accessToken: freshToken, deviceId });
     }
-  }, [clearQueueTimeout, handleError, handleMatchFound, setScreen]);
+  }, [clearQueueTimeout, handleError, handleMatchFound, navigate]);
 
   const leaveRandomQueue = useCallback(() => {
     clearQueueTimeout();
     socketRef.current?.leaveQueue();
     destroySocket();
-    setScreen("start");
-  }, [clearQueueTimeout, destroySocket, setScreen]);
+    navigate("start");
+  }, [clearQueueTimeout, destroySocket, navigate]);
 
   const toggleAvailability = useCallback(
     async (available: boolean) => {

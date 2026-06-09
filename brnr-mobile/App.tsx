@@ -59,6 +59,11 @@ export default function App(): React.ReactElement {
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const navigate = (to: 'start' | 'chat', chatId?: string): void => {
+    if (to === 'chat') { void chatId; setScreen('chat'); }
+    else setScreen(to);
+  };
+
   const {
     snap,
     connectChat,
@@ -75,7 +80,7 @@ export default function App(): React.ReactElement {
     typingStop,
     getSafetyNumber,
   } = useChatSession({
-    setScreen,
+    navigate,
     setBanner,
     runBootstrap,
   });
@@ -116,7 +121,7 @@ export default function App(): React.ReactElement {
     joinRandomQueue,
     leaveRandomQueue,
     toggleAvailability,
-  } = useMatchmaking({ setScreen, connectChatFromMatch });
+  } = useMatchmaking({ navigate: (to) => setScreen(to as Screen), connectChatFromMatch });
 
   const prevConnectionStatusRef = useRef(snap.connectionStatus);
 

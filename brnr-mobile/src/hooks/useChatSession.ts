@@ -22,7 +22,7 @@ import * as Crypto from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import * as naclUtil from "tweetnacl-util";
-import type { BannerState, Screen } from "../app/types";
+import type { BannerState } from "../app/types";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
 import {
   computeSafetyNumber,
@@ -68,7 +68,7 @@ type DeleteActionError = Readonly<{
 }>;
 
 type UseChatSessionOptions = Readonly<{
-  setScreen: React.Dispatch<React.SetStateAction<Screen>>;
+  navigate: (to: 'start' | 'chat', chatId?: string) => void;
   setBanner: (next: BannerState | null) => void;
   runBootstrap: (opts?: { clearBanner?: boolean }) => void;
 }>;
@@ -134,7 +134,7 @@ function upsertBundle(
 }
 
 export function useChatSession({
-  setScreen,
+  navigate,
   setBanner,
   runBootstrap,
 }: UseChatSessionOptions): UseChatSessionResult {
@@ -257,7 +257,7 @@ export function useChatSession({
     sessionStore.setChatId(null);
     sessionStore.setConnectionStatus("error");
     setBanner({ kind: "error", text: message });
-    setScreen("start");
+    navigate("start");
     resetActiveChatTracking();
   }
 
@@ -345,9 +345,9 @@ export function useChatSession({
       socket.connect();
 
       if (opts.preserveScreen || hasEverConnectedForThisChatRef.current) {
-        setScreen("chat");
+        navigate("chat", chatId);
       } else {
-        setScreen("start");
+        navigate("start");
       }
 
       connectTimerRef.current = setTimeout(() => {
@@ -459,7 +459,7 @@ export function useChatSession({
       clearConnectTimer();
       clearQueuedMessages();
       resetActiveChatTracking();
-      setScreen("start");
+      navigate("start");
       setBanner({
         kind: "warn",
         text: Copy.errors.panicWipeCompleted,
@@ -566,7 +566,7 @@ export function useChatSession({
         unauthRetryAttemptedRef.current = false;
 
         sessionStore.setConnectionStatus("connected");
-        setScreen("chat");
+        navigate("chat", currentChatId ?? sessionStore.getSnapshot().chatId ?? undefined);
 
         clearConnectTimer();
       },
@@ -594,7 +594,7 @@ export function useChatSession({
             kind: "error",
             text: Copy.errors.chatFull,
           });
-          setScreen("start");
+          navigate("start");
           return;
         }
 
@@ -609,7 +609,7 @@ export function useChatSession({
             kind: "warn",
             text: Copy.errors.chatWipedCannotRejoin,
           });
-          setScreen("start");
+          navigate("start");
           return;
         }
 
@@ -736,7 +736,7 @@ export function useChatSession({
           kind: "warn",
           text: Copy.errors.chatWipedCannotRejoin,
         });
-        setScreen("start");
+        navigate("start");
       },
 
       onConnect: () => {
@@ -769,7 +769,7 @@ export function useChatSession({
       },
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [destroySocketClient, runBootstrap, setBanner, setScreen, setParticipantJoinedAt]);
+  }, [destroySocketClient, runBootstrap, setBanner, navigate, setParticipantJoinedAt]);
 
   function ensureSocket(): ChatSocketClient {
     if (!socketRef.current) {
@@ -845,7 +845,7 @@ export function useChatSession({
     sessionStore.setConnectionStatus("disconnected");
 
     setBanner(null);
-    setScreen("start");
+    navigate("start");
   }
 
   async function sendMessage(
