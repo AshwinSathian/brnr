@@ -1,5 +1,6 @@
 import type { UUID } from "@brnr/contracts";
-import { MessageBodyType } from "@brnr/contracts";
+import { MessageBodyType, parseBrnrMediaBody } from "@brnr/contracts";
+import { MediaMessageBubble } from "../../components/MediaMessageBubble";
 import { MaterialIcons } from "@expo/vector-icons";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
@@ -273,7 +274,10 @@ const ChatMessageRow = React.memo(
       </Text>
     ) : null;
 
-    const bodyText = (
+    const mediaPayload = !burned && !decryptFailed ? parseBrnrMediaBody(messageText) : null;
+    const bodyText = mediaPayload ? (
+      <MediaMessageBubble payload={mediaPayload._brnrMedia} mine={mine} />
+    ) : (
       <Text
         style={[props.styles.msgBody, mine && props.styles.msgBodyOnGradient]}
         lineBreakStrategyIOS="push-out"

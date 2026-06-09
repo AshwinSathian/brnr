@@ -15,9 +15,16 @@ async function bootstrap() {
       environment: process.env.NODE_ENV ?? 'development',
     });
   }
+  // Disable NestJS default body parser so we can configure a higher limit for media uploads.
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
+    bodyParser: false,
   });
+  // Raise limit to accommodate base64-encoded encrypted media blobs (~6 MiB).
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const express = require('express') as typeof import('express');
+  app.use(express.json({ limit: '6mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '6mb' }));
 
   const logger = app.get(AppLogger);
   app.useLogger(logger);

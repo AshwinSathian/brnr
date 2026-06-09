@@ -10,6 +10,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Ephemeral image sharing (T3-A): pick from library or camera, client-side nacl.secretbox
+  encryption, upload to `POST /v1/media`; decryption key embedded in E2EE envelope; image
+  renders inline in the chat bubble; server stores blob in Redis with chat TTL, hourly audit
+  cron logs active blob count
+- Voice messages (T3-B): hold-to-record button (expo-av), AAC encoding, same
+  nacl.secretbox encryption pipeline as images; inline audio player with progress bar
+  and pause/play control in the chat bubble
+- i18n localization foundation (T3-F): i18next with synchronous bundled-resource init;
+  all ~150 user-facing strings extracted to `src/locales/en.json`; `Copy` object backed
+  by getters — zero callsite changes
+- Swagger/OpenAPI documentation (T3-D): `@nestjs/swagger` CLI plugin with
+  `introspectComments: true`; full `@ApiProperty` annotations on all DTOs;
+  `@ApiResponse` types on all controller endpoints
+- Storybook React Native v8 (T3-E): 9 component stories with `ThemeDecorator`;
+  on-device controls, backgrounds, actions addons
 - Burn-after-reading messages: sender toggles fire icon in composer; recipient's open
   triggers `chat:message_burn` WS event; server deletes from Redis and broadcasts tombstone;
   sender sees "Opened and burned" placeholder (T3-C)

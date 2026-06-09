@@ -229,6 +229,16 @@
     "e2eeNotReady": "Encryption is setting up. Try sending again in a moment.",
     "identityChanged": "A participant’s security identity changed. Messages may be intercepted."
   },
+  "media": {
+    "camera": "Camera",
+    "photoLibrary": "Photo Library",
+    "uploadFailed": "Couldn't send media. Try again.",
+    "imagePermissionDenied": "Allow photo access to send images.",
+    "cameraPermissionDenied": "Allow camera access to take photos.",
+    "micPermissionDenied": "Allow microphone access to send voice messages.",
+    "recordFailed": "Couldn't start recording.",
+    "voiceTooShort": "Hold longer to record a voice message."
+  },
   "offline": {
     "title": "No connection",
     "defaultError": "BRNR couldn’t reach its servers. Check your internet and try again.",
