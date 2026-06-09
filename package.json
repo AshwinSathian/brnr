@@ -9,7 +9,8 @@
   "workspaces": [
     "brnr-api",
     "brnr-mobile",
-    "brnr-contracts"
+    "brnr-contracts",
+    "brnr-web"
   ],
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
