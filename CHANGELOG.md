@@ -10,6 +10,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Burn-after-reading messages: sender toggles fire icon in composer; recipient's open
+  triggers `chat:message_burn` WS event; server deletes from Redis and broadcasts tombstone;
+  sender sees "Opened and burned" placeholder (T3-C)
+- Expo Router migration: file-based routing in `app/` with `AppSessionContext` shared state
+  provider, deep-link support, and capture-protection integration (T2-A)
 - Per-route throttle overrides: `POST /auth/burner` 5/min, `POST /auth/refresh` 20/min,
   `GET /chats/:id/availability` 30/min (T2-H)
 - Observability stack: Prometheus metrics endpoint (`GET /metrics`), Grafana dashboard,
