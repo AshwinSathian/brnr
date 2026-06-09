@@ -6,6 +6,7 @@
   },
   "private": true,
   "license": "AGPL-3.0-only",
+  "packageManager": "npm@10.8.2",
   "workspaces": [
     "brnr-api",
     "brnr-mobile",
