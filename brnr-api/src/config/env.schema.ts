@@ -57,9 +57,7 @@ export const envSchema = z
      * so restricting this only affects web/browser clients. Default to the production
      * tunnel domain; override in dev with ALLOWED_WS_ORIGIN=http://localhost:* etc.
      */
-    ALLOWED_WS_ORIGIN: z
-      .string()
-      .default('https://brnr-api.ashwinsathian.com'),
+    ALLOWED_WS_ORIGIN: z.string().default('https://brnr-api.ashwinsathian.com'),
 
     /**
      * Redis (Epic 2)

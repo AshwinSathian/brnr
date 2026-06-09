@@ -6,11 +6,7 @@ import { MatchmakingGateway } from './matchmaking.gateway';
 import { MatchmakingService } from './matchmaking.service';
 
 @Module({
-  imports: [
-    JwtModule.register({}),
-    RedisModule,
-    DevicesModule,
-  ],
+  imports: [JwtModule.register({}), RedisModule, DevicesModule],
   providers: [MatchmakingService, MatchmakingGateway],
   exports: [MatchmakingService],
 })

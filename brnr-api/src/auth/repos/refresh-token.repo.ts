@@ -17,7 +17,11 @@ export abstract class RefreshTokenRepo {
   abstract getByUserId(userId: string): Promise<RefreshTokenRecord | null>;
   abstract deleteByUserId(userId: string): Promise<void>;
   /** Mark a jti as consumed (already rotated) so later replay is detectable. */
-  abstract markConsumed(userId: string, jti: string, ttlSec: number): Promise<void>;
+  abstract markConsumed(
+    userId: string,
+    jti: string,
+    ttlSec: number,
+  ): Promise<void>;
   /** Returns true when the jti was previously consumed (issued but already rotated). */
   abstract isConsumed(userId: string, jti: string): Promise<boolean>;
 }
@@ -134,7 +138,11 @@ export class RedisRefreshTokenRepo implements RefreshTokenRepo {
     await this.redis.del(key);
   }
 
-  async markConsumed(userId: string, jti: string, ttlSec: number): Promise<void> {
+  async markConsumed(
+    userId: string,
+    jti: string,
+    ttlSec: number,
+  ): Promise<void> {
     const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
     const key = rtConsumedKey(prefix, userId, jti);
     await this.redis.set(key, '1', { ex: Math.max(1, ttlSec) });

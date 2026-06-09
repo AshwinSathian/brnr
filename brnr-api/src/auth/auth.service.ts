@@ -95,7 +95,10 @@ export class AuthService {
     // rotate refresh token: must match the latest stored hash + jti
     if (existing.tokenHash !== providedHash || existing.jti !== decoded.jti) {
       // Check whether this jti was previously rotated — indicates a replay attack.
-      const reuse = await this.refreshTokens.isConsumed(decoded.sub, decoded.jti);
+      const reuse = await this.refreshTokens.isConsumed(
+        decoded.sub,
+        decoded.jti,
+      );
       if (reuse) {
         // Token family compromised: revoke current token to force re-login.
         await this.refreshTokens.deleteByUserId(decoded.sub);
@@ -112,7 +115,11 @@ export class AuthService {
     const issued = this.issueTokens(decoded.sub, accessTtl, refreshTtl);
 
     // Mark the old jti as consumed before issuing the new one.
-    await this.refreshTokens.markConsumed(decoded.sub, existing.jti, remainingTtlSec);
+    await this.refreshTokens.markConsumed(
+      decoded.sub,
+      existing.jti,
+      remainingTtlSec,
+    );
 
     await this.refreshTokens.upsert({
       userId: decoded.sub,

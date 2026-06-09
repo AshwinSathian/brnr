@@ -6,7 +6,12 @@ import {
   BrnrDeviceRegisterResponseDto,
 } from '@brnr/contracts';
 import { Body, Controller, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserId } from '../common/auth/user-id.decorator';
 import { DevicesService } from './devices.service';
@@ -18,7 +23,11 @@ import { DevicesService } from './devices.service';
 export class DevicesController {
   constructor(private readonly devices: DevicesService) {}
 
-  @ApiOperation({ summary: 'Register a device', description: 'Registers a new device for push notifications and sets the initial E2EE key bundle.' })
+  @ApiOperation({
+    summary: 'Register a device',
+    description:
+      'Registers a new device for push notifications and sets the initial E2EE key bundle.',
+  })
   @ApiResponse({ status: 201, description: 'Device registered.' })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Post(BRNR_DEVICES_ROUTES.register)
@@ -29,7 +38,10 @@ export class DevicesController {
     return this.devices.register(userId, dto);
   }
 
-  @ApiOperation({ summary: 'Set push availability', description: 'Opt a device in or out of push notifications.' })
+  @ApiOperation({
+    summary: 'Set push availability',
+    description: 'Opt a device in or out of push notifications.',
+  })
   @ApiResponse({ status: 200, description: 'Availability updated.' })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Patch(BRNR_DEVICES_ROUTES.availability)

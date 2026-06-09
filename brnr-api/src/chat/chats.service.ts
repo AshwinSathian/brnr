@@ -9,7 +9,9 @@ import { ChatRosterRepo } from '../presence/chat-roster.repo';
 export class ChatsService {
   constructor(private readonly roster: ChatRosterRepo) {}
 
-  async getAvailability(chatId: string): Promise<BrnrChatAvailabilityResponseDto> {
+  async getAvailability(
+    chatId: string,
+  ): Promise<BrnrChatAvailabilityResponseDto> {
     const entries = await this.roster.list(chatId);
     const distinctUserIds = new Set(entries.map((e) => e.userId));
     const count = Math.min(distinctUserIds.size, 2) as 0 | 1 | 2;

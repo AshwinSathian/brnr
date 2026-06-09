@@ -10,8 +10,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 
-const APP_STORE_URL =
-  'https://apps.apple.com/app/brnr/id000000000';
+const APP_STORE_URL = 'https://apps.apple.com/app/brnr/id000000000';
 const PLAY_STORE_URL =
   'https://play.google.com/store/apps/details?id=com.ashwinsathian.brnr';
 
@@ -21,10 +20,7 @@ export class ShareLinkController {
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'no-store')
-  getShareLink(
-    @Param('chatId') chatId: string,
-    @Res() res: Response,
-  ): void {
+  getShareLink(@Param('chatId') chatId: string, @Res() res: Response): void {
     if (!CHAT_ID_REGEX.test(chatId)) {
       throw new BadRequestException('Invalid chat ID');
     }

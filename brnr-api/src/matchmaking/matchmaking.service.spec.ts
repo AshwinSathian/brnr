@@ -33,12 +33,9 @@ class InMemoryRedisForMM {
     return Promise.resolve(this.kv.get(key)?.value ?? null);
   }
 
-  set(
-    key: string,
-    value: string,
-    options?: { ex?: number },
-  ): Promise<void> {
-    const resetAt = options?.ex != null ? Date.now() + options.ex * 1000 : undefined;
+  set(key: string, value: string, options?: { ex?: number }): Promise<void> {
+    const resetAt =
+      options?.ex != null ? Date.now() + options.ex * 1000 : undefined;
     this.kv.set(key, { value, resetAt });
     return Promise.resolve();
   }
@@ -267,7 +264,9 @@ describe('MatchmakingService', () => {
     });
 
     it('returns unique values on repeated calls', () => {
-      const ids = new Set(Array.from({ length: 100 }, () => service.generateChatId()));
+      const ids = new Set(
+        Array.from({ length: 100 }, () => service.generateChatId()),
+      );
       expect(ids.size).toBe(100);
     });
   });

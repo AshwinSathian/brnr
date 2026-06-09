@@ -1,7 +1,4 @@
-import {
-  BRNR_JWT_TOKEN_TYPE,
-  BrnrRefreshRequestDto,
-} from '@brnr/contracts';
+import { BRNR_JWT_TOKEN_TYPE, BrnrRefreshRequestDto } from '@brnr/contracts';
 import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AppLogger } from '../common/logger/logger.service';
@@ -18,8 +15,10 @@ function buildService() {
 
   const config = {
     get: jest.fn().mockImplementation((key: string) => {
-      if (key === 'JWT_ACCESS_SECRET') return 'access-secret-32-chars-xxxxxxxxxx';
-      if (key === 'JWT_REFRESH_SECRET') return 'refresh-secret-32-chars-xxxxxxxxx';
+      if (key === 'JWT_ACCESS_SECRET')
+        return 'access-secret-32-chars-xxxxxxxxxx';
+      if (key === 'JWT_REFRESH_SECRET')
+        return 'refresh-secret-32-chars-xxxxxxxxx';
       if (key === 'JWT_ACCESS_TTL_SEC') return 900;
       if (key === 'JWT_REFRESH_TTL_SEC') return 2_592_000;
       return undefined;
@@ -76,7 +75,9 @@ describe('AuthService refresh token family tracking', () => {
     const firstToken = burner.refreshToken;
 
     // Legitimate rotation
-    await service.refresh({ refreshToken: firstToken } as BrnrRefreshRequestDto);
+    await service.refresh({
+      refreshToken: firstToken,
+    } as BrnrRefreshRequestDto);
 
     // Replay the consumed first token — should trigger reuse detection
     await expect(
