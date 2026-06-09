@@ -110,7 +110,7 @@ export const A11Y: A11yCopy = {
 };
 
 export function buildMessageA11yLabel(input: {
-  sender: "You" | "Them";
+  sender: string;
   messageText: string;
   timestampText: string;
   statusText?: string;
