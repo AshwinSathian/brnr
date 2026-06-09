@@ -27,7 +27,7 @@ export class AuthController {
     description:
       'Issues a new anonymous userId + access/refresh token pair. No PII is required or stored.',
   })
-  @ApiResponse({ status: 201, description: 'Burner created successfully.' })
+  @ApiResponse({ status: 201, description: 'Burner created successfully.', type: BrnrBurnerResponseDto })
   @Throttle({ default: { limit: 5, ttl: 60 } })
   @Post(BRNR_AUTH_ROUTES.burner)
   async createBurner(): Promise<BrnrBurnerResponseDto> {
@@ -39,7 +39,7 @@ export class AuthController {
     description:
       'Rotates the access + refresh token pair. Detects and revokes reused refresh tokens (family tracking).',
   })
-  @ApiResponse({ status: 200, description: 'Tokens rotated.' })
+  @ApiResponse({ status: 200, description: 'Tokens rotated.', type: BrnrRefreshResponseDto })
   @ApiResponse({
     status: 401,
     description: 'Invalid or expired refresh token.',
@@ -56,7 +56,7 @@ export class AuthController {
     summary: 'Get current identity',
     description: 'Returns the userId associated with the bearer token.',
   })
-  @ApiResponse({ status: 200, description: 'Identity returned.' })
+  @ApiResponse({ status: 200, description: 'Identity returned.', type: BrnrMeResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)

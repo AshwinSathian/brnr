@@ -28,7 +28,17 @@ export class DevicesController {
     description:
       'Registers a new device for push notifications and sets the initial E2EE key bundle.',
   })
-  @ApiResponse({ status: 201, description: 'Device registered.' })
+  @ApiResponse({
+    status: 201,
+    description: 'Device registered.',
+    schema: {
+      properties: {
+        ok: { type: 'boolean', enum: [true] },
+        wakeToken: { type: 'string', description: 'Opaque token for wake push validation.' },
+      },
+      required: ['ok'],
+    },
+  })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Post(BRNR_DEVICES_ROUTES.register)
   async register(
@@ -42,7 +52,11 @@ export class DevicesController {
     summary: 'Set push availability',
     description: 'Opt a device in or out of push notifications.',
   })
-  @ApiResponse({ status: 200, description: 'Availability updated.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Availability updated.',
+    schema: { properties: { ok: { type: 'boolean', enum: [true] } }, required: ['ok'] },
+  })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Patch(BRNR_DEVICES_ROUTES.availability)
   async setAvailability(

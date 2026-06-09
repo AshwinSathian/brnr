@@ -37,7 +37,17 @@ export class ChatsController {
     name: 'chatId',
     description: '12-character alphanumeric chat ID',
   })
-  @ApiResponse({ status: 200, description: 'Availability status returned.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Availability status returned.',
+    schema: {
+      properties: {
+        participantCount: { type: 'integer', enum: [0, 1, 2] },
+        status: { type: 'string', enum: ['open', 'waiting', 'full'] },
+      },
+      required: ['participantCount', 'status'],
+    },
+  })
   @ApiResponse({ status: 400, description: 'Invalid chat ID format.' })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Throttle({ default: { limit: 30, ttl: 60 } })
