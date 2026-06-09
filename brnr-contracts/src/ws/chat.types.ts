@@ -74,6 +74,9 @@ export type MessageEnvelope = Readonly<{
    * - Must not be persisted server-side.
    */
   clientMessageId?: UUID;
+
+  /** When true: recipient must emit chat:message_burn immediately after rendering. */
+  burnAfterReading?: boolean;
 }>;
 
 export const E2eeSuite = {
@@ -241,6 +244,7 @@ export type SendMessagePayload = Readonly<{
   plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
   body: string;
+  burnAfterReading?: boolean;
 }>;
 
 export type SendMessageAck = Readonly<{
@@ -293,4 +297,10 @@ export type MessageSeenPayloadV1 = Readonly<{
   chatId: ChatId;
   messageId: UUID;
   seenAt: ISODate;
+}>;
+
+/** Sent by the receiving client immediately after rendering a burnAfterReading message. */
+export type MessageBurnPayload = Readonly<{
+  chatId: ChatId;
+  messageId: UUID;
 }>;

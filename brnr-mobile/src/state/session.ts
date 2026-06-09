@@ -32,6 +32,9 @@ export type SessionState = Readonly<{
   // Messages whose E2EE decryption timed out — shown with a distinct error label.
   decryptionFailedIds: ReadonlySet<string>;
 
+  // Messages that were burned after reading — shown with "Opened and burned" indicator.
+  burnedIds: ReadonlySet<string>;
+
   // Correlation: clientMessageId -> messageId
   clientIdToServerId: ReadonlyMap<string, string>;
 
@@ -51,6 +54,7 @@ const initialState: SessionState = {
   messages: [],
   tombstones: new Set<string>(),
   decryptionFailedIds: new Set<string>(),
+  burnedIds: new Set<string>(),
   clientIdToServerId: new Map<string, string>(),
   matchmakingStatus: "idle",
   pendingRandomChat: null,
@@ -145,6 +149,7 @@ class SessionStore {
       messages: [],
       tombstones: new Set<string>(),
       decryptionFailedIds: new Set<string>(),
+      burnedIds: new Set<string>(),
       clientIdToServerId: new Map<string, string>(),
     };
     this.clearMessageContentCaches();
@@ -369,15 +374,24 @@ class SessionStore {
     const nextTombs = new Set(this.state.tombstones);
     nextTombs.add(messageId);
 
-    const nextMsgs = this.state.messages.filter(
-      (m) => m.messageId !== messageId,
-    );
+    const msg = this.state.messages.find(m => m.messageId === messageId);
+    // Sender's burned messages stay in the list as "Opened and burned" placeholder.
+    const isSenderBurned = msg?.burnAfterReading === true && msg.senderDeviceId === this.state.deviceId;
+
+    const nextBurned = isSenderBurned
+      ? new Set([...this.state.burnedIds, messageId])
+      : this.state.burnedIds;
+
+    // Keep sender's burned messages in the array so the UI can render the "Opened and burned" state.
+    const nextMsgs = isSenderBurned
+      ? this.state.messages
+      : this.state.messages.filter(m => m.messageId !== messageId);
 
     // Also prune local caches (best-effort).
     this.plaintextByMessageId.delete(messageId as UUID);
     this.deleteTokenByMessageId.delete(messageId as UUID);
 
-    this.state = { ...this.state, tombstones: nextTombs, messages: nextMsgs };
+    this.state = { ...this.state, tombstones: nextTombs, burnedIds: nextBurned, messages: nextMsgs };
     this.emit();
   }
 

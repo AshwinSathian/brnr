@@ -39,6 +39,7 @@ type Props = Readonly<{
   chatId: string;
   listPaddingBottom: number;
   decryptionFailedIds: ReadonlySet<string>;
+  burnedIds: ReadonlySet<string>;
   /** The messageId of the most recent message the peer has confirmed seeing. */
   peerSeenMessageId: string | null;
   onRequestDelete: (messageId: UUID) => void;
@@ -92,6 +93,7 @@ type RowCellProps = Readonly<{
   item: DecoratedRow;
   deviceId: UUID;
   decryptionFailedIds: ReadonlySet<string>;
+  burnedIds: ReadonlySet<string>;
   styles: ReturnType<typeof createStyles>;
   failedBadgeColor: string;
   failedHintColor: string;
@@ -246,14 +248,17 @@ const ChatMessageRow = React.memo(
     const cached = sessionStore.getPlaintextSync(m.messageId);
     const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
     const decryptFailed = props.decryptionFailedIds.has(m.messageId);
+    const burned = props.burnedIds.has(m.messageId);
     const messageText =
-      cached ??
-      fallback ??
-      (decryptFailed
-        ? Copy.chat.decryptionFailed
-        : m.bodyType === MessageBodyType.E2EEv2
-          ? Copy.chat.encryptedWaitingForKeys
-          : Copy.chat.contentUnavailable);
+      burned
+        ? Copy.chat.openedAndBurned
+        : cached ??
+          fallback ??
+          (decryptFailed
+            ? Copy.chat.decryptionFailed
+            : m.bodyType === MessageBodyType.E2EEv2
+              ? Copy.chat.encryptedWaitingForKeys
+              : Copy.chat.contentUnavailable);
 
     const serverMeta = (props.item.showLabel || props.item.showTimestamp) ? (
       <Text style={[props.styles.msgMeta, mine && props.styles.msgMetaOnGradient]}>
@@ -329,6 +334,7 @@ const ChatMessageRow = React.memo(
     prev.item === next.item &&
     prev.deviceId === next.deviceId &&
     prev.decryptionFailedIds === next.decryptionFailedIds &&
+    prev.burnedIds === next.burnedIds &&
     prev.styles === next.styles &&
     prev.onOpenActions === next.onOpenActions &&
     prev.onCopyFailedMessage === next.onCopyFailedMessage,
@@ -658,6 +664,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
             item={item}
             deviceId={props.deviceId}
             decryptionFailedIds={props.decryptionFailedIds}
+            burnedIds={props.burnedIds}
             styles={styles}
             failedBadgeColor={tokens.textSecondary}
             failedHintColor={tokens.textMuted}
@@ -673,6 +680,7 @@ function ChatMessageListImpl(props: Props): React.ReactElement {
     },
     [
       openActionMenu,
+      props.burnedIds,
       props.decryptionFailedIds,
       props.deviceId,
       reduceMotion,
@@ -1024,6 +1032,7 @@ export const ChatMessageList = React.memo(
     prev.deviceId === next.deviceId &&
     prev.chatId === next.chatId &&
     prev.decryptionFailedIds === next.decryptionFailedIds &&
+    prev.burnedIds === next.burnedIds &&
     prev.listPaddingBottom === next.listPaddingBottom &&
     prev.peerSeenMessageId === next.peerSeenMessageId &&
     prev.onRequestDelete === next.onRequestDelete &&

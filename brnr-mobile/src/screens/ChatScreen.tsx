@@ -71,7 +71,8 @@ type Props = Readonly<{
   connectionStatus: "disconnected" | "connecting" | "connected" | "error";
   messages: ReadonlyArray<MessageEnvelope>;
   decryptionFailedIds: ReadonlySet<string>;
-  onSend: (text: string, clientMessageId: UUID) => Promise<void>;
+  burnedIds: ReadonlySet<string>;
+  onSend: (text: string, clientMessageId: UUID, opts?: { burnAfterReading?: boolean }) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
@@ -105,6 +106,7 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   const [text, setText] = useState("");
   const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [burnMode, setBurnMode] = useState(false);
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -307,7 +309,7 @@ export function ChatScreen(props: Props): React.ReactElement {
     setPending((p) => [...p, local]);
 
     try {
-      await props.onSend(trimmed, clientMessageId);
+      await props.onSend(trimmed, clientMessageId, burnMode ? { burnAfterReading: true } : undefined);
       sound.playSendTick();
       // Micro-pulse on the send button to confirm dispatch
       if (!reduceMotion) {
@@ -854,6 +856,7 @@ export function ChatScreen(props: Props): React.ReactElement {
               deviceId={props.deviceId}
               chatId={props.chatId}
               decryptionFailedIds={props.decryptionFailedIds}
+              burnedIds={props.burnedIds}
               listPaddingBottom={listBottomPad}
               peerSeenMessageId={props.peerSeenMessageId ?? null}
               onSendReadReceipt={props.onSendReadReceipt}
@@ -978,6 +981,21 @@ export function ChatScreen(props: Props): React.ReactElement {
                   {remaining}
                 </Animated.Text>
               </Animated.View>
+
+              {/* Burn-after-reading toggle */}
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={burnMode ? Copy.chat.burnAfterReadingOn : Copy.chat.burnAfterReadingOff}
+                accessibilityState={{ selected: burnMode }}
+                onPress={() => setBurnMode((v) => !v)}
+                style={[styles.burnBtn, burnMode && styles.burnBtnActive]}
+              >
+                <MaterialIcons
+                  name="local-fire-department"
+                  size={IconSizes.md}
+                  color={burnMode ? tokens.gradientEmber[0] : C.muted}
+                />
+              </PressableScale>
 
               {/* Send button — sendReadyScale on canSend, sendSuccessScale on dispatch */}
               <Animated.View

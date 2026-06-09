@@ -350,6 +350,47 @@ export class MessageStoreService {
     return tombstone;
   }
 
+  /**
+   * Burn-after-reading tombstone: any participant may burn a message flagged `burnAfterReading`.
+   * Authorization is intentionally lighter than deleteMessage — no delete-token required.
+   */
+  async burnMessage(
+    chatId: string,
+    messageId: string,
+  ): Promise<DeleteEnvelope | null> {
+    await this.ensureChatNotWiped(chatId);
+
+    const stored = await this.getStoredMessage(chatId, messageId);
+    if (!stored) return null; // already expired or double-burn: no-op
+
+    if (!stored.envelope.burnAfterReading) return null; // not marked for burn
+
+    const ttlSec = await this.getChatTtlSec(chatId);
+    const prefix = this.keyPrefix();
+    const kMsg = msgKey(prefix, chatId, messageId);
+    const kIdx = chatMsgsIndexKey(prefix, chatId);
+    const kTomb = chatTombstoneKey(prefix, chatId);
+
+    const tombstone: DeleteEnvelope = {
+      chatId,
+      messageId,
+      requesterDeviceId: stored.envelope.senderDeviceId,
+      deletedAt: new Date().toISOString(),
+    };
+
+    this.logger.debug('redis burnMessage', { chatId, messageId });
+
+    await this.redis.del(kMsg);
+    await this.redis.zRem(kIdx, messageId);
+
+    const deletedAtMs = Date.parse(tombstone.deletedAt);
+    const score = Number.isFinite(deletedAtMs) ? deletedAtMs : Date.now();
+    await this.redis.zAdd(kTomb, score, JSON.stringify(tombstone));
+    await this.redis.expire(kTomb, ttlSec);
+
+    return tombstone;
+  }
+
   async sync(
     chatId: string,
     sinceISO?: string,

@@ -76,7 +76,7 @@ type UseChatSessionOptions = Readonly<{
 type UseChatSessionResult = Readonly<{
   snap: SessionState;
   connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) => Promise<void>;
-  sendMessage: (text: string, clientMessageId: UUID) => Promise<void>;
+  sendMessage: (text: string, clientMessageId: UUID, opts?: { burnAfterReading?: boolean }) => Promise<void>;
   deleteMessage: (messageId: UUID) => Promise<void>;
   disconnectChat: () => Promise<void>;
   retryConnection: () => void;
@@ -657,6 +657,11 @@ export function useChatSession({
         const snapNow = sessionStore.getSnapshot();
         if (!snapNow.chatId || !snapNow.chatParticipantId) return;
         processIncomingE2EE(snapNow.chatId, snapNow.chatParticipantId, env);
+
+        // Burn-after-reading: emit burn immediately if we are the recipient (not the sender).
+        if (env.burnAfterReading && env.senderDeviceId !== snapNow.deviceId) {
+          socketRef.current?.messageBurn({ chatId: env.chatId, messageId: env.messageId });
+        }
       },
 
       onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => {
@@ -851,6 +856,7 @@ export function useChatSession({
   async function sendMessage(
     text: string,
     clientMessageId: UUID,
+    opts?: { burnAfterReading?: boolean },
   ): Promise<void> {
     const latest = sessionStore.getSnapshot();
     if (!latest.chatId || !latest.deviceId) throw new Error("NOT_READY");
@@ -960,6 +966,7 @@ export function useChatSession({
         plaintextLenBucket: outgoingLenBucket,
         bodyType: outgoingBodyType,
         body: outgoingBody,
+        ...(opts?.burnAfterReading ? { burnAfterReading: true } : {}),
       };
 
       if (deleteToken) {

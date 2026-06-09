@@ -29,6 +29,7 @@ export default function ChatRoute(): React.ReactElement | null {
       connectionStatus={snap.connectionStatus}
       messages={snap.messages}
       decryptionFailedIds={snap.decryptionFailedIds}
+      burnedIds={snap.burnedIds}
       onSend={sendMessage}
       onDelete={deleteMessage}
       onDisconnect={() => void disconnectChat()}

@@ -136,6 +136,19 @@ export function createChatScreenStyles(
       ...T.meta(C),
       color: C.muted,
     },
+    burnBtn: {
+      width: ICON_TOUCH_TARGET,
+      height: ICON_TOUCH_TARGET,
+      borderRadius: R.pill,
+      borderWidth: 1,
+      borderColor: tokens.dividerSubtle,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    burnBtnActive: {
+      borderColor: C.ember,
+      backgroundColor: tokens.warningSubtle,
+    },
     sendBtn: {
       width: ICON_TOUCH_TARGET,
       height: ICON_TOUCH_TARGET,

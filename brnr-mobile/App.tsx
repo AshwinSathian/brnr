@@ -277,7 +277,7 @@ export default function App(): React.ReactElement {
         retryBootstrap={runBootstrap}
         onBannerDismiss={() => setBanner(null)}
         onConnect={(chatId: string, ttl?: ChatTtlOption) => void connectChat(chatId, { ttl })}
-        onSend={(text, clientMessageId) => sendMessage(text, clientMessageId)}
+        onSend={(text, clientMessageId, opts) => sendMessage(text, clientMessageId, opts)}
         onDelete={(id) => deleteMessage(id)}
         onDisconnect={() => void disconnectChat()}
         onPanicWipe={panicWipe}

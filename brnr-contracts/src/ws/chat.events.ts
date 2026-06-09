@@ -21,6 +21,9 @@ export const ChatEvents = {
   // Client -> Server (read receipts — relay only, never stored)
   MessageSeen: "chat:message_seen",
 
+  // Client -> Server (burn after reading — triggers server-side delete + tombstone broadcast)
+  MessageBurn: "chat:message_burn",
+
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",

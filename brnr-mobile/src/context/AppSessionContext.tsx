@@ -13,7 +13,7 @@ export type AppSessionContextValue = Readonly<{
 
   snap: SessionState;
   connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) => Promise<void>;
-  sendMessage: (text: string, clientMessageId: UUID) => Promise<void>;
+  sendMessage: (text: string, clientMessageId: UUID, opts?: { burnAfterReading?: boolean }) => Promise<void>;
   deleteMessage: (messageId: UUID) => Promise<void>;
   disconnectChat: () => Promise<void>;
   retryConnection: () => void;

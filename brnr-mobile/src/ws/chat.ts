@@ -5,6 +5,7 @@ import type {
   DeleteMessageAck,
   DeleteMessagePayload,
   ErrorPayload,
+  MessageBurnPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
   ParticipantJoinedPayload,
@@ -135,6 +136,7 @@ export type ChatSocketClient = Readonly<{
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
   messageSeen: (payload: MessageSeenPayloadV1) => void;
+  messageBurn: (payload: MessageBurnPayload) => void;
 }>;
 
 export function createChatSocket(handlers: Handlers): ChatSocketClient {
@@ -425,6 +427,11 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     messageSeen(payload) {
       if (socket.connected) {
         socket.emit(ChatEvents.MessageSeen, payload);
+      }
+    },
+    messageBurn(payload) {
+      if (socket.connected) {
+        socket.emit(ChatEvents.MessageBurn, payload);
       }
     },
   };

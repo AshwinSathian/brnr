@@ -50,6 +50,7 @@ import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import {
   ClientHelloDto,
   DeleteMessageDto,
+  MessageBurnDto,
   MessageSeenDto,
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
@@ -696,6 +697,7 @@ export class ChatGateway {
         body,
         plaintextLen: announcedPlaintextLen,
         plaintextLenBucket: announcedPlaintextLenBucket,
+        ...(dto.burnAfterReading === true ? { burnAfterReading: true } : {}),
       };
 
       let storedTtlSec: number = MESSAGE_TTL_SEC;
@@ -1148,5 +1150,56 @@ export class ChatGateway {
     };
     // Relay-only — no Redis write, no payload logging
     client.to(`chat:${dto.chatId}`).emit(ChatEvents.MessageSeen, payload);
+  }
+
+  @SubscribeMessage(ChatEvents.MessageBurn)
+  async onMessageBurn(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+    @Ack() ack?: (x: unknown) => void,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.MessageBurn, {
+        limit: 60,
+        windowMs: 60_000,
+      })
+    ) {
+      ack?.({ ok: false, code: 'RATE_LIMITED' });
+      return;
+    }
+
+    let dto: MessageBurnDto;
+    try {
+      dto = await this.validateDto(raw, MessageBurnDto);
+    } catch {
+      this.emitBadPayload(client, ack);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client, ack);
+      return;
+    }
+
+    if (dto.chatId !== client.data.chatId) {
+      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
+      return;
+    }
+
+    try {
+      const tomb = await this.store.burnMessage(dto.chatId, dto.messageId);
+      if (tomb) {
+        this.server.to(`chat:${dto.chatId}`).emit(ChatEvents.MessageDeleted, tomb);
+        this.logger.log('ws_message_burned', { chatId: dto.chatId, messageId: dto.messageId });
+      }
+      ack?.({ ok: true });
+    } catch (err) {
+      this.logger.error(
+        'ws_burn_unexpected_failure',
+        err instanceof Error ? err.stack : undefined,
+        { sid: client.id, chatId: dto.chatId, messageId: dto.messageId },
+      );
+      this.emitInternal(client, ack);
+    }
   }
 }

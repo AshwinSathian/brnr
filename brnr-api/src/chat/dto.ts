@@ -156,6 +156,10 @@ export class SendMessageDto {
   })
   @MaxLength(MAX_MESSAGE_BODY_LEN)
   body!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  burnAfterReading?: boolean;
 }
 
 export class DeleteMessageDto {
@@ -171,6 +175,15 @@ export class DeleteMessageDto {
   @MinLength(DELETE_TOKEN_MIN_LEN)
   @MaxLength(DELETE_TOKEN_MAX_LEN)
   deleteToken?: string;
+}
+
+export class MessageBurnDto {
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @IsUUID()
+  messageId!: string;
 }
 
 class PrekeyBundlePayloadDto {

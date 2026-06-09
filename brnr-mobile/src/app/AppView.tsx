@@ -37,7 +37,7 @@ type Props = Readonly<{
   retryBootstrap: () => void;
   onBannerDismiss: () => void;
   onConnect: (chatId: ChatId, ttl?: ChatTtlOption) => void;
-  onSend: (text: string, clientMessageId: UUID) => Promise<void>;
+  onSend: (text: string, clientMessageId: UUID, opts?: { burnAfterReading?: boolean }) => Promise<void>;
   onDelete: (messageId: UUID) => Promise<void>;
   onDisconnect: () => void;
   onPanicWipe: () => void;
@@ -192,6 +192,7 @@ export function AppView(props: Props): React.ReactElement {
                   connectionStatus={props.snap.connectionStatus}
                   messages={props.snap.messages}
                   decryptionFailedIds={props.snap.decryptionFailedIds}
+                  burnedIds={props.snap.burnedIds}
                   onSend={props.onSend}
                   onDelete={props.onDelete}
                   onDisconnect={props.onDisconnect}

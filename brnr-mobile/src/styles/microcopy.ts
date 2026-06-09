@@ -139,6 +139,9 @@ export const Copy = {
     couldntOpenShareSheet: "Couldn't open sharing",
     copyChatIdHint: "Copies the chat code to clipboard",
     decryptionFailed: "Couldn't decrypt this message",
+    burnAfterReadingOn: "Burn after reading on",
+    burnAfterReadingOff: "Burn after reading",
+    openedAndBurned: "Opened and burned",
     shareChatTemplate: (chatId: string): string =>
       `Join my BRNR chat: https://brnr-api.ashwinsathian.com/c/${chatId}`,
     localMessageInfo: (status: string, timestampText: string): string =>
