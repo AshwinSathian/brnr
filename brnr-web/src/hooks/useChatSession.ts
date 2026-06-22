@@ -119,7 +119,7 @@ export function useChatSession(
     setState((s) => ({ ...s, identity, participantId, status: "connecting" }));
 
     const token = getAccessToken();
-    const socket = io(WS_BASE, {
+    const socket = io(`${WS_BASE}/chat`, {
       path: "/socket.io",
       transports: ["websocket"],
       auth: { token },
@@ -191,8 +191,15 @@ export function useChatSession(
             m.senderDeviceId === identity.deviceId,
         );
         if (idx >= 0) {
+          const optimistic = s.messages[idx];
           const next = [...s.messages];
-          next[idx] = decrypted;
+          // Preserve the plaintext we already have — own messages sent as E2EE
+          // cannot be self-decrypted from the server copy.
+          next[idx] = {
+            ...decrypted,
+            plaintext: decrypted.plaintext ?? optimistic.plaintext,
+            pending: false,
+          };
           return { ...s, messages: next };
         }
         return { ...s, messages: [...s.messages, decrypted] };

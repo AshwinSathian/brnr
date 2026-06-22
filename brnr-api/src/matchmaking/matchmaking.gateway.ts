@@ -48,8 +48,11 @@ function isObject(v: unknown): v is Record<string, unknown> {
 @WebSocketGateway({
   namespace: '/matchmaking',
   cors: {
-    origin:
-      process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr-api.ashwinsathian.com',
+    origin: (process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr.ashwinsathian.com')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
+    credentials: true,
   },
 })
 export class MatchmakingGateway

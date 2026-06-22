@@ -31,6 +31,19 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
 
+  const allowedOrigins = (
+    process.env.ALLOWED_ORIGIN ?? 'https://brnr.ashwinsathian.com'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.enableCors({
+    origin: allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
+
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,

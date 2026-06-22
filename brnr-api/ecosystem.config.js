@@ -19,6 +19,8 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: '3000',
+        ALLOWED_ORIGIN: 'https://brnr.ashwinsathian.com,http://localhost:4174,http://localhost:5173',
+        ALLOWED_WS_ORIGIN: 'https://brnr.ashwinsathian.com,http://localhost:4174,http://localhost:5173',
       },
 
       out_file: '/Users/ashwinsathian/.brnr/logs/brnr-api.out.log',

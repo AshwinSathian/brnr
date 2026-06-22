@@ -16,7 +16,7 @@ import type { PushWakeMessage } from './providers/push.types';
 type OfflineTarget = Readonly<{
   userId: string;
   deviceId: string;
-  platform: 'ios' | 'android';
+  platform: DevicePlatform;
 }>;
 
 function clamp(n: number, min: number, max: number): number {

@@ -54,7 +54,7 @@ export function EmptyState({ chatId }: Props): React.ReactElement {
               letterSpacing: "0.08em",
             }}
           >
-            {chatId}
+            {chatId.toUpperCase()}
           </strong>{" "}
           to invite someone. Messages expire in 24 hours.
         </p>

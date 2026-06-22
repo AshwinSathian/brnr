@@ -102,7 +102,7 @@ export function ChatHeader({
             whiteSpace: "nowrap",
           }}
         >
-          {chatId}
+          {chatId.toUpperCase()}
         </div>
         <div
           style={{

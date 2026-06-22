@@ -16,6 +16,7 @@ export const BRNR_DEVICES_ROUTES = {
 export enum DevicePlatform {
   Ios = "ios",
   Android = "android",
+  Web = "web",
 }
 
 export class BrnrDeviceRegisterRequestDto {

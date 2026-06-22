@@ -19,7 +19,8 @@ type Props = {
 };
 
 export function ChatPage({ ttl }: Props): React.ReactElement {
-  const { chatId } = useParams<{ chatId: string }>();
+  const { chatId: rawChatId } = useParams<{ chatId: string }>();
+  const chatId = rawChatId?.toLowerCase();
   const navigate = useNavigate();
   const {
     prefs,
@@ -410,7 +411,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             border: "1px solid var(--border)",
           }}
         >
-          {chatId}
+          {chatId?.toUpperCase()}
         </div>
       </Modal>
     </>

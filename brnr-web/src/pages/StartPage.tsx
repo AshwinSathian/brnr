@@ -9,11 +9,11 @@ import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability } from "../api/chats";
 
 const CODE_LEN = 12;
-const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
+// Mirror API format: 6 random bytes → 12 lowercase hex chars
 function generateId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(CODE_LEN)))
-    .map((b) => CODE_CHARS[b % CODE_CHARS.length])
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)))
+    .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
@@ -60,12 +60,12 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const c = params.get("c");
-    if (c && CHAT_ID_REGEX.test(c.toUpperCase())) {
-      onJoin(c.toUpperCase(), "24h");
+    if (c && CHAT_ID_REGEX.test(c.toLowerCase())) {
+      onJoin(c.toLowerCase(), "24h");
     }
   }, [onJoin]);
 
-  const trimmed = code.trim().toUpperCase();
+  const trimmed = code.trim().toLowerCase();
   const isValid = CHAT_ID_REGEX.test(trimmed);
 
   async function handleCheckCode(chatId: string) {
@@ -88,12 +88,12 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   }
 
   function handleCodeChange(val: string) {
-    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, CODE_LEN);
-    setCode(upper);
+    const lower = val.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
+    setCode(lower);
     setCodeError("");
     setChatStatus("idle");
-    if (CHAT_ID_REGEX.test(upper)) {
-      void handleCheckCode(upper);
+    if (CHAT_ID_REGEX.test(lower)) {
+      void handleCheckCode(lower);
     }
   }
 
@@ -116,10 +116,10 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
 
   function handlePaste() {
     void navigator.clipboard.readText().then((text) => {
-      const upper = text.trim().toUpperCase().slice(0, CODE_LEN);
-      setCode(upper);
-      if (CHAT_ID_REGEX.test(upper)) {
-        void handleCheckCode(upper);
+      const lower = text.trim().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
+      setCode(lower);
+      if (CHAT_ID_REGEX.test(lower)) {
+        void handleCheckCode(lower);
       }
     });
   }
@@ -352,6 +352,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                     fontSize: 16,
                     fontFamily: "var(--font-mono)",
                     letterSpacing: "0.1em",
+                    textTransform: "uppercase",
                     outline: "none",
                     transition: "border-color 150ms",
                   }}

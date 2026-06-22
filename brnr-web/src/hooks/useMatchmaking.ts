@@ -4,7 +4,6 @@ import type {
   RandomMatchFoundPayload,
   RandomQueueErrorPayload,
   RandomQueueJoinedPayload,
-  SetRandomAvailabilityPayload,
 } from "@brnr/contracts";
 import { MatchmakingEvents } from "@brnr/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -32,21 +31,14 @@ export function useMatchmaking(
 
   useEffect(() => {
     const token = getAccessToken();
-    const identity = getOrCreateIdentity();
 
-    const socket = io(WS_BASE, {
+    const socket = io(`${WS_BASE}/matchmaking`, {
       path: "/socket.io",
       transports: ["websocket"],
       auth: { token },
       reconnection: true,
     });
     socketRef.current = socket;
-
-    socket.on("connect", () => {
-      // Set availability to true on connect
-      const setAvail: SetRandomAvailabilityPayload = { available: true };
-      socket.emit(MatchmakingEvents.SetRandomAvailability, setAvail);
-    });
 
     socket.on(MatchmakingEvents.RandomQueueJoined, (p: RandomQueueJoinedPayload) => {
       setPhase({ kind: "waiting", estimatedWaitMs: p.estimatedWaitMs });
@@ -61,8 +53,6 @@ export function useMatchmaking(
       setPhase({ kind: "error", code: p.code, message: p.message });
     });
 
-    void identity;
-
     return () => {
       socket.disconnect();
       socketRef.current = null;
@@ -72,8 +62,13 @@ export function useMatchmaking(
   const joinQueue = useCallback((): void => {
     const socket = socketRef.current;
     if (!socket?.connected) return;
+    const token = getAccessToken();
+    const id = getOrCreateIdentity();
     setPhase({ kind: "joining" });
-    socket.emit(MatchmakingEvents.JoinRandomQueue, {});
+    socket.emit(MatchmakingEvents.JoinRandomQueue, {
+      accessToken: token ?? "",
+      deviceId: id.deviceId,
+    });
   }, []);
 
   const leaveQueue = useCallback((): void => {
