@@ -5,7 +5,18 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom"],
+          router: ["react-router-dom"],
+          icons: ["lucide-react"],
+          crypto: ["tweetnacl", "tweetnacl-util"],
+          socketio: ["socket.io-client"],
+        },
+      },
+    },
   },
   server: {
     port: 5173,
@@ -16,5 +27,9 @@ export default defineConfig({
         ws: true,
       },
     },
+  },
+  preview: {
+    port: 4174,
+    host: true,
   },
 });

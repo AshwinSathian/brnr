@@ -1,25 +1,47 @@
-import type { ChatId } from "@brnr/contracts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useCallback, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import type { ChatTtlOption } from "@brnr/contracts";
+import "./index.css";
 import { ensureAuth } from "./api/auth";
-import { ChatPage } from "./pages/ChatPage";
+import { OnboardingPage } from "./pages/OnboardingPage";
 import { StartPage } from "./pages/StartPage";
+import { ChatPage } from "./pages/ChatPage";
+import { MatchmakingPage } from "./pages/MatchmakingPage";
+import { usePreferences, useResolvedTheme } from "./hooks/usePreferences";
 
-type AppState =
-  | { phase: "init" }
-  | { phase: "start" }
-  | { phase: "chat"; chatId: ChatId };
+function ThemeApplier(): null {
+  const theme = useResolvedTheme();
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+  return null;
+}
 
-export function App(): React.ReactElement {
-  const [appState, setAppState] = useState<AppState>({ phase: "init" });
-  const [authError, setAuthError] = useState(false);
+type BootState = "loading" | "ready" | "error";
+
+function AppRoutes(): React.ReactElement {
+  const [boot, setBoot] = useState<BootState>("loading");
+  const navigate = useNavigate();
+  const { prefs, setOnboardingCompleted } = usePreferences();
 
   useEffect(() => {
     ensureAuth()
-      .then(() => setAppState({ phase: "start" }))
-      .catch(() => setAuthError(true));
+      .then(() => setBoot("ready"))
+      .catch(() => setBoot("error"));
   }, []);
 
-  if (authError) {
+  const handleOnboardingContinue = useCallback(() => {
+    setOnboardingCompleted(true);
+  }, [setOnboardingCompleted]);
+
+  const handleJoin = useCallback(
+    (chatId: string, ttl?: ChatTtlOption) => {
+      navigate(`/chat/${chatId}`, { state: { ttl } });
+    },
+    [navigate],
+  );
+
+  if (boot === "loading") {
     return (
       <div
         style={{
@@ -28,22 +50,66 @@ export function App(): React.ReactElement {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          color: "#f87171",
           gap: 16,
-          padding: 24,
         }}
       >
-        <p>Couldn't connect to server.</p>
+        <div
+          className="gradient-text"
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 36,
+            fontWeight: 900,
+            letterSpacing: "-0.04em",
+          }}
+        >
+          BRNR
+        </div>
+        <div
+          style={{
+            width: 20,
+            height: 20,
+            border: "2px solid var(--border)",
+            borderTopColor: "var(--fg)",
+            borderRadius: "50%",
+            animation: "spin 0.8s linear infinite",
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (boot === "error") {
+    return (
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 16,
+          padding: 24,
+          textAlign: "center",
+        }}
+      >
+        <p style={{ color: "var(--danger)", fontSize: 15, fontWeight: 600 }}>
+          Couldn't connect to server.
+        </p>
+        <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
+          Check your connection and try again.
+        </p>
         <button
           onClick={() => window.location.reload()}
           style={{
-            background: "#7C3AED",
+            background: "var(--fg)",
             color: "#fff",
             border: "none",
-            borderRadius: 8,
-            padding: "10px 20px",
-            cursor: "pointer",
+            borderRadius: "var(--r-lg)",
+            padding: "10px 24px",
             fontSize: 14,
+            fontWeight: 600,
+            cursor: "pointer",
+            marginTop: 8,
           }}
         >
           Try again
@@ -52,34 +118,37 @@ export function App(): React.ReactElement {
     );
   }
 
-  if (appState.phase === "init") {
-    return (
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "#52525b",
-        }}
-      >
-        Starting up…
-      </div>
-    );
-  }
-
-  if (appState.phase === "chat") {
-    return (
-      <ChatPage
-        chatId={appState.chatId}
-        onLeave={() => setAppState({ phase: "start" })}
-      />
-    );
-  }
-
   return (
-    <StartPage
-      onJoin={(chatId) => setAppState({ phase: "chat", chatId: chatId as ChatId })}
-    />
+    <Routes>
+      <Route
+        path="/"
+        element={
+          !prefs.onboardingCompleted ? (
+            <OnboardingPage onContinue={handleOnboardingContinue} />
+          ) : (
+            <StartPage onJoin={handleJoin} />
+          )
+        }
+      />
+      <Route path="/start" element={<StartPage onJoin={handleJoin} />} />
+      <Route path="/chat/:chatId" element={<ChatPageWrapper />} />
+      <Route path="/match" element={<MatchmakingPage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function ChatPageWrapper(): React.ReactElement {
+  const location = useLocation();
+  const ttl = (location.state as { ttl?: ChatTtlOption } | null)?.ttl;
+  return <ChatPage ttl={ttl} />;
+}
+
+export function App(): React.ReactElement {
+  return (
+    <BrowserRouter>
+      <ThemeApplier />
+      <AppRoutes />
+    </BrowserRouter>
   );
 }

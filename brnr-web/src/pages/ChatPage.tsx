@@ -1,274 +1,418 @@
-import React, { useEffect, useRef, useState } from "react";
-import { MessageBubble } from "../components/MessageBubble";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Shield, Lock } from "lucide-react";
+import type { ChatId, ChatTtlOption } from "@brnr/contracts";
+import { MessageBubble } from "../components/chat/MessageBubble";
+import { ChatHeader } from "../components/chat/ChatHeader";
+import { Composer } from "../components/chat/Composer";
+import { TypingIndicator } from "../components/chat/TypingIndicator";
+import { EmptyState } from "../components/chat/EmptyState";
+import { Modal } from "../components/ui/Modal";
+import { Button } from "../components/ui/Button";
+import { SettingsDrawer } from "../components/settings/SettingsDrawer";
+import { ToastContainer, useToast } from "../components/ui/Toast";
 import { useChatSession } from "../hooks/useChatSession";
-import type { ChatId } from "@brnr/contracts";
+import { usePreferences } from "../hooks/usePreferences";
 
 type Props = {
-  chatId: ChatId;
-  onLeave: () => void;
+  ttl?: ChatTtlOption;
 };
 
-const MAX_LEN = 1000;
+export function ChatPage({ ttl }: Props): React.ReactElement {
+  const { chatId } = useParams<{ chatId: string }>();
+  const navigate = useNavigate();
+  const {
+    prefs,
+    setTheme,
+    setSoundEnabled,
+    setShowReadReceipts,
+    setRandomChatAvailable,
+    setOnboardingCompleted,
+  } = usePreferences();
 
-const s: Record<string, React.CSSProperties> = {
-  page: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    height: "100dvh",
-    background: "#09090b",
-    maxWidth: 680,
-    margin: "0 auto",
-    width: "100%",
-  },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: "12px 16px",
-    borderBottom: "1px solid #27272a",
-    background: "#09090b",
-    position: "sticky" as const,
-    top: 0,
-    zIndex: 10,
-  },
-  headerLeft: { display: "flex", flexDirection: "column" as const, gap: 2 },
-  headerTitle: {
-    fontWeight: 700,
-    fontSize: 16,
-    color: "#fafafa",
-    letterSpacing: 2,
-    fontFamily: "monospace",
-  },
-  headerStatus: { fontSize: 12, color: "#71717a" },
-  headerActions: { display: "flex", gap: 8, alignItems: "center" },
-  copyBtn: {
-    background: "transparent",
-    border: "1px solid #3f3f46",
-    borderRadius: 8,
-    padding: "5px 12px",
-    color: "#a1a1aa",
-    fontSize: 13,
-    cursor: "pointer",
-  },
-  leaveBtn: {
-    background: "transparent",
-    border: "none",
-    color: "#71717a",
-    fontSize: 13,
-    cursor: "pointer",
-    padding: "5px 8px",
-  },
-  banner: {
-    padding: "8px 16px",
-    fontSize: 13,
-    textAlign: "center" as const,
-    borderBottom: "1px solid #27272a",
-  },
-  messages: {
-    flex: 1,
-    overflowY: "auto" as const,
-    padding: "16px",
-    display: "flex",
-    flexDirection: "column" as const,
-    gap: 8,
-  },
-  empty: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column" as const,
-    alignItems: "center",
-    justifyContent: "center",
-    color: "#52525b",
-    fontSize: 14,
-    gap: 8,
-  },
-  composer: {
-    padding: "12px 16px",
-    borderTop: "1px solid #27272a",
-    display: "flex",
-    gap: 10,
-    alignItems: "flex-end",
-    background: "#09090b",
-  },
-  input: {
-    flex: 1,
-    background: "#18181b",
-    border: "1px solid #3f3f46",
-    borderRadius: 12,
-    padding: "10px 14px",
-    color: "#fafafa",
-    fontSize: 15,
-    resize: "none" as const,
-    outline: "none",
-    maxHeight: 120,
-    lineHeight: 1.4,
-    fontFamily: "inherit",
-  },
-  sendBtn: {
-    background: "linear-gradient(135deg,#7C3AED,#5B21B6)",
-    border: "none",
-    borderRadius: 10,
-    width: 40,
-    height: 40,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-    flexShrink: 0,
-    color: "#fff",
-    fontSize: 18,
-    padding: 0,
-  },
-  encryptedBadge: {
-    display: "flex",
-    alignItems: "center",
-    gap: 5,
-    color: "#52525b",
-    fontSize: 11,
-    padding: "4px 0",
-    justifyContent: "center" as const,
-  },
-};
+  const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
-const STATUS_LABELS: Record<string, string> = {
-  connecting: "Connecting…",
-  connected: "Connected · end-to-end encrypted",
-  disconnected: "Not connected",
-  error: "Connection error",
-};
+  const {
+    state,
+    sendMessage,
+    deleteMessage,
+    panicWipe,
+    disconnect,
+    retryConnection,
+    typingStart,
+    typingStop,
+    sendReadReceipt,
+    burnMessage,
+  } = useChatSession(chatId as ChatId | null, { chatTtl: ttl });
 
-const STATUS_COLORS: Record<string, string> = {
-  connecting: "#a16207",
-  connected: "#15803d",
-  disconnected: "#71717a",
-  error: "#b91c1c",
-};
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [wipeStep, setWipeStep] = useState(0);
 
-export function ChatPage({ chatId, onLeave }: Props): React.ReactElement {
-  const { state, sendMessage } = useChatSession(chatId);
-  const [text, setText] = useState("");
-  const [copied, setCopied] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [jumpVisible, setJumpVisible] = useState(false);
 
-  const identity = state.identity;
-  const canSend = text.trim().length > 0 && text.trim().length <= MAX_LEN && state.status === "connected";
-
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages if near bottom
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [state.messages.length]);
-
-  function handleSend() {
-    const trimmed = text.trim();
-    if (!trimmed || !canSend) return;
-    sendMessage(trimmed);
-    setText("");
-    textareaRef.current?.focus();
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
+    if (isNearBottom) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    } else {
+      setJumpVisible(true);
     }
-  }
+  }, [state.messages.length, isNearBottom]);
 
-  function handleCopyCode() {
-    void navigator.clipboard.writeText(chatId).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
+  const handleScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    setIsNearBottom(nearBottom);
+    if (nearBottom) setJumpVisible(false);
+  }, []);
 
-  // Update URL for deep-link sharing
+  // Participant joined toast
   useEffect(() => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("c", chatId);
-    window.history.replaceState(null, "", url.toString());
+    if (!state.participantJoinedAt) return;
+    showToast({ message: "Someone joined the chat", kind: "success" });
+  }, [state.participantJoinedAt, showToast]);
 
-    return () => {
-      const u = new URL(window.location.href);
-      u.searchParams.delete("c");
-      window.history.replaceState(null, "", u.toString());
-    };
-  }, [chatId]);
+  // Wipe notification
+  useEffect(() => {
+    if (!state.chatWiped) return;
+    showToast({ message: "Chat wiped", kind: "info", duration: 4000 });
+  }, [state.chatWiped, showToast]);
+
+  // Connection error retry notification
+  useEffect(() => {
+    if (state.status === "error") {
+      showToast({ message: "Connection lost. Tap to retry.", kind: "error", duration: 6000 });
+    }
+  }, [state.status, showToast]);
+
+  const handleLeave = useCallback(() => {
+    setLeaveConfirmOpen(true);
+  }, []);
+
+  const confirmLeave = useCallback(() => {
+    disconnect();
+    navigate("/");
+  }, [disconnect, navigate]);
+
+  const handlePanicWipe = useCallback(() => {
+    setWipeStep(0);
+    setWipeConfirmOpen(true);
+  }, []);
+
+  const confirmWipe = useCallback(() => {
+    if (wipeStep === 0) {
+      showToast({ message: "Tap Wipe again to confirm", kind: "info" });
+      setWipeStep(1);
+      return;
+    }
+    panicWipe();
+    setWipeConfirmOpen(false);
+    setWipeStep(0);
+  }, [wipeStep, panicWipe, showToast]);
+
+  if (!chatId) {
+    navigate("/");
+    return <></>;
+  }
+
+  const myDeviceId = state.identity?.deviceId ?? "";
 
   return (
-    <div style={s.page}>
-      <header style={s.header}>
-        <div style={s.headerLeft}>
-          <span style={s.headerTitle}>{chatId}</span>
-          <span style={{ ...s.headerStatus, color: STATUS_COLORS[state.status] ?? "#71717a" }}>
-            {STATUS_LABELS[state.status] ?? state.status}
-          </span>
-        </div>
-        <div style={s.headerActions}>
-          <button style={s.copyBtn} onClick={handleCopyCode}>
-            {copied ? "Copied!" : "Copy code"}
-          </button>
-          <button style={s.leaveBtn} onClick={onLeave} aria-label="Leave chat">
-            Leave
-          </button>
-        </div>
-      </header>
-
-      {state.status === "connecting" && (
-        <div style={{ ...s.banner, color: "#a16207", background: "#451a03" }}>
-          Connecting…
-        </div>
-      )}
-      {state.status === "error" && (
-        <div style={{ ...s.banner, color: "#f87171", background: "#450a0a" }}>
-          Connection failed. Try refreshing.
-        </div>
-      )}
-
-      <div style={s.messages}>
-        {state.messages.length === 0 ? (
-          <div style={s.empty}>
-            <span>🔒</span>
-            <span>No messages yet.</span>
-            <span style={{ fontSize: 12 }}>Share the code above to invite someone.</span>
-          </div>
-        ) : (
-          state.messages.map((msg) => (
-            <MessageBubble
-              key={msg.messageId}
-              msg={msg}
-              mine={msg.senderDeviceId === identity?.deviceId}
-            />
-          ))
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      <div style={s.encryptedBadge}>
-        🔒 End-to-end encrypted · messages are ephemeral
-      </div>
-
-      <div style={s.composer}>
-        <textarea
-          ref={textareaRef}
-          style={s.input}
-          rows={1}
-          placeholder="Message"
-          value={text}
-          maxLength={MAX_LEN}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          autoFocus
-        />
-        <button
-          style={{ ...s.sendBtn, opacity: canSend ? 1 : 0.4 }}
-          onClick={handleSend}
-          disabled={!canSend}
-          aria-label="Send message"
+    <>
+      <div
+        className="page-enter"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100dvh",
+          background: "var(--bg)",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        {/* Centered chat column */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            height: "100%",
+            maxWidth: "var(--chat-max-width)",
+            margin: "0 auto",
+            width: "100%",
+            position: "relative",
+          }}
         >
-          ➤
-        </button>
+          <ChatHeader
+            chatId={chatId}
+            status={state.status}
+            onLeave={handleLeave}
+            onPanicWipe={handlePanicWipe}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onShowSafety={() => setSafetyOpen(true)}
+          />
+
+          {/* Status banners */}
+          {state.status === "connecting" && (
+            <div
+              style={{
+                padding: "8px 16px",
+                background: "rgba(217,119,6,0.08)",
+                borderBottom: "1px solid rgba(217,119,6,0.2)",
+                fontSize: 13,
+                color: "#D97706",
+                textAlign: "center",
+              }}
+            >
+              Connecting… Messages will appear once you're in.
+            </div>
+          )}
+          {state.status === "error" && (
+            <div
+              style={{
+                padding: "8px 16px",
+                background: "rgba(255,59,48,0.08)",
+                borderBottom: "1px solid rgba(255,59,48,0.2)",
+                fontSize: 13,
+                color: "var(--danger)",
+                textAlign: "center",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+              }}
+            >
+              Connection failed.{" "}
+              <button
+                onClick={retryConnection}
+                style={{
+                  color: "var(--fg)",
+                  fontWeight: 600,
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  padding: 0,
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {/* Messages */}
+          <div
+            ref={listRef}
+            onScroll={handleScroll}
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: "16px 16px 8px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              scrollBehavior: "smooth",
+            }}
+          >
+            {state.messages.length === 0 ? (
+              <EmptyState chatId={chatId} />
+            ) : (
+              <>
+                {state.messages.map((msg) => (
+                  <MessageBubble
+                    key={msg.messageId}
+                    msg={msg}
+                    mine={msg.senderDeviceId === myDeviceId}
+                    peerSeenMessageId={state.peerSeenMessageId}
+                    onDelete={(id) => deleteMessage(id as Parameters<typeof deleteMessage>[0])}
+                    onBurn={(id) => burnMessage(id)}
+                    onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
+                    showReadReceipts={prefs.showReadReceipts}
+                  />
+                ))}
+                <TypingIndicator visible={state.isPeerTyping} />
+                <div ref={messagesEndRef} />
+              </>
+            )}
+          </div>
+
+          {/* Jump to bottom */}
+          {jumpVisible && (
+            <button
+              onClick={() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                setJumpVisible(false);
+              }}
+              style={{
+                position: "absolute",
+                bottom: 80,
+                left: "50%",
+                transform: "translateX(-50%)",
+                background: "var(--panel)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-full)",
+                padding: "6px 14px",
+                fontSize: 12,
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                boxShadow: "var(--shadow-md)",
+                animation: "fadeSlideUp 200ms var(--ease-out) both",
+                zIndex: 50,
+              }}
+            >
+              ↓ New messages
+            </button>
+          )}
+
+          {/* E2EE badge */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              padding: "4px 0",
+              fontSize: 11,
+              color: "var(--text-muted)",
+            }}
+          >
+            <Lock size={10} />
+            End-to-end encrypted · messages are ephemeral
+          </div>
+
+          <Composer
+            onSend={(text, opts) =>
+              sendMessage(text, opts)
+            }
+            onTypingStart={typingStart}
+            onTypingStop={typingStop}
+            disabled={state.status !== "connected"}
+          />
+        </div>
       </div>
-    </div>
+
+      {/* Toast notifications */}
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Settings drawer */}
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        themeMode={prefs.themeMode}
+        soundEnabled={prefs.soundEnabled}
+        showReadReceipts={prefs.showReadReceipts}
+        randomChatAvailable={prefs.randomChatAvailable}
+        onThemeChange={setTheme}
+        onSoundChange={setSoundEnabled}
+        onReadReceiptsChange={setShowReadReceipts}
+        onRandomChatChange={setRandomChatAvailable}
+        onResetOnboarding={() => setOnboardingCompleted(false)}
+      />
+
+      {/* Leave confirmation */}
+      <Modal
+        open={leaveConfirmOpen}
+        onClose={() => setLeaveConfirmOpen(false)}
+        title="Leave this chat?"
+      >
+        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 20 }}>
+          You'll leave on this device. Rejoin anytime with the same code.
+        </p>
+        <div style={{ display: "flex", gap: 10 }}>
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            onClick={() => setLeaveConfirmOpen(false)}
+          >
+            Stay
+          </Button>
+          <Button variant="danger" size="md" fullWidth onClick={confirmLeave}>
+            Leave
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Wipe confirmation */}
+      <Modal
+        open={wipeConfirmOpen}
+        onClose={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
+        title="Wipe chat for everyone?"
+      >
+        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 8 }}>
+          This clears the entire chat for everyone in it.
+        </p>
+        <p style={{ fontSize: 14, color: "var(--danger)", lineHeight: 1.6, marginBottom: 20 }}>
+          This cannot be undone. All messages will be gone for everyone.
+        </p>
+        <div style={{ display: "flex", gap: 10 }}>
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
+          >
+            Cancel
+          </Button>
+          <Button variant="danger" size="md" fullWidth onClick={confirmWipe}>
+            {wipeStep === 0 ? "Wipe" : "Confirm Wipe"}
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Safety number modal */}
+      <Modal
+        open={safetyOpen}
+        onClose={() => setSafetyOpen(false)}
+        title="Safety number"
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "12px 16px",
+            background: "var(--panel2)",
+            borderRadius: "var(--r-lg)",
+            marginBottom: 16,
+          }}
+        >
+          <Shield size={20} color="var(--fg)" />
+          <div>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+              End-to-end encrypted
+            </p>
+            <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+              Your messages can only be read by people in this chat.
+            </p>
+          </div>
+        </div>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
+          Compare your chat code with your contact over a separate channel. If it matches, your conversation is secure.
+        </p>
+        <div
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 18,
+            fontWeight: 700,
+            letterSpacing: "0.12em",
+            color: "var(--fg)",
+            textAlign: "center",
+            padding: "16px",
+            background: "var(--panel2)",
+            borderRadius: "var(--r-lg)",
+            border: "1px solid var(--border)",
+          }}
+        >
+          {chatId}
+        </div>
+      </Modal>
+    </>
   );
 }

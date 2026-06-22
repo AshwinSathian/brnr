@@ -1,178 +1,452 @@
-import { CHAT_ID_REGEX } from "@brnr/contracts";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { CHAT_ID_REGEX, CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
+import { Plus, ArrowRight, Settings, Shuffle, Clock } from "lucide-react";
+import { Button } from "../components/ui/Button";
+import { AmbientBackground } from "../components/layout/AmbientBackground";
+import { SettingsDrawer } from "../components/settings/SettingsDrawer";
+import { usePreferences } from "../hooks/usePreferences";
+import { checkChatAvailability } from "../api/chats";
 
-type Props = {
-  onJoin: (chatId: string) => void;
-};
-
-const BRAND = "BRNR";
 const CODE_LEN = 12;
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
 function generateId(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
   return Array.from(crypto.getRandomValues(new Uint8Array(CODE_LEN)))
-    .map((b) => chars[b % chars.length])
+    .map((b) => CODE_CHARS[b % CODE_CHARS.length])
     .join("");
 }
 
-const s: Record<string, React.CSSProperties> = {
-  page: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 32,
-    padding: 24,
-    background: "#09090b",
-    minHeight: "100dvh",
-  },
-  brand: {
-    fontSize: 48,
-    fontWeight: 900,
-    letterSpacing: -2,
-    background: "linear-gradient(135deg,#7C3AED,#A78BFA)",
-    WebkitBackgroundClip: "text",
-    WebkitTextFillColor: "transparent",
-    userSelect: "none",
-  },
-  tagline: {
-    color: "#a1a1aa",
-    fontSize: 15,
-    textAlign: "center",
-    maxWidth: 300,
-    lineHeight: 1.5,
-  },
-  card: {
-    background: "#18181b",
-    border: "1px solid #27272a",
-    borderRadius: 16,
-    padding: "24px 28px",
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-    width: "100%",
-    maxWidth: 360,
-  },
-  label: { color: "#a1a1aa", fontSize: 13, fontWeight: 500, letterSpacing: 0.3 },
-  input: {
-    background: "#09090b",
-    border: "1px solid #3f3f46",
-    borderRadius: 10,
-    padding: "10px 14px",
-    color: "#fafafa",
-    fontSize: 16,
-    letterSpacing: 2,
-    fontFamily: "monospace",
-    width: "100%",
-    outline: "none",
-  },
-  btnPrimary: {
-    background: "linear-gradient(135deg,#7C3AED,#5B21B6)",
-    color: "#fff",
-    border: "none",
-    borderRadius: 10,
-    padding: "12px 0",
-    fontSize: 15,
-    fontWeight: 600,
-    cursor: "pointer",
-    width: "100%",
-    letterSpacing: 0.3,
-  },
-  btnSecondary: {
-    background: "transparent",
-    color: "#a1a1aa",
-    border: "1px solid #3f3f46",
-    borderRadius: 10,
-    padding: "11px 0",
-    fontSize: 15,
-    fontWeight: 500,
-    cursor: "pointer",
-    width: "100%",
-  },
-  hint: { color: "#52525b", fontSize: 12, textAlign: "center" as const },
-  error: { color: "#f87171", fontSize: 13 },
+const TTL_LABELS: Record<ChatTtlOption, string> = {
+  "1h":      "1 hour",
+  "4h":      "4 hours",
+  "24h":     "24 hours",
+  "session": "This session",
+};
+
+const TTL_DESC: Record<ChatTtlOption, string> = {
+  "1h":      "Messages expire in 1 hr",
+  "4h":      "Messages expire in 4 hrs",
+  "24h":     "Messages expire in 24 hrs",
+  "session": "Deleted when everyone leaves",
+};
+
+type ChatStatus = "idle" | "open" | "waiting" | "full" | "error";
+
+type Props = {
+  onJoin: (chatId: string, ttl?: ChatTtlOption) => void;
 };
 
 export function StartPage({ onJoin }: Props): React.ReactElement {
+  const navigate = useNavigate();
+  const {
+    prefs,
+    setTheme,
+    setSoundEnabled,
+    setShowReadReceipts,
+    setRandomChatAvailable,
+    setOnboardingCompleted,
+  } = usePreferences();
+
   const [code, setCode] = useState("");
-  const [error, setError] = useState("");
+  const [codeError, setCodeError] = useState("");
+  const [ttl, setTtl] = useState<ChatTtlOption>("24h");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatStatus, setChatStatus] = useState<ChatStatus>("idle");
+  const [checking, setChecking] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const trimmed = code.trim().toUpperCase().slice(0, CODE_LEN);
-  const valid = CHAT_ID_REGEX.test(trimmed);
-
-  function handleNew() {
-    onJoin(generateId());
-  }
-
-  function handleJoin() {
-    if (!valid) {
-      setError("Must be a 12-character alphanumeric code.");
-      return;
-    }
-    onJoin(trimmed);
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && valid) handleJoin();
-  }
-
-  // Deep-link: ?c=<chatId>
-  React.useEffect(() => {
+  // Handle deep link ?c=<chatId>
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const c = params.get("c");
     if (c && CHAT_ID_REGEX.test(c.toUpperCase())) {
-      onJoin(c.toUpperCase());
+      onJoin(c.toUpperCase(), "24h");
     }
   }, [onJoin]);
 
+  const trimmed = code.trim().toUpperCase();
+  const isValid = CHAT_ID_REGEX.test(trimmed);
+
+  async function handleCheckCode(chatId: string) {
+    setChecking(true);
+    setChatStatus("idle");
+    try {
+      const avail = await checkChatAvailability(chatId as Parameters<typeof checkChatAvailability>[0]);
+      if (avail.status === "full") {
+        setChatStatus("full");
+        setCodeError("This chat is full (2/2 participants)");
+      } else {
+        setChatStatus(avail.status as "open" | "waiting");
+        setCodeError("");
+      }
+    } catch {
+      setChatStatus("error");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function handleCodeChange(val: string) {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, CODE_LEN);
+    setCode(upper);
+    setCodeError("");
+    setChatStatus("idle");
+    if (CHAT_ID_REGEX.test(upper)) {
+      void handleCheckCode(upper);
+    }
+  }
+
+  function handleJoin() {
+    if (!isValid) {
+      setCodeError("Must be a 12-character alphanumeric code.");
+      return;
+    }
+    if (chatStatus === "full") {
+      setCodeError("This chat is full.");
+      return;
+    }
+    onJoin(trimmed, "24h");
+  }
+
+  function handleNew() {
+    const id = generateId();
+    onJoin(id, ttl);
+  }
+
+  function handlePaste() {
+    void navigator.clipboard.readText().then((text) => {
+      const upper = text.trim().toUpperCase().slice(0, CODE_LEN);
+      setCode(upper);
+      if (CHAT_ID_REGEX.test(upper)) {
+        void handleCheckCode(upper);
+      }
+    });
+  }
+
+  const codeStatusLabel = {
+    idle:    null,
+    open:    { text: "Available", color: "var(--success)" },
+    waiting: { text: "Someone's waiting", color: "var(--fg)" },
+    full:    { text: "Chat full", color: "var(--danger)" },
+    error:   { text: "Couldn't check — try anyway", color: "var(--text-muted)" },
+  }[chatStatus];
+
   return (
-    <div style={s.page}>
-      <div>
-        <div style={s.brand}>{BRAND}</div>
-        <p style={s.tagline}>No accounts. No history. End-to-end encrypted.</p>
-      </div>
-
-      <div style={s.card}>
-        <div>
-          <div style={s.label}>Start a new chat</div>
-          <div style={{ height: 10 }} />
-          <button style={s.btnPrimary} onClick={handleNew}>
-            Start chat
-          </button>
-        </div>
-
-        <div style={{ borderTop: "1px solid #27272a", paddingTop: 16 }}>
-          <div style={s.label}>Or join with a code</div>
-          <div style={{ height: 8 }} />
-          <input
-            style={s.input}
-            placeholder="12-character code"
-            value={code}
-            maxLength={CODE_LEN}
-            onChange={(e) => {
-              setCode(e.target.value.toUpperCase());
-              setError("");
-            }}
-            onKeyDown={handleKeyDown}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-          />
-          {error && <div style={{ ...s.error, marginTop: 6 }}>{error}</div>}
-          <div style={{ height: 10 }} />
+    <>
+      <AmbientBackground intensity="medium">
+        <div
+          className="page-enter"
+          style={{
+            minHeight: "100dvh",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px 20px 48px",
+            position: "relative",
+          }}
+        >
+          {/* Settings button */}
           <button
-            style={{ ...s.btnSecondary, opacity: valid ? 1 : 0.4 }}
-            onClick={handleJoin}
-            disabled={!valid}
+            onClick={() => setSettingsOpen(true)}
+            style={{
+              position: "fixed",
+              top: 16,
+              right: 16,
+              width: 38,
+              height: 38,
+              borderRadius: "50%",
+              background: "var(--panel)",
+              border: "1px solid var(--border)",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 50,
+              transition: "all 150ms",
+            }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; (e.currentTarget as HTMLButtonElement).style.background = "var(--panel2)"; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
+            aria-label="Settings"
           >
-            Join chat
+            <Settings size={17} />
           </button>
-        </div>
-      </div>
 
-      <p style={s.hint}>Messages are temporary. Share the code, start talking.</p>
-    </div>
+          {/* Logo + tagline */}
+          <div style={{ textAlign: "center", marginBottom: 36 }}>
+            <div
+              className="gradient-text"
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "clamp(52px, 12vw, 72px)",
+                fontWeight: 900,
+                letterSpacing: "-0.05em",
+                lineHeight: 1,
+                marginBottom: 10,
+              }}
+            >
+              BRNR
+            </div>
+            <p
+              style={{
+                fontSize: "var(--text-md)",
+                fontWeight: 600,
+                color: "var(--text-primary)",
+                marginBottom: 4,
+              }}
+            >
+              New private chat
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
+              No accounts. No history. Encrypted end-to-end.
+            </p>
+          </div>
+
+          {/* Main card */}
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 400,
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            {/* TTL selector */}
+            <div
+              style={{
+                background: "var(--panel)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-xl)",
+                padding: "16px 18px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "var(--text-muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  marginBottom: 10,
+                }}
+              >
+                <Clock size={12} />
+                Messages expire after
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {CHAT_TTL_OPTIONS.map((option) => (
+                  <button
+                    key={option}
+                    onClick={() => setTtl(option)}
+                    style={{
+                      flex: 1,
+                      padding: "8px 4px",
+                      borderRadius: "var(--r-md)",
+                      background: ttl === option ? "rgba(255,92,58,0.12)" : "var(--panel2)",
+                      border: `1.5px solid ${ttl === option ? "var(--fg)" : "var(--border)"}`,
+                      color: ttl === option ? "var(--fg)" : "var(--text-muted)",
+                      fontSize: 12,
+                      fontWeight: ttl === option ? 700 : 400,
+                      cursor: "pointer",
+                      transition: "all 150ms",
+                      textAlign: "center",
+                    }}
+                  >
+                    {TTL_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+              <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 8 }}>
+                {TTL_DESC[ttl]}
+              </p>
+            </div>
+
+            {/* Start chat button */}
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              onClick={handleNew}
+              icon={<Plus size={18} />}
+              iconPosition="left"
+            >
+              Start new chat
+            </Button>
+
+            {/* Random chat */}
+            {prefs.randomChatAvailable && (
+              <Button
+                variant="secondary"
+                size="lg"
+                fullWidth
+                onClick={() => navigate("/match")}
+                icon={<Shuffle size={16} />}
+                iconPosition="left"
+              >
+                Random chat
+              </Button>
+            )}
+
+            {/* Divider */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                color: "var(--text-muted)",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+              Or join with a code
+              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+            </div>
+
+            {/* Code input */}
+            <div
+              style={{
+                background: "var(--panel)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-xl)",
+                padding: "16px 18px",
+              }}
+            >
+              <label
+                style={{
+                  display: "block",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "var(--text-muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  marginBottom: 8,
+                }}
+              >
+                Chat code
+              </label>
+
+              <div style={{ position: "relative" }}>
+                <input
+                  ref={inputRef}
+                  value={code}
+                  onChange={(e) => handleCodeChange(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && isValid && chatStatus !== "full") handleJoin(); }}
+                  placeholder="12-character code"
+                  maxLength={CODE_LEN}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    background: "var(--panel2)",
+                    border: `1.5px solid ${codeError ? "var(--danger)" : isValid ? "var(--success)" : "var(--border)"}`,
+                    borderRadius: "var(--r-lg)",
+                    color: "var(--text-primary)",
+                    fontSize: 16,
+                    fontFamily: "var(--font-mono)",
+                    letterSpacing: "0.1em",
+                    outline: "none",
+                    transition: "border-color 150ms",
+                  }}
+                />
+
+                <button
+                  onClick={handlePaste}
+                  style={{
+                    position: "absolute",
+                    right: 10,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    fontSize: 12,
+                    color: "var(--text-muted)",
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    padding: "2px 4px",
+                  }}
+                >
+                  Paste
+                </button>
+              </div>
+
+              {/* Status / error */}
+              {codeError && (
+                <p
+                  style={{
+                    fontSize: 12,
+                    color: "var(--danger)",
+                    marginTop: 6,
+                  }}
+                >
+                  {codeError}
+                </p>
+              )}
+              {!codeError && codeStatusLabel && (
+                <p
+                  style={{
+                    fontSize: 12,
+                    color: codeStatusLabel.color,
+                    marginTop: 6,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  {checking ? "Checking…" : codeStatusLabel.text}
+                </p>
+              )}
+
+              <div style={{ marginTop: 12 }}>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  disabled={!isValid || chatStatus === "full"}
+                  loading={checking}
+                  onClick={handleJoin}
+                  icon={<ArrowRight size={15} />}
+                  iconPosition="right"
+                >
+                  Join chat
+                </Button>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <p
+              style={{
+                fontSize: 12,
+                color: "var(--text-muted)",
+                textAlign: "center",
+                lineHeight: 1.5,
+              }}
+            >
+              Create a chat, share the code, start talking.
+            </p>
+          </div>
+        </div>
+      </AmbientBackground>
+
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        themeMode={prefs.themeMode}
+        soundEnabled={prefs.soundEnabled}
+        showReadReceipts={prefs.showReadReceipts}
+        randomChatAvailable={prefs.randomChatAvailable}
+        onThemeChange={setTheme}
+        onSoundChange={setSoundEnabled}
+        onReadReceiptsChange={setShowReadReceipts}
+        onRandomChatChange={setRandomChatAvailable}
+        onResetOnboarding={() => setOnboardingCompleted(false)}
+      />
+    </>
   );
 }

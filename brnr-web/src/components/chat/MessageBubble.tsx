@@ -1,0 +1,379 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Check, CheckCheck, Flame, Lock, Trash2, AlertCircle, Image, Mic } from "lucide-react";
+import type { DecryptedMessage } from "../../hooks/useChatSession";
+import { parseMediaBody } from "../../mediaUtils";
+
+type Props = {
+  msg: DecryptedMessage;
+  mine: boolean;
+  peerSeenMessageId: string | null;
+  onDelete?: (messageId: string) => void;
+  onBurn?: (messageId: string) => void;
+  onReadReceipt?: (messageId: string) => void;
+  showReadReceipts: boolean;
+};
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function ReadReceipt({
+  mine,
+  messageId,
+  peerSeenMessageId,
+  pending,
+}: {
+  mine: boolean;
+  messageId: string;
+  peerSeenMessageId: string | null;
+  pending?: boolean;
+}): React.ReactElement | null {
+  if (!mine) return null;
+  const seen = peerSeenMessageId === messageId;
+  if (pending) {
+    return (
+      <span style={{ color: "rgba(255,255,255,0.3)", display: "flex" }}>
+        <Check size={12} />
+      </span>
+    );
+  }
+  if (seen) {
+    return (
+      <span style={{ color: "rgba(255,255,255,0.7)", display: "flex" }}>
+        <CheckCheck size={12} />
+      </span>
+    );
+  }
+  return (
+    <span style={{ color: "rgba(255,255,255,0.4)", display: "flex" }}>
+      <Check size={12} />
+    </span>
+  );
+}
+
+export function MessageBubble({
+  msg,
+  mine,
+  peerSeenMessageId,
+  onDelete,
+  onBurn,
+  onReadReceipt,
+  showReadReceipts,
+}: Props): React.ReactElement | null {
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [burned, setBurned] = useState(false);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const hasCalledReceipt = useRef(false);
+
+  // Burn after reading: if this is a received message with burnAfterReading, trigger burn after view
+  useEffect(() => {
+    if (!msg.burnAfterReading || mine || burned) return;
+    const timer = setTimeout(() => {
+      setBurned(true);
+      onBurn?.(msg.messageId);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [msg.burnAfterReading, mine, burned, msg.messageId, onBurn]);
+
+  // Send read receipt when bubble enters view
+  useEffect(() => {
+    if (mine || hasCalledReceipt.current || !onReadReceipt) return;
+    const el = bubbleRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !hasCalledReceipt.current) {
+          hasCalledReceipt.current = true;
+          onReadReceipt(msg.messageId);
+          obs.disconnect();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [mine, msg.messageId, onReadReceipt]);
+
+  // Close context menu on outside click
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handler = () => setContextMenu(null);
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [contextMenu]);
+
+  if (burned) return null;
+
+  const media = msg.plaintext ? parseMediaBody(msg.plaintext) : null;
+  const isImage = media && (media._brnrMedia.mime === "image/jpeg" || media._brnrMedia.mime === "image/png");
+  const isAudio = media && (media._brnrMedia.mime === "audio/aac" || media._brnrMedia.mime === "audio/mp4");
+  const displayText = msg.plaintext ?? null;
+  const failed = !!msg.sendFailed;
+  const pending = !!msg.pending && mine;
+  const decryptFailed = !msg.plaintext && msg.bodyType === "e2ee_v2";
+
+  const bubbleColor = mine ? "var(--fg)" : "var(--panel)";
+  const textColor = mine ? "#fff" : "var(--text-primary)";
+  const borderRadius = mine
+    ? "16px 16px 4px 16px"
+    : "16px 16px 16px 4px";
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleLongPress = (() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    return {
+      onTouchStart: () => {
+        timer = setTimeout(() => {
+          const el = bubbleRef.current;
+          if (el) {
+            const rect = el.getBoundingClientRect();
+            setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
+          }
+        }, 500);
+      },
+      onTouchEnd: () => {
+        if (timer) clearTimeout(timer);
+      },
+    };
+  })();
+
+  return (
+    <div
+      ref={bubbleRef}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: mine ? "flex-end" : "flex-start",
+        animation: "bubbleIn 200ms var(--ease-out) both",
+        position: "relative",
+      }}
+    >
+      {/* Burn after reading indicator */}
+      {msg.burnAfterReading && !mine && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            fontSize: 11,
+            color: "var(--fg)",
+            marginBottom: 4,
+            fontWeight: 500,
+          }}
+        >
+          <Flame size={11} />
+          Burns after reading
+        </div>
+      )}
+      {msg.burnAfterReading && mine && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            fontSize: 11,
+            color: "rgba(255,255,255,0.6)",
+            marginBottom: 4,
+            fontWeight: 500,
+          }}
+        >
+          <Flame size={11} />
+          Burn after reading
+        </div>
+      )}
+
+      {/* Bubble */}
+      <div
+        onContextMenu={handleContextMenu}
+        {...handleLongPress}
+        style={{
+          maxWidth: "min(72%, 480px)",
+          padding: media ? "6px" : "10px 14px",
+          background: bubbleColor,
+          color: textColor,
+          borderRadius,
+          fontSize: 15,
+          lineHeight: 1.5,
+          wordBreak: "break-word",
+          cursor: "default",
+          border: mine ? "none" : "1px solid var(--border)",
+          opacity: failed ? 0.6 : 1,
+          boxShadow: mine ? "0 2px 8px rgba(255,92,58,0.2)" : undefined,
+        }}
+      >
+        {/* Decryption failed */}
+        {decryptFailed && (
+          <span
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              color: "var(--text-muted)",
+              fontStyle: "italic",
+              fontSize: 13,
+            }}
+          >
+            <Lock size={13} />
+            Encrypted (waiting for keys…)
+          </span>
+        )}
+
+        {/* Media: image */}
+        {isImage && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 10px",
+              color: mine ? "rgba(255,255,255,0.8)" : "var(--text-muted)",
+              fontSize: 13,
+            }}
+          >
+            <Image size={16} />
+            Image message
+          </div>
+        )}
+
+        {/* Media: audio */}
+        {isAudio && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 10px",
+              color: mine ? "rgba(255,255,255,0.8)" : "var(--text-muted)",
+              fontSize: 13,
+            }}
+          >
+            <Mic size={16} />
+            Voice message
+          </div>
+        )}
+
+        {/* Plain text */}
+        {!decryptFailed && !media && displayText && (
+          <span>{displayText}</span>
+        )}
+
+        {/* Failed badge */}
+        {failed && (
+          <span
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 11,
+              color: "var(--danger)",
+              marginTop: 4,
+            }}
+          >
+            <AlertCircle size={11} />
+            Not sent
+          </span>
+        )}
+      </div>
+
+      {/* Meta row */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          marginTop: 3,
+          paddingLeft: mine ? 0 : 4,
+          paddingRight: mine ? 4 : 0,
+        }}
+      >
+        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+          {formatTime(msg.createdAt)}
+        </span>
+        {showReadReceipts && (
+          <ReadReceipt
+            mine={mine}
+            messageId={msg.messageId}
+            peerSeenMessageId={peerSeenMessageId}
+            pending={pending}
+          />
+        )}
+      </div>
+
+      {/* Context menu */}
+      {contextMenu && (
+        <div
+          style={{
+            position: "fixed",
+            left: Math.min(contextMenu.x, window.innerWidth - 160),
+            top: Math.min(contextMenu.y, window.innerHeight - 120),
+            zIndex: 500,
+            background: "var(--panel2)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--r-lg)",
+            overflow: "hidden",
+            boxShadow: "var(--shadow-lg)",
+            animation: "scaleIn 150ms var(--ease-out) both",
+            minWidth: 160,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              void navigator.clipboard.writeText(displayText ?? "");
+              setContextMenu(null);
+            }}
+            style={{
+              display: "block",
+              width: "100%",
+              padding: "11px 16px",
+              textAlign: "left",
+              fontSize: 14,
+              color: "var(--text-primary)",
+              cursor: "pointer",
+              background: "none",
+              border: "none",
+              transition: "background 100ms",
+            }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--olive)"; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
+          >
+            Copy text
+          </button>
+          {mine && onDelete && (
+            <button
+              onClick={() => {
+                onDelete(msg.messageId);
+                setContextMenu(null);
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                padding: "11px 16px",
+                textAlign: "left",
+                fontSize: 14,
+                color: "var(--danger)",
+                cursor: "pointer",
+                background: "none",
+                border: "none",
+                borderTop: "1px solid var(--border)",
+                transition: "background 100ms",
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
+            >
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Trash2 size={13} />
+                Delete
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
