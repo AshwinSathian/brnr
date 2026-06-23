@@ -84,7 +84,7 @@ export function Button({
         letterSpacing: "0.01em",
         whiteSpace: "nowrap",
         userSelect: "none",
-        flexShrink: 0,
+        flexShrink: fullWidth ? 1 : 0,
         position: "relative",
         overflow: "hidden",
         ...sizeStyles[size],

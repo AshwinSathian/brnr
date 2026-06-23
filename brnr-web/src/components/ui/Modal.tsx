@@ -42,7 +42,8 @@ export function Modal({
         display: "flex",
         alignItems: "flex-end",
         justifyContent: "center",
-        padding: 16,
+        padding: "16px 16px calc(16px + env(safe-area-inset-bottom, 0px))",
+        boxSizing: "border-box",
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -72,7 +73,7 @@ export function Modal({
           background: "var(--panel)",
           border: "1px solid var(--border)",
           borderRadius: "var(--r-2xl)",
-          padding: "24px 24px 32px",
+          padding: "clamp(16px, 4vw, 24px) clamp(16px, 4vw, 24px) clamp(20px, 5vw, 32px)",
           animation: "fadeSlideUp 280ms var(--ease-out) both",
           boxShadow: "var(--shadow-lg)",
           maxHeight: "90dvh",

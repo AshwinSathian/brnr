@@ -390,7 +390,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 20 }}>
           You'll leave on this device. Rejoin anytime with the same code.
         </p>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           <Button
             variant="secondary"
             size="md"
@@ -417,7 +417,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         <p style={{ fontSize: 14, color: "var(--danger)", lineHeight: 1.6, marginBottom: 20 }}>
           This cannot be undone. All messages will be gone for everyone.
         </p>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Button variant="danger" size="md" fullWidth onClick={confirmWipe}>
+            {wipeStep === 0 ? "Wipe chat" : "Confirm — wipe for everyone"}
+          </Button>
           <Button
             variant="secondary"
             size="md"
@@ -425,9 +428,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
           >
             Cancel
-          </Button>
-          <Button variant="danger" size="md" fullWidth onClick={confirmWipe}>
-            {wipeStep === 0 ? "Wipe" : "Confirm Wipe"}
           </Button>
         </div>
       </Modal>

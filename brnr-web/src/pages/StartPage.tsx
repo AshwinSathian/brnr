@@ -97,9 +97,10 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
             key={group}
             style={{
               display: "flex",
-              gap: 4,
+              gap: "clamp(2px, 1vw, 4px)",
               flex: 1,
-              padding: "10px 8px",
+              minWidth: 0,
+              padding: "clamp(7px, 2vw, 10px) clamp(4px, 1.5vw, 8px)",
               background: "var(--panel2)",
               border: `1.5px solid ${borderColor}`,
               borderRadius: "var(--r-lg)",
@@ -116,13 +117,14 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
                 <div
                   key={pos}
                   style={{
-                    width: 22,
-                    height: 34,
+                    flex: 1,
+                    minWidth: 0,
+                    height: "clamp(28px, 8vw, 34px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     fontFamily: "var(--font-mono)",
-                    fontSize: 18,
+                    fontSize: "clamp(14px, 4.5vw, 18px)",
                     fontWeight: 700,
                     letterSpacing: 0,
                     color: isValid ? "var(--success)" : "var(--text-primary)",
@@ -385,14 +387,15 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 <Clock size={12} />
                 Messages expire after
               </div>
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {CHAT_TTL_OPTIONS.map((option) => (
                   <button
                     key={option}
                     onClick={() => setTtl(option)}
                     style={{
-                      flex: 1,
-                      padding: "8px 4px",
+                      flex: "1 1 calc(50% - 3px)",
+                      minWidth: 0,
+                      padding: "8px 6px",
                       borderRadius: "var(--r-md)",
                       background: ttl === option ? "rgba(255,92,58,0.12)" : "var(--panel2)",
                       border: `1.5px solid ${ttl === option ? "var(--fg)" : "var(--border)"}`,
@@ -402,6 +405,9 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                       cursor: "pointer",
                       transition: "all 150ms",
                       textAlign: "center",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                     }}
                   >
                     {TTL_LABELS[option]}

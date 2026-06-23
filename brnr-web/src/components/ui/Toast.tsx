@@ -57,7 +57,8 @@ function ToastItem({
         color: "var(--text-primary)",
         fontSize: 13,
         fontWeight: 500,
-        maxWidth: 360,
+        maxWidth: "min(360px, calc(100vw - 32px))",
+        width: "max-content",
         animation: leaving
           ? "toastOut 200ms var(--ease-in-out) both"
           : "toastIn 250ms var(--ease-out) both",
