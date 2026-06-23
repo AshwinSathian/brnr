@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
+import { formatChatCode } from "../../chatUtils";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
@@ -20,9 +21,6 @@ const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: bool
   error:        { dot: "var(--danger)",     label: "Connection error", pulse: false },
 };
 
-function formatCode(id: string): string {
-  return (id.toUpperCase().match(/.{1,4}/g) ?? [id.toUpperCase()]).join(" ");
-}
 
 type MenuItemProps = {
   icon: React.ReactNode;
@@ -100,13 +98,19 @@ export function ChatHeader({
   async function handleShare() {
     const url = `${window.location.origin}/?c=${chatId}`;
     if (navigator.share) {
-      await navigator.share({ title: "Join my BRNR chat", url });
+      try {
+        await navigator.share({ title: "Join my BRNR chat", url });
+        onShareCode?.();
+      } catch (err) {
+        // AbortError = user dismissed share sheet — not an error
+        if (err instanceof Error && err.name !== "AbortError") throw err;
+      }
     } else {
       await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      onShareCode?.();
     }
-    onShareCode?.();
   }
 
   async function handleCopy() {
@@ -166,7 +170,7 @@ export function ChatHeader({
             whiteSpace: "nowrap",
           }}
         >
-          {formatCode(chatId)}
+          {formatChatCode(chatId)}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
           <span
@@ -257,7 +261,7 @@ export function ChatHeader({
               <MenuItem
                 icon={<Copy size={14} />}
                 label={copied ? "Copied!" : "Copy code"}
-                onClick={() => { void handleCopy(); closeMenu(); }}
+                onClick={() => { void handleCopy().then(closeMenu); }}
                 hasBorder={false}
               />
               {onShowSafety && (

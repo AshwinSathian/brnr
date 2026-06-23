@@ -1,13 +1,10 @@
 import React, { useState } from "react";
 import { Lock, Copy, Check } from "lucide-react";
+import { formatChatCode } from "../../chatUtils";
 
 type Props = {
   chatId: string;
 };
-
-function formatCode(id: string): string {
-  return (id.toUpperCase().match(/.{1,4}/g) ?? [id.toUpperCase()]).join(" ");
-}
 
 export function EmptyState({ chatId }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
@@ -88,7 +85,7 @@ export function EmptyState({ chatId }: Props): React.ReactElement {
             lineHeight: 1,
           }}
         >
-          {formatCode(chatId)}
+          {formatChatCode(chatId)}
         </span>
 
         <span

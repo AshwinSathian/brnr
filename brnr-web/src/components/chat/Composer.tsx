@@ -58,6 +58,7 @@ export function Composer({
     if (!canSend) return;
     onSend(text.trim(), { burnAfterReading: burnMode });
     setText("");
+    setBurnMode(false);
     onTypingStop?.();
     textareaRef.current?.focus();
   }

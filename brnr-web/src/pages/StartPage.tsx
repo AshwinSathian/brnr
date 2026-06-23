@@ -16,11 +16,12 @@ const CODE_LEN = 12;
 type SegmentedInputProps = {
   value: string;
   onChange: (v: string) => void;
+  onSubmit?: () => void;
   isValid: boolean;
   hasError: boolean;
 };
 
-function SegmentedCodeInput({ value, onChange, isValid, hasError }: SegmentedInputProps) {
+function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: SegmentedInputProps) {
   const hiddenRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
 
@@ -34,6 +35,13 @@ function SegmentedCodeInput({ value, onChange, isValid, hasError }: SegmentedInp
     const raw = e.clipboardData.getData("text").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
     onChange(raw);
   }, [onChange]);
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      onSubmit?.();
+    }
+  }, [onSubmit]);
 
   const borderColor = hasError
     ? "var(--danger)"
@@ -58,6 +66,7 @@ function SegmentedCodeInput({ value, onChange, isValid, hasError }: SegmentedInp
         onPaste={handlePaste}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onKeyDown={handleKeyDown}
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
@@ -252,7 +261,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
       setCodeError("This chat is full.");
       return;
     }
-    onJoin(trimmed, "24h");
+    onJoin(trimmed, ttl);
   }
 
   function handleNew() {
@@ -471,6 +480,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               <SegmentedCodeInput
                 value={code}
                 onChange={handleCodeChange}
+                onSubmit={handleJoin}
                 isValid={isValid && !codeError}
                 hasError={!!codeError || chatStatus === "full"}
               />

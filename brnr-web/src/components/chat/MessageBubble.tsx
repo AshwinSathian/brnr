@@ -93,6 +93,7 @@ export function MessageBubble({
   const [burned, setBurned] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const hasCalledReceipt = useRef(false);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Burn after reading: if this is a received message with burnAfterReading, trigger burn after view
   useEffect(() => {
@@ -123,6 +124,13 @@ export function MessageBubble({
     return () => obs.disconnect();
   }, [mine, msg.messageId, onReadReceipt]);
 
+  // Clear long-press timer on unmount
+  useEffect(() => {
+    return () => {
+      if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    };
+  }, []);
+
   // Close context menu on outside click
   useEffect(() => {
     if (!contextMenu) return;
@@ -150,23 +158,23 @@ export function MessageBubble({
     setContextMenu({ x: e.clientX, y: e.clientY });
   };
 
-  const handleLongPress = (() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    return {
-      onTouchStart: () => {
-        timer = setTimeout(() => {
-          const el = bubbleRef.current;
-          if (el) {
-            const rect = el.getBoundingClientRect();
-            setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
-          }
-        }, 500);
-      },
-      onTouchEnd: () => {
-        if (timer) clearTimeout(timer);
-      },
-    };
-  })();
+  const handleLongPress = {
+    onTouchStart: () => {
+      longPressTimer.current = setTimeout(() => {
+        const el = bubbleRef.current;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
+        }
+      }, 500);
+    },
+    onTouchEnd: () => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+    },
+  };
 
   return (
     <div
@@ -353,31 +361,33 @@ export function MessageBubble({
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            onClick={() => {
-              void navigator.clipboard.writeText(displayText ?? "");
-              setContextMenu(null);
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              width: "100%",
-              padding: "12px 16px",
-              textAlign: "left",
-              fontSize: 14,
-              color: "var(--text-primary)",
-              cursor: "pointer",
-              background: "none",
-              border: "none",
-              transition: "background 100ms",
-              fontFamily: "var(--font-sans)",
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-          >
-            Copy text
-          </button>
+          {displayText && (
+            <button
+              onClick={() => {
+                void navigator.clipboard.writeText(displayText);
+                setContextMenu(null);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                width: "100%",
+                padding: "12px 16px",
+                textAlign: "left",
+                fontSize: 14,
+                color: "var(--text-primary)",
+                cursor: "pointer",
+                background: "none",
+                border: "none",
+                transition: "background 100ms",
+                fontFamily: "var(--font-sans)",
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
+            >
+              Copy text
+            </button>
+          )}
           {mine && onDelete && (
             <button
               onClick={() => {

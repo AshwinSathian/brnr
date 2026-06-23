@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Shield } from "lucide-react";
 import type { ChatId, ChatTtlOption } from "@brnr/contracts";
@@ -209,7 +209,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   }
 
   const myDeviceId = state.identity?.deviceId ?? "";
-  const renderList = buildRenderList(state.messages, myDeviceId);
+  const renderList = useMemo(
+    () => buildRenderList(state.messages, myDeviceId),
+    [state.messages, myDeviceId],
+  );
 
   return (
     <>
