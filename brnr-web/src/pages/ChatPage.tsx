@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Shield, Lock } from "lucide-react";
+import { Shield } from "lucide-react";
 import type { ChatId, ChatTtlOption } from "@brnr/contracts";
+import type { DecryptedMessage } from "../hooks/useChatSession";
 import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
@@ -13,6 +14,90 @@ import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { ToastContainer, useToast } from "../components/ui/Toast";
 import { useChatSession } from "../hooks/useChatSession";
 import { usePreferences } from "../hooks/usePreferences";
+
+// ── Message grouping ────────────────────────────────────────────────────────
+
+const GROUP_GAP_MS = 2 * 60 * 1000; // 2 min = same visual group
+
+type RenderableMsg = {
+  msg: DecryptedMessage;
+  mine: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  showTime: boolean;
+  showDate?: string;
+};
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function formatDateLabel(d: Date): string {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (isSameDay(d, today)) return "Today";
+  if (isSameDay(d, yesterday)) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+}
+
+function buildRenderList(messages: DecryptedMessage[], myDeviceId: string): RenderableMsg[] {
+  return messages.map((msg, i) => {
+    const mine = msg.senderDeviceId === myDeviceId;
+    const prev = messages[i - 1];
+    const next = messages[i + 1];
+
+    const tMs = new Date(msg.createdAt).getTime();
+    const prevSame = !!prev && prev.senderDeviceId === msg.senderDeviceId &&
+      tMs - new Date(prev.createdAt).getTime() < GROUP_GAP_MS;
+    const nextSame = !!next && next.senderDeviceId === msg.senderDeviceId &&
+      new Date(next.createdAt).getTime() - tMs < GROUP_GAP_MS;
+
+    const isFirst = !prevSame;
+    const isLast  = !nextSame;
+
+    const showDate =
+      i === 0 || !isSameDay(new Date(msg.createdAt), new Date(messages[i - 1].createdAt))
+        ? formatDateLabel(new Date(msg.createdAt))
+        : undefined;
+
+    return { msg, mine, isFirst, isLast, showTime: isLast, showDate };
+  });
+}
+
+function DateSeparator({ label }: { label: string }): React.ReactElement {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        margin: "12px 0 4px",
+        userSelect: "none",
+      }}
+    >
+      <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+      <span
+        style={{
+          fontSize: 11,
+          color: "var(--text-muted)",
+          fontWeight: 500,
+          whiteSpace: "nowrap",
+          letterSpacing: "0.03em",
+        }}
+      >
+        {label}
+      </span>
+      <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 
 type Props = {
   ttl?: ChatTtlOption;
@@ -124,6 +209,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   }
 
   const myDeviceId = state.identity?.deviceId ?? "";
+  const renderList = buildRenderList(state.messages, myDeviceId);
 
   return (
     <>
@@ -134,11 +220,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
           flexDirection: "column",
           height: "100dvh",
           background: "var(--bg)",
-          position: "relative",
           overflow: "hidden",
         }}
       >
-        {/* Centered chat column */}
+        {/* Centered chat column — fills viewport, only messages scroll */}
         <div
           style={{
             display: "flex",
@@ -159,83 +244,76 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onShowSafety={() => setSafetyOpen(true)}
           />
 
-          {/* Status banners */}
-          {state.status === "connecting" && (
-            <div
-              style={{
-                padding: "8px 16px",
-                background: "rgba(217,119,6,0.08)",
-                borderBottom: "1px solid rgba(217,119,6,0.2)",
-                fontSize: 13,
-                color: "#D97706",
-                textAlign: "center",
-              }}
-            >
-              Connecting… Messages will appear once you're in.
-            </div>
-          )}
+          {/* Error retry bar */}
           {state.status === "error" && (
             <div
               style={{
-                padding: "8px 16px",
-                background: "rgba(255,59,48,0.08)",
-                borderBottom: "1px solid rgba(255,59,48,0.2)",
-                fontSize: 13,
-                color: "var(--danger)",
-                textAlign: "center",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 8,
+                gap: 10,
+                padding: "7px 16px",
+                background: "rgba(255,59,48,0.07)",
+                borderBottom: "1px solid rgba(255,59,48,0.18)",
+                fontSize: 13,
+                color: "var(--danger)",
+                flexShrink: 0,
               }}
             >
-              Connection failed.{" "}
+              Connection lost.
               <button
                 onClick={retryConnection}
                 style={{
-                  color: "var(--fg)",
+                  color: "var(--text-primary)",
                   fontWeight: 600,
                   background: "none",
                   border: "none",
                   cursor: "pointer",
                   fontSize: 13,
-                  padding: 0,
+                  padding: "0 4px",
+                  textDecoration: "underline",
+                  textUnderlineOffset: 2,
                 }}
               >
-                Try again
+                Retry
               </button>
             </div>
           )}
 
-          {/* Messages */}
+          {/* Messages — only this region scrolls */}
           <div
             ref={listRef}
             onScroll={handleScroll}
             style={{
               flex: 1,
+              minHeight: 0, // ← critical: lets this flex child shrink below content height
               overflowY: "auto",
-              padding: "16px 16px 8px",
+              padding: "12px 14px 4px",
               display: "flex",
               flexDirection: "column",
-              gap: 10,
-              scrollBehavior: "smooth",
+              overscrollBehavior: "contain",
             }}
           >
             {state.messages.length === 0 ? (
               <EmptyState chatId={chatId} />
             ) : (
               <>
-                {state.messages.map((msg) => (
-                  <MessageBubble
-                    key={msg.messageId}
-                    msg={msg}
-                    mine={msg.senderDeviceId === myDeviceId}
-                    peerSeenMessageId={state.peerSeenMessageId}
-                    onDelete={(id) => deleteMessage(id as Parameters<typeof deleteMessage>[0])}
-                    onBurn={(id) => burnMessage(id)}
-                    onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
-                    showReadReceipts={prefs.showReadReceipts}
-                  />
+                {renderList.map(({ msg, mine, isFirst, isLast, showTime, showDate }) => (
+                  <React.Fragment key={msg.messageId}>
+                    {showDate && <DateSeparator label={showDate} />}
+                    <MessageBubble
+                      msg={msg}
+                      mine={mine}
+                      isFirst={isFirst}
+                      isLast={isLast}
+                      showTime={showTime}
+                      peerSeenMessageId={state.peerSeenMessageId}
+                      onDelete={(id) => deleteMessage(id as Parameters<typeof deleteMessage>[0])}
+                      onBurn={(id) => burnMessage(id)}
+                      onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
+                      showReadReceipts={prefs.showReadReceipts}
+                    />
+                  </React.Fragment>
                 ))}
                 <TypingIndicator visible={state.isPeerTyping} />
                 <div ref={messagesEndRef} />
@@ -252,45 +330,29 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               }}
               style={{
                 position: "absolute",
-                bottom: 80,
+                bottom: 76,
                 left: "50%",
                 transform: "translateX(-50%)",
-                background: "var(--panel)",
+                background: "var(--panel2)",
                 border: "1px solid var(--border)",
                 borderRadius: "var(--r-full)",
-                padding: "6px 14px",
+                padding: "6px 16px",
                 fontSize: 12,
+                fontWeight: 500,
                 color: "var(--text-muted)",
                 cursor: "pointer",
                 boxShadow: "var(--shadow-md)",
                 animation: "fadeSlideUp 200ms var(--ease-out) both",
                 zIndex: 50,
+                whiteSpace: "nowrap",
               }}
             >
               ↓ New messages
             </button>
           )}
 
-          {/* E2EE badge */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 5,
-              padding: "4px 0",
-              fontSize: 11,
-              color: "var(--text-muted)",
-            }}
-          >
-            <Lock size={10} />
-            End-to-end encrypted · messages are ephemeral
-          </div>
-
           <Composer
-            onSend={(text, opts) =>
-              sendMessage(text, opts)
-            }
+            onSend={(text, opts) => sendMessage(text, opts)}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
             disabled={state.status !== "connected"}

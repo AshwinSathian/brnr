@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { CHAT_ID_REGEX, CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, ArrowRight, Settings, Shuffle, Clock } from "lucide-react";
@@ -9,6 +9,153 @@ import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability } from "../api/chats";
 
 const CODE_LEN = 12;
+
+// ── Segmented code input ────────────────────────────────────────────────────
+// 12 chars displayed as 3 groups of 4 monospace boxes.
+
+type SegmentedInputProps = {
+  value: string;
+  onChange: (v: string) => void;
+  isValid: boolean;
+  hasError: boolean;
+};
+
+function SegmentedCodeInput({ value, onChange, isValid, hasError }: SegmentedInputProps) {
+  const hiddenRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+
+  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
+    onChange(raw);
+  }, [onChange]);
+
+  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const raw = e.clipboardData.getData("text").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
+    onChange(raw);
+  }, [onChange]);
+
+  const borderColor = hasError
+    ? "var(--danger)"
+    : isValid
+    ? "var(--success)"
+    : focused
+    ? "var(--fg)"
+    : "var(--border)";
+
+  return (
+    <div
+      style={{ position: "relative", cursor: "text" }}
+      onClick={() => hiddenRef.current?.focus()}
+    >
+      {/* Invisible real input — captures typing & paste */}
+      <input
+        ref={hiddenRef}
+        type="text"
+        inputMode="text"
+        value={value}
+        onChange={handleChange}
+        onPaste={handlePaste}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={CODE_LEN}
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: 0,
+          width: "100%",
+          height: "100%",
+          cursor: "text",
+          fontSize: 16,
+          zIndex: 1,
+        }}
+        aria-label="Chat code"
+      />
+
+      {/* Visual 12 boxes in 3 groups of 4 */}
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          pointerEvents: "none",
+        }}
+      >
+        {[0, 1, 2].map((group) => (
+          <div
+            key={group}
+            style={{
+              display: "flex",
+              gap: 4,
+              flex: 1,
+              padding: "10px 8px",
+              background: "var(--panel2)",
+              border: `1.5px solid ${borderColor}`,
+              borderRadius: "var(--r-lg)",
+              transition: "border-color 150ms",
+              justifyContent: "center",
+            }}
+          >
+            {[0, 1, 2, 3].map((pos) => {
+              const charIdx = group * 4 + pos;
+              const ch = value[charIdx];
+              const isActive = focused && charIdx === value.length;
+
+              return (
+                <div
+                  key={pos}
+                  style={{
+                    width: 22,
+                    height: 34,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    letterSpacing: 0,
+                    color: isValid ? "var(--success)" : "var(--text-primary)",
+                    textTransform: "uppercase",
+                    transition: "color 150ms",
+                  }}
+                >
+                  {ch ? (
+                    ch.toUpperCase()
+                  ) : isActive ? (
+                    <span
+                      style={{
+                        display: "block",
+                        width: 2,
+                        height: 22,
+                        background: "var(--fg)",
+                        borderRadius: 1,
+                        animation: "blink 1s step-end infinite",
+                      }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        display: "block",
+                        width: 14,
+                        height: 2,
+                        background: "var(--border)",
+                        borderRadius: 1,
+                        opacity: 0.6,
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+// ────────────────────────────────────────────────────────────────────────────
 
 // Mirror API format: 6 random bytes → 12 lowercase hex chars
 function generateId(): string {
@@ -54,7 +201,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatStatus, setChatStatus] = useState<ChatStatus>("idle");
   const [checking, setChecking] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Handle deep link ?c=<chatId>
   useEffect(() => {
@@ -114,15 +260,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
     onJoin(id, ttl);
   }
 
-  function handlePaste() {
-    void navigator.clipboard.readText().then((text) => {
-      const lower = text.trim().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
-      setCode(lower);
-      if (CHAT_ID_REGEX.test(lower)) {
-        void handleCheckCode(lower);
-      }
-    });
-  }
 
   const codeStatusLabel = {
     idle:    null,
@@ -325,67 +462,22 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                   color: "var(--text-muted)",
                   textTransform: "uppercase",
                   letterSpacing: "0.06em",
-                  marginBottom: 8,
+                  marginBottom: 10,
                 }}
               >
                 Chat code
               </label>
 
-              <div style={{ position: "relative" }}>
-                <input
-                  ref={inputRef}
-                  value={code}
-                  onChange={(e) => handleCodeChange(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && isValid && chatStatus !== "full") handleJoin(); }}
-                  placeholder="12-character code"
-                  maxLength={CODE_LEN}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    background: "var(--panel2)",
-                    border: `1.5px solid ${codeError ? "var(--danger)" : isValid ? "var(--success)" : "var(--border)"}`,
-                    borderRadius: "var(--r-lg)",
-                    color: "var(--text-primary)",
-                    fontSize: 16,
-                    fontFamily: "var(--font-mono)",
-                    letterSpacing: "0.1em",
-                    textTransform: "uppercase",
-                    outline: "none",
-                    transition: "border-color 150ms",
-                  }}
-                />
-
-                <button
-                  onClick={handlePaste}
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    fontSize: 12,
-                    color: "var(--text-muted)",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    padding: "2px 4px",
-                  }}
-                >
-                  Paste
-                </button>
-              </div>
+              <SegmentedCodeInput
+                value={code}
+                onChange={handleCodeChange}
+                isValid={isValid && !codeError}
+                hasError={!!codeError || chatStatus === "full"}
+              />
 
               {/* Status / error */}
               {codeError && (
-                <p
-                  style={{
-                    fontSize: 12,
-                    color: "var(--danger)",
-                    marginTop: 6,
-                  }}
-                >
+                <p style={{ fontSize: 12, color: "var(--danger)", marginTop: 8 }}>
                   {codeError}
                 </p>
               )}
@@ -394,7 +486,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                   style={{
                     fontSize: 12,
                     color: codeStatusLabel.color,
-                    marginTop: 6,
+                    marginTop: 8,
                     display: "flex",
                     alignItems: "center",
                     gap: 4,

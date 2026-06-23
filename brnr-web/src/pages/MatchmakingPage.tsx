@@ -45,7 +45,7 @@ export function MatchmakingPage(): React.ReactElement {
             height: 100,
           }}
         >
-          {/* Pulse rings */}
+          {/* Expanding pulse rings */}
           {phase.kind === "waiting" && (
             <>
               {[0, 1, 2].map((i) => (
@@ -55,10 +55,8 @@ export function MatchmakingPage(): React.ReactElement {
                     position: "absolute",
                     inset: 0,
                     borderRadius: "50%",
-                    border: "2px solid var(--fg)",
-                    opacity: 0,
-                    animation: `pulse 2.4s ease-out infinite ${i * 0.8}s`,
-                    transform: "scale(1)",
+                    border: "1.5px solid var(--fg)",
+                    animation: `expandPulse 2.4s ease-out infinite ${i * 0.8}s`,
                   }}
                 />
               ))}

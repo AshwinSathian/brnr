@@ -1,11 +1,23 @@
-import React from "react";
-import { Lock } from "lucide-react";
+import React, { useState } from "react";
+import { Lock, Copy, Check } from "lucide-react";
 
 type Props = {
   chatId: string;
 };
 
+function formatCode(id: string): string {
+  return (id.toUpperCase().match(/.{1,4}/g) ?? [id.toUpperCase()]).join(" ");
+}
+
 export function EmptyState({ chatId }: Props): React.ReactElement {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    await navigator.clipboard.writeText(chatId.toUpperCase());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
   return (
     <div
       style={{
@@ -14,51 +26,90 @@ export function EmptyState({ chatId }: Props): React.ReactElement {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        padding: "32px 24px",
-        gap: 16,
+        padding: "40px 24px",
+        gap: 24,
         animation: "fadeIn 400ms var(--ease-out) both",
+        userSelect: "none",
       }}
     >
+      {/* Icon */}
       <div
         style={{
-          width: 56,
-          height: 56,
+          width: 64,
+          height: 64,
           borderRadius: "50%",
-          background: "var(--panel)",
-          border: "1px solid var(--border)",
+          background: "rgba(255,92,58,0.08)",
+          border: "1.5px solid rgba(255,92,58,0.2)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           color: "var(--fg)",
         }}
       >
-        <Lock size={22} />
+        <Lock size={24} />
       </div>
-      <div style={{ textAlign: "center", maxWidth: 260 }}>
-        <p
+
+      {/* Text */}
+      <div style={{ textAlign: "center", maxWidth: 280 }}>
+        <p style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>
+          End-to-end encrypted
+        </p>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6 }}>
+          Share your chat code with someone to start. Messages disappear when you both leave.
+        </p>
+      </div>
+
+      {/* Code block */}
+      <button
+        onClick={handleCopy}
+        title={copied ? "Copied!" : "Copy chat code"}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
+          padding: "16px 24px",
+          background: "var(--panel)",
+          border: `1.5px solid ${copied ? "rgba(48,209,88,0.4)" : "var(--border)"}`,
+          borderRadius: "var(--r-xl)",
+          cursor: "pointer",
+          transition: "border-color 200ms",
+          width: "100%",
+          maxWidth: 300,
+        }}
+      >
+        <span
           style={{
-            fontSize: 15,
-            fontWeight: 600,
-            color: "var(--text-primary)",
-            marginBottom: 6,
+            fontFamily: "var(--font-mono)",
+            fontSize: 22,
+            fontWeight: 700,
+            letterSpacing: "0.14em",
+            color: "var(--fg)",
+            lineHeight: 1,
           }}
         >
-          Encrypted session
-        </p>
-        <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-          Share the code{" "}
-          <strong
-            style={{
-              fontFamily: "var(--font-mono)",
-              color: "var(--fg)",
-              letterSpacing: "0.08em",
-            }}
-          >
-            {chatId.toUpperCase()}
-          </strong>{" "}
-          to invite someone. Messages expire in 24 hours.
-        </p>
-      </div>
+          {formatCode(chatId)}
+        </span>
+
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 12,
+            color: copied ? "var(--success)" : "var(--text-muted)",
+            fontWeight: 500,
+            transition: "color 200ms",
+          }}
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? "Copied!" : "Tap to copy code"}
+        </span>
+      </button>
+
+      <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", lineHeight: 1.6 }}>
+        Zero accounts · No logs · Messages are ephemeral
+      </p>
     </div>
   );
 }

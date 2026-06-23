@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Copy, Share2, LogOut, Shield, Settings, Wifi, WifiOff, Loader2 } from "lucide-react";
+import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
@@ -13,30 +13,74 @@ type Props = {
   onShowSafety?: () => void;
 };
 
-const STATUS_CONFIG: Record<
-  ConnectionStatus,
-  { label: string; color: string; icon: React.ReactNode }
-> = {
-  connecting: {
-    label: "Connecting…",
-    color: "#D97706",
-    icon: <Loader2 size={11} style={{ animation: "spin 0.9s linear infinite" }} />,
-  },
-  connected: {
-    label: "Encrypted · connected",
-    color: "var(--success)",
-    icon: <Wifi size={11} />,
-  },
-  disconnected: {
-    label: "Disconnected",
-    color: "var(--text-muted)",
-    icon: <WifiOff size={11} />,
-  },
-  error: {
-    label: "Connection error",
-    color: "var(--danger)",
-    icon: <WifiOff size={11} />,
-  },
+const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
+  connecting:   { dot: "#D97706",           label: "Connecting…",      pulse: true  },
+  connected:    { dot: "var(--success)",    label: "Encrypted",        pulse: false },
+  disconnected: { dot: "var(--text-muted)", label: "Disconnected",     pulse: false },
+  error:        { dot: "var(--danger)",     label: "Connection error", pulse: false },
+};
+
+function formatCode(id: string): string {
+  return (id.toUpperCase().match(/.{1,4}/g) ?? [id.toUpperCase()]).join(" ");
+}
+
+type MenuItemProps = {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+  hasBorder?: boolean;
+};
+
+function MenuItem({ icon, label, onClick, danger = false, hasBorder = true }: MenuItemProps) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        width: "100%",
+        padding: "12px 16px",
+        textAlign: "left",
+        fontSize: 14,
+        fontFamily: "var(--font-sans)",
+        fontWeight: 400,
+        color: danger ? "var(--danger)" : "var(--text-primary)",
+        background: "none",
+        border: "none",
+        borderTop: hasBorder ? "1px solid var(--border)" : "none",
+        cursor: "pointer",
+        transition: "background 100ms",
+      }}
+      onMouseEnter={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = danger
+          ? "rgba(255,59,48,0.08)"
+          : "var(--panel)";
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = "none";
+      }}
+    >
+      <span style={{ display: "flex", opacity: 0.75 }}>{icon}</span>
+      {label}
+    </button>
+  );
+}
+
+const iconBtnStyle: React.CSSProperties = {
+  width: 38,
+  height: 38,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: "var(--r-md)",
+  background: "none",
+  border: "none",
+  color: "var(--text-muted)",
+  cursor: "pointer",
+  flexShrink: 0,
+  transition: "color 150ms, background 150ms",
 };
 
 export function ChatHeader({
@@ -51,269 +95,194 @@ export function ChatHeader({
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const { label, color, icon } = STATUS_CONFIG[status];
-
-  async function handleCopy() {
-    await navigator.clipboard.writeText(chatId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
+  const { dot, label, pulse } = STATUS[status];
 
   async function handleShare() {
-    const shareUrl = `${window.location.origin}/?c=${chatId}`;
+    const url = `${window.location.origin}/?c=${chatId}`;
     if (navigator.share) {
-      await navigator.share({ title: "Join my BRNR chat", url: shareUrl });
+      await navigator.share({ title: "Join my BRNR chat", url });
     } else {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
     onShareCode?.();
   }
 
+  async function handleCopy() {
+    await navigator.clipboard.writeText(chatId.toUpperCase());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  function closeMenu() { setMenuOpen(false); }
+
   return (
     <header
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 12,
-        padding: "0 16px",
+        padding: "0 8px 0 4px",
         height: "var(--header-h)",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg)",
+        backdropFilter: "blur(16px)",
+        WebkitBackdropFilter: "blur(16px)",
         position: "sticky",
         top: 0,
         zIndex: 100,
-        backdropFilter: "blur(12px)",
+        gap: 2,
       }}
     >
-      {/* Left: chat identity */}
-      <div style={{ flex: 1, minWidth: 0 }}>
+      {/* ← Leave */}
+      <button
+        onClick={onLeave}
+        aria-label="Leave chat"
+        style={iconBtnStyle}
+        onMouseEnter={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)";
+          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
+        }}
+        onMouseLeave={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)";
+          (e.currentTarget as HTMLButtonElement).style.background = "none";
+        }}
+      >
+        <ArrowLeft size={20} />
+      </button>
+
+      {/* Identity */}
+      <div style={{ flex: 1, minWidth: 0, padding: "0 4px" }}>
         <div
           style={{
             fontFamily: "var(--font-mono)",
             fontWeight: 700,
-            fontSize: 15,
+            fontSize: 14,
             color: "var(--text-primary)",
             letterSpacing: "0.08em",
-            lineHeight: 1.2,
+            lineHeight: 1.15,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
           }}
         >
-          {chatId.toUpperCase()}
+          {formatCode(chatId)}
         </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            color,
-            fontSize: 11,
-            fontWeight: 500,
-            marginTop: 2,
-          }}
-        >
-          {icon}
-          {label}
+        <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: "50%",
+              background: dot,
+              display: "block",
+              flexShrink: 0,
+              animation: pulse ? "statusPulse 1.4s ease-in-out infinite" : "none",
+            }}
+          />
+          <span
+            style={{
+              fontSize: 11,
+              color: status === "connected" ? "var(--text-muted)" : dot,
+              fontWeight: 500,
+              lineHeight: 1,
+            }}
+          >
+            {label}
+          </span>
+          {status === "connecting" && (
+            <Loader2
+              size={10}
+              style={{ animation: "spin 0.9s linear infinite", color: "#D97706", flexShrink: 0 }}
+            />
+          )}
         </div>
       </div>
 
-      {/* Right: action buttons */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        {/* Copy code */}
+      {/* Share */}
+      <button
+        onClick={handleShare}
+        aria-label="Share chat"
+        title={copied ? "Link copied!" : "Share chat"}
+        style={{
+          ...iconBtnStyle,
+          color: copied ? "var(--success)" : "var(--text-muted)",
+        }}
+        onMouseEnter={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = copied ? "var(--success)" : "var(--text-primary)";
+          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
+        }}
+        onMouseLeave={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = copied ? "var(--success)" : "var(--text-muted)";
+          (e.currentTarget as HTMLButtonElement).style.background = "none";
+        }}
+      >
+        <Share2 size={17} />
+      </button>
+
+      {/* ⋮ Overflow menu */}
+      <div style={{ position: "relative" }}>
         <button
-          onClick={handleCopy}
-          title={copied ? "Copied!" : "Copy chat code"}
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="More options"
+          aria-expanded={menuOpen}
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            padding: "6px 10px",
-            background: copied ? "rgba(48,209,88,0.1)" : "var(--panel)",
-            border: `1px solid ${copied ? "rgba(48,209,88,0.3)" : "var(--border)"}`,
-            borderRadius: "var(--r-md)",
-            color: copied ? "var(--success)" : "var(--text-muted)",
-            fontSize: 12,
-            fontWeight: 500,
-            cursor: "pointer",
-            transition: "all 200ms",
-            whiteSpace: "nowrap",
+            ...iconBtnStyle,
+            color: menuOpen ? "var(--text-primary)" : "var(--text-muted)",
+            background: menuOpen ? "var(--panel)" : "none",
           }}
         >
-          <Copy size={13} />
-          <span className="hidden-xs">{copied ? "Copied!" : "Copy code"}</span>
+          <MoreVertical size={18} />
         </button>
 
-        {/* Share */}
-        <button
-          onClick={handleShare}
-          title="Share chat link"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 36,
-            height: 36,
-            borderRadius: "var(--r-md)",
-            background: "var(--panel)",
-            border: "1px solid var(--border)",
-            color: "var(--text-muted)",
-            cursor: "pointer",
-            transition: "all 150ms",
-          }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
-        >
-          <Share2 size={15} />
-        </button>
-
-        {/* Safety number */}
-        {onShowSafety && (
-          <button
-            onClick={onShowSafety}
-            title="Verify identity"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 36,
-              height: 36,
-              borderRadius: "var(--r-md)",
-              background: "var(--panel)",
-              border: "1px solid var(--border)",
-              color: "var(--text-muted)",
-              cursor: "pointer",
-              transition: "all 150ms",
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--fg)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
-          >
-            <Shield size={15} />
-          </button>
-        )}
-
-        {/* Settings */}
-        {onOpenSettings && (
-          <button
-            onClick={onOpenSettings}
-            title="Settings"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 36,
-              height: 36,
-              borderRadius: "var(--r-md)",
-              background: "var(--panel)",
-              border: "1px solid var(--border)",
-              color: "var(--text-muted)",
-              cursor: "pointer",
-              transition: "all 150ms",
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
-          >
-            <Settings size={15} />
-          </button>
-        )}
-
-        {/* Leave / overflow menu */}
-        <div style={{ position: "relative" }}>
-          <button
-            onClick={() => setMenuOpen((v) => !v)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 36,
-              height: 36,
-              borderRadius: "var(--r-md)",
-              background: "var(--panel)",
-              border: "1px solid var(--border)",
-              color: "var(--text-muted)",
-              cursor: "pointer",
-              transition: "all 150ms",
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
-            aria-label="Chat options"
-            title="Chat options"
-          >
-            <LogOut size={15} />
-          </button>
-
-          {menuOpen && (
-            <>
-              <div
-                style={{ position: "fixed", inset: 0, zIndex: 400 }}
-                onClick={() => setMenuOpen(false)}
+        {menuOpen && (
+          <>
+            <div style={{ position: "fixed", inset: 0, zIndex: 400 }} onClick={closeMenu} />
+            <div
+              style={{
+                position: "absolute",
+                right: 0,
+                top: "calc(100% + 4px)",
+                zIndex: 500,
+                background: "var(--panel2)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-lg)",
+                overflow: "hidden",
+                boxShadow: "var(--shadow-lg)",
+                minWidth: 200,
+                animation: "scaleIn 140ms var(--ease-out) both",
+                transformOrigin: "top right",
+              }}
+            >
+              <MenuItem
+                icon={<Copy size={14} />}
+                label={copied ? "Copied!" : "Copy code"}
+                onClick={() => { void handleCopy(); closeMenu(); }}
+                hasBorder={false}
               />
-              <div
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  top: "calc(100% + 6px)",
-                  zIndex: 500,
-                  background: "var(--panel2)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--r-lg)",
-                  overflow: "hidden",
-                  boxShadow: "var(--shadow-lg)",
-                  minWidth: 172,
-                  animation: "scaleIn 150ms var(--ease-out) both",
-                }}
-              >
-                <button
-                  onClick={() => { setMenuOpen(false); onLeave(); }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    width: "100%",
-                    padding: "12px 16px",
-                    textAlign: "left",
-                    fontSize: 14,
-                    color: "var(--text-primary)",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    transition: "background 100ms",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-                >
-                  <LogOut size={14} />
-                  Leave chat
-                </button>
-                <button
-                  onClick={() => { setMenuOpen(false); onPanicWipe(); }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    width: "100%",
-                    padding: "12px 16px",
-                    textAlign: "left",
-                    fontSize: 14,
-                    color: "var(--danger)",
-                    background: "none",
-                    border: "none",
-                    borderTop: "1px solid var(--border)",
-                    cursor: "pointer",
-                    transition: "background 100ms",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-                >
-                  <span style={{ fontSize: 14 }}>🔥</span>
-                  Wipe chat
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+              {onShowSafety && (
+                <MenuItem
+                  icon={<Shield size={14} />}
+                  label="Safety number"
+                  onClick={() => { closeMenu(); onShowSafety!(); }}
+                />
+              )}
+              {onOpenSettings && (
+                <MenuItem
+                  icon={<Settings size={14} />}
+                  label="Settings"
+                  onClick={() => { closeMenu(); onOpenSettings!(); }}
+                />
+              )}
+              <MenuItem
+                icon={<span style={{ fontSize: 13 }}>🔥</span>}
+                label="Wipe chat"
+                onClick={() => { closeMenu(); onPanicWipe(); }}
+                danger
+              />
+            </div>
+          </>
+        )}
       </div>
     </header>
   );

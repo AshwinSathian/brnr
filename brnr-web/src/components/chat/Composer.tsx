@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
-import { Send, Flame } from "lucide-react";
+import { Send, Flame, X } from "lucide-react";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 
 type Props = {
@@ -76,26 +76,49 @@ export function Composer({
   return (
     <div
       style={{
-        padding: "8px 12px 12px",
         borderTop: "1px solid var(--border)",
         background: "var(--bg)",
-        position: "relative",
+        flexShrink: 0,
+        paddingBottom: "var(--safe-area-bottom)",
       }}
     >
-      {/* Character counter */}
-      {showCounter && (
+      {/* Burn-after-reading banner */}
+      {burnMode && (
         <div
           style={{
-            position: "absolute",
-            top: -20,
-            right: 16,
-            fontSize: 11,
-            color: counterColor,
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+            padding: "7px 14px",
+            background: "rgba(255,92,58,0.07)",
+            borderBottom: "1px solid rgba(255,92,58,0.15)",
+            fontSize: 12,
             fontWeight: 500,
-            pointerEvents: "none",
+            color: "var(--fg)",
+            animation: "burnSlideIn 200ms var(--ease-out) both",
           }}
         >
-          {remaining}
+          <Flame size={12} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>Burn after reading — next message self-destructs</span>
+          <button
+            onClick={() => setBurnMode(false)}
+            aria-label="Cancel burn mode"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              background: "rgba(255,92,58,0.15)",
+              border: "none",
+              color: "var(--fg)",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <X size={12} />
+          </button>
         </div>
       )}
 
@@ -104,12 +127,15 @@ export function Composer({
           display: "flex",
           alignItems: "flex-end",
           gap: 8,
+          padding: "8px 10px 10px",
         }}
       >
-        {/* Burn after reading toggle */}
+        {/* Burn toggle */}
         <button
           onClick={() => setBurnMode((v) => !v)}
           title={burnMode ? "Burn after reading: ON" : "Burn after reading: OFF"}
+          aria-label="Toggle burn after reading"
+          aria-pressed={burnMode}
           style={{
             width: 36,
             height: 36,
@@ -118,18 +144,17 @@ export function Composer({
             justifyContent: "center",
             borderRadius: "var(--r-md)",
             background: burnMode ? "rgba(255,92,58,0.15)" : "var(--panel)",
-            border: `1px solid ${burnMode ? "rgba(255,92,58,0.4)" : "var(--border)"}`,
+            border: `1.5px solid ${burnMode ? "rgba(255,92,58,0.5)" : "var(--border)"}`,
             color: burnMode ? "var(--fg)" : "var(--text-muted)",
             cursor: "pointer",
             transition: "all 200ms",
             flexShrink: 0,
           }}
-          aria-label="Toggle burn after reading"
         >
           <Flame size={15} />
         </button>
 
-        {/* Textarea */}
+        {/* Textarea container */}
         <div
           style={{
             flex: 1,
@@ -160,6 +185,7 @@ export function Composer({
               outline: "none",
               resize: "none",
               padding: "10px 14px",
+              paddingRight: showCounter ? "42px" : "14px",
               color: disabled ? "var(--text-muted)" : "var(--text-primary)",
               fontSize: 15,
               lineHeight: "22px",
@@ -170,24 +196,21 @@ export function Composer({
             aria-label="Message input"
           />
 
-          {/* Burn mode indicator pill inside textarea */}
-          {burnMode && (
+          {/* Character counter inside textarea */}
+          {showCounter && (
             <span
               style={{
                 position: "absolute",
                 bottom: 8,
                 right: 10,
-                fontSize: 10,
+                fontSize: 11,
+                color: counterColor,
                 fontWeight: 600,
-                color: "var(--fg)",
-                background: "rgba(255,92,58,0.12)",
-                padding: "2px 6px",
-                borderRadius: "var(--r-full)",
-                letterSpacing: "0.03em",
                 pointerEvents: "none",
+                lineHeight: 1,
               }}
             >
-              BURN
+              {remaining}
             </span>
           )}
         </div>
@@ -198,8 +221,8 @@ export function Composer({
           disabled={!canSend}
           aria-label="Send message"
           style={{
-            width: 44,
-            height: 44,
+            width: 40,
+            height: 40,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -208,37 +231,22 @@ export function Composer({
             border: `1.5px solid ${canSend ? "transparent" : "var(--border)"}`,
             color: canSend ? "#fff" : "var(--text-muted)",
             cursor: canSend ? "pointer" : "not-allowed",
-            transition: "all 200ms var(--ease-out)",
-            transform: canSend ? "scale(1)" : "scale(0.92)",
-            boxShadow: canSend ? "0 2px 12px rgba(255,92,58,0.35)" : "none",
+            transition: "all 220ms var(--ease-out)",
+            transform: canSend ? "scale(1)" : "scale(0.88)",
+            boxShadow: canSend ? "0 2px 14px rgba(255,92,58,0.4)" : "none",
             flexShrink: 0,
           }}
           onMouseDown={(e) => {
             if (!canSend) return;
-            (e.currentTarget as HTMLButtonElement).style.transform = "scale(0.92)";
+            (e.currentTarget as HTMLButtonElement).style.transform = "scale(0.90)";
           }}
           onMouseUp={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)";
+            (e.currentTarget as HTMLButtonElement).style.transform = canSend ? "scale(1)" : "scale(0.88)";
           }}
         >
-          <Send size={17} style={{ transform: "translateX(1px)" }} />
+          <Send size={16} style={{ transform: "translateX(1px)" }} />
         </button>
       </div>
-
-      {/* Enter to send hint */}
-      {focused && !isMobile && (
-        <p
-          style={{
-            fontSize: 11,
-            color: "var(--text-muted)",
-            textAlign: "center",
-            marginTop: 6,
-            opacity: 0.7,
-          }}
-        >
-          Enter to send · Shift+Enter for newline
-        </p>
-      )}
     </div>
   );
 }

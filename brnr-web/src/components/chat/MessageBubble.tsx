@@ -6,12 +6,36 @@ import { parseMediaBody } from "../../mediaUtils";
 type Props = {
   msg: DecryptedMessage;
   mine: boolean;
+  isFirst?: boolean;  // first message in a same-sender group
+  isLast?: boolean;   // last message in a same-sender group (show tail + time)
+  showTime?: boolean; // explicit override — defaults to isLast
   peerSeenMessageId: string | null;
   onDelete?: (messageId: string) => void;
   onBurn?: (messageId: string) => void;
   onReadReceipt?: (messageId: string) => void;
   showReadReceipts: boolean;
 };
+
+function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): string {
+  const B = 18; // base radius
+  const T = 5;  // tail corner (small)
+
+  if (mine) {
+    // Tail at bottom-right. Top-right small when continuing from above.
+    const topLeft    = B;
+    const topRight   = isFirst ? B : T;
+    const bottomRight = isLast ? T : B;
+    const bottomLeft  = B;
+    return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
+  } else {
+    // Tail at bottom-left. Top-left small when continuing from above.
+    const topLeft    = isFirst ? B : T;
+    const topRight   = B;
+    const bottomRight = B;
+    const bottomLeft  = isLast ? T : B;
+    return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
+  }
+}
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -55,12 +79,16 @@ function ReadReceipt({
 export function MessageBubble({
   msg,
   mine,
+  isFirst = true,
+  isLast = true,
+  showTime,
   peerSeenMessageId,
   onDelete,
   onBurn,
   onReadReceipt,
   showReadReceipts,
 }: Props): React.ReactElement | null {
+  const shouldShowTime = showTime ?? isLast;
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [burned, setBurned] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -115,9 +143,7 @@ export function MessageBubble({
 
   const bubbleColor = mine ? "var(--fg)" : "var(--panel)";
   const textColor = mine ? "#fff" : "var(--text-primary)";
-  const borderRadius = mine
-    ? "16px 16px 4px 16px"
-    : "16px 16px 16px 4px";
+  const borderRadius = bubbleRadius(mine, isFirst, isLast);
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -151,6 +177,7 @@ export function MessageBubble({
         alignItems: mine ? "flex-end" : "flex-start",
         animation: "bubbleIn 200ms var(--ease-out) both",
         position: "relative",
+        marginTop: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)",
       }}
     >
       {/* Burn after reading indicator */}
@@ -280,45 +307,49 @@ export function MessageBubble({
         )}
       </div>
 
-      {/* Meta row */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          marginTop: 3,
-          paddingLeft: mine ? 0 : 4,
-          paddingRight: mine ? 4 : 0,
-        }}
-      >
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-          {formatTime(msg.createdAt)}
-        </span>
-        {showReadReceipts && (
-          <ReadReceipt
-            mine={mine}
-            messageId={msg.messageId}
-            peerSeenMessageId={peerSeenMessageId}
-            pending={pending}
-          />
-        )}
-      </div>
+      {/* Meta row — only shown on last bubble in a group */}
+      {shouldShowTime && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            marginTop: 3,
+            paddingLeft: mine ? 0 : 4,
+            paddingRight: mine ? 4 : 0,
+          }}
+        >
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            {formatTime(msg.createdAt)}
+          </span>
+          {showReadReceipts && (
+            <ReadReceipt
+              mine={mine}
+              messageId={msg.messageId}
+              peerSeenMessageId={peerSeenMessageId}
+              pending={pending}
+            />
+          )}
+        </div>
+      )}
 
       {/* Context menu */}
       {contextMenu && (
         <div
           style={{
             position: "fixed",
-            left: Math.min(contextMenu.x, window.innerWidth - 160),
-            top: Math.min(contextMenu.y, window.innerHeight - 120),
+            left: Math.min(contextMenu.x, window.innerWidth - 172),
+            top: Math.min(contextMenu.y, window.innerHeight - 130),
             zIndex: 500,
             background: "var(--panel2)",
             border: "1px solid var(--border)",
             borderRadius: "var(--r-lg)",
             overflow: "hidden",
             boxShadow: "var(--shadow-lg)",
-            animation: "scaleIn 150ms var(--ease-out) both",
-            minWidth: 160,
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+            animation: "scaleIn 130ms var(--ease-out) both",
+            minWidth: 172,
           }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -328,9 +359,11 @@ export function MessageBubble({
               setContextMenu(null);
             }}
             style={{
-              display: "block",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
               width: "100%",
-              padding: "11px 16px",
+              padding: "12px 16px",
               textAlign: "left",
               fontSize: 14,
               color: "var(--text-primary)",
@@ -338,8 +371,9 @@ export function MessageBubble({
               background: "none",
               border: "none",
               transition: "background 100ms",
+              fontFamily: "var(--font-sans)",
             }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--olive)"; }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
           >
             Copy text
@@ -351,9 +385,11 @@ export function MessageBubble({
                 setContextMenu(null);
               }}
               style={{
-                display: "block",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
                 width: "100%",
-                padding: "11px 16px",
+                padding: "12px 16px",
                 textAlign: "left",
                 fontSize: 14,
                 color: "var(--danger)",
@@ -362,14 +398,13 @@ export function MessageBubble({
                 border: "none",
                 borderTop: "1px solid var(--border)",
                 transition: "background 100ms",
+                fontFamily: "var(--font-sans)",
               }}
               onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
             >
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Trash2 size={13} />
-                Delete
-              </span>
+              <Trash2 size={13} />
+              Delete for me
             </button>
           )}
         </div>
