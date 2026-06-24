@@ -166,11 +166,95 @@ function ShareLinkRedirect(): React.ReactElement {
   return <Navigate to="/" replace />;
 }
 
+// ── SW update banner ─────────────────────────────────────────────────────────
+
+function UpdateBanner(): React.ReactElement | null {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const handler = () => setVisible(true);
+    window.addEventListener("pwa-update-available", handler);
+    return () => window.removeEventListener("pwa-update-available", handler);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: "fixed",
+        bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 3000,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "12px 16px",
+        background: "var(--panel2)",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--r-lg)",
+        boxShadow: "var(--shadow-lg)",
+        fontSize: 13,
+        fontWeight: 500,
+        color: "var(--text-primary)",
+        whiteSpace: "nowrap",
+        animation: "fadeSlideUp 280ms var(--ease-out) both",
+        maxWidth: "calc(100vw - 32px)",
+      }}
+    >
+      <span>New version available</span>
+      <button
+        onClick={() => {
+          // Tell the waiting SW to take over, then reload
+          navigator.serviceWorker.getRegistration().then((reg) => {
+            reg?.waiting?.postMessage({ type: "SKIP_WAITING" });
+          });
+          window.location.reload();
+        }}
+        style={{
+          padding: "6px 14px",
+          background: "var(--fg)",
+          border: "none",
+          borderRadius: "var(--r-md)",
+          color: "#fff",
+          fontSize: 13,
+          fontWeight: 700,
+          cursor: "pointer",
+          fontFamily: "var(--font-sans)",
+        }}
+      >
+        Refresh
+      </button>
+      <button
+        onClick={() => setVisible(false)}
+        aria-label="Dismiss"
+        style={{
+          background: "none",
+          border: "none",
+          color: "var(--text-muted)",
+          cursor: "pointer",
+          fontSize: 16,
+          padding: "0 2px",
+          lineHeight: 1,
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+// ── App root ──────────────────────────────────────────────────────────────────
+
 export function App(): React.ReactElement {
   return (
     <BrowserRouter>
       <ThemeApplier />
       <AppRoutes />
+      <UpdateBanner />
     </BrowserRouter>
   );
 }
