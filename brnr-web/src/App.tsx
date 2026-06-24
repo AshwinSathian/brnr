@@ -11,10 +11,18 @@ import { MatchmakingPage } from "./pages/MatchmakingPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { usePreferences, useResolvedTheme } from "./hooks/usePreferences";
 
+const THEME_COLORS: Record<"dark" | "light", string> = {
+  dark:  "#0D0B0A",
+  light: "#FAF5F2",
+};
+
 function ThemeApplier(): null {
   const theme = useResolvedTheme();
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    // Keep the browser chrome (status bar on Android, address bar) in sync
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = THEME_COLORS[theme];
   }, [theme]);
   return null;
 }
