@@ -183,7 +183,7 @@ export function SettingsDrawer({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "16px 20px",
+            padding: "calc(16px + env(safe-area-inset-top, 0px)) 20px 16px",
             borderBottom: "1px solid var(--border)",
             position: "sticky",
             top: 0,
@@ -379,7 +379,7 @@ export function SettingsDrawer({
         {isRandomMatch && randomChatAvailable && onNextStranger && (
           <div
             style={{
-              padding: "16px 20px",
+              padding: "16px 20px calc(16px + env(safe-area-inset-bottom, 0px))",
               borderTop: "1px solid var(--border)",
               background: "var(--bg)",
             }}

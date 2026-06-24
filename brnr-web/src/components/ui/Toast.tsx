@@ -92,7 +92,7 @@ export function ToastContainer({
       aria-live="polite"
       style={{
         position: "fixed",
-        top: 16,
+        top: "calc(16px + env(safe-area-inset-top, 0px))",
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 2000,

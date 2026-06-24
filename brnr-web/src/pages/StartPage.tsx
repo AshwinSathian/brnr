@@ -331,12 +331,12 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
         <div
           className="page-enter"
           style={{
-            minHeight: "100dvh",
+            minHeight: "calc(100dvh - env(safe-area-inset-top, 0px))",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            padding: "24px 20px 48px",
+            padding: "calc(24px + env(safe-area-inset-top, 0px)) 20px calc(48px + env(safe-area-inset-bottom, 0px))",
             position: "relative",
           }}
         >
@@ -345,7 +345,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
             onClick={() => setSettingsOpen(true)}
             style={{
               position: "fixed",
-              top: 16,
+              top: "calc(16px + env(safe-area-inset-top, 0px))",
               right: 16,
               width: 44,
               height: 44,

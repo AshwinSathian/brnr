@@ -140,6 +140,8 @@ body {
   display: flex;
   flex-direction: column;
   isolation: isolate;
+  /* Push all content below Dynamic Island / notch in standalone PWA mode */
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 a {

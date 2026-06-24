@@ -40,12 +40,12 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
       <div
         className="page-enter"
         style={{
-          minHeight: "100dvh",
+          minHeight: "calc(100dvh - env(safe-area-inset-top, 0px))",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "32px 20px 40px",
+          padding: "32px 20px calc(40px + env(safe-area-inset-bottom, 0px))",
           position: "relative",
         }}
       >

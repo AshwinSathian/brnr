@@ -252,7 +252,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            minHeight: "100dvh",
+            flex: 1,
             padding: "32px 24px",
             background: "var(--bg)",
             textAlign: "center",
@@ -320,7 +320,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         style={{
           display: "flex",
           flexDirection: "column",
-          height: "100dvh",
+          height: "100%",
           background: "var(--bg)",
           overflow: "hidden",
         }}

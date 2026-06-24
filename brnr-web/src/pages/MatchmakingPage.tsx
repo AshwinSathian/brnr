@@ -31,12 +31,12 @@ export function MatchmakingPage(): React.ReactElement {
       <div
         className="page-enter"
         style={{
-          minHeight: "100dvh",
+          minHeight: "calc(100dvh - env(safe-area-inset-top, 0px))",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "32px 20px",
+          padding: "32px 20px calc(32px + env(safe-area-inset-bottom, 0px))",
           gap: 32,
         }}
       >
