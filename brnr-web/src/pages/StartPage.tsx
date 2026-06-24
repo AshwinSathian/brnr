@@ -290,7 +290,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   }
 
   async function copyShareLink(chatId: string) {
-    const url = `https://brnr.ashwinsathian.com/c/${chatId}`;
+    const url = `${window.location.origin}/c/${chatId}`;
     await navigator.clipboard.writeText(url);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2500);
@@ -303,7 +303,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   }
 
   async function copyJoinLink(chatId: string) {
-    const url = `https://brnr.ashwinsathian.com/c/${chatId}`;
+    const url = `${window.location.origin}/c/${chatId}`;
     await navigator.clipboard.writeText(url);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2500);

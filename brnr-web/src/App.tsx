@@ -1,6 +1,7 @@
 import React, { useEffect, useCallback, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router-dom";
 import type { ChatTtlOption } from "@brnr/contracts";
+import { CHAT_ID_REGEX } from "@brnr/contracts";
 import "./index.css";
 import { ensureAuth } from "./api/auth";
 import { OnboardingPage } from "./pages/OnboardingPage";
@@ -135,6 +136,7 @@ function AppRoutes(): React.ReactElement {
       <Route path="/chat/:chatId" element={<ChatPageWrapper />} />
       <Route path="/match" element={<MatchmakingPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/c/:chatId" element={<ShareLinkRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -144,6 +146,16 @@ function ChatPageWrapper(): React.ReactElement {
   const location = useLocation();
   const ttl = (location.state as { ttl?: ChatTtlOption } | null)?.ttl;
   return <ChatPage ttl={ttl} />;
+}
+
+// Handles /c/<chatId> share links — redirects to /chat/<chatId>
+function ShareLinkRedirect(): React.ReactElement {
+  const { chatId } = useParams<{ chatId: string }>();
+  const id = chatId?.toLowerCase() ?? "";
+  if (CHAT_ID_REGEX.test(id)) {
+    return <Navigate to={`/chat/${id}`} replace />;
+  }
+  return <Navigate to="/" replace />;
 }
 
 export function App(): React.ReactElement {
