@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { X, Moon, Sun, Monitor, Info, RotateCcw, AlertTriangle, ExternalLink } from "lucide-react";
 import { Toggle } from "../ui/Toggle";
 import { Modal } from "../ui/Modal";
@@ -323,8 +324,8 @@ export function SettingsDrawer({
               </button>
             </Row>
             <Row border={false}>
-              <a
-                href="/privacy"
+              <Link
+                to="/privacy"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -337,7 +338,7 @@ export function SettingsDrawer({
               >
                 <ExternalLink size={15} />
                 Privacy Policy
-              </a>
+              </Link>
             </Row>
           </Section>
 

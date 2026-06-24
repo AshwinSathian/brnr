@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { AmbientBackground } from "../components/layout/AmbientBackground";
@@ -110,26 +111,8 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                 No account. No logs. No servers that know what you said.
               </p>
 
-              <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 32 }}>
-                Open source · Zero PII ·{" "}
-                <a
-                  href="#"
-                  style={{ color: "var(--fg)", textDecoration: "underline" }}
-                  onClick={(e) => e.preventDefault()}
-                >
-                  View source →
-                </a>
-              </p>
-
-              <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 32 }}>
-                Open source — anyone can verify our claims{" "}
-                <a
-                  href="#"
-                  style={{ color: "var(--fg)" }}
-                  onClick={(e) => e.preventDefault()}
-                >
-                  → GitHub
-                </a>
+              <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 48 }}>
+                Open source · Zero PII · End-to-end encrypted
               </p>
 
               <Button
@@ -327,19 +310,12 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
 
               {/* Footer links */}
               <div style={{ marginTop: 20, display: "flex", justifyContent: "center", gap: 16 }}>
-                <a
-                  href="/privacy"
+                <Link
+                  to="/privacy"
                   style={{ fontSize: 12, color: "var(--text-muted)", textDecoration: "underline" }}
                 >
                   Privacy Policy
-                </a>
-                <a
-                  href="#"
-                  style={{ fontSize: 12, color: "var(--text-muted)" }}
-                  onClick={(e) => e.preventDefault()}
-                >
-                  Open source — verify our claims
-                </a>
+                </Link>
               </div>
             </div>
           )}

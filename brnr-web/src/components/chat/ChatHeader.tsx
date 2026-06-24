@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 import { formatChatCode } from "../../chatUtils";
 import { deriveSafetyCode, formatSafetyCode } from "../../crypto/safetyCode";
@@ -588,12 +589,12 @@ export function ChatHeader({
             marginTop: 4,
           }}
         >
-          <a
-            href="/privacy"
+          <Link
+            to="/privacy"
             style={{ fontSize: 13, color: "var(--fg)", fontWeight: 500 }}
           >
             Read our full privacy policy →
-          </a>
+          </Link>
         </div>
       </div>
     </Modal>
