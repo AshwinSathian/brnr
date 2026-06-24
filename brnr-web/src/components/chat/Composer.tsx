@@ -13,6 +13,9 @@ type Props = {
 const COUNTER_WARNING_THRESHOLD = 80;
 const MAX_ROWS = 5;
 
+// D3 — Quick phrase chips
+const QUICK_PHRASES = ["👋 Hey", "ok", "lol", "brb", "gotta go", "🔥"];
+
 export function Composer({
   onSend,
   onTypingStart,
@@ -83,6 +86,54 @@ export function Composer({
         paddingBottom: "var(--safe-area-bottom)",
       }}
     >
+      {/* D3 — Quick phrase chips (only when text is empty and not disabled) */}
+      {text.length === 0 && !disabled && (
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            overflowX: "auto",
+            padding: "8px 10px 0",
+            scrollbarWidth: "none",
+            WebkitOverflowScrolling: "touch",
+          }}
+        >
+          {QUICK_PHRASES.map((phrase) => (
+            <button
+              key={phrase}
+              onClick={() => { onSend(phrase); }}
+              style={{
+                flexShrink: 0,
+                padding: "6px 14px",
+                minHeight: 44,
+                borderRadius: "var(--r-full)",
+                background: "var(--panel)",
+                border: "1px solid var(--border)",
+                color: "var(--text-muted)",
+                fontSize: 13,
+                fontWeight: 500,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                transition: "all 120ms",
+                fontFamily: "var(--font-sans)",
+              }}
+              onMouseEnter={(e) => {
+                (e.currentTarget as HTMLButtonElement).style.background = "var(--panel2)";
+                (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)";
+                (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--fg)";
+              }}
+              onMouseLeave={(e) => {
+                (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
+                (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)";
+                (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)";
+              }}
+            >
+              {phrase}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Burn-after-reading banner */}
       {burnMode && (
         <div
@@ -188,7 +239,7 @@ export function Composer({
               padding: "10px 14px",
               paddingRight: showCounter ? "42px" : "14px",
               color: disabled ? "var(--text-muted)" : "var(--text-primary)",
-              fontSize: 15,
+              fontSize: 16,
               lineHeight: "22px",
               fontFamily: "var(--font-sans)",
               maxHeight: `${22 * MAX_ROWS + 24}px`,

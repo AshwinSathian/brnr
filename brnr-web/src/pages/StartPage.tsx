@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { CHAT_ID_REGEX, CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
-import { Plus, ArrowRight, Settings, Shuffle, Clock } from "lucide-react";
+import { Plus, ArrowRight, Settings, Clock, Link } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { AmbientBackground } from "../components/layout/AmbientBackground";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
@@ -213,6 +213,13 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   const [chatStatus, setChatStatus] = useState<ChatStatus>("idle");
   const [checking, setChecking] = useState(false);
 
+  // New chat created state
+  const [newChatId, setNewChatId] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const [randomMatchOptIn, setRandomMatchOptIn] = useState(false);
+  const autoNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Handle deep link ?c=<chatId>
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -221,6 +228,17 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
       onJoin(c.toLowerCase(), "24h");
     }
   }, [onJoin]);
+
+  // Auto-navigate after new chat created
+  useEffect(() => {
+    if (!newChatId) return;
+    autoNavTimerRef.current = setTimeout(() => {
+      onJoin(newChatId, ttl);
+    }, 5000);
+    return () => {
+      if (autoNavTimerRef.current) clearTimeout(autoNavTimerRef.current);
+    };
+  }, [newChatId, ttl, onJoin]);
 
   const trimmed = code.trim().toLowerCase();
   const isValid = CHAT_ID_REGEX.test(trimmed);
@@ -268,9 +286,36 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
 
   function handleNew() {
     const id = generateId();
-    onJoin(id, ttl);
+    setNewChatId(id);
   }
 
+  async function copyShareLink(chatId: string) {
+    const url = `https://brnr.ashwinsathian.com/c/${chatId}`;
+    await navigator.clipboard.writeText(url);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2500);
+  }
+
+  async function copyCode(chatId: string) {
+    await navigator.clipboard.writeText(chatId.toUpperCase());
+    setCodeCopied(true);
+    setTimeout(() => setCodeCopied(false), 2500);
+  }
+
+  async function copyJoinLink(chatId: string) {
+    const url = `https://brnr.ashwinsathian.com/c/${chatId}`;
+    await navigator.clipboard.writeText(url);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2500);
+  }
+
+  function handleRandomMatch() {
+    if (!prefs.randomChatAvailable) {
+      setRandomMatchOptIn(true);
+    } else {
+      navigate("/match");
+    }
+  }
 
   const codeStatusLabel = {
     idle:    null,
@@ -302,8 +347,8 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               position: "fixed",
               top: 16,
               right: 16,
-              width: 38,
-              height: 38,
+              width: 44,
+              height: 44,
               borderRadius: "50%",
               background: "var(--panel)",
               border: "1px solid var(--border)",
@@ -362,6 +407,121 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               gap: 16,
             }}
           >
+            {/* P2 — Random match hero */}
+            {!randomMatchOptIn ? (
+              <div
+                style={{
+                  background: "linear-gradient(135deg, rgba(255,92,58,0.12) 0%, rgba(255,92,58,0.06) 100%)",
+                  border: "1.5px solid rgba(255,92,58,0.3)",
+                  borderRadius: "var(--r-xl)",
+                  padding: "20px 20px 16px",
+                }}
+              >
+                <button
+                  onClick={handleRandomMatch}
+                  style={{
+                    width: "100%",
+                    padding: "16px",
+                    borderRadius: "var(--r-lg)",
+                    background: "var(--fg)",
+                    border: "none",
+                    color: "#fff",
+                    fontSize: 17,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    transition: "all 150ms",
+                    minHeight: 56,
+                    fontFamily: "var(--font-sans)",
+                  }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.9"; }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
+                >
+                  <span style={{ fontSize: 20 }}>🔥</span>
+                  Meet a stranger
+                </button>
+                <p style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", marginTop: 10 }}>
+                  Drop into an encrypted random conversation
+                </p>
+              </div>
+            ) : (
+              /* Inline opt-in confirmation */
+              <div
+                style={{
+                  background: "rgba(255,92,58,0.08)",
+                  border: "1.5px solid rgba(255,92,58,0.3)",
+                  borderRadius: "var(--r-xl)",
+                  padding: "20px",
+                }}
+              >
+                <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 6 }}>
+                  🔥 Enable random chat?
+                </p>
+                <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 16, lineHeight: 1.5 }}>
+                  You'll be matched with a random stranger. Fully encrypted and anonymous.
+                </p>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    onClick={() => {
+                      setRandomChatAvailable(true);
+                      navigate("/match");
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: "12px",
+                      background: "var(--fg)",
+                      border: "none",
+                      borderRadius: "var(--r-md)",
+                      color: "#fff",
+                      fontSize: 14,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      minHeight: 44,
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    Enable + Go 🔥
+                  </button>
+                  <button
+                    onClick={() => setRandomMatchOptIn(false)}
+                    style={{
+                      flex: 1,
+                      padding: "12px",
+                      background: "var(--panel2)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "var(--r-md)",
+                      color: "var(--text-muted)",
+                      fontSize: 14,
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      minHeight: 44,
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Separator */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                color: "var(--text-muted)",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+              Or start your own
+              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
+            </div>
+
             {/* TTL selector */}
             <div
               style={{
@@ -396,6 +556,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                       flex: "1 1 calc(50% - 3px)",
                       minWidth: 0,
                       padding: "8px 6px",
+                      minHeight: 44,
                       borderRadius: "var(--r-md)",
                       background: ttl === option ? "rgba(255,92,58,0.12)" : "var(--panel2)",
                       border: `1.5px solid ${ttl === option ? "var(--fg)" : "var(--border)"}`,
@@ -408,6 +569,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
+                      fontFamily: "var(--font-sans)",
                     }}
                   >
                     {TTL_LABELS[option]}
@@ -419,29 +581,124 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               </p>
             </div>
 
-            {/* Start chat button */}
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              onClick={handleNew}
-              icon={<Plus size={18} />}
-              iconPosition="left"
-            >
-              Start new chat
-            </Button>
+            {/* P1 — New chat created state OR start button */}
+            {newChatId ? (
+              <div
+                style={{
+                  background: "var(--panel)",
+                  border: "1.5px solid var(--success)",
+                  borderRadius: "var(--r-xl)",
+                  padding: "20px 18px",
+                  animation: "fadeSlideUp 280ms var(--ease-out) both",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                  <span style={{ fontSize: 16 }}>✅</span>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: "var(--success)" }}>Chat created!</p>
+                </div>
+                <p
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 20,
+                    fontWeight: 700,
+                    letterSpacing: "0.12em",
+                    color: "var(--text-primary)",
+                    marginBottom: 14,
+                    marginTop: 8,
+                  }}
+                >
+                  {newChatId.toUpperCase().match(/.{4}/g)?.join(" · ")}
+                </p>
 
-            {/* Random chat */}
-            {prefs.randomChatAvailable && (
+                <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                  <button
+                    onClick={() => void copyShareLink(newChatId)}
+                    style={{
+                      flex: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "10px",
+                      minHeight: 44,
+                      background: linkCopied ? "rgba(48,209,88,0.12)" : "rgba(255,92,58,0.1)",
+                      border: `1.5px solid ${linkCopied ? "var(--success)" : "rgba(255,92,58,0.3)"}`,
+                      borderRadius: "var(--r-md)",
+                      color: linkCopied ? "var(--success)" : "var(--fg)",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      transition: "all 150ms",
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    <Link size={14} />
+                    {linkCopied ? "Link copied!" : "🔗 Copy invite link"}
+                  </button>
+                  <button
+                    onClick={() => void copyCode(newChatId)}
+                    style={{
+                      flex: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "10px",
+                      minHeight: 44,
+                      background: codeCopied ? "rgba(48,209,88,0.12)" : "var(--panel2)",
+                      border: `1px solid ${codeCopied ? "var(--success)" : "var(--border)"}`,
+                      borderRadius: "var(--r-md)",
+                      color: codeCopied ? "var(--success)" : "var(--text-muted)",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      transition: "all 150ms",
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    {codeCopied ? "Copied!" : "Copy code"}
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    if (autoNavTimerRef.current) clearTimeout(autoNavTimerRef.current);
+                    onJoin(newChatId, ttl);
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "14px",
+                    minHeight: 44,
+                    background: "var(--fg)",
+                    border: "none",
+                    borderRadius: "var(--r-lg)",
+                    color: "#fff",
+                    fontSize: 15,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    fontFamily: "var(--font-sans)",
+                  }}
+                >
+                  Enter chat →
+                </button>
+                <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: 8 }}>
+                  Auto-entering in 5 seconds…
+                </p>
+              </div>
+            ) : (
               <Button
-                variant="secondary"
+                variant="primary"
                 size="lg"
                 fullWidth
-                onClick={() => navigate("/match")}
-                icon={<Shuffle size={16} />}
+                onClick={handleNew}
+                icon={<Plus size={18} />}
                 iconPosition="left"
               >
-                Random chat
+                Start new chat
               </Button>
             )}
 
@@ -510,6 +767,31 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 >
                   {checking ? "Checking…" : codeStatusLabel.text}
                 </p>
+              )}
+
+              {/* P1 — Copy link for join flow */}
+              {isValid && !codeError && !checking && (
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    onClick={() => void copyJoinLink(trimmed)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      background: "none",
+                      border: "none",
+                      color: linkCopied ? "var(--success)" : "var(--text-muted)",
+                      fontSize: 12,
+                      cursor: "pointer",
+                      padding: "4px 0",
+                      fontFamily: "var(--font-sans)",
+                      minHeight: 44,
+                    }}
+                  >
+                    <Link size={12} />
+                    {linkCopied ? "Link copied!" : "🔗 Copy invite link"}
+                  </button>
+                </div>
               )}
 
               <div style={{ marginTop: 12 }}>

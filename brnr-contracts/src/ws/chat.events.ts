@@ -24,6 +24,9 @@ export const ChatEvents = {
   // Client -> Server (burn after reading — triggers server-side delete + tombstone broadcast)
   MessageBurn: "chat:message_burn",
 
+  // Client -> Server (abuse reporting — rate-limited, never stores message content)
+  ReportConcern: "chat:report_concern",
+
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",
@@ -32,6 +35,7 @@ export const ChatEvents = {
   Error: "chat:error",
   PrekeyBundleResponse: "chat:prekey_bundle_response",
   ParticipantJoined: "chat:participant_joined",
+  ReportAck: "chat:report_ack",
 } as const;
 
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];

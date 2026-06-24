@@ -4,11 +4,13 @@ import type {
   MessageEnvelope,
   MessageSeenPayloadV1,
   ParticipantJoinedPayload,
+  ReportConcernPayload,
   TypingPayload,
 } from '@brnr/contracts';
 import {
   ChatEvents,
   DeleteCapabilityErrorCode,
+  type ReportAckPayload,
   DevicePlatform,
   type PrekeyBundleResponsePayloadV2,
   MESSAGE_TTL_SEC,
@@ -34,6 +36,7 @@ import { randomUUID } from 'node:crypto';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
+import { RedisService } from '../redis/redis.service';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
   ChatWipedError,
@@ -122,6 +125,7 @@ export class ChatGateway {
     private readonly push: PushService,
     private readonly prekeyRepo: PrekeyBundleRepo,
     private readonly metrics: MetricsService,
+    private readonly redis: RedisService,
   ) {}
 
   private wsKey(client: ChatSocket, event: string): string {
@@ -808,6 +812,18 @@ export class ChatGateway {
     const chatId = client.data.chatId;
     const room = `chat:${chatId}`;
 
+    // Replay protection: if a nonce is provided, ensure it hasn't been used before
+    if (isObject(raw) && typeof raw.nonce === 'string' && raw.nonce.length > 0) {
+      const nonceKey = `brnr:panic_nonce:${chatId}:${raw.nonce}`;
+      const stored = !(await this.redis.setNx(nonceKey, '1', 86400));
+      if (stored) {
+        const payload: ErrorPayload = { code: 'NONCE_REUSED', message: 'Action already performed' };
+        client.emit(ChatEvents.Error, payload);
+        ack?.({ ok: false, code: 'NONCE_REUSED' });
+        return;
+      }
+    }
+
     try {
       await this.store.panicWipe(chatId);
     } catch (err) {
@@ -974,8 +990,8 @@ export class ChatGateway {
   ): Promise<void> {
     if (
       !this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
-        limit: 120,
-        windowMs: 60_000,
+        limit: 10,
+        windowMs: 30_000,
       })
     ) {
       return;
@@ -1204,5 +1220,56 @@ export class ChatGateway {
       );
       this.emitInternal(client, ack);
     }
+  }
+
+  @SubscribeMessage(ChatEvents.ReportConcern)
+  async onReportConcern(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+    @Ack() ack?: (x: unknown) => void,
+  ): Promise<void> {
+    if (!client.data.chatId || !client.data.userId) {
+      this.emitUnauth(client, ack);
+      return;
+    }
+
+    if (
+      !this.wsAllow(client, ChatEvents.ReportConcern, {
+        limit: 3,
+        windowMs: 3_600_000, // 1 hour
+      })
+    ) {
+      ack?.({ ok: false, code: 'RATE_LIMITED' });
+      return;
+    }
+
+    if (!isObject(raw)) {
+      this.emitBadPayload(client, ack);
+      return;
+    }
+
+    const { chatId, category } = raw as Partial<ReportConcernPayload>;
+    const validCategories = ['SPAM', 'THREATENING', 'INAPPROPRIATE', 'OTHER'];
+
+    if (
+      typeof chatId !== 'string' ||
+      chatId !== client.data.chatId ||
+      typeof category !== 'string' ||
+      !validCategories.includes(category)
+    ) {
+      this.emitBadPayload(client, ack);
+      return;
+    }
+
+    const reportKey = `brnr:reports:${chatId}`;
+    const entry = JSON.stringify({ category, reportedAt: new Date().toISOString() });
+    await this.redis.rPush(reportKey, entry);
+    await this.redis.expire(reportKey, 604800); // 7 days
+
+    this.logger.warn('chat_concern_reported', { chatId, category });
+
+    const ackPayload: ReportAckPayload = { ok: true };
+    client.emit(ChatEvents.ReportAck, ackPayload);
+    ack?.(ackPayload);
   }
 }

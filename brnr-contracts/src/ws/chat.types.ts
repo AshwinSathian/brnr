@@ -222,6 +222,7 @@ export type ChatErrorCode =
   | "CHAT_WIPED"
   | "CHAT_FULL"
   | "BAD_CHAT_CONTEXT"
+  | "NONCE_REUSED"
   | DeleteCapabilityErrorCode
   | "FORBIDDEN"
   | "INTERNAL";
@@ -304,3 +305,46 @@ export type MessageBurnPayload = Readonly<{
   chatId: ChatId;
   messageId: UUID;
 }>;
+
+export type PanicWipePayload = Readonly<{
+  chatId: ChatId;
+  /** One-time nonce to prevent replay attacks. */
+  nonce?: string;
+}>;
+
+export type ReportConcernPayload = Readonly<{
+  chatId: ChatId;
+  category: 'SPAM' | 'THREATENING' | 'INAPPROPRIATE' | 'OTHER';
+}>;
+
+export type ReportAckPayload = Readonly<{
+  ok: true;
+}>;
+
+// ── Emoji Reactions (E2EE-tunnelled) ─────────────────────────────────────────
+
+export const BRNR_REACTION_SENTINEL = '_brnrReaction';
+
+export type BrnrReactionPayload = {
+  _brnrReaction: {
+    emoji: '🔥' | '❤️' | '😂' | '💀' | '👁️';
+    targetMessageId: string;
+  };
+};
+
+export function parseBrnrReactionBody(plaintext: string): BrnrReactionPayload | null {
+  if (!plaintext.includes(BRNR_REACTION_SENTINEL)) return null;
+  try {
+    const parsed = JSON.parse(plaintext) as unknown;
+    if (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      BRNR_REACTION_SENTINEL in parsed
+    ) {
+      return parsed as BrnrReactionPayload;
+    }
+  } catch {
+    // not a reaction body
+  }
+  return null;
+}

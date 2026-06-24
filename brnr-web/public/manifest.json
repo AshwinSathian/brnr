@@ -1,0 +1,18 @@
+{
+  "name": "BRNR",
+  "short_name": "BRNR",
+  "description": "Burner chats. No accounts. No history. End-to-end encrypted.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0D0B0A",
+  "theme_color": "#0D0B0A",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

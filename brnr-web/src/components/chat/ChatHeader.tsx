@@ -1,8 +1,55 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 import { formatChatCode } from "../../chatUtils";
+import { deriveSafetyCode, formatSafetyCode } from "../../crypto/safetyCode";
+import { Modal } from "../ui/Modal";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
+
+// ── P5 Burn Clock hook ────────────────────────────────────────────────────────
+type BurnUrgency = "normal" | "warning" | "critical";
+
+export function useBurnClock(expiresAt: string | null): { label: string; urgency: BurnUrgency } {
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (!expiresAt) return;
+    const msRemaining = new Date(expiresAt).getTime() - Date.now();
+    const underFiveMin = msRemaining < 5 * 60 * 1000;
+    const interval = setInterval(
+      () => setNow(Date.now()),
+      underFiveMin ? 1000 : 60_000,
+    );
+    return () => clearInterval(interval);
+  }, [expiresAt, now]);
+
+  if (!expiresAt) return { label: "Session", urgency: "normal" };
+
+  const diffMs = new Date(expiresAt).getTime() - now;
+  if (diffMs <= 0) return { label: "Burned", urgency: "critical" };
+
+  const totalSec = Math.floor(diffMs / 1000);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+
+  let label: string;
+  let urgency: BurnUrgency;
+
+  if (diffMs > 60 * 60 * 1000) {
+    label = `${hrs}h ${mins}m`;
+    urgency = "normal";
+  } else if (diffMs > 15 * 60 * 1000) {
+    label = `${mins}m`;
+    urgency = "warning";
+  } else {
+    label = `${mins}m ${secs}s`;
+    urgency = "critical";
+  }
+
+  return { label, urgency };
+}
+// ─────────────────────────────────────────────────────────────────────────────
 
 type Props = {
   chatId: string;
@@ -12,6 +59,12 @@ type Props = {
   onShareCode?: () => void;
   onOpenSettings?: () => void;
   onShowSafety?: () => void;
+  myIdentitySignPkB64?: string | null;
+  peerIdentitySignPkB64?: string | null;
+  /** P5: ISO string when this chat expires; null = session-only */
+  expiresAt?: string | null;
+  /** D4: true when peer sent an event in the last 30s */
+  peerActiveRecently?: boolean;
 };
 
 const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
@@ -67,8 +120,8 @@ function MenuItem({ icon, label, onClick, danger = false, hasBorder = true }: Me
 }
 
 const iconBtnStyle: React.CSSProperties = {
-  width: 38,
-  height: 38,
+  width: 44,
+  height: 44,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -89,9 +142,42 @@ export function ChatHeader({
   onShareCode,
   onOpenSettings,
   onShowSafety,
+  myIdentitySignPkB64,
+  peerIdentitySignPkB64,
+  expiresAt = null,
+  peerActiveRecently = false,
 }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [safetyEmojis, setSafetyEmojis] = useState<string[] | null>(null);
+  const [safetyLoading, setSafetyLoading] = useState(false);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false);
+  const [burnExplainerOpen, setBurnExplainerOpen] = useState(false);
+
+  // P5 — burn clock
+  const { label: burnLabel, urgency: burnUrgency } = useBurnClock(expiresAt);
+  const burnColor =
+    burnUrgency === "critical"
+      ? "var(--danger)"
+      : burnUrgency === "warning"
+      ? "#D97706"
+      : "var(--text-muted)";
+
+  useEffect(() => {
+    if (!myIdentitySignPkB64 || !peerIdentitySignPkB64) {
+      setSafetyEmojis(null);
+      return;
+    }
+    setSafetyLoading(true);
+    deriveSafetyCode(myIdentitySignPkB64, peerIdentitySignPkB64)
+      .then((emojis) => {
+        setSafetyEmojis(emojis);
+        setSafetyLoading(false);
+      })
+      .catch(() => {
+        setSafetyLoading(false);
+      });
+  }, [myIdentitySignPkB64, peerIdentitySignPkB64]);
 
   const { dot, label, pulse } = STATUS[status];
 
@@ -122,6 +208,7 @@ export function ChatHeader({
   function closeMenu() { setMenuOpen(false); }
 
   return (
+    <>
     <header
       style={{
         display: "flex",
@@ -157,21 +244,40 @@ export function ChatHeader({
 
       {/* Identity */}
       <div style={{ flex: 1, minWidth: 0, padding: "0 4px" }}>
-        <div
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontWeight: 700,
-            fontSize: 14,
-            color: "var(--text-primary)",
-            letterSpacing: "0.08em",
-            lineHeight: 1.15,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {formatChatCode(chatId)}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontWeight: 700,
+              fontSize: 14,
+              color: "var(--text-primary)",
+              letterSpacing: "0.08em",
+              lineHeight: 1.15,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {formatChatCode(chatId)}
+          </div>
+
+          {/* D4 — Peer activity pulsing dot */}
+          {peerActiveRecently && (
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "var(--fg)",
+                display: "inline-block",
+                flexShrink: 0,
+                animation: "statusPulse 1.8s ease-in-out infinite",
+              }}
+              title="Active recently"
+            />
+          )}
         </div>
+
         <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
           <span
             style={{
@@ -200,8 +306,80 @@ export function ChatHeader({
               style={{ animation: "spin 0.9s linear infinite", color: "#D97706", flexShrink: 0 }}
             />
           )}
+
+          {/* P5 — Burn clock */}
+          <span
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+              marginLeft: 4,
+              fontSize: 11,
+              color: burnColor,
+              fontWeight: burnUrgency !== "normal" ? 600 : 400,
+              animation:
+                burnUrgency === "critical"
+                  ? "pulse 1.2s ease-in-out infinite"
+                  : burnUrgency === "warning"
+                  ? "pulse 2s ease-in-out infinite"
+                  : "none",
+            }}
+          >
+            <span style={{ fontSize: 11 }}>🔥</span>
+            {burnLabel}
+          </span>
+          {/* Safety code emoji chips */}
+          {safetyLoading && (
+            <Loader2 size={10} style={{ animation: "spin 0.9s linear infinite", color: "var(--text-muted)", flexShrink: 0, marginLeft: 4 }} />
+          )}
+          {!safetyLoading && safetyEmojis && (
+            <button
+              onClick={() => setSafetyModalOpen(true)}
+              title="Verify safety code"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 2,
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: "1px 4px",
+                borderRadius: "var(--r-sm)",
+                marginLeft: 4,
+                opacity: 0.75,
+                transition: "opacity 150ms",
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.75"; }}
+            >
+              {safetyEmojis.map((emoji, i) => (
+                <span key={i} style={{ fontSize: 11, lineHeight: 1 }}>{emoji}</span>
+              ))}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* T4 — Burn explainer button */}
+      <button
+        onClick={() => setBurnExplainerOpen(true)}
+        aria-label="What happens when this chat burns?"
+        title="What happens when this chat burns?"
+        style={{
+          ...iconBtnStyle,
+          fontSize: 15,
+        }}
+        onMouseEnter={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)";
+          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
+        }}
+        onMouseLeave={(e) => {
+          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)";
+          (e.currentTarget as HTMLButtonElement).style.background = "none";
+        }}
+      >
+        ⓘ
+      </button>
 
       {/* Share */}
       <button
@@ -289,5 +467,136 @@ export function ChatHeader({
         )}
       </div>
     </header>
+
+    {/* Safety code verification modal */}
+    <Modal
+      open={safetyModalOpen}
+      onClose={() => setSafetyModalOpen(false)}
+      title="Verify safety code"
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          padding: "12px 16px",
+          background: "var(--panel2)",
+          borderRadius: "var(--r-lg)",
+          marginBottom: 16,
+        }}
+      >
+        <Shield size={20} color="var(--fg)" />
+        <div>
+          <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+            End-to-end encrypted
+          </p>
+          <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+            Both peers derive the same fingerprint from your public keys.
+          </p>
+        </div>
+      </div>
+      <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
+        Verify with your peer — say these 6 emojis out loud. If they match, your connection is secure.
+      </p>
+      {safetyEmojis && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: 10,
+            padding: "16px",
+            background: "var(--panel2)",
+            borderRadius: "var(--r-lg)",
+            border: "1px solid var(--border)",
+            fontSize: 28,
+          }}
+        >
+          {safetyEmojis.map((emoji, i) => (
+            <span
+              key={i}
+              title={`Emoji ${i + 1}`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 44,
+                height: 44,
+                borderRadius: "var(--r-md)",
+                background: "var(--panel)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              {emoji}
+            </span>
+          ))}
+        </div>
+      )}
+      <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: 12 }}>
+        {safetyEmojis ? formatSafetyCode(safetyEmojis) : ""}
+      </p>
+    </Modal>
+
+    {/* T4 — Burn explainer modal */}
+    <Modal
+      open={burnExplainerOpen}
+      onClose={() => setBurnExplainerOpen(false)}
+      title="What happens when this chat burns?"
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <span style={{ fontSize: 22, flexShrink: 0 }}>💬</span>
+          <div>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
+              Messages
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+              Deleted from our server. Automatically.
+            </p>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <span style={{ fontSize: 22, flexShrink: 0 }}>🔑</span>
+          <div>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
+              Your encryption keys
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+              They live only in this browser session — not stored on server or device storage. Gone when you close this tab.
+            </p>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <span style={{ fontSize: 22, flexShrink: 0 }}>🔥</span>
+          <div>
+            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
+              After the burn
+            </p>
+            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+              Even you cannot recover this conversation. Neither can we.
+            </p>
+          </div>
+        </div>
+
+        <div
+          style={{
+            padding: "12px 16px",
+            background: "var(--panel2)",
+            borderRadius: "var(--r-lg)",
+            border: "1px solid var(--border)",
+            marginTop: 4,
+          }}
+        >
+          <a
+            href="/privacy"
+            style={{ fontSize: 13, color: "var(--fg)", fontWeight: 500 }}
+          >
+            Read our full privacy policy →
+          </a>
+        </div>
+      </div>
+    </Modal>
+    </>
   );
 }

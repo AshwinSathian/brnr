@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { Shield } from "lucide-react";
 import type { ChatId, ChatTtlOption } from "@brnr/contracts";
 import type { DecryptedMessage } from "../hooks/useChatSession";
@@ -99,6 +99,15 @@ function DateSeparator({ label }: { label: string }): React.ReactElement {
 
 // ────────────────────────────────────────────────────────────────────────────
 
+// Error code → toast message map (P6)
+const ERROR_TOASTS: Record<string, string> = {
+  CHAT_FULL: "This room is full — max 2 participants",
+  RATE_LIMITED: "Slow down — you're sending too fast",
+  UNAUTHENTICATED: "Session expired — please reload",
+  DEVICE_NOT_REGISTERED: "Device not recognized — please reload",
+  NONCE_REUSED: "Action already performed",
+};
+
 type Props = {
   ttl?: ChatTtlOption;
 };
@@ -107,6 +116,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const { chatId: rawChatId } = useParams<{ chatId: string }>();
   const chatId = rawChatId?.toLowerCase();
   const navigate = useNavigate();
+  const location = useLocation();
+  // D5: derive isRandomMatch from navigation state
+  const isRandomMatch = !!(location.state as { role?: string } | null)?.role;
   const {
     prefs,
     setTheme,
@@ -121,6 +133,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const {
     state,
     sendMessage,
+    sendReaction,
     deleteMessage,
     panicWipe,
     disconnect,
@@ -165,18 +178,39 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     showToast({ message: "Someone joined the chat", kind: "success" });
   }, [state.participantJoinedAt, showToast]);
 
-  // Wipe notification
+  // P6: Error code toasts
+  useEffect(() => {
+    if (!state.lastErrorCode) return;
+    const msg = ERROR_TOASTS[state.lastErrorCode];
+    if (msg) showToast({ message: msg, kind: "error", duration: 5000 });
+    else if (state.status === "error") {
+      showToast({ message: "Connection lost. Tap to retry.", kind: "error", duration: 6000 });
+    }
+  }, [state.lastErrorCode, state.status, showToast]);
+
+  // Wipe notification (only show toast when not already showing the full-screen wipe state)
   useEffect(() => {
     if (!state.chatWiped) return;
     showToast({ message: "Chat wiped", kind: "info", duration: 4000 });
   }, [state.chatWiped, showToast]);
 
-  // Connection error retry notification
+  // Connection error retry notification (fallback if no error code)
   useEffect(() => {
-    if (state.status === "error") {
+    if (state.status === "error" && !state.lastErrorCode) {
       showToast({ message: "Connection lost. Tap to retry.", kind: "error", duration: 6000 });
     }
-  }, [state.status, showToast]);
+  }, [state.status, state.lastErrorCode, showToast]);
+
+  // D8: Visual viewport resize handler for mobile keyboard cover fix
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const handler = () => {
+      window.scrollTo(0, 0);
+    };
+    vv.addEventListener("resize", handler);
+    return () => vv.removeEventListener("resize", handler);
+  }, []);
 
   const handleLeave = useCallback(() => {
     setLeaveConfirmOpen(true);
@@ -206,6 +240,71 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   if (!chatId) {
     navigate("/");
     return <></>;
+  }
+
+  // P6 — Room burned full-screen state
+  if (state.chatWiped) {
+    return (
+      <>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: "100dvh",
+            padding: "32px 24px",
+            background: "var(--bg)",
+            textAlign: "center",
+            animation: "fadeSlideUp 350ms var(--ease-out) both",
+          }}
+        >
+          <div style={{ fontSize: 72, marginBottom: 24, animation: "pulse 2s ease-in-out infinite" }}>
+            🔥
+          </div>
+          <h1
+            style={{
+              fontSize: "clamp(24px, 7vw, 32px)",
+              fontWeight: 900,
+              color: "var(--text-primary)",
+              letterSpacing: "-0.02em",
+              marginBottom: 12,
+            }}
+          >
+            This conversation is gone.
+          </h1>
+          <p
+            style={{
+              fontSize: 16,
+              color: "var(--text-muted)",
+              lineHeight: 1.6,
+              maxWidth: 340,
+              marginBottom: 40,
+            }}
+          >
+            All messages have been permanently deleted.
+          </p>
+          <button
+            onClick={() => navigate("/")}
+            style={{
+              padding: "16px 32px",
+              minHeight: 56,
+              background: "var(--fg)",
+              border: "none",
+              borderRadius: "var(--r-lg)",
+              color: "#fff",
+              fontSize: 16,
+              fontWeight: 700,
+              cursor: "pointer",
+              fontFamily: "var(--font-sans)",
+            }}
+          >
+            Start a new chat →
+          </button>
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
   }
 
   const myDeviceId = state.identity?.deviceId ?? "";
@@ -245,6 +344,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onPanicWipe={handlePanicWipe}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
+            myIdentitySignPkB64={state.identity?.bundle.identitySignPkB64 ?? null}
+            peerIdentitySignPkB64={state.peerIdentitySignPkB64}
+            expiresAt={state.expiresAt}
+            peerActiveRecently={state.peerActiveRecently}
           />
 
           {/* Error retry bar */}
@@ -315,6 +418,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                       onBurn={(id) => burnMessage(id)}
                       onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
                       showReadReceipts={prefs.showReadReceipts}
+                      reactions={state.reactions.get(msg.messageId) ?? []}
+                      onReact={(emoji) => sendReaction(emoji, msg.messageId)}
                     />
                   </React.Fragment>
                 ))}
@@ -379,6 +484,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         onReadReceiptsChange={setShowReadReceipts}
         onRandomChatChange={setRandomChatAvailable}
         onResetOnboarding={() => setOnboardingCompleted(false)}
+        chatId={chatId}
+        isRandomMatch={isRandomMatch}
+        onNextStranger={() => { panicWipe(); navigate("/match"); }}
       />
 
       {/* Leave confirmation */}

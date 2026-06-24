@@ -19,6 +19,7 @@ import {
   ChatEvents,
   MessageBodyType,
   getLenBucket,
+  parseBrnrReactionBody,
 } from "@brnr/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
@@ -55,6 +56,16 @@ export type ChatSessionState = {
   peerSeenMessageId: string | null;
   participantJoinedAt: number | null;
   chatWiped: boolean;
+  peerIdentitySignPkB64: string | null;
+  reactions: Map<string, string[]>;
+  /** P5: ISO expiry time for this chat; null = session-only */
+  expiresAt: string | null;
+  /** D4: timestamp of last event from peer */
+  lastPeerActivity: number;
+  /** D4: true when peer was active in the last 30s */
+  peerActiveRecently: boolean;
+  /** P6: last error code from server */
+  lastErrorCode: string | null;
 };
 
 const TYPING_STOP_DEBOUNCE_MS = 1500;
@@ -72,6 +83,12 @@ export function useChatSession(
     peerSeenMessageId: null,
     participantJoinedAt: null,
     chatWiped: false,
+    peerIdentitySignPkB64: null,
+    reactions: new Map(),
+    expiresAt: null,
+    lastPeerActivity: 0,
+    peerActiveRecently: false,
+    lastErrorCode: null,
   });
 
   const socketRef = useRef<Socket | null>(null);
@@ -168,19 +185,41 @@ export function useChatSession(
       (payload: PrekeyBundleResponsePayloadV2) => {
         if (payload.found && payload.bundle) {
           peerBundleRef.current = payload.bundle;
+          const peerIdentitySignPkB64 = payload.bundle.identitySignPkB64;
+          setState((s) => ({ ...s, peerIdentitySignPkB64 }));
         }
       },
     );
 
     socket.on(ChatEvents.MessageCreated, (envelope: MessageEnvelope) => {
-      if (
-        !peerBundleRef.current &&
-        envelope.senderDeviceId !== identity.deviceId
-      ) {
+      const isPeerMsg = envelope.senderDeviceId !== identity.deviceId;
+
+      if (!peerBundleRef.current && isPeerMsg) {
         requestPeerBundle(envelope.senderDeviceId);
       }
 
+      // D4: track peer activity
+      if (isPeerMsg) {
+        const now = Date.now();
+        setState((s) => ({ ...s, lastPeerActivity: now, peerActiveRecently: true }));
+      }
+
       const decrypted = decryptEnvelope(envelope);
+
+      // Check if this is an emoji reaction tunnelled through E2EE
+      if (decrypted.plaintext !== null) {
+        const reaction = parseBrnrReactionBody(decrypted.plaintext);
+        if (reaction !== null) {
+          const { emoji, targetMessageId } = reaction._brnrReaction;
+          setState((s) => {
+            const next = new Map(s.reactions);
+            const existing = next.get(targetMessageId) ?? [];
+            next.set(targetMessageId, [...existing, emoji]);
+            return { ...s, reactions: next };
+          });
+          return;
+        }
+      }
 
       setState((s) => {
         // Replace optimistic if clientMessageId matches
@@ -233,22 +272,25 @@ export function useChatSession(
       }
     });
 
-    // Typing
+    // Typing + D4 peer activity tracking
     socket.on("chat:peer_typing_start", () => {
-      setState((s) => ({ ...s, isPeerTyping: true }));
+      const now = Date.now();
+      setState((s) => ({ ...s, isPeerTyping: true, lastPeerActivity: now, peerActiveRecently: true }));
     });
 
     socket.on("chat:peer_typing_stop", () => {
       setState((s) => ({ ...s, isPeerTyping: false }));
     });
 
-    // Read receipts (relayed server → client)
+    // Read receipts (relayed server → client) — also count as peer activity (D4)
     socket.on("chat:message_seen", (payload: MessageSeenPayloadV1) => {
-      setState((s) => ({ ...s, peerSeenMessageId: payload.messageId }));
+      const now = Date.now();
+      setState((s) => ({ ...s, peerSeenMessageId: payload.messageId, lastPeerActivity: now, peerActiveRecently: true }));
     });
 
-    socket.on(ChatEvents.Error, () => {
-      setState((s) => ({ ...s, status: "error" }));
+    socket.on(ChatEvents.Error, (payload: { code?: string } | undefined) => {
+      const code = payload?.code ?? null;
+      setState((s) => ({ ...s, status: "error", lastErrorCode: code }));
     });
 
     socket.on("disconnect", () => {
@@ -280,6 +322,17 @@ export function useChatSession(
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     };
   }, [chatId, decryptEnvelope, requestPeerBundle, opts?.chatTtl]);
+
+  // D4: Recalculate peerActiveRecently on a 5s tick
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setState((s) => ({
+        ...s,
+        peerActiveRecently: s.lastPeerActivity > 0 && Date.now() - s.lastPeerActivity < 30_000,
+      }));
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const sendMessage = useCallback(
     (
@@ -336,6 +389,44 @@ export function useChatSession(
     [chatId],
   );
 
+  const sendReaction = useCallback(
+    (emoji: string, targetMessageId: string): void => {
+      const socket = socketRef.current;
+      if (!socket?.connected || !chatId || !identityRef.current) return;
+
+      const body = JSON.stringify({ _brnrReaction: { emoji, targetMessageId } });
+      const clientMessageId = crypto.randomUUID() as UUID;
+
+      const encrypted = tryEncryptOutgoing(
+        chatId,
+        body,
+        peerBundleRef.current,
+        clientMessageId,
+      );
+
+      const payload: SendMessagePayload = {
+        chatId,
+        clientMessageId,
+        createdAt: new Date().toISOString(),
+        plaintextLen: body.length,
+        plaintextLenBucket: getLenBucket(body.length),
+        bodyType: encrypted ? encrypted.bodyType : MessageBodyType.Plaintext,
+        body: encrypted ? encrypted.body : body,
+      };
+
+      socket.emit(ChatEvents.SendMessage, payload);
+
+      // Optimistically add our own reaction to state
+      setState((s) => {
+        const next = new Map(s.reactions);
+        const existing = next.get(targetMessageId) ?? [];
+        next.set(targetMessageId, [...existing, emoji]);
+        return { ...s, reactions: next };
+      });
+    },
+    [chatId],
+  );
+
   const deleteMessage = useCallback(
     (messageId: UUID): void => {
       const socket = socketRef.current;
@@ -353,7 +444,8 @@ export function useChatSession(
   const panicWipe = useCallback((): void => {
     const socket = socketRef.current;
     if (!socket?.connected || !chatId) return;
-    socket.emit(ChatEvents.PanicWipe, { chatId });
+    const nonce = crypto.randomUUID();
+    socket.emit(ChatEvents.PanicWipe, { chatId, nonce });
     setState((s) => ({ ...s, messages: [], chatWiped: true }));
   }, [chatId]);
 
@@ -429,6 +521,7 @@ export function useChatSession(
   return {
     state,
     sendMessage,
+    sendReaction,
     deleteMessage,
     panicWipe,
     disconnect,

@@ -1,17 +1,20 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Shuffle, X, Wifi } from "lucide-react";
+import { X } from "lucide-react";
 import type { ChatId } from "@brnr/contracts";
-import { Button } from "../components/ui/Button";
 import { AmbientBackground } from "../components/layout/AmbientBackground";
 import { useMatchmaking } from "../hooks/useMatchmaking";
 
 export function MatchmakingPage(): React.ReactElement {
   const navigate = useNavigate();
+  const [matchFlash, setMatchFlash] = useState(false);
 
   const handleMatch = useCallback(
     (chatId: ChatId) => {
-      navigate(`/chat/${chatId}`);
+      setMatchFlash(true);
+      setTimeout(() => {
+        navigate(`/chat/${chatId}`, { state: { role: "random" } });
+      }, 500);
     },
     [navigate],
   );
@@ -37,59 +40,49 @@ export function MatchmakingPage(): React.ReactElement {
           gap: 32,
         }}
       >
-        {/* Animated icon */}
-        <div
-          style={{
-            position: "relative",
-            width: 100,
-            height: 100,
-          }}
-        >
-          {/* Expanding pulse rings */}
-          {phase.kind === "waiting" && (
-            <>
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    borderRadius: "50%",
-                    border: "1.5px solid var(--fg)",
-                    animation: `expandPulse 2.4s ease-out infinite ${i * 0.8}s`,
-                  }}
-                />
-              ))}
-            </>
-          )}
+        {/* Match found flash */}
+        {matchFlash && (
           <div
             style={{
-              position: "relative",
-              width: "100%",
-              height: "100%",
-              borderRadius: "50%",
-              background: phase.kind === "matched"
-                ? "rgba(48,209,88,0.15)"
-                : "rgba(255,92,58,0.12)",
-              border: `2px solid ${phase.kind === "matched" ? "rgba(48,209,88,0.4)" : "rgba(255,92,58,0.3)"}`,
+              position: "fixed",
+              inset: 0,
+              background: "rgba(255,92,58,0.08)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              transition: "all 400ms",
+              zIndex: 1000,
+              animation: "fadeIn 200ms var(--ease-out) both",
             }}
           >
-            {phase.kind === "matched" ? (
-              <Wifi size={36} color="var(--success)" />
-            ) : (
-              <Shuffle
-                size={36}
-                color="var(--fg)"
-                style={{
-                  animation: phase.kind === "waiting" ? "spin 3s linear infinite" : "none",
-                }}
-              />
-            )}
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 64, marginBottom: 12 }}>🔥</div>
+              <p style={{ fontSize: 22, fontWeight: 800, color: "var(--fg)" }}>
+                Someone found you 🔥
+              </p>
+            </div>
           </div>
+        )}
+
+        {/* Large animated flame hero */}
+        <div
+          style={{
+            width: 120,
+            height: 120,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 72,
+            animation:
+              phase.kind === "waiting" || phase.kind === "joining"
+                ? "flamePulse 1.4s ease-in-out infinite"
+                : "none",
+            filter:
+              phase.kind === "matched"
+                ? "drop-shadow(0 0 24px rgba(255,92,58,0.8))"
+                : "drop-shadow(0 0 12px rgba(255,92,58,0.4))",
+          }}
+        >
+          {phase.kind === "matched" ? "🔥" : "🔥"}
         </div>
 
         {/* Status text */}
@@ -112,7 +105,7 @@ export function MatchmakingPage(): React.ReactElement {
             </>
           )}
 
-          {phase.kind === "joining" && (
+          {(phase.kind === "joining" || phase.kind === "waiting") && (
             <>
               <h1
                 style={{
@@ -122,33 +115,10 @@ export function MatchmakingPage(): React.ReactElement {
                   marginBottom: 8,
                 }}
               >
-                Joining queue…
+                Finding someone to talk to…
               </h1>
-              <p style={{ fontSize: 14, color: "var(--text-muted)" }}>
-                Getting you set up.
-              </p>
-            </>
-          )}
-
-          {phase.kind === "waiting" && (
-            <>
-              <h1
-                style={{
-                  fontSize: "var(--text-xl)",
-                  fontWeight: 800,
-                  color: "var(--text-primary)",
-                  marginBottom: 8,
-                }}
-              >
-                Finding someone…
-              </h1>
-              <p style={{ fontSize: 14, color: "var(--text-muted)" }}>
-                Hang tight while we look for a match.
-                {phase.estimatedWaitMs && (
-                  <span style={{ color: "var(--fg)" }}>
-                    {" "}Est. {Math.ceil(phase.estimatedWaitMs / 1000)}s
-                  </span>
-                )}
+              <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                {phase.kind === "joining" ? "Getting you set up." : "Hang tight — searching for a match."}
               </p>
             </>
           )}
@@ -159,11 +129,11 @@ export function MatchmakingPage(): React.ReactElement {
                 style={{
                   fontSize: "var(--text-xl)",
                   fontWeight: 800,
-                  color: "var(--success)",
+                  color: "var(--fg)",
                   marginBottom: 8,
                 }}
               >
-                Found a match!
+                Someone found you 🔥
               </h1>
               <p style={{ fontSize: 14, color: "var(--text-muted)" }}>
                 Starting your encrypted chat…
@@ -193,35 +163,108 @@ export function MatchmakingPage(): React.ReactElement {
         {/* Actions */}
         <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%", maxWidth: 280 }}>
           {phase.kind === "idle" && (
-            <Button variant="primary" size="lg" fullWidth onClick={joinQueue} icon={<Shuffle size={17} />}>
+            <button
+              onClick={joinQueue}
+              style={{
+                width: "100%",
+                padding: "18px",
+                minHeight: 56,
+                background: "var(--fg)",
+                border: "none",
+                borderRadius: "var(--r-lg)",
+                color: "#fff",
+                fontSize: 17,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                fontFamily: "var(--font-sans)",
+              }}
+            >
+              <span style={{ fontSize: 20 }}>🔥</span>
               Find someone
-            </Button>
+            </button>
           )}
+
           {phase.kind === "error" && (
-            <Button variant="primary" size="lg" fullWidth onClick={joinQueue} icon={<Shuffle size={17} />}>
-              Try again
-            </Button>
+            <button
+              onClick={joinQueue}
+              style={{
+                width: "100%",
+                padding: "18px",
+                minHeight: 56,
+                background: "var(--fg)",
+                border: "none",
+                borderRadius: "var(--r-lg)",
+                color: "#fff",
+                fontSize: 17,
+                fontWeight: 700,
+                cursor: "pointer",
+                fontFamily: "var(--font-sans)",
+              }}
+            >
+              Try again 🔥
+            </button>
           )}
 
           {(phase.kind === "idle" || phase.kind === "error") && (
-            <Button variant="ghost" size="md" fullWidth onClick={() => navigate("/")}>
+            <button
+              onClick={() => navigate("/")}
+              style={{
+                width: "100%",
+                padding: "14px",
+                minHeight: 44,
+                background: "none",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-lg)",
+                color: "var(--text-muted)",
+                fontSize: 15,
+                fontWeight: 500,
+                cursor: "pointer",
+                fontFamily: "var(--font-sans)",
+              }}
+            >
               Back
-            </Button>
+            </button>
           )}
 
           {(phase.kind === "waiting" || phase.kind === "joining") && (
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
+            <button
               onClick={handleCancel}
-              icon={<X size={15} />}
+              style={{
+                width: "100%",
+                padding: "14px",
+                minHeight: 56,
+                background: "var(--panel)",
+                border: "1.5px solid var(--border)",
+                borderRadius: "var(--r-lg)",
+                color: "var(--text-primary)",
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                fontFamily: "var(--font-sans)",
+              }}
             >
+              <X size={16} />
               Cancel
-            </Button>
+            </button>
           )}
         </div>
       </div>
+
+      {/* Flame pulse animation */}
+      <style>{`
+        @keyframes flamePulse {
+          0%, 100% { transform: scale(1); opacity: 1; }
+          50% { transform: scale(1.15); opacity: 0.85; }
+        }
+      `}</style>
     </AmbientBackground>
   );
 }

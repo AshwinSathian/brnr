@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Flame, Lock, Trash2, AlertCircle, Image, Mic } from "lucide-react";
+import { Check, CheckCheck, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
-import { parseMediaBody } from "../../mediaUtils";
+
+const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
 
 type Props = {
   msg: DecryptedMessage;
@@ -14,6 +15,8 @@ type Props = {
   onBurn?: (messageId: string) => void;
   onReadReceipt?: (messageId: string) => void;
   showReadReceipts: boolean;
+  reactions?: string[];
+  onReact?: (emoji: string) => void;
 };
 
 function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): string {
@@ -87,9 +90,12 @@ export function MessageBubble({
   onBurn,
   onReadReceipt,
   showReadReceipts,
+  reactions,
+  onReact,
 }: Props): React.ReactElement | null {
   const shouldShowTime = showTime ?? isLast;
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [reactionPickerVisible, setReactionPickerVisible] = useState(false);
   const [burned, setBurned] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const hasCalledReceipt = useRef(false);
@@ -139,11 +145,16 @@ export function MessageBubble({
     return () => document.removeEventListener("click", handler);
   }, [contextMenu]);
 
+  // Close reaction picker on outside click
+  useEffect(() => {
+    if (!reactionPickerVisible) return;
+    const handler = () => setReactionPickerVisible(false);
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [reactionPickerVisible]);
+
   if (burned) return null;
 
-  const media = msg.plaintext ? parseMediaBody(msg.plaintext) : null;
-  const isImage = media && (media._brnrMedia.mime === "image/jpeg" || media._brnrMedia.mime === "image/png");
-  const isAudio = media && (media._brnrMedia.mime === "audio/aac" || media._brnrMedia.mime === "audio/mp4");
   const displayText = msg.plaintext ?? null;
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
@@ -155,20 +166,34 @@ export function MessageBubble({
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY });
+    if (onReact) {
+      setReactionPickerVisible(true);
+    } else {
+      setContextMenu({ x: e.clientX, y: e.clientY });
+    }
   };
 
   const handleLongPress = {
-    onTouchStart: () => {
+    onPointerDown: () => {
       longPressTimer.current = setTimeout(() => {
-        const el = bubbleRef.current;
-        if (el) {
-          const rect = el.getBoundingClientRect();
-          setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
+        if (onReact) {
+          setReactionPickerVisible(true);
+        } else {
+          const el = bubbleRef.current;
+          if (el) {
+            const rect = el.getBoundingClientRect();
+            setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
+          }
         }
       }, 500);
     },
-    onTouchEnd: () => {
+    onPointerUp: () => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+    },
+    onPointerLeave: () => {
       if (longPressTimer.current) {
         clearTimeout(longPressTimer.current);
         longPressTimer.current = null;
@@ -228,7 +253,7 @@ export function MessageBubble({
         {...handleLongPress}
         style={{
           maxWidth: "min(72%, 480px)",
-          padding: media ? "6px" : "10px 14px",
+          padding: "10px 14px",
           background: bubbleColor,
           color: textColor,
           borderRadius,
@@ -258,42 +283,8 @@ export function MessageBubble({
           </span>
         )}
 
-        {/* Media: image */}
-        {isImage && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 10px",
-              color: mine ? "rgba(255,255,255,0.8)" : "var(--text-muted)",
-              fontSize: 13,
-            }}
-          >
-            <Image size={16} />
-            Image message
-          </div>
-        )}
-
-        {/* Media: audio */}
-        {isAudio && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 10px",
-              color: mine ? "rgba(255,255,255,0.8)" : "var(--text-muted)",
-              fontSize: 13,
-            }}
-          >
-            <Mic size={16} />
-            Voice message
-          </div>
-        )}
-
         {/* Plain text */}
-        {!decryptFailed && !media && displayText && (
+        {!decryptFailed && displayText && (
           <span>{displayText}</span>
         )}
 
@@ -314,6 +305,85 @@ export function MessageBubble({
           </span>
         )}
       </div>
+
+      {/* Reactions row */}
+      {reactions && reactions.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 4,
+            marginTop: 4,
+            alignSelf: mine ? "flex-end" : "flex-start",
+          }}
+        >
+          {reactions.map((emoji, i) => (
+            <span
+              key={i}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 14,
+                padding: "2px 6px",
+                background: "var(--panel2)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-full)",
+                lineHeight: 1,
+              }}
+            >
+              {emoji}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Reaction picker */}
+      {reactionPickerVisible && onReact && (
+        <div
+          style={{
+            position: "absolute",
+            zIndex: 600,
+            bottom: "calc(100% + 6px)",
+            ...(mine ? { right: 0 } : { left: 0 }),
+            display: "flex",
+            gap: 6,
+            padding: "8px 10px",
+            background: "var(--panel2)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--r-full)",
+            boxShadow: "var(--shadow-lg)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+            animation: "scaleIn 120ms var(--ease-out) both",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {REACTION_EMOJIS.map((emoji) => (
+            <button
+              key={emoji}
+              onClick={() => {
+                onReact(emoji);
+                setReactionPickerVisible(false);
+              }}
+              style={{
+                fontSize: 20,
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: "2px 4px",
+                borderRadius: "var(--r-sm)",
+                transition: "transform 100ms",
+                lineHeight: 1,
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1.25)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)"; }}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Meta row — only shown on last bubble in a group */}
       {shouldShowTime && (
