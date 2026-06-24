@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { X, Moon, Sun, Monitor, Info, RotateCcw, AlertTriangle, ExternalLink } from "lucide-react";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { Toggle } from "../ui/Toggle";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
@@ -116,16 +117,21 @@ export function SettingsDrawer({
   const [reportSent, setReportSent] = useState(false);
   const [nextConfirmOpen, setNextConfirmOpen] = useState(false);
 
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(drawerRef, open && !reportOpen && !nextConfirmOpen);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", handleKey);
-    document.body.style.overflow = "hidden";
+    // Lock scroll on #root (not body) — body.overflow is unreliable on iOS
+    const rootEl = document.getElementById("root");
+    if (rootEl) rootEl.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKey);
-      document.body.style.overflow = "";
+      if (rootEl) rootEl.style.overflow = "";
     };
   }, [open, onClose]);
 
@@ -160,8 +166,9 @@ export function SettingsDrawer({
 
       {/* Drawer panel */}
       <div
+        ref={drawerRef}
         role="dialog"
-        aria-label="Settings"
+        aria-labelledby="settings-title"
         aria-modal="true"
         style={{
           position: "absolute",
@@ -192,7 +199,7 @@ export function SettingsDrawer({
             zIndex: 1,
           }}
         >
-          <h2 style={{ fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>
+          <h2 id="settings-title" style={{ fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>
             Settings
           </h2>
           <button

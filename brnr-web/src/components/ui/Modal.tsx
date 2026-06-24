@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 type Props = {
   open: boolean;
@@ -18,16 +19,20 @@ export function Modal({
 }: Props): React.ReactElement | null {
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  useFocusTrap(dialogRef, open);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", handleKey);
-    document.body.style.overflow = "hidden";
+    // Lock scroll on #root (not body) — more reliable on iOS
+    const rootEl = document.getElementById("root");
+    if (rootEl) rootEl.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKey);
-      document.body.style.overflow = "";
+      if (rootEl) rootEl.style.overflow = "";
     };
   }, [open, onClose]);
 
@@ -65,7 +70,8 @@ export function Modal({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={title ? "modal-title" : undefined}
+        aria-label={title ? undefined : "Dialog"}
         style={{
           position: "relative",
           width: "100%",
@@ -90,6 +96,7 @@ export function Modal({
             }}
           >
             <h2
+              id="modal-title"
               style={{
                 fontSize: 17,
                 fontWeight: 700,
