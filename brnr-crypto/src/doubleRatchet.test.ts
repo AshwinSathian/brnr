@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import type { DHPair } from "./doubleRatchet";
 import {
   buildAssociatedData,
@@ -8,6 +9,7 @@ import {
   initializeAsResponderFromHandshake,
   serializeState,
 } from "./doubleRatchet";
+import { E2EE_ERRORS } from "./constants";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
 
@@ -23,7 +25,11 @@ function makeDhPair(label: string): DHPair {
   };
 }
 
-describe("double ratchet v2", () => {
+/**
+ * Covers ratchet correctness properties (out-of-order delivery, skipped-key
+ * eviction, DH ratchet turn, serialize/deserialize, replay rejection).
+ */
+describe("double ratchet", () => {
   const aliceId = makeDhPair("alice-id");
   const aliceEphemeral = makeDhPair("alice-eph");
   const bobId = makeDhPair("bob-id");
@@ -31,18 +37,18 @@ describe("double ratchet v2", () => {
 
   function makeAliceAd(clientMessageId?: string) {
     return buildAssociatedData({
-      chatId: "chat-v2",
+      chatId: "chat",
       senderParticipantId: "alice_participant",
-      senderHandle: "chat-v2:alice_participant",
+      senderHandle: "chat:alice_participant",
       clientMessageId,
     });
   }
 
   function makeBobAd(clientMessageId?: string) {
     return buildAssociatedData({
-      chatId: "chat-v2",
+      chatId: "chat",
       senderParticipantId: "bob_participant",
-      senderHandle: "chat-v2:bob_participant",
+      senderHandle: "chat:bob_participant",
       clientMessageId,
     });
   }
@@ -77,6 +83,52 @@ describe("double ratchet v2", () => {
     });
 
     expect(decrypted.plaintext).toBe("hello bob");
+  });
+
+  it("H-5 regression: a message whose associatedData.senderParticipantId was tampered in transit fails at the AD-comparison step with a distinguishable error, not a generic decrypt failure", () => {
+    const init = initializeAsInitiator({
+      localIdentitySkB64: aliceId.secretKeyB64,
+      localEphemeral: aliceEphemeral,
+      remoteIdentityPkB64: bobId.publicKeyB64,
+      remoteSignedPrekeyPkB64: bobSignedPrekey.publicKeyB64,
+      sessionId: "session-ad-tamper",
+    });
+
+    const first = encryptRatchetMessage({
+      state: init.state,
+      plaintext: "hello bob",
+      associatedData: makeAliceAd("c1"),
+      includeHandshake: init.handshake,
+    });
+
+    const bobState = initializeAsResponderFromHandshake({
+      localIdentitySkB64: bobId.secretKeyB64,
+      localSignedPrekey: bobSignedPrekey,
+      handshake: init.handshake,
+      sessionId: first.message.sessionId,
+    });
+
+    // Simulate a forged/replayed envelope: the wire message's own
+    // associatedData now claims a different sender. A correct receiver never
+    // trusts this — it builds `expectedAssociatedData` from its own locally
+    // trusted roster (unchanged, still "alice_participant" here), the same
+    // way the app layer does post-H-5-fix. The mismatch must be caught at
+    // the AD-comparison step specifically.
+    const tamperedMessage = {
+      ...first.message,
+      associatedData: {
+        ...first.message.associatedData,
+        senderParticipantId: "mallory_participant",
+      },
+    };
+
+    expect(() =>
+      decryptRatchetMessage({
+        state: bobState,
+        message: tamperedMessage,
+        expectedAssociatedData: makeAliceAd("c1"),
+      }),
+    ).toThrow(E2EE_ERRORS.InvalidAssociatedData);
   });
 
   it("ratchet step invalidates stale chain state", () => {
@@ -220,6 +272,56 @@ describe("double ratchet v2", () => {
     ).toThrow();
   });
 
+  it("M-5: a message jumped 300 ahead is rejected with SkipWindowExceeded (aligned to MAX_SKIPPED_KEYS = 256), never computing and discarding wasted chain hashes", () => {
+    const init = initializeAsInitiator({
+      localIdentitySkB64: aliceId.secretKeyB64,
+      localEphemeral: aliceEphemeral,
+      remoteIdentityPkB64: bobId.publicKeyB64,
+      remoteSignedPrekeyPkB64: bobSignedPrekey.publicKeyB64,
+      sessionId: "session-skip-gap",
+    });
+
+    const first = encryptRatchetMessage({
+      state: init.state,
+      plaintext: "a0",
+      associatedData: makeAliceAd("a0"),
+      includeHandshake: init.handshake,
+    });
+
+    const bobInit = initializeAsResponderFromHandshake({
+      localIdentitySkB64: bobId.secretKeyB64,
+      localSignedPrekey: bobSignedPrekey,
+      handshake: init.handshake,
+      sessionId: first.message.sessionId,
+    });
+
+    const bobState = decryptRatchetMessage({
+      state: bobInit,
+      message: first.message,
+      expectedAssociatedData: makeAliceAd("a0"),
+    }).state;
+
+    // Same send chain (same dhPubKeyB64 as the already-established remote
+    // key) but a header claiming messageNumber 300 — 300 > MAX_SKIP_GAP
+    // (256) — must be rejected outright by the gap check in
+    // advanceRecvChainTo, before any chain-hash computation is attempted.
+    const farFutureMessage = {
+      ...first.message,
+      header: {
+        ...first.message.header,
+        messageNumber: 300,
+      },
+    };
+
+    expect(() =>
+      decryptRatchetMessage({
+        state: bobState,
+        message: farFutureMessage,
+        expectedAssociatedData: makeAliceAd("a0"),
+      }),
+    ).toThrow(E2EE_ERRORS.SkipWindowExceeded);
+  });
+
   it("resumes decryption after serialize/deserialize", () => {
     const init = initializeAsInitiator({
       localIdentitySkB64: aliceId.secretKeyB64,
@@ -266,5 +368,47 @@ describe("double ratchet v2", () => {
     });
 
     expect(decrypted.plaintext).toBe("persist-2");
+  });
+
+  it("rejects a message whose message number has already been consumed", () => {
+    const init = initializeAsInitiator({
+      localIdentitySkB64: aliceId.secretKeyB64,
+      localEphemeral: aliceEphemeral,
+      remoteIdentityPkB64: bobId.publicKeyB64,
+      remoteSignedPrekeyPkB64: bobSignedPrekey.publicKeyB64,
+      sessionId: "session-replay",
+    });
+
+    const first = encryptRatchetMessage({
+      state: init.state,
+      plaintext: "hello",
+      associatedData: makeAliceAd("r0"),
+      includeHandshake: init.handshake,
+    });
+
+    const bobInit = initializeAsResponderFromHandshake({
+      localIdentitySkB64: bobId.secretKeyB64,
+      localSignedPrekey: bobSignedPrekey,
+      handshake: init.handshake,
+      sessionId: first.message.sessionId,
+    });
+
+    const afterFirst = decryptRatchetMessage({
+      state: bobInit,
+      message: first.message,
+      expectedAssociatedData: makeAliceAd("r0"),
+    });
+    expect(afterFirst.plaintext).toBe("hello");
+
+    // Replaying the exact same already-consumed message (same message
+    // number, not present in the skipped-key store since it was never
+    // skipped) must be rejected, not silently re-decrypted.
+    expect(() =>
+      decryptRatchetMessage({
+        state: afterFirst.state,
+        message: first.message,
+        expectedAssociatedData: makeAliceAd("r0"),
+      }),
+    ).toThrow();
   });
 });

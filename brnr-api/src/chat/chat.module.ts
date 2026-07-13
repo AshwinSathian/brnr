@@ -8,6 +8,7 @@ import { RedisModule } from '../redis/redis.module';
 import { ChatGateway } from './chat.gateway';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './chats.service';
+import { OneTimePrekeyRepo } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 
 @Module({
@@ -20,6 +21,6 @@ import { PrekeyBundleRepo } from './prekey-bundle.repo';
     RedisModule,
   ],
   controllers: [ChatsController],
-  providers: [ChatGateway, ChatsService, PrekeyBundleRepo],
+  providers: [ChatGateway, ChatsService, PrekeyBundleRepo, OneTimePrekeyRepo],
 })
 export class ChatModule {}

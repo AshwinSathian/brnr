@@ -34,7 +34,7 @@ export function getLenBucket(len: number): MessageLenBucket {
 
 export const MessageBodyType = {
   Plaintext: "plaintext",
-  E2EEv2: "e2ee_v2",
+  E2EE: "e2ee",
 } as const;
 
 export type MessageBodyType =
@@ -64,7 +64,6 @@ export type MessageEnvelope = Readonly<{
   ttlSec: number;
   bodyType: MessageBodyType;
   body: string;
-  plaintextLen?: number;
   plaintextLenBucket?: MessageLenBucket;
 
   /**
@@ -79,29 +78,23 @@ export type MessageEnvelope = Readonly<{
   burnAfterReading?: boolean;
 }>;
 
+/**
+ * BRNR has exactly one E2EE suite: Double Ratchet with X3DH-style bootstrap
+ * (up to 4-DH when a one-time prekey is available, 3-DH otherwise) and an
+ * RFC 5869 HKDF-SHA256 KDF. There is no negotiated/legacy variant — every
+ * client in the system is expected to speak this suite. See `@brnr/crypto`
+ * for the shared implementation.
+ */
 export const E2eeSuite = {
-  DoubleRatchetV2: "double_ratchet_v2",
+  DoubleRatchet: "double_ratchet",
 } as const;
 
 export type E2eeSuite = (typeof E2eeSuite)[keyof typeof E2eeSuite];
 
-export const E2eeDeviceBundleSigPayloadVersion = {
-  LegacyV1: "device_bundle_v1",
-  V1_1: "device_bundle_v1_1",
-} as const;
+/** Canonical signed-payload shape for a device key bundle's `signedPrekeySigB64`. */
+export const DEVICE_BUNDLE_SIG_PAYLOAD_TAG = "device_bundle_v1" as const;
 
-export type E2eeDeviceBundleSigPayloadVersion =
-  (typeof E2eeDeviceBundleSigPayloadVersion)[keyof typeof E2eeDeviceBundleSigPayloadVersion];
-
-export const E2eeCapabilityFlags = {
-  SupportsE2EEv2: "supportsE2EEv2",
-} as const;
-
-export type DeviceBundleCapabilities = Readonly<{
-  supportsE2EEv2?: boolean;
-}>;
-
-type DeviceKeyBundleCore = Readonly<{
+export type DeviceKeyBundleV1 = Readonly<{
   v: 1;
   deviceId: UUID;
   identitySignPkB64: string;
@@ -109,58 +102,48 @@ type DeviceKeyBundleCore = Readonly<{
   signedPrekeyBoxPkB64: string;
   signedPrekeySigB64: string;
   createdAt: ISODate;
-  capabilities?: DeviceBundleCapabilities;
+  bundleSigPayloadV: typeof DEVICE_BUNDLE_SIG_PAYLOAD_TAG;
 }>;
 
-export type DeviceKeyBundleV1Legacy = DeviceKeyBundleCore &
-  Readonly<{
-    bundleSigPayloadV?: typeof E2eeDeviceBundleSigPayloadVersion.LegacyV1;
-  }>;
-
-export type DeviceKeyBundleV1_1 = DeviceKeyBundleCore &
-  Readonly<{
-    bundleSigPayloadV: typeof E2eeDeviceBundleSigPayloadVersion.V1_1;
-  }>;
-
-export type DeviceKeyBundleV1 = DeviceKeyBundleV1Legacy | DeviceKeyBundleV1_1;
-
-export const E2eeProtocolVersion = {
-  V2: "e2ee_v2",
-} as const;
-
-export type E2eeProtocolVersion =
-  (typeof E2eeProtocolVersion)[keyof typeof E2eeProtocolVersion];
-
-export type E2eeDoubleRatchetHeaderV2 = Readonly<{
+export type E2eeDoubleRatchetHeader = Readonly<{
   dhPubKeyB64: string;
   previousChainLength: number;
   messageNumber: number;
 }>;
 
-export type E2eeAssociatedDataV2 = Readonly<{
+export type E2eeAssociatedData = Readonly<{
   chatId: ChatId;
-  protocolVersion: typeof E2eeProtocolVersion.V2;
+  suite: typeof E2eeSuite.DoubleRatchet;
   senderParticipantId: ParticipantId;
   senderHandle: string;
   clientMessageId?: UUID;
   messageId?: UUID;
 }>;
 
-export type E2eeHandshakeInitV2 = Readonly<{
+export type E2eeHandshakeInit = Readonly<{
   initiatorIdentityBoxPkB64: string;
   initiatorEphemeralPubKeyB64: string;
   recipientSignedPrekeyBoxPkB64: string;
+  /**
+   * Identifies the one-time prekey the initiator folded into a 4-DH X3DH
+   * handshake (dh4 = EK_A × OTP_B), if the server had one available for the
+   * recipient at request time. Absent whenever the recipient's OTP pool was
+   * exhausted, in which case the handshake is exactly the 3-DH flow — this
+   * field's absence is what triggers that fallback on both sides, not a
+   * separate flag.
+   */
+  recipientOtpKeyId?: string;
 }>;
 
-export type E2eeDoubleRatchetMessageV2 = Readonly<{
-  v: 2;
-  suite: typeof E2eeSuite.DoubleRatchetV2;
+export type E2eeDoubleRatchetMessage = Readonly<{
+  v: 1;
+  suite: typeof E2eeSuite.DoubleRatchet;
   sessionId: string;
-  header: E2eeDoubleRatchetHeaderV2;
+  header: E2eeDoubleRatchetHeader;
   nonceB64: string;
   ciphertextB64: string;
-  associatedData: E2eeAssociatedDataV2;
-  handshake?: E2eeHandshakeInitV2;
+  associatedData: E2eeAssociatedData;
+  handshake?: E2eeHandshakeInit;
 }>;
 
 export type DeleteEnvelope = Readonly<{
@@ -241,7 +224,6 @@ export type SendMessagePayload = Readonly<{
   clientMessageId?: UUID;
   createdAt: ISODate;
   deleteTokenHash?: string;
-  plaintextLen?: number;
   plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
   body: string;
@@ -265,27 +247,54 @@ export type DeleteMessageAck = Readonly<{
   ok: true;
 }>;
 
-export type PrekeyBundlePublishPayloadV2 = Readonly<{
-  v: 2;
+export type PrekeyBundlePublishPayload = Readonly<{
+  v: 1;
   chatId: ChatId;
   participantId: ParticipantId;
   bundle: DeviceKeyBundleV1;
 }>;
 
-export type PrekeyBundleRequestPayloadV2 = Readonly<{
-  v: 2;
+export type PrekeyBundleRequestPayload = Readonly<{
+  v: 1;
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
   targetParticipantId: ParticipantId;
 }>;
 
-export type PrekeyBundleResponsePayloadV2 = Readonly<{
-  v: 2;
+/**
+ * `remainingOtpCount` is always present (0 when the pool is exhausted or the
+ * responder hasn't published one-time prekeys at all) so callers can
+ * distinguish "no OTP included" from "pool empty" for observability without
+ * an extra round trip.
+ */
+export type PrekeyBundleResponsePayload = Readonly<{
+  v: 1;
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
   targetParticipantId: ParticipantId;
   found: boolean;
   bundle?: DeviceKeyBundleV1;
+  /** One-time prekey public key (base64), present only when the pool had one available. */
+  otpPubKeyB64?: string;
+  /** Identifier for the consumed one-time prekey, required to look it up when the OTP is used. */
+  otpKeyId?: string;
+  /** Target's remaining one-time-prekey pool size after this response (0 if none/exhausted). */
+  remainingOtpCount: number;
+}>;
+
+/**
+ * Batch upload of one-time X25519 prekeys for one-time-prekey-backed 4-DH
+ * X3DH. Bounded batch size guards against a client dumping an unbounded pool
+ * onto the server in one message; see ONE_TIME_PREKEYS_PUBLISH_MIN/MAX_COUNT.
+ */
+export const ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT = 1;
+export const ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT = 50;
+
+export type OneTimePrekeysPublishPayload = Readonly<{
+  v: 1;
+  chatId: ChatId;
+  participantId: ParticipantId;
+  otpPubKeysB64: ReadonlyArray<string>;
 }>;
 
 export type TypingPayload = Readonly<{

@@ -142,6 +142,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     typingStop,
     sendReadReceipt,
     burnMessage,
+    acknowledgePeerIdentityChange,
   } = useChatSession(chatId as ChatId | null, { chatTtl: ttl });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -193,6 +194,16 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     if (!state.chatWiped) return;
     showToast({ message: "Chat wiped", kind: "info", duration: 4000 });
   }, [state.chatWiped, showToast]);
+
+  // OQ4: peer's security identity changed — sending is blocked until re-verified.
+  useEffect(() => {
+    if (!state.peerIdentityBlocked) return;
+    showToast({
+      message: "This contact's security code changed. Verify to keep chatting.",
+      kind: "error",
+      duration: 6000,
+    });
+  }, [state.peerIdentityBlocked, showToast]);
 
   // Connection error retry notification (fallback if no error code)
   useEffect(() => {
@@ -386,6 +397,62 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             </div>
           )}
 
+          {/* OQ4 — peer identity changed, sending is blocked until re-verified */}
+          {state.peerIdentityBlocked && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexWrap: "wrap",
+                gap: 10,
+                padding: "7px 16px",
+                background: "rgba(217,119,6,0.09)",
+                borderBottom: "1px solid rgba(217,119,6,0.22)",
+                fontSize: 13,
+                color: "#D97706",
+                flexShrink: 0,
+                textAlign: "center",
+              }}
+            >
+              This contact's security code changed. Sending is paused.
+              <button
+                onClick={() => {
+                  setSafetyOpen(true);
+                }}
+                style={{
+                  color: "var(--text-primary)",
+                  fontWeight: 600,
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  padding: "0 4px",
+                  textDecoration: "underline",
+                  textUnderlineOffset: 2,
+                }}
+              >
+                Verify safety number
+              </button>
+              <button
+                onClick={acknowledgePeerIdentityChange}
+                style={{
+                  color: "var(--text-primary)",
+                  fontWeight: 600,
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  padding: "0 4px",
+                  textDecoration: "underline",
+                  textUnderlineOffset: 2,
+                }}
+              >
+                I've verified — resume
+              </button>
+            </div>
+          )}
+
           {/* Messages — only this region scrolls */}
           <div
             ref={listRef}
@@ -463,7 +530,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onSend={(text, opts) => sendMessage(text, opts)}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
-            disabled={state.status !== "connected"}
+            disabled={state.status !== "connected" || state.peerIdentityBlocked}
+            placeholder={state.peerIdentityBlocked ? "Sending paused — verify to continue" : undefined}
           />
         </div>
       </div>

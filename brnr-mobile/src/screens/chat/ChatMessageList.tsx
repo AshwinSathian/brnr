@@ -257,7 +257,7 @@ const ChatMessageRow = React.memo(
           fallback ??
           (decryptFailed
             ? Copy.chat.decryptionFailed
-            : m.bodyType === MessageBodyType.E2EEv2
+            : m.bodyType === MessageBodyType.E2EE
               ? Copy.chat.encryptedWaitingForKeys
               : Copy.chat.contentUnavailable);
 

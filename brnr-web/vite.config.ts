@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
@@ -81,5 +82,11 @@ export default defineConfig({
   preview: {
     port: 4174,
     host: true,
+  },
+  test: {
+    // The Playwright E2E suite (tests/e2e/**) has its own runner/config
+    // (playwright.config.ts) and must not be collected by vitest's default
+    // *.spec.ts glob.
+    exclude: [...configDefaults.exclude, "tests/e2e/**"],
   },
 });

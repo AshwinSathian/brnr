@@ -19,6 +19,9 @@ export type DeviceRecord = {
   deviceName?: string;
   /** Whether this user has opted in to random chat matching. Defaults to false. */
   randomChatAvailable?: boolean;
+  /** L-1: once true, this device's ClientHellos are rejected (DEVICE_NOT_REGISTERED). */
+  revoked?: boolean;
+  revokedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   lastSeenAt: Date;
@@ -50,6 +53,9 @@ export abstract class DeviceRepo {
     deviceId: string,
     available: boolean,
   ): Promise<void>;
+
+  /** L-1: marks a device revoked. Idempotent — revoking an already-revoked or unknown device is a no-op. */
+  abstract revoke(userId: string, deviceId: string): Promise<void>;
 }
 
 function mintWakeToken(): string {
@@ -150,6 +156,20 @@ export class InMemoryDeviceRepo implements DeviceRepo {
     });
     return Promise.resolve();
   }
+
+  revoke(userId: string, deviceId: string): Promise<void> {
+    const key = `${userId}:${deviceId}`;
+    const rec = this.byKey.get(key);
+    if (!rec) return Promise.resolve();
+    const now = new Date();
+    this.byKey.set(key, {
+      ...rec,
+      revoked: true,
+      revokedAt: now,
+      updatedAt: now,
+    });
+    return Promise.resolve();
+  }
 }
 
 type StoredDeviceRecord = {
@@ -160,6 +180,8 @@ type StoredDeviceRecord = {
   wakeToken?: string;
   deviceName?: string;
   randomChatAvailable?: boolean;
+  revoked?: boolean;
+  revokedAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
   lastSeenAtMs: number;
@@ -202,6 +224,11 @@ export class RedisDeviceRepo implements DeviceRepo {
       typeof input.randomChatAvailable === 'boolean'
         ? input.randomChatAvailable
         : existing?.randomChatAvailable;
+    const nextRevoked =
+      typeof input.revoked === 'boolean' ? input.revoked : existing?.revoked;
+    const nextRevokedAtMs = input.revokedAt
+      ? input.revokedAt.getTime()
+      : existing?.revokedAtMs;
 
     const stored: StoredDeviceRecord = {
       userId: input.userId,
@@ -211,6 +238,8 @@ export class RedisDeviceRepo implements DeviceRepo {
       wakeToken: nextWakeToken,
       deviceName: nextDeviceName,
       randomChatAvailable: nextRandomChatAvailable,
+      revoked: nextRevoked,
+      revokedAtMs: nextRevokedAtMs,
       createdAtMs,
       updatedAtMs: nowMs,
       lastSeenAtMs: nowMs,
@@ -249,6 +278,8 @@ export class RedisDeviceRepo implements DeviceRepo {
       wakeToken: stored.wakeToken,
       deviceName: stored.deviceName,
       randomChatAvailable: stored.randomChatAvailable,
+      revoked: stored.revoked,
+      revokedAt: stored.revokedAtMs ? new Date(stored.revokedAtMs) : undefined,
       createdAt: new Date(stored.createdAtMs),
       updatedAt: new Date(stored.updatedAtMs),
       lastSeenAt: new Date(stored.lastSeenAtMs),
@@ -298,6 +329,25 @@ export class RedisDeviceRepo implements DeviceRepo {
       wakeToken: rec.wakeToken,
       deviceName: rec.deviceName,
       randomChatAvailable: available,
+    });
+  }
+
+  async revoke(userId: string, deviceId: string): Promise<void> {
+    const rec = await this.getByUserDevice(userId, deviceId);
+    if (!rec) return;
+
+    this.logger.log('device revoked', { userId, deviceId });
+
+    await this.upsert({
+      userId,
+      deviceId,
+      platform: rec.platform,
+      token: rec.token,
+      wakeToken: rec.wakeToken,
+      deviceName: rec.deviceName,
+      randomChatAvailable: rec.randomChatAvailable,
+      revoked: true,
+      revokedAt: new Date(),
     });
   }
 }

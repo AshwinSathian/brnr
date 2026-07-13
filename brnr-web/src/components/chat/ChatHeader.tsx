@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 import { formatChatCode } from "../../chatUtils";
-import { deriveSafetyCode, formatSafetyCode } from "../../crypto/safetyCode";
+import { deriveSafetyCode, formatSafetyCode, type SafetyCode } from "../../crypto/safetyCode";
 import { Modal } from "../ui/Modal";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
@@ -150,8 +150,7 @@ export function ChatHeader({
 }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [safetyEmojis, setSafetyEmojis] = useState<string[] | null>(null);
-  const [safetyLoading, setSafetyLoading] = useState(false);
+  const [safetyCode, setSafetyCode] = useState<SafetyCode | null>(null);
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [burnExplainerOpen, setBurnExplainerOpen] = useState(false);
 
@@ -166,18 +165,10 @@ export function ChatHeader({
 
   useEffect(() => {
     if (!myIdentitySignPkB64 || !peerIdentitySignPkB64) {
-      setSafetyEmojis(null);
+      setSafetyCode(null);
       return;
     }
-    setSafetyLoading(true);
-    deriveSafetyCode(myIdentitySignPkB64, peerIdentitySignPkB64)
-      .then((emojis) => {
-        setSafetyEmojis(emojis);
-        setSafetyLoading(false);
-      })
-      .catch(() => {
-        setSafetyLoading(false);
-      });
+    setSafetyCode(deriveSafetyCode(myIdentitySignPkB64, peerIdentitySignPkB64));
   }, [myIdentitySignPkB64, peerIdentitySignPkB64]);
 
   const { dot, label, pulse } = STATUS[status];
@@ -330,10 +321,7 @@ export function ChatHeader({
             {burnLabel}
           </span>
           {/* Safety code emoji chips */}
-          {safetyLoading && (
-            <Loader2 size={10} style={{ animation: "spin 0.9s linear infinite", color: "var(--text-muted)", flexShrink: 0, marginLeft: 4 }} />
-          )}
-          {!safetyLoading && safetyEmojis && (
+          {safetyCode && (
             <button
               onClick={() => setSafetyModalOpen(true)}
               title="Verify safety code"
@@ -353,7 +341,7 @@ export function ChatHeader({
               onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.75"; }}
             >
-              {safetyEmojis.map((emoji, i) => (
+              {safetyCode.emojis.map((emoji, i) => (
                 <span key={i} style={{ fontSize: 11, lineHeight: 1 }}>{emoji}</span>
               ))}
             </button>
@@ -497,44 +485,39 @@ export function ChatHeader({
         </div>
       </div>
       <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
-        Verify with your peer — say these 6 emojis out loud. If they match, your connection is secure.
+        Verify with your peer — read these 12 numbers out loud (over a call, or in person). If every
+        digit matches, your connection is secure. The numbers are the value to compare; the emojis
+        below are just a quick visual shorthand for the same numbers.
       </p>
-      {safetyEmojis && (
+      {safetyCode && (
         <div
           style={{
-            display: "flex",
-            justifyContent: "center",
-            gap: 10,
             padding: "16px",
             background: "var(--panel2)",
             borderRadius: "var(--r-lg)",
             border: "1px solid var(--border)",
-            fontSize: 28,
+            textAlign: "center",
           }}
         >
-          {safetyEmojis.map((emoji, i) => (
-            <span
-              key={i}
-              title={`Emoji ${i + 1}`}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 44,
-                height: 44,
-                borderRadius: "var(--r-md)",
-                background: "var(--panel)",
-                border: "1px solid var(--border)",
-              }}
-            >
-              {emoji}
-            </span>
-          ))}
+          <p
+            style={{
+              fontFamily: "var(--font-mono, monospace)",
+              fontSize: 16,
+              letterSpacing: 1,
+              color: "var(--text-primary)",
+              whiteSpace: "pre-line",
+              margin: 0,
+            }}
+          >
+            {formatSafetyCode(safetyCode)}
+          </p>
+          <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 14, fontSize: 22 }}>
+            {safetyCode.emojis.map((emoji, i) => (
+              <span key={i} title={`Emoji ${i + 1}`}>{emoji}</span>
+            ))}
+          </div>
         </div>
       )}
-      <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: 12 }}>
-        {safetyEmojis ? formatSafetyCode(safetyEmojis) : ""}
-      </p>
     </Modal>
 
     {/* T4 — Burn explainer modal */}

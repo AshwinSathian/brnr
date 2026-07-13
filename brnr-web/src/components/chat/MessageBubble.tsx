@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
+import { MessageBodyType } from "@brnr/contracts";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
 
 const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
@@ -158,7 +159,7 @@ export function MessageBubble({
   const displayText = msg.plaintext ?? null;
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
-  const decryptFailed = !msg.plaintext && msg.bodyType === "e2ee_v2";
+  const decryptFailed = !msg.plaintext && msg.bodyType === MessageBodyType.E2EE;
 
   const bubbleColor = mine ? "var(--fg)" : "var(--panel)";
   const textColor = mine ? "#fff" : "var(--text-primary)";

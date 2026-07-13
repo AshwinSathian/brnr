@@ -11,13 +11,14 @@ import {
   type MessageSeenPayloadV1,
   type ParticipantId,
   type ParticipantJoinedPayload,
-  type PrekeyBundleRequestPayloadV2,
-  type PrekeyBundleResponsePayloadV2,
+  type PrekeyBundleRequestPayload,
+  type PrekeyBundleResponsePayload,
   type SendMessagePayload,
   type ServerHelloPayload,
   type UUID,
 } from "@brnr/contracts";
-import { getLenBucket, MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { plaintextByteLenBucket } from "@brnr/crypto";
 import * as Crypto from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
@@ -26,6 +27,7 @@ import type { BannerState } from "../app/types";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
 import {
   computeSafetyNumber,
+  getDeviceBundle,
   getOrCreateChatParticipantId,
   getOwnIdentitySignPk,
   initDeviceIdentity,
@@ -34,13 +36,12 @@ import {
 import {
   buildPrekeyBundlePublishPayload,
   buildPrekeyBundleRequestPayload,
-  encryptOutgoingV2,
-  getDeviceBundleV2,
+  encryptOutgoing,
   handlePrekeyBundleResponse,
   maybeGetPeerBundleForChat,
-  supportsE2EEv2,
-  tryDecryptIncomingV2,
-} from "../crypto/e2ee/v2";
+  tryDecryptIncoming,
+} from "../crypto/e2ee/session";
+import { cachePeerOtp, ensureOtpPoolReplenished } from "../crypto/e2ee/otp";
 import { usePanicWipe } from "../hooks/usePanicWipe";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
@@ -327,7 +328,7 @@ export function useChatSession({
       let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
       try {
         await initDeviceIdentity();
-        e2eeDeviceBundle = await getDeviceBundleV2();
+        e2eeDeviceBundle = await getDeviceBundle();
       } catch {
         e2eeDeviceBundle = undefined;
       }
@@ -474,7 +475,7 @@ export function useChatSession({
       ownParticipantId: ParticipantId,
       env: MessageEnvelope,
     ): void {
-      if (env.bodyType === MessageBodyType.E2EEv2) {
+      if (env.bodyType === MessageBodyType.E2EE) {
         pendingDecryptRef.current.set(env.messageId, env);
 
         // After DECRYPT_TIMEOUT_MS, if still pending mark as permanently failed
@@ -487,10 +488,11 @@ export function useChatSession({
         }, DECRYPT_TIMEOUT_MS);
 
         void (async () => {
-          const plaintext = await tryDecryptIncomingV2({
+          const plaintext = await tryDecryptIncoming({
             chatId,
             ownParticipantId,
             envelope: env,
+            expectedPeerParticipantId: peerParticipantIdRef.current,
           });
           clearTimeout(decryptTimeoutId);
           if (plaintext !== null) {
@@ -538,13 +540,21 @@ export function useChatSession({
         const chatIdForDecrypt = currentChatId;
         if (chatIdForDecrypt && currentParticipantId) {
           void (async () => {
-            const ownBundle = await getDeviceBundleV2();
+            const ownBundle = await getDeviceBundle();
             ensureSocket().prekeyBundlePublish(
               buildPrekeyBundlePublishPayload(
                 chatIdForDecrypt,
                 currentParticipantId,
                 ownBundle,
               ),
+            );
+            // Bootstrap the one-time-prekey pool for the 4-DH X3DH upgrade
+            // (Phase 3). Best-effort: a no-op when the pool is already
+            // healthy, otherwise publishes a fresh batch.
+            void ensureOtpPoolReplenished(
+              chatIdForDecrypt,
+              currentParticipantId,
+              (_event, payload) => ensureSocket().oneTimePrekeysPublish(payload),
             );
             if (peerParticipantId) {
               ensureSocket().prekeyBundleRequest(
@@ -580,6 +590,17 @@ export function useChatSession({
 
       onParticipantJoined: (_payload: ParticipantJoinedPayload) => {
         setParticipantJoinedAt(Date.now());
+
+        // A new peer joining is also a natural point to top up the OTP pool
+        // (best-effort — only actually publishes when below the watermark).
+        const snapNow = sessionStore.getSnapshot();
+        if (snapNow.chatId && snapNow.chatParticipantId) {
+          void ensureOtpPoolReplenished(
+            snapNow.chatId,
+            snapNow.chatParticipantId,
+            (_event, payload) => ensureSocket().oneTimePrekeysPublish(payload),
+          );
+        }
       },
 
       onError: (payload: ErrorPayload) => {
@@ -664,7 +685,7 @@ export function useChatSession({
         }
       },
 
-      onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => {
+      onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayload) => {
         const snapNow = sessionStore.getSnapshot();
         const currentChatId = snapNow.chatId;
         const ownParticipantId = snapNow.chatParticipantId;
@@ -672,14 +693,14 @@ export function useChatSession({
         if (!ownParticipantId || payload.targetParticipantId !== ownParticipantId) return;
 
         void (async () => {
-          const bundle = await getDeviceBundleV2();
+          const bundle = await getDeviceBundle();
           ensureSocket().prekeyBundlePublish(
             buildPrekeyBundlePublishPayload(currentChatId, ownParticipantId, bundle),
           );
         })();
       },
 
-      onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => {
+      onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayload) => {
         const snapNow = sessionStore.getSnapshot();
         const currentChatId = snapNow.chatId;
         const ownParticipantId = snapNow.chatParticipantId;
@@ -694,6 +715,15 @@ export function useChatSession({
             currentChatId,
             payload.targetParticipantId,
             payload.bundle,
+          );
+          // Cache the peer's one-time prekey (if the server had one) so the
+          // next fresh v3 session with this device folds it into a 4-DH
+          // handshake instead of falling back to 3-DH.
+          cachePeerOtp(
+            payload.bundle.deviceId,
+            payload.otpPubKeyB64 && payload.otpKeyId
+              ? { otpKeyId: payload.otpKeyId, otpPubKeyB64: payload.otpPubKeyB64 }
+              : null,
           );
           const pinResult = await pinOrWarnDevice(
             currentChatId,
@@ -889,7 +919,6 @@ export function useChatSession({
         latest.chatId && peerParticipantId
           ? await maybeGetPeerBundleForChat(latest.chatId, peerParticipantId)
           : null;
-      const ownBundle = await getDeviceBundleV2();
       if (!peerBundle && selfParticipantId && peerParticipantId) {
         ensureSocket().prekeyBundleRequest(
           buildPrekeyBundleRequestPayload(
@@ -900,20 +929,16 @@ export function useChatSession({
         );
       }
 
-      const canUseV2 = Boolean(
-        selfParticipantId &&
-          peerParticipantId &&
-          supportsE2EEv2(ownBundle) &&
-          supportsE2EEv2(peerBundle),
-      );
-      const plaintextLenBucket = getLenBucket(trimmed.length);
+      // encryptOutgoing reuses an already-established session when one
+      // exists, or bootstraps a fresh one from the peer bundle otherwise.
+      const canEncrypt = Boolean(selfParticipantId && peerParticipantId && peerBundle);
       let outgoingBodyType: MessageBodyType = MessageBodyType.Plaintext;
       let outgoingBody = trimmed;
-      let outgoingLenBucket = plaintextLenBucket;
+      let outgoingLenBucket = plaintextByteLenBucket(trimmed);
 
-      if (canUseV2 && selfParticipantId && peerParticipantId && peerBundle) {
+      if (canEncrypt && selfParticipantId && peerParticipantId && peerBundle) {
         try {
-          const encrypted = await encryptOutgoingV2({
+          const encrypted = await encryptOutgoing({
             chatId: latest.chatId,
             plaintext: trimmed,
             selfParticipantId,

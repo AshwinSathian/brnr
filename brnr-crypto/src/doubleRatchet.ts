@@ -1,25 +1,30 @@
+/**
+ * BRNR's Double Ratchet: an X3DH-style bootstrap (3-DH, or 4-DH when a
+ * one-time prekey is available) feeding a standard RFC 5869 HKDF-SHA256 KDF,
+ * followed by the usual DH + symmetric-key ratchet control flow. This is the
+ * single E2EE suite in the system — see E2eeSuite.DoubleRatchet.
+ */
 import type {
-  E2eeAssociatedDataV2,
-  E2eeDoubleRatchetHeaderV2,
-  E2eeDoubleRatchetMessageV2,
-  E2eeHandshakeInitV2,
+  E2eeAssociatedData,
+  E2eeDoubleRatchetHeader,
+  E2eeDoubleRatchetMessage,
+  E2eeHandshakeInit,
 } from "@brnr/contracts";
-import { E2eeProtocolVersion, E2eeSuite } from "@brnr/contracts";
+import { E2eeSuite } from "@brnr/contracts";
 import nacl from "tweetnacl";
-import { E2EE_V2, E2EE_V2_ERRORS } from "./constants";
+import { E2EE, E2EE_ERRORS } from "./constants";
 import {
   b64ToBytes,
   bindMessageKey,
   bytesToB64,
-  bytesToUtf8,
   deriveAdHash,
   deriveInitialRoot,
   deriveInitialSendChain,
   deriveSessionSeed,
   kdfChain,
   kdfRoot,
-  utf8ToBytes,
 } from "./kdf";
+import { PaddingError, padPlaintext, unpadPlaintext } from "./padding";
 
 export type DHPair = Readonly<{
   publicKeyB64: string;
@@ -62,10 +67,10 @@ function dh(dhSelfSkB64: string, dhRemotePkB64: string): Uint8Array {
   return nacl.scalarMult(b64ToBytes(dhSelfSkB64), b64ToBytes(dhRemotePkB64));
 }
 
-function canonicalizeAssociatedData(ad: E2eeAssociatedDataV2): string {
+function canonicalizeAssociatedData(ad: E2eeAssociatedData): string {
   return JSON.stringify({
     chatId: ad.chatId,
-    protocolVersion: ad.protocolVersion,
+    suite: ad.suite,
     senderParticipantId: ad.senderParticipantId,
     senderHandle: ad.senderHandle,
     clientMessageId: ad.clientMessageId,
@@ -73,7 +78,7 @@ function canonicalizeAssociatedData(ad: E2eeAssociatedDataV2): string {
   });
 }
 
-function deriveBoundMessageKey(messageKey: Uint8Array, ad: E2eeAssociatedDataV2): Uint8Array {
+function deriveBoundMessageKey(messageKey: Uint8Array, ad: E2eeAssociatedData): Uint8Array {
   return bindMessageKey(messageKey, deriveAdHash(canonicalizeAssociatedData(ad)));
 }
 
@@ -85,7 +90,7 @@ function withSkippedInserted(
 ): Readonly<{ skipped: SkippedKeyStore; skippedOrder: ReadonlyArray<string> }> {
   const nextSkipped = { ...skipped, [keyId]: msgKeyB64 };
   const nextOrder = skippedOrder.filter((k) => k !== keyId).concat(keyId);
-  while (nextOrder.length > E2EE_V2.MAX_SKIPPED_KEYS) {
+  while (nextOrder.length > E2EE.MAX_SKIPPED_KEYS) {
     const oldest = nextOrder.shift();
     if (!oldest) break;
     delete nextSkipped[oldest];
@@ -96,25 +101,25 @@ function withSkippedInserted(
   };
 }
 
-function validateHeader(header: E2eeDoubleRatchetHeaderV2): void {
+function validateHeader(header: E2eeDoubleRatchetHeader): void {
   if (!header || typeof header !== "object") {
-    throw new Error(E2EE_V2_ERRORS.InvalidHeader);
+    throw new Error(E2EE_ERRORS.InvalidHeader);
   }
   if (!Number.isInteger(header.messageNumber) || header.messageNumber < 0) {
-    throw new Error(E2EE_V2_ERRORS.InvalidMessageNumber);
+    throw new Error(E2EE_ERRORS.InvalidMessageNumber);
   }
   if (!Number.isInteger(header.previousChainLength) || header.previousChainLength < 0) {
-    throw new Error(E2EE_V2_ERRORS.InvalidHeader);
+    throw new Error(E2EE_ERRORS.InvalidHeader);
   }
   if (typeof header.dhPubKeyB64 !== "string" || header.dhPubKeyB64.length < 16) {
-    throw new Error(E2EE_V2_ERRORS.InvalidHeader);
+    throw new Error(E2EE_ERRORS.InvalidHeader);
   }
 }
 
 function ensureSendChain(state: DoubleRatchetState): DoubleRatchetState {
   if (state.sendChainKeyB64) return state;
   if (!state.dhRemotePubKeyB64) {
-    throw new Error(E2EE_V2_ERRORS.MissingSendChain);
+    throw new Error(E2EE_ERRORS.MissingSendChain);
   }
 
   const nextDhSelf = makeDhPair();
@@ -140,10 +145,10 @@ function advanceRecvChainTo(
   targetMessageNumber: number,
 ): Readonly<{ nextState: DoubleRatchetState; messageKey: Uint8Array }> {
   if (!state.recvChainKeyB64) {
-    throw new Error(E2EE_V2_ERRORS.MissingSendChain);
+    throw new Error(E2EE_ERRORS.MissingSendChain);
   }
-  if (targetMessageNumber - state.recvMessageNumber > E2EE_V2.MAX_SKIP_GAP) {
-    throw new Error(E2EE_V2_ERRORS.SkipWindowExceeded);
+  if (targetMessageNumber - state.recvMessageNumber > E2EE.MAX_SKIP_GAP) {
+    throw new Error(E2EE_ERRORS.SkipWindowExceeded);
   }
 
   let nextChain = b64ToBytes(state.recvChainKeyB64);
@@ -237,14 +242,29 @@ export function initializeAsInitiator(params: {
   remoteIdentityPkB64: string;
   remoteSignedPrekeyPkB64: string;
   sessionId?: string;
-}): Readonly<{ state: DoubleRatchetState; handshake: E2eeHandshakeInitV2 }> {
+  /**
+   * Recipient's one-time prekey (public key + server-issued id), when the
+   * server had one available for this handshake. When present, a 4th DH
+   * output (dh4 = EK_A × OTP_B) is folded into the session seed alongside
+   * dh1-dh3, upgrading this handshake from 3-DH to true one-time-prekey-backed
+   * 4-DH X3DH. When omitted (OTP pool exhausted), this function's output is
+   * byte-identical to the pre-existing 3-DH-only behavior — no separate flag
+   * needed, the seed derivation itself is what changes.
+   */
+  remoteOtp?: Readonly<{ otpKeyId: string; otpPubKeyB64: string }>;
+}): Readonly<{ state: DoubleRatchetState; handshake: E2eeHandshakeInit }> {
   const dh1 = dh(params.localIdentitySkB64, params.remoteSignedPrekeyPkB64);
   const dh2 = dh(params.localEphemeral.secretKeyB64, params.remoteIdentityPkB64);
   const dh3 = dh(
     params.localEphemeral.secretKeyB64,
     params.remoteSignedPrekeyPkB64,
   );
-  const seed = deriveSessionSeed([dh1, dh2, dh3]);
+  const dhParts = [dh1, dh2, dh3];
+  if (params.remoteOtp) {
+    const dh4 = dh(params.localEphemeral.secretKeyB64, params.remoteOtp.otpPubKeyB64);
+    dhParts.push(dh4);
+  }
+  const seed = deriveSessionSeed(dhParts);
 
   const state: DoubleRatchetState = {
     sessionId: params.sessionId ?? randomSessionId(),
@@ -260,12 +280,13 @@ export function initializeAsInitiator(params: {
     skippedOrder: [],
   };
 
-  const handshake: E2eeHandshakeInitV2 = {
+  const handshake: E2eeHandshakeInit = {
     initiatorIdentityBoxPkB64: bytesToB64(
       nacl.box.keyPair.fromSecretKey(b64ToBytes(params.localIdentitySkB64)).publicKey,
     ),
     initiatorEphemeralPubKeyB64: params.localEphemeral.publicKeyB64,
     recipientSignedPrekeyBoxPkB64: params.remoteSignedPrekeyPkB64,
+    ...(params.remoteOtp ? { recipientOtpKeyId: params.remoteOtp.otpKeyId } : {}),
   };
 
   return { state, handshake };
@@ -274,8 +295,20 @@ export function initializeAsInitiator(params: {
 export function initializeAsResponderFromHandshake(params: {
   localIdentitySkB64: string;
   localSignedPrekey: DHPair;
-  handshake: E2eeHandshakeInitV2;
+  handshake: E2eeHandshakeInit;
   sessionId: string;
+  /**
+   * The responder's own one-time-prekey keypair matching
+   * `handshake.recipientOtpKeyId`, looked up (and deleted-on-use) by the
+   * caller before invoking this function. Required whenever the handshake
+   * carries a `recipientOtpKeyId` — an initiator that received an OTP from
+   * the server always folds it into dh4, so the responder must fold in the
+   * same DH output or the derived seeds won't match. Ignored (must be
+   * omitted) when the handshake has no `recipientOtpKeyId`, in which case
+   * this function's output is byte-identical to the pre-existing 3-DH-only
+   * behavior.
+   */
+  localOtp?: DHPair;
 }): DoubleRatchetState {
   const dh1 = dh(
     params.localSignedPrekey.secretKeyB64,
@@ -289,7 +322,18 @@ export function initializeAsResponderFromHandshake(params: {
     params.localSignedPrekey.secretKeyB64,
     params.handshake.initiatorEphemeralPubKeyB64,
   );
-  const seed = deriveSessionSeed([dh1, dh2, dh3]);
+  const dhParts = [dh1, dh2, dh3];
+  if (params.handshake.recipientOtpKeyId) {
+    if (!params.localOtp) {
+      throw new Error(E2EE_ERRORS.MissingLocalOtp);
+    }
+    const dh4 = dh(
+      params.localOtp.secretKeyB64,
+      params.handshake.initiatorEphemeralPubKeyB64,
+    );
+    dhParts.push(dh4);
+  }
+  const seed = deriveSessionSeed(dhParts);
 
   return {
     sessionId: params.sessionId,
@@ -309,28 +353,28 @@ export function initializeAsResponderFromHandshake(params: {
 export function encryptRatchetMessage(params: {
   state: DoubleRatchetState;
   plaintext: string;
-  associatedData: E2eeAssociatedDataV2;
-  includeHandshake?: E2eeHandshakeInitV2;
-}): Readonly<{ state: DoubleRatchetState; message: E2eeDoubleRatchetMessageV2 }> {
+  associatedData: E2eeAssociatedData;
+  includeHandshake?: E2eeHandshakeInit;
+}): Readonly<{ state: DoubleRatchetState; message: E2eeDoubleRatchetMessage }> {
   const stateWithSend = ensureSendChain(params.state);
   if (!stateWithSend.sendChainKeyB64) {
-    throw new Error(E2EE_V2_ERRORS.MissingSendChain);
+    throw new Error(E2EE_ERRORS.MissingSendChain);
   }
 
   const chainOut = kdfChain(b64ToBytes(stateWithSend.sendChainKeyB64));
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
   const key = deriveBoundMessageKey(chainOut.messageKey, params.associatedData);
-  const ciphertext = nacl.secretbox(utf8ToBytes(params.plaintext), nonce, key);
+  const ciphertext = nacl.secretbox(padPlaintext(params.plaintext), nonce, key);
 
-  const header: E2eeDoubleRatchetHeaderV2 = {
+  const header: E2eeDoubleRatchetHeader = {
     dhPubKeyB64: stateWithSend.dhSelf.publicKeyB64,
     previousChainLength: stateWithSend.previousChainLength,
     messageNumber: stateWithSend.sendMessageNumber,
   };
 
-  const message: E2eeDoubleRatchetMessageV2 = {
-    v: E2EE_V2.VERSION,
-    suite: E2eeSuite.DoubleRatchetV2,
+  const message: E2eeDoubleRatchetMessage = {
+    v: E2EE.VERSION,
+    suite: E2eeSuite.DoubleRatchet,
     sessionId: stateWithSend.sessionId,
     header,
     nonceB64: bytesToB64(nonce),
@@ -351,21 +395,21 @@ export function encryptRatchetMessage(params: {
 
 export function decryptRatchetMessage(params: {
   state: DoubleRatchetState;
-  message: E2eeDoubleRatchetMessageV2;
-  expectedAssociatedData: E2eeAssociatedDataV2;
+  message: E2eeDoubleRatchetMessage;
+  expectedAssociatedData: E2eeAssociatedData;
 }): Readonly<{ state: DoubleRatchetState; plaintext: string }> {
   validateHeader(params.message.header);
-  if (params.message.v !== 2 || params.message.suite !== E2eeSuite.DoubleRatchetV2) {
-    throw new Error(E2EE_V2_ERRORS.InvalidHeader);
+  if (params.message.v !== E2EE.VERSION || params.message.suite !== E2eeSuite.DoubleRatchet) {
+    throw new Error(E2EE_ERRORS.InvalidHeader);
   }
-  if (params.message.associatedData.protocolVersion !== E2eeProtocolVersion.V2) {
-    throw new Error(E2EE_V2_ERRORS.InvalidAssociatedData);
+  if (params.message.associatedData.suite !== E2eeSuite.DoubleRatchet) {
+    throw new Error(E2EE_ERRORS.InvalidAssociatedData);
   }
 
   const expectedAd = canonicalizeAssociatedData(params.expectedAssociatedData);
   const receivedAd = canonicalizeAssociatedData(params.message.associatedData);
   if (expectedAd !== receivedAd) {
-    throw new Error(E2EE_V2_ERRORS.InvalidAssociatedData);
+    throw new Error(E2EE_ERRORS.InvalidAssociatedData);
   }
 
   const remoteDh = params.message.header.dhPubKeyB64;
@@ -396,18 +440,28 @@ export function decryptRatchetMessage(params: {
   }
 
   const key = deriveBoundMessageKey(messageKey, params.message.associatedData);
-  const plaintext = nacl.secretbox.open(
+  const paddedPlaintext = nacl.secretbox.open(
     b64ToBytes(params.message.ciphertextB64),
     b64ToBytes(params.message.nonceB64),
     key,
   );
-  if (!plaintext) {
-    throw new Error(E2EE_V2_ERRORS.ReplayOrTooOld);
+  if (!paddedPlaintext) {
+    throw new Error(E2EE_ERRORS.ReplayOrTooOld);
+  }
+
+  let plaintext: string;
+  try {
+    plaintext = unpadPlaintext(paddedPlaintext);
+  } catch (err) {
+    if (err instanceof PaddingError) {
+      throw new Error(E2EE_ERRORS.InvalidPadding);
+    }
+    throw err;
   }
 
   return {
     state,
-    plaintext: bytesToUtf8(plaintext),
+    plaintext,
   };
 }
 
@@ -449,10 +503,10 @@ export function buildAssociatedData(params: {
   senderHandle: string;
   clientMessageId?: string;
   messageId?: string;
-}): E2eeAssociatedDataV2 {
+}): E2eeAssociatedData {
   return {
     chatId: params.chatId,
-    protocolVersion: E2eeProtocolVersion.V2,
+    suite: E2eeSuite.DoubleRatchet,
     senderParticipantId: params.senderParticipantId,
     senderHandle: params.senderHandle,
     ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),

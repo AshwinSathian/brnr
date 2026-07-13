@@ -4,25 +4,25 @@ import {
   DELETE_TOKEN_MAX_LEN,
   DELETE_TOKEN_MIN_LEN,
   DELETE_TOKEN_SHA256_HEX_LEN,
-  E2eeDeviceBundleSigPayloadVersion,
+  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MAX_MESSAGE_BODY_LEN,
-  MAX_MESSAGE_LEN,
   MessageBodyType,
+  ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
+  ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
   PARTICIPANT_ID_REGEX,
 } from '@brnr/contracts';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsBoolean,
   IsEnum,
   IsISO8601,
-  IsInt,
   IsIn,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
-  Max,
-  Min,
   MinLength,
   MaxLength,
   Matches,
@@ -34,13 +34,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
   `^[a-f0-9]{${DELETE_TOKEN_SHA256_HEX_LEN}}$`,
 );
-
-class DeviceBundleCapabilitiesDto {
-  @ApiPropertyOptional({ description: 'Device supports E2EE v2 (Double Ratchet).' })
-  @IsOptional()
-  @IsBoolean()
-  supportsE2EEv2?: boolean;
-}
 
 class DeviceKeyBundleDto {
   @ApiProperty({ description: 'Bundle schema version.', enum: [1] })
@@ -79,28 +72,12 @@ class DeviceKeyBundleDto {
   @IsISO8601()
   createdAt!: string;
 
-  @ApiPropertyOptional({ type: DeviceBundleCapabilitiesDto })
-  @IsOptional()
-  @IsObject()
-  @ValidateNested()
-  @Type(() => DeviceBundleCapabilitiesDto)
-  capabilities?: DeviceBundleCapabilitiesDto;
-
-  @ApiPropertyOptional({
-    description: 'Signature payload version used when signing this bundle.',
-    enum: [
-      E2eeDeviceBundleSigPayloadVersion.LegacyV1,
-      E2eeDeviceBundleSigPayloadVersion.V1_1,
-    ],
+  @ApiProperty({
+    description: 'Signature payload tag used when signing this bundle.',
+    enum: [DEVICE_BUNDLE_SIG_PAYLOAD_TAG],
   })
-  @IsOptional()
-  @IsIn([
-    E2eeDeviceBundleSigPayloadVersion.LegacyV1,
-    E2eeDeviceBundleSigPayloadVersion.V1_1,
-  ])
-  bundleSigPayloadV?:
-    | typeof E2eeDeviceBundleSigPayloadVersion.LegacyV1
-    | typeof E2eeDeviceBundleSigPayloadVersion.V1_1;
+  @IsIn([DEVICE_BUNDLE_SIG_PAYLOAD_TAG])
+  bundleSigPayloadV!: typeof DEVICE_BUNDLE_SIG_PAYLOAD_TAG;
 }
 
 export class ClientHelloDto {
@@ -175,18 +152,8 @@ export class SendMessageDto {
   deleteTokenHash?: string;
 
   @ApiPropertyOptional({
-    description: 'Actual plaintext length (before encryption). Used for metadata analysis prevention.',
-    minimum: 0,
-    maximum: MAX_MESSAGE_LEN,
-  })
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(MAX_MESSAGE_LEN)
-  plaintextLen?: number;
-
-  @ApiPropertyOptional({
-    description: 'Bucketed plaintext length to further reduce metadata leakage.',
+    description: 'Bucketed plaintext length. The exact length is never sent — clients pad ' +
+      'ciphertext up to this bucket, so ciphertext size does not reveal exact plaintext length.',
     enum: MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   })
   @IsOptional()
@@ -259,9 +226,9 @@ export class MessageBurnDto {
 }
 
 class PrekeyBundlePayloadDto {
-  @ApiProperty({ description: 'Protocol version.', enum: [2] })
-  @IsIn([2])
-  v!: 2;
+  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
+  @IsIn([1])
+  v!: 1;
 
   @ApiProperty({ description: 'Chat room identifier.' })
   @IsString()
@@ -283,9 +250,9 @@ class PrekeyBundlePayloadDto {
 export class PrekeyBundlePublishDto extends PrekeyBundlePayloadDto {}
 
 export class PrekeyBundleRequestDto {
-  @ApiProperty({ description: 'Protocol version.', enum: [2] })
-  @IsIn([2])
-  v!: 2;
+  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
+  @IsIn([1])
+  v!: 1;
 
   @ApiProperty({ description: 'Chat room identifier.' })
   @IsString()
@@ -301,6 +268,35 @@ export class PrekeyBundleRequestDto {
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   targetParticipantId!: string;
+}
+
+export class OneTimePrekeysPublishDto {
+  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
+  @IsIn([1])
+  v!: 1;
+
+  @ApiProperty({ description: 'Chat room identifier.' })
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @ApiProperty({ description: 'Participant ID of the device publishing these one-time prekeys.' })
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  participantId!: string;
+
+  @ApiProperty({
+    description: 'Batch of one-time X25519 prekey public keys (base64), bounded to prevent an unbounded pool dump.',
+    minItems: ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
+    maxItems: ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
+    type: [String],
+  })
+  @ArrayMinSize(ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT)
+  @ArrayMaxSize(ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT)
+  @IsString({ each: true })
+  @MinLength(32, { each: true })
+  @MaxLength(128, { each: true })
+  otpPubKeysB64!: string[];
 }
 
 export class TypingDto {

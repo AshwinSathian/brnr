@@ -15,7 +15,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@brnr/contracts": ["../node_modules/@brnr/contracts/dist/index.d.ts"]
+      "@brnr/contracts": ["../node_modules/@brnr/contracts/dist/index.d.ts"],
+      "@brnr/crypto": ["../node_modules/@brnr/crypto/dist/index.d.ts"]
     }
   },
   "include": ["src"]

@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 
-const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
+export const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
 
 type StoredPrekey = {
   bundle: DeviceKeyBundleV1;

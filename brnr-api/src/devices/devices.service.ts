@@ -67,4 +67,18 @@ export class DevicesService {
 
     return { ok: true };
   }
+
+  /**
+   * L-1: revokes a device's standing. Idempotent — safe to call on an
+   * already-revoked or unknown device. Revocation is by userId+deviceId, so
+   * only the owning authenticated user can revoke their own devices (never
+   * cross-user).
+   */
+  async revoke(userId: string, deviceId: string): Promise<{ ok: true }> {
+    await this.repo.revoke(userId, deviceId);
+
+    this.logger.log(`device revoked userId=${userId} deviceId=${deviceId}`);
+
+    return { ok: true };
+  }
 }

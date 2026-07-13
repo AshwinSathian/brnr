@@ -1,31 +1,41 @@
+/**
+ * Ratchet session storage adapter + peer device-bundle cache for mobile.
+ * Backs the single BRNR E2EE suite (Double Ratchet, HKDF-SHA256, up to 4-DH
+ * X3DH when a one-time prekey is available) from @brnr/crypto onto
+ * expo-secure-store.
+ */
 import type {
   ChatId,
   DeviceKeyBundleV1,
-  E2eeDoubleRatchetMessageV2,
+  E2eeDoubleRatchetMessage,
   MessageEnvelope,
   MessageLenBucket,
   ParticipantId,
-  PrekeyBundlePublishPayloadV2,
-  PrekeyBundleRequestPayloadV2,
-  PrekeyBundleResponsePayloadV2,
+  PrekeyBundlePublishPayload,
+  PrekeyBundleRequestPayload,
+  PrekeyBundleResponsePayload,
 } from "@brnr/contracts";
-import { E2eeSuite, MessageBodyType, getLenBucket } from "@brnr/contracts";
+import { E2eeSuite, MessageBodyType } from "@brnr/contracts";
 import * as SecureStore from "expo-secure-store";
 import nacl from "tweetnacl";
 import * as naclUtil from "tweetnacl-util";
-import { initDeviceIdentity, getDeviceBundle, isValidBundle } from "../index";
-import { ensureNaclPrng } from "../prng";
-import { E2EE_V2, E2EE_V2_ERRORS, E2EE_V2_STORAGE_KEYS } from "./constants";
 import {
+  E2EE,
+  E2EE_ERRORS,
+  E2EE_STORAGE_KEYS,
   buildAssociatedData,
   decryptRatchetMessage,
   deserializeState,
   encryptRatchetMessage,
   initializeAsInitiator,
   initializeAsResponderFromHandshake,
+  plaintextByteLenBucket,
   serializeState,
   type DoubleRatchetState,
-} from "./doubleRatchet";
+} from "@brnr/crypto";
+import { initDeviceIdentity, isValidBundle } from "./index";
+import { consumeLocalOtp, takePeerOtp } from "./otp";
+import { ensureNaclPrng } from "./prng";
 
 type SessionIndex = Readonly<{
   sessionsByChat: Record<string, ReadonlyArray<string>>;
@@ -56,21 +66,21 @@ async function writeJson<T>(key: string, value: T): Promise<void> {
 }
 
 async function readSession(chatId: ChatId, peerParticipantId: ParticipantId): Promise<DoubleRatchetState | null> {
-  const key = E2EE_V2_STORAGE_KEYS.session(chatId, peerParticipantId);
+  const key = E2EE_STORAGE_KEYS.session(chatId, peerParticipantId);
   const raw = await SecureStore.getItemAsync(key);
   return deserializeState(raw);
 }
 
 async function writeSession(chatId: ChatId, peerParticipantId: ParticipantId, state: DoubleRatchetState): Promise<void> {
-  const key = E2EE_V2_STORAGE_KEYS.session(chatId, peerParticipantId);
+  const key = E2EE_STORAGE_KEYS.session(chatId, peerParticipantId);
   await SecureStore.setItemAsync(key, serializeState(state));
 
-  const index = await readJson<SessionIndex>(E2EE_V2_STORAGE_KEYS.prekeyInventory, {
+  const index = await readJson<SessionIndex>(E2EE_STORAGE_KEYS.prekeyInventory, {
     sessionsByChat: {},
   });
   const existing = new Set(index.sessionsByChat[chatId] ?? []);
   existing.add(peerParticipantId);
-  await writeJson(E2EE_V2_STORAGE_KEYS.prekeyInventory, {
+  await writeJson(E2EE_STORAGE_KEYS.prekeyInventory, {
     sessionsByChat: {
       ...index.sessionsByChat,
       [chatId]: Array.from(existing),
@@ -79,19 +89,19 @@ async function writeSession(chatId: ChatId, peerParticipantId: ParticipantId, st
 }
 
 async function readPeerBundles(): Promise<PrekeyBundleIndex> {
-  return readJson<PrekeyBundleIndex>(E2EE_V2_STORAGE_KEYS.prekeyRotationAt, {
+  return readJson<PrekeyBundleIndex>(E2EE_STORAGE_KEYS.prekeyRotationAt, {
     bundlesByChat: {},
   });
 }
 
-async function writePeerBundle(
+export async function writePeerBundle(
   chatId: ChatId,
   peerParticipantId: ParticipantId,
   bundle: DeviceKeyBundleV1,
 ): Promise<void> {
   const existing = await readPeerBundles();
   const byChat = existing.bundlesByChat[chatId] ?? {};
-  await writeJson(E2EE_V2_STORAGE_KEYS.prekeyRotationAt, {
+  await writeJson(E2EE_STORAGE_KEYS.prekeyRotationAt, {
     bundlesByChat: {
       ...existing.bundlesByChat,
       [chatId]: {
@@ -102,7 +112,7 @@ async function writePeerBundle(
   } satisfies PrekeyBundleIndex);
 }
 
-async function readPeerBundle(
+export async function readPeerBundle(
   chatId: ChatId,
   peerParticipantId: ParticipantId,
 ): Promise<DeviceKeyBundleV1 | null> {
@@ -110,45 +120,36 @@ async function readPeerBundle(
   return index.bundlesByChat[chatId]?.[peerParticipantId] ?? null;
 }
 
-function parseV2Message(body: string): E2eeDoubleRatchetMessageV2 | null {
+export async function maybeGetPeerBundleForChat(
+  chatId: ChatId,
+  peerParticipantId: ParticipantId,
+): Promise<DeviceKeyBundleV1 | null> {
+  return readPeerBundle(chatId, peerParticipantId);
+}
+
+function parseMessage(body: string): E2eeDoubleRatchetMessage | null {
   try {
-    const parsed = JSON.parse(body) as Partial<E2eeDoubleRatchetMessageV2>;
-    if (parsed.v !== E2EE_V2.VERSION) return null;
-    if (parsed.suite !== E2eeSuite.DoubleRatchetV2) return null;
+    const parsed = JSON.parse(body) as Partial<E2eeDoubleRatchetMessage>;
+    if (parsed.v !== E2EE.VERSION) return null;
+    if (parsed.suite !== E2eeSuite.DoubleRatchet) return null;
     if (typeof parsed.sessionId !== "string") return null;
     if (!parsed.header || typeof parsed.header !== "object") return null;
     if (typeof parsed.nonceB64 !== "string") return null;
     if (typeof parsed.ciphertextB64 !== "string") return null;
     if (!parsed.associatedData || typeof parsed.associatedData !== "object") return null;
-    return parsed as E2eeDoubleRatchetMessageV2;
+    return parsed as E2eeDoubleRatchetMessage;
   } catch {
     return null;
   }
-}
-
-export async function getDeviceBundleV2(): Promise<DeviceKeyBundleV1> {
-  const base = await getDeviceBundle();
-  return {
-    ...base,
-    capabilities: {
-      ...(base.capabilities ?? {}),
-      supportsE2EEv2: true,
-    },
-  };
-}
-
-export function supportsE2EEv2(bundle: DeviceKeyBundleV1 | null | undefined): boolean {
-  if (!bundle) return false;
-  return bundle.capabilities?.supportsE2EEv2 === true;
 }
 
 export function buildPrekeyBundlePublishPayload(
   chatId: ChatId,
   participantId: ParticipantId,
   bundle: DeviceKeyBundleV1,
-): PrekeyBundlePublishPayloadV2 {
+): PrekeyBundlePublishPayload {
   return {
-    v: 2,
+    v: 1,
     chatId,
     participantId,
     bundle,
@@ -159,9 +160,9 @@ export function buildPrekeyBundleRequestPayload(
   chatId: ChatId,
   requesterParticipantId: ParticipantId,
   targetParticipantId: ParticipantId,
-): PrekeyBundleRequestPayloadV2 {
+): PrekeyBundleRequestPayload {
   return {
-    v: 2,
+    v: 1,
     chatId,
     requesterParticipantId,
     targetParticipantId,
@@ -169,11 +170,18 @@ export function buildPrekeyBundleRequestPayload(
 }
 
 export async function handlePrekeyBundleResponse(
-  payload: PrekeyBundleResponsePayloadV2,
+  payload: PrekeyBundleResponsePayload,
 ): Promise<void> {
   if (!payload.found || !payload.bundle) return;
   if (!isValidBundle(payload.bundle)) return;
   await writePeerBundle(payload.chatId, payload.targetParticipantId, payload.bundle);
+}
+
+export async function hasSession(
+  chatId: ChatId,
+  peerParticipantId: ParticipantId,
+): Promise<boolean> {
+  return (await readSession(chatId, peerParticipantId)) !== null;
 }
 
 async function getOrCreateInitiatorSession(params: {
@@ -193,18 +201,27 @@ async function getOrCreateInitiatorSession(params: {
     secretKeyB64: naclUtil.encodeBase64(ephemeralKpRaw.secretKey),
   };
 
+  // 4-DH X3DH upgrade: fold in the peer's one-time prekey when the server
+  // had one available at request time. Consumed at most once — see
+  // takePeerOtp's doc comment in ./otp.ts. Absent whenever the peer's OTP
+  // pool was exhausted, in which case this is exactly the 3-DH handshake.
+  const remoteOtp = takePeerOtp(params.peerBundle.deviceId);
+
   const { state } = initializeAsInitiator({
     localIdentitySkB64: identity.identityBoxSkB64,
     localEphemeral: ephemeralKp,
     remoteIdentityPkB64: params.peerBundle.identityBoxPkB64,
     remoteSignedPrekeyPkB64: params.peerBundle.signedPrekeyBoxPkB64,
+    ...(remoteOtp
+      ? { remoteOtp: { otpKeyId: remoteOtp.otpKeyId, otpPubKeyB64: remoteOtp.otpPubKeyB64 } }
+      : {}),
   });
 
   await writeSession(params.chatId, params.peerParticipantId, state);
   return { state, includesHandshake: true };
 }
 
-export async function encryptOutgoingV2(params: {
+export async function encryptOutgoing(params: {
   chatId: ChatId;
   plaintext: string;
   selfParticipantId: ParticipantId;
@@ -212,13 +229,13 @@ export async function encryptOutgoingV2(params: {
   peerBundle?: DeviceKeyBundleV1;
   clientMessageId?: string;
 }): Promise<{
-  bodyType: typeof MessageBodyType.E2EEv2;
+  bodyType: typeof MessageBodyType.E2EE;
   body: string;
   plaintextLenBucket: MessageLenBucket;
 }> {
   const peerBundle = params.peerBundle ?? (await readPeerBundle(params.chatId, params.peerParticipantId));
   if (!peerBundle || !isValidBundle(peerBundle)) {
-    throw new Error(E2EE_V2_ERRORS.MissingHandshake);
+    throw new Error(E2EE_ERRORS.MissingHandshake);
   }
 
   await writePeerBundle(params.chatId, params.peerParticipantId, peerBundle);
@@ -251,23 +268,36 @@ export async function encryptOutgoingV2(params: {
   await writeSession(params.chatId, params.peerParticipantId, encrypted.state);
 
   return {
-    bodyType: MessageBodyType.E2EEv2,
+    bodyType: MessageBodyType.E2EE,
     body: JSON.stringify(encrypted.message),
-    plaintextLenBucket: getLenBucket(params.plaintext.length),
+    plaintextLenBucket: plaintextByteLenBucket(params.plaintext),
   };
 }
 
-export async function tryDecryptIncomingV2(params: {
+export async function tryDecryptIncoming(params: {
   chatId: ChatId;
   ownParticipantId: ParticipantId;
   envelope: MessageEnvelope;
+  /**
+   * The peer's participantId as known from the server-attested roster
+   * (ServerHello / ParticipantJoined) — NOT read from the message body.
+   * BRNR chats are strictly 1:1, so this is unambiguous. Using the message's
+   * own claimed `associatedData.senderParticipantId` here would make the AD
+   * check below tautological (H-5): a forged envelope could claim any
+   * sender and the check would trivially "pass" against its own claim. The
+   * associated-data binding is only a real check when the expected side is
+   * built from something the receiver already trusts independently of the
+   * message it's validating.
+   */
+  expectedPeerParticipantId: ParticipantId | null;
 }): Promise<string | null> {
-  if (params.envelope.bodyType !== MessageBodyType.E2EEv2) return null;
-  const parsed = parseV2Message(params.envelope.body);
+  if (params.envelope.bodyType !== MessageBodyType.E2EE) return null;
+  const parsed = parseMessage(params.envelope.body);
   if (!parsed) return null;
   if (parsed.associatedData.chatId !== params.chatId) return null;
+  if (!params.expectedPeerParticipantId) return null;
 
-  const peerParticipantId = parsed.associatedData.senderParticipantId;
+  const peerParticipantId = params.expectedPeerParticipantId;
   let session = await readSession(params.chatId, peerParticipantId);
   if (!session) {
     if (!parsed.handshake) return null;
@@ -277,21 +307,37 @@ export async function tryDecryptIncomingV2(params: {
     ) {
       return null;
     }
-    session = initializeAsResponderFromHandshake({
-      localIdentitySkB64: identity.identityBoxSkB64,
-      localSignedPrekey: {
-        publicKeyB64: identity.signedPrekeyBoxPkB64,
-        secretKeyB64: identity.signedPrekeyBoxSkB64,
-      },
-      handshake: parsed.handshake,
-      sessionId: parsed.sessionId,
-    });
+    const otpKeyId = parsed.handshake.recipientOtpKeyId;
+    const localOtp = otpKeyId ? await consumeLocalOtp(otpKeyId) : null;
+    try {
+      session = initializeAsResponderFromHandshake({
+        localIdentitySkB64: identity.identityBoxSkB64,
+        localSignedPrekey: {
+          publicKeyB64: identity.signedPrekeyBoxPkB64,
+          secretKeyB64: identity.signedPrekeyBoxSkB64,
+        },
+        handshake: parsed.handshake,
+        sessionId: parsed.sessionId,
+        ...(localOtp ? { localOtp } : {}),
+      });
+    } catch {
+      // e.g. handshake references an OTP id this device no longer holds
+      // (already consumed, expired, or lost) — this message can't be
+      // decrypted; never crash the caller over it.
+      return null;
+    }
   }
 
   const expectedAd = buildAssociatedData({
     chatId: params.chatId,
-    senderParticipantId: parsed.associatedData.senderParticipantId,
-    senderHandle: parsed.associatedData.senderHandle,
+    senderParticipantId: peerParticipantId,
+    senderHandle: readHandle(params.chatId, peerParticipantId),
+    // clientMessageId/messageId are sender-chosen correlation tags, not
+    // identity claims — the receiver has no independent way to know them in
+    // advance, and reading them from the message is required to derive the
+    // matching message key at all (see deriveBoundMessageKey), unlike
+    // senderParticipantId/senderHandle above which must never be trusted
+    // from the message itself.
     clientMessageId: parsed.associatedData.clientMessageId,
     messageId: parsed.associatedData.messageId,
   });
@@ -309,30 +355,23 @@ export async function tryDecryptIncomingV2(params: {
   }
 }
 
-export async function maybeGetPeerBundleForChat(
-  chatId: ChatId,
-  peerParticipantId: ParticipantId,
-): Promise<DeviceKeyBundleV1 | null> {
-  return readPeerBundle(chatId, peerParticipantId);
-}
-
-export async function clearChatSecretsV2(chatId: ChatId): Promise<void> {
-  const index = await readJson<SessionIndex>(E2EE_V2_STORAGE_KEYS.prekeyInventory, {
+export async function clearChatSecrets(chatId: ChatId): Promise<void> {
+  const index = await readJson<SessionIndex>(E2EE_STORAGE_KEYS.prekeyInventory, {
     sessionsByChat: {},
   });
   const peers = index.sessionsByChat[chatId] ?? [];
   await Promise.all(
     peers.map((peerParticipantId) =>
-      SecureStore.deleteItemAsync(E2EE_V2_STORAGE_KEYS.session(chatId, peerParticipantId)),
+      SecureStore.deleteItemAsync(E2EE_STORAGE_KEYS.session(chatId, peerParticipantId)),
     ),
   );
 
   const restSessions = { ...index.sessionsByChat };
   delete restSessions[chatId];
-  await writeJson(E2EE_V2_STORAGE_KEYS.prekeyInventory, { sessionsByChat: restSessions });
+  await writeJson(E2EE_STORAGE_KEYS.prekeyInventory, { sessionsByChat: restSessions });
 
   const bundles = await readPeerBundles();
   const restBundles = { ...bundles.bundlesByChat };
   delete restBundles[chatId];
-  await writeJson(E2EE_V2_STORAGE_KEYS.prekeyRotationAt, { bundlesByChat: restBundles });
+  await writeJson(E2EE_STORAGE_KEYS.prekeyRotationAt, { bundlesByChat: restBundles });
 }

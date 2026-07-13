@@ -21,7 +21,7 @@ function markDeviceRegistered(): void {
 
 async function registerDevice(): Promise<void> {
   if (isDeviceRegistered()) return;
-  const identity = getOrCreateIdentity();
+  const identity = await getOrCreateIdentity();
   await apiRequest<BrnrDeviceRegisterResponseDto>({
     method: "POST",
     path: "devices/register",

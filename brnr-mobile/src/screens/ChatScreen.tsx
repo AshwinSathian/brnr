@@ -653,7 +653,7 @@ export function ChatScreen(props: Props): React.ReactElement {
   }, [pending, props.messages]);
 
   const hasE2eeV2Message = useMemo(
-    () => props.messages.some((m) => m.bodyType === MessageBodyType.E2EEv2),
+    () => props.messages.some((m) => m.bodyType === MessageBodyType.E2EE),
     [props.messages],
   );
 

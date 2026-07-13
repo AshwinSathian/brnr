@@ -197,7 +197,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: 1, // should be overridden to strict contracts default
       bodyType: MessageBodyType.Plaintext,
       body: 'a',
-      plaintextLen: 1,
     };
 
     await store.putMessage(env);
@@ -220,26 +219,23 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     expect(stored?.ttlSec).toBe(MESSAGE_TTL_SEC);
     expect(stored?.body).toBe('a');
     expect(stored?.bodyType).toBe(MessageBodyType.Plaintext);
-    expect(stored?.plaintextLen).toBe(1);
   });
 
-  it('drops exact plaintext length when bucket metadata is present', async () => {
+  it('preserves bucketed plaintext length metadata', async () => {
     const env: MessageEnvelope = {
       messageId: 'm-bucket',
       chatId: 'c1',
       senderDeviceId: 'd1',
       createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
       ttlSec: MESSAGE_TTL_SEC,
-      bodyType: MessageBodyType.E2EEv2,
+      bodyType: MessageBodyType.E2EE,
       body: 'ciphertext',
-      plaintextLen: 123,
       plaintextLenBucket: getLenBucket(123),
     };
 
     await store.putMessage(env);
 
     const stored = await store.getMessage(env.chatId, env.messageId);
-    expect(stored?.plaintextLen).toBeUndefined();
     expect(stored?.plaintextLenBucket).toBe(getLenBucket(123));
   });
 
@@ -252,7 +248,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'b',
-      plaintextLen: 1,
     };
 
     await store.putMessage(env);
@@ -299,7 +294,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: '1',
-      plaintextLen: 1,
     };
     const m2: MessageEnvelope = {
       messageId: 'm2',
@@ -309,7 +303,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: '2',
-      plaintextLen: 1,
     };
 
     await store.putMessage(m1);
@@ -337,7 +330,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'wipe',
-      plaintextLen: 4,
     };
 
     await store.putMessage(env);
@@ -377,7 +369,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'hi',
-      plaintextLen: 2,
     };
 
     const deleteTokenHash = hashDeleteToken(deleteToken);
@@ -406,7 +397,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'hi',
-      plaintextLen: 2,
     };
 
     await store.putMessage(env, {
@@ -430,7 +420,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'hi',
-      plaintextLen: 2,
     };
 
     await store.putMessage(env);
@@ -452,7 +441,6 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ttlSec: MESSAGE_TTL_SEC,
       bodyType: MessageBodyType.Plaintext,
       body: 'legacy',
-      plaintextLen: 6,
     };
 
     await store.putMessage(env);

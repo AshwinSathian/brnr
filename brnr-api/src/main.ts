@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AppLogger } from './common/logger/logger.service';
 
@@ -29,12 +30,57 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
 
+  // Reused for both CORS and the CSP connect-src below, so the browser-facing
+  // app origin(s) are configured in exactly one place.
   const allowedOrigins = (
     process.env.ALLOWED_ORIGIN ?? 'https://brnr.ashwinsathian.com'
   )
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+
+  // Security headers. CSP is intentionally strict: no unsafe-inline/eval for
+  // scripts, connect-src scoped to the configured app origin(s). X-Frame-Options
+  // and X-Content-Type-Options are covered by helmet's defaults.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'", ...allowedOrigins],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+    }),
+  );
+  if (process.env.NODE_ENV !== 'production') {
+    // Swagger UI (mounted below, dev/staging only) needs inline scripts/styles
+    // to bootstrap. Registered after the strict helmet() above, so this
+    // overwrites the CSP header for /v1/docs specifically — `{ contentSecurityPolicy: false }`
+    // would *not* do this (it would simply skip setting a header, leaving the
+    // stricter one from the global middleware in place). The real API routes
+    // are unaffected.
+    app.use(
+      '/v1/docs',
+      helmet({
+        contentSecurityPolicy: {
+          directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'"],
+            imgSrc: ["'self'", 'data:'],
+            connectSrc: ["'self'", ...allowedOrigins],
+          },
+        },
+      }),
+    );
+  }
+
   app.enableCors({
     origin: allowedOrigins,
     credentials: true,

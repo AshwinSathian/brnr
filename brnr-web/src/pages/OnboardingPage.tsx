@@ -26,13 +26,13 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
 
   // Derive fingerprint from user's own identity key on mount
   useEffect(() => {
-    const identity = getOrCreateIdentity();
-    void deriveSafetyCode(
-      identity.bundle.identitySignPkB64,
-      identity.bundle.identitySignPkB64,
-    ).then((emojis) => {
+    void getOrCreateIdentity().then((identity) => {
+      const code = deriveSafetyCode(
+        identity.bundle.identitySignPkB64,
+        identity.bundle.identitySignPkB64,
+      );
       // Show first 4 emojis for onboarding preview
-      setFingerprintEmojis(emojis.slice(0, 4));
+      setFingerprintEmojis(code.emojis.slice(0, 4));
     });
   }, []);
 
@@ -246,7 +246,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                 Your identity
               </h1>
               <p style={{ fontSize: 14, color: "var(--text-muted)", marginBottom: 28 }}>
-                Anonymous. Session-only. Yours.
+                Anonymous. Yours alone.
               </p>
 
               {/* Fingerprint emoji display */}
@@ -294,7 +294,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
               </p>
 
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 32, lineHeight: 1.5 }}>
-                Lives only in this browser session — gone when you close the tab.
+                Lives only in this browser — gone if you clear site data.
               </p>
 
               <Button

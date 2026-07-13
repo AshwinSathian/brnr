@@ -12,7 +12,7 @@ import {
   DeleteCapabilityErrorCode,
   type ReportAckPayload,
   DevicePlatform,
-  type PrekeyBundleResponsePayloadV2,
+  type PrekeyBundleResponsePayload,
   MESSAGE_TTL_SEC,
   MessageBodyType,
   getLenBucket,
@@ -37,6 +37,7 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
+import { verifyDeviceBundle } from '@brnr/crypto';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
   ChatWipedError,
@@ -49,12 +50,14 @@ import { MetricsService } from '../metrics/metrics.service';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
+import { OneTimePrekeyRepo, otpKeyIdFor } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import {
   ClientHelloDto,
   DeleteMessageDto,
   MessageBurnDto,
   MessageSeenDto,
+  OneTimePrekeysPublishDto,
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
   SendMessageDto,
@@ -124,6 +127,7 @@ export class ChatGateway {
     private readonly roster: ChatRosterRepo,
     private readonly push: PushService,
     private readonly prekeyRepo: PrekeyBundleRepo,
+    private readonly otpRepo: OneTimePrekeyRepo,
     private readonly metrics: MetricsService,
     private readonly redis: RedisService,
   ) {}
@@ -444,17 +448,27 @@ export class ChatGateway {
       dto.deviceId,
     );
 
+    const isRevoked =
+      isObject(deviceUnknown) &&
+      'revoked' in deviceUnknown &&
+      deviceUnknown.revoked === true;
+
     if (
       !isObject(deviceUnknown) ||
       !('platform' in deviceUnknown) ||
-      !isDevicePlatform(deviceUnknown.platform)
+      !isDevicePlatform(deviceUnknown.platform) ||
+      isRevoked
     ) {
+      // L-1: a revoked device is rejected identically to an unregistered
+      // one (same error code, same disconnect path) — the client learns
+      // nothing beyond "this device can't proceed."
       this.logger.warn('ws_hello_device_not_registered', {
         sid: client.id,
         nsp: client.nsp.name,
         userId,
         deviceId: dto.deviceId,
         chatId: dto.chatId,
+        revoked: isRevoked,
       });
       const payload: ErrorPayload = {
         code: 'DEVICE_NOT_REGISTERED',
@@ -671,7 +685,7 @@ export class ChatGateway {
 
       const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
       const body =
-        bodyType === MessageBodyType.E2EEv2 ? dto.body : dto.body.trim();
+        bodyType === MessageBodyType.E2EE ? dto.body : dto.body.trim();
       if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
         this.logger.warn('ws_send_bad_payload', {
           sid: client.id,
@@ -683,16 +697,11 @@ export class ChatGateway {
         return;
       }
 
-      const announcedPlaintextLen = dto.plaintextLen;
       const validatedPlaintextLenBucket =
         dto.plaintextLenBucket as MessageEnvelope['plaintextLenBucket'];
       const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
         validatedPlaintextLenBucket ??
-        (typeof dto.plaintextLen === 'number'
-          ? getLenBucket(dto.plaintextLen)
-          : bodyType === MessageBodyType.Plaintext
-            ? getLenBucket(body.length)
-            : undefined);
+        (bodyType === MessageBodyType.Plaintext ? getLenBucket(body.length) : undefined);
 
       const env: MessageEnvelope = {
         messageId,
@@ -702,7 +711,6 @@ export class ChatGateway {
         ttlSec: 0,
         bodyType,
         body,
-        plaintextLen: announcedPlaintextLen,
         plaintextLenBucket: announcedPlaintextLenBucket,
         ...(dto.burnAfterReading === true ? { burnAfterReading: true } : {}),
       };
@@ -727,7 +735,6 @@ export class ChatGateway {
             chatId: dto.chatId,
             deviceId: client.data.deviceId,
             bodyType,
-            hasPlaintextLen: typeof announcedPlaintextLen === 'number',
             hasPlaintextLenBucket:
               typeof announcedPlaintextLenBucket === 'number',
           },
@@ -976,10 +983,71 @@ export class ChatGateway {
       return;
     }
 
+    // M-1: reject (not silently drop) a bundle whose signedPrekeySigB64
+    // doesn't verify against identitySignPkB64, before it ever reaches
+    // PrekeyBundleRepo.upsert / Redis. Uses the same implementation
+    // (@brnr/crypto) both clients use, so a bundle that a peer will accept
+    // is exactly the same bundle the server accepts.
+    if (!verifyDeviceBundle(dto.bundle as DeviceKeyBundleV1).ok) {
+      this.logger.warn('ws_prekey_bundle_invalid_signature', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        chatId: dto.chatId,
+        participantId: dto.participantId,
+      });
+      this.emitBadPayload(client);
+      return;
+    }
+
     await this.prekeyRepo.upsert(
       dto.chatId,
       dto.participantId,
       dto.bundle as DeviceKeyBundleV1,
+    );
+  }
+
+  @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)
+  async onOneTimePrekeysPublish(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.OneTimePrekeysPublish, {
+        limit: 10,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: OneTimePrekeysPublishDto;
+    try {
+      dto = await this.validateDto(raw, OneTimePrekeysPublishDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.participantId !== client.data.participantId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    await this.otpRepo.publish(
+      dto.chatId,
+      dto.participantId,
+      dto.otpPubKeysB64.map((otpPubKeyB64) => ({
+        otpKeyId: otpKeyIdFor(otpPubKeyB64),
+        otpPubKeyB64,
+      })),
     );
   }
 
@@ -1022,13 +1090,36 @@ export class ChatGateway {
       dto.chatId,
       dto.targetParticipantId,
     );
-    const response: PrekeyBundleResponsePayloadV2 = {
-      v: 2,
+
+    // Best-effort 3-DH -> 4-DH upgrade: pop one OTP for the target, if any
+    // remain. Only pop when a bundle was actually found — otherwise this
+    // response can't seed a handshake anyway (no signed prekey to pair it
+    // with) and popping would just waste an OTP from the pool. Never blocks
+    // or errors the handshake either way — an empty pool simply means this
+    // response carries no OTP fields, and the initiator falls back to the
+    // 3-DH path.
+    const otp = stored
+      ? await this.otpRepo.popOne(dto.chatId, dto.targetParticipantId)
+      : null;
+    const remainingOtpCount = await this.otpRepo.count(
+      dto.chatId,
+      dto.targetParticipantId,
+    );
+    if (stored && !otp) {
+      this.metrics.e2eeOpkMissingTotal.inc();
+    }
+
+    const response: PrekeyBundleResponsePayload = {
+      v: 1,
       chatId: dto.chatId,
       requesterParticipantId: dto.requesterParticipantId,
       targetParticipantId: dto.targetParticipantId,
       found: Boolean(stored),
       ...(stored ? { bundle: stored.bundle } : {}),
+      ...(otp
+        ? { otpPubKeyB64: otp.otpPubKeyB64, otpKeyId: otp.otpKeyId }
+        : {}),
+      remainingOtpCount,
     };
 
     if (stored) {

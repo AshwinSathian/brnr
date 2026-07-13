@@ -8,10 +8,11 @@ import type {
   MessageBurnPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
+  OneTimePrekeysPublishPayload,
   ParticipantJoinedPayload,
-  PrekeyBundlePublishPayloadV2,
-  PrekeyBundleRequestPayloadV2,
-  PrekeyBundleResponsePayloadV2,
+  PrekeyBundlePublishPayload,
+  PrekeyBundleRequestPayload,
+  PrekeyBundleResponsePayload,
   SendMessageAck,
   SendMessagePayload,
   ServerHelloPayload,
@@ -29,8 +30,8 @@ type Handlers = Readonly<{
   onError: (payload: ErrorPayload) => void;
   onChatWiped: (payload: { chatId: ChatId }) => void;
   onParticipantJoined: (payload: ParticipantJoinedPayload) => void;
-  onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
-  onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
+  onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayload) => void;
+  onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayload) => void;
   onTypingStart: (payload: TypingPayload) => void;
   onTypingStop: (payload: TypingPayload) => void;
   onMessageSeen: (payload: MessageSeenPayloadV1) => void;
@@ -131,8 +132,9 @@ export type ChatSocketClient = Readonly<{
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
   panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
-  prekeyBundlePublish: (payload: PrekeyBundlePublishPayloadV2) => void;
-  prekeyBundleRequest: (payload: PrekeyBundleRequestPayloadV2) => void;
+  prekeyBundlePublish: (payload: PrekeyBundlePublishPayload) => void;
+  prekeyBundleRequest: (payload: PrekeyBundleRequestPayload) => void;
+  oneTimePrekeysPublish: (payload: OneTimePrekeysPublishPayload) => void;
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
   messageSeen: (payload: MessageSeenPayloadV1) => void;
@@ -413,6 +415,9 @@ export function createChatSocket(handlers: Handlers): ChatSocketClient {
     },
     prekeyBundleRequest(payload) {
       socket.emit(ChatEvents.PrekeyBundleRequest, payload);
+    },
+    oneTimePrekeysPublish(payload) {
+      socket.emit(ChatEvents.OneTimePrekeysPublish, payload);
     },
     typingStart(payload) {
       if (socket.connected) {

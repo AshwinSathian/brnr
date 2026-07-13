@@ -11,6 +11,7 @@
     "brnr-api",
     "brnr-mobile",
     "brnr-contracts",
+    "brnr-crypto",
     "brnr-web"
   ],
   "devDependencies": {
@@ -21,12 +22,13 @@
     "typescript": "5.7.3"
   },
   "scripts": {
-    "postinstall": "npm run build:contracts",
+    "postinstall": "npm run build:contracts && npm run build:crypto",
     "build:contracts": "npm -w @brnr/contracts run build",
-    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck",
+    "build:crypto": "npm -w @brnr/crypto run build",
+    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w @brnr/crypto run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck",
     "lint": "npm -w brnr-api run lint && npm -w brnr-mobile run lint",
-    "test": "npm -w brnr-api run test && npm -w brnr-mobile run test",
-    "verify": "npm run build:contracts && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build",
+    "test": "npm -w @brnr/crypto run test && npm -w brnr-api run test && npm -w brnr-mobile run test",
+    "verify": "npm run build:contracts && npm run build:crypto && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build && npm -w @brnr/crypto run test",
     "prepare": "husky"
   }
 }

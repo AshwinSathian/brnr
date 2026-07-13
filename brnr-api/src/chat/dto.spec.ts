@@ -2,6 +2,7 @@ import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import {
   PARTICIPANT_ID_REGEX,
   MAX_MESSAGE_BODY_LEN,
+  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
   MessageBodyType,
   getLenBucket,
 } from '@brnr/contracts';
@@ -25,12 +26,11 @@ describe('SendMessageDto validation', () => {
     bodyType: MessageBodyType.Plaintext,
   };
 
-  it('trims plaintext and accepts metadata', async () => {
+  it('trims plaintext', async () => {
     const whitespace = 'hello';
     const payload = {
       ...basePayload,
       body: `  ${whitespace}  `,
-      plaintextLen: whitespace.length,
     };
 
     const result = (await pipe.transform(payload, {
@@ -39,10 +39,9 @@ describe('SendMessageDto validation', () => {
     })) as SendMessageDto;
 
     expect(result.body.trim()).toBe(whitespace);
-    expect(result.plaintextLen).toBe(whitespace.length);
   });
 
-  it('accepts bucket metadata without exact plaintext length', async () => {
+  it('accepts bucketed plaintext length metadata', async () => {
     const payload = {
       ...basePayload,
       body: 'hello',
@@ -54,8 +53,22 @@ describe('SendMessageDto validation', () => {
       metatype: SendMessageDto,
     })) as SendMessageDto;
 
-    expect(result.plaintextLen).toBeUndefined();
     expect(result.plaintextLenBucket).toBe(getLenBucket(5));
+  });
+
+  it('rejects an exact plaintextLen field — only the bucket is accepted', async () => {
+    const payload = {
+      ...basePayload,
+      body: 'hello',
+      plaintextLen: 5,
+    };
+
+    await expect(
+      pipe.transform(payload, {
+        type: 'body',
+        metatype: SendMessageDto,
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects missing or empty plaintext', async () => {
@@ -128,7 +141,7 @@ describe('Participant id validation', () => {
 
   it('validates prekey publish payloads', async () => {
     const payload = {
-      v: 2,
+      v: 1,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'from_AbCdEfGhIjKlMn',
       bundle: {
@@ -139,9 +152,7 @@ describe('Participant id validation', () => {
         signedPrekeyBoxPkB64: 'C'.repeat(32),
         signedPrekeySigB64: 'D'.repeat(32),
         createdAt: new Date().toISOString(),
-        capabilities: {
-          supportsE2EEv2: true,
-        },
+        bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
       },
     };
 
@@ -151,12 +162,62 @@ describe('Participant id validation', () => {
     })) as PrekeyBundlePublishDto;
 
     expect(result.participantId).toBe(payload.participantId);
-    expect(result.bundle.capabilities?.supportsE2EEv2).toBe(true);
+    expect(result.bundle.bundleSigPayloadV).toBe(DEVICE_BUNDLE_SIG_PAYLOAD_TAG);
+  });
+
+  it('rejects a device key bundle missing bundleSigPayloadV', async () => {
+    const payload = {
+      v: 1,
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'from_AbCdEfGhIjKlMn',
+      bundle: {
+        v: 1,
+        deviceId: '00000000-0000-4000-8000-000000000001',
+        identitySignPkB64: 'A'.repeat(32),
+        identityBoxPkB64: 'B'.repeat(32),
+        signedPrekeyBoxPkB64: 'C'.repeat(32),
+        signedPrekeySigB64: 'D'.repeat(32),
+        createdAt: new Date().toISOString(),
+        // bundleSigPayloadV intentionally omitted — must be rejected, it's required.
+      },
+    };
+
+    await expect(
+      pipe.transform(payload, {
+        type: 'body',
+        metatype: PrekeyBundlePublishDto,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects a device key bundle signed under an unrecognized payload tag', async () => {
+    const payload = {
+      v: 1,
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'from_AbCdEfGhIjKlMn',
+      bundle: {
+        v: 1,
+        deviceId: '00000000-0000-4000-8000-000000000001',
+        identitySignPkB64: 'A'.repeat(32),
+        identityBoxPkB64: 'B'.repeat(32),
+        signedPrekeyBoxPkB64: 'C'.repeat(32),
+        signedPrekeySigB64: 'D'.repeat(32),
+        createdAt: new Date().toISOString(),
+        bundleSigPayloadV: 'device_bundle_unknown',
+      },
+    };
+
+    await expect(
+      pipe.transform(payload, {
+        type: 'body',
+        metatype: PrekeyBundlePublishDto,
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('validates prekey bundle request routing payloads', async () => {
     const payload = {
-      v: 2,
+      v: 1,
       chatId: 'a1b2c3d4e5f6',
       requesterParticipantId: 'rqst_AbCdEfGhIjKlMn',
       targetParticipantId: 'targ_AbCdEfGhIjKlMn',

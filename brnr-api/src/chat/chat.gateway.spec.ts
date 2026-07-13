@@ -1,8 +1,39 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
-import { ChatEvents, DevicePlatform } from '@brnr/contracts';
+import {
+  ChatEvents,
+  DevicePlatform,
+  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
+} from '@brnr/contracts';
+import type { DeviceKeyBundleV1 } from '@brnr/contracts';
+import { signDeviceBundlePayload } from '@brnr/crypto';
+import nacl from 'tweetnacl';
+import * as naclUtil from 'tweetnacl-util';
+import { InMemoryDeviceRepo } from '../devices/repos/device.repo';
 import type { ChatRosterEntry } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { ChatGateway } from './chat.gateway';
+
+function b64(bytes: Uint8Array): string {
+  return naclUtil.encodeBase64(bytes);
+}
+
+function makeSignedBundle(deviceId: string): DeviceKeyBundleV1 {
+  const signKp = nacl.sign.keyPair();
+  const fields = {
+    v: 1 as const,
+    deviceId,
+    identitySignPkB64: b64(signKp.publicKey),
+    identityBoxPkB64: b64(nacl.box.keyPair().publicKey),
+    signedPrekeyBoxPkB64: b64(nacl.box.keyPair().publicKey),
+    createdAt: new Date().toISOString(),
+  };
+  const sig = signDeviceBundlePayload(fields, b64(signKp.secretKey));
+  return {
+    ...fields,
+    bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
+    signedPrekeySigB64: sig,
+  };
+}
 
 type Mocked<T> = {
   [K in keyof T]: jest.Mock;
@@ -83,8 +114,43 @@ function createMockPrekeyRepo() {
   };
 }
 
+/** Minimal in-memory OTP repo that satisfies the async OneTimePrekeyRepo interface. */
+function createMockOtpRepo() {
+  const store = new Map<string, Array<{ otpKeyId: string; otpPubKeyB64: string }>>();
+  return {
+    publish: jest
+      .fn()
+      .mockImplementation(
+        async (
+          chatId: string,
+          participantId: string,
+          otps: Array<{ otpKeyId: string; otpPubKeyB64: string }>,
+        ) => {
+          const key = `${chatId}:${participantId}`;
+          store.set(key, [...(store.get(key) ?? []), ...otps]);
+        },
+      ),
+    popOne: jest
+      .fn()
+      .mockImplementation(async (chatId: string, participantId: string) => {
+        const key = `${chatId}:${participantId}`;
+        const list = store.get(key) ?? [];
+        const next = list.shift() ?? null;
+        store.set(key, list);
+        return next;
+      }),
+    count: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, participantId: string) =>
+          (store.get(`${chatId}:${participantId}`) ?? []).length,
+      ),
+    _store: store,
+  };
+}
+
 describe('ChatGateway participant privacy', () => {
-  function buildGateway() {
+  function buildGateway(overrides?: { devices?: unknown }) {
     const jwt = {
       verify: jest.fn().mockReturnValue({ sub: 'user-1' }),
     } as unknown as Mocked<{
@@ -95,20 +161,23 @@ describe('ChatGateway participant privacy', () => {
       get: jest.fn().mockReturnValue('secret'),
     } as unknown as Mocked<{ get: (key: string) => string }>;
 
-    const devices = {
-      getByUserDevice: jest
-        .fn()
-        .mockResolvedValue({ platform: DevicePlatform.Android }),
-    } as unknown as Mocked<{
-      getByUserDevice: (
-        userId: string,
-        deviceId: string,
-      ) => Promise<{ platform: DevicePlatform }>;
-    }>;
+    const devices =
+      overrides?.devices ??
+      ({
+        getByUserDevice: jest
+          .fn()
+          .mockResolvedValue({ platform: DevicePlatform.Android }),
+      } as unknown as Mocked<{
+        getByUserDevice: (
+          userId: string,
+          deviceId: string,
+        ) => Promise<{ platform: DevicePlatform }>;
+      }>);
 
     const store = {
       ensureChatNotWiped: jest.fn().mockResolvedValue(undefined),
       sync: jest.fn().mockResolvedValue({ messages: [], tombstones: [] }),
+      putMessage: jest.fn().mockResolvedValue({ ttlSec: 3600 }),
     } as unknown as Mocked<{
       ensureChatNotWiped: (chatId: string) => Promise<void>;
       sync: (
@@ -116,6 +185,7 @@ describe('ChatGateway participant privacy', () => {
         since: string | undefined,
         limit: number,
       ) => Promise<unknown>;
+      putMessage: (envelope: unknown, opts?: unknown) => Promise<unknown>;
     }>;
 
     const logger = {
@@ -140,11 +210,13 @@ describe('ChatGateway participant privacy', () => {
     }>;
 
     const prekeyRepo = createMockPrekeyRepo();
+    const otpRepo = createMockOtpRepo();
 
     const metrics = {
       wsConnectionsActive: { inc: jest.fn(), dec: jest.fn() },
       messagesSentTotal: { inc: jest.fn() },
       wipesTotal: { inc: jest.fn() },
+      e2eeOpkMissingTotal: { inc: jest.fn() },
     };
 
     const gateway = new ChatGateway(
@@ -157,10 +229,12 @@ describe('ChatGateway participant privacy', () => {
       roster as any,
       push as any,
       prekeyRepo as any,
+      otpRepo as any,
       metrics as any,
+      {} as any, // redis — unused by the flows exercised in this suite
     );
 
-    return { gateway, roster, presence, prekeyRepo };
+    return { gateway, roster, presence, prekeyRepo, otpRepo, metrics };
   }
 
   it('emits server hello roster without stable identity fields', async () => {
@@ -212,23 +286,14 @@ describe('ChatGateway participant privacy', () => {
     });
 
     await gateway.onPrekeyBundlePublish(publisher, {
-      v: 2,
+      v: 1,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'publisherParticipant1',
-      bundle: {
-        v: 1,
-        deviceId: '00000000-0000-4000-8000-000000000001',
-        identitySignPkB64: 'A'.repeat(32),
-        identityBoxPkB64: 'B'.repeat(32),
-        signedPrekeyBoxPkB64: 'C'.repeat(32),
-        signedPrekeySigB64: 'D'.repeat(32),
-        createdAt: new Date().toISOString(),
-        capabilities: { supportsE2EEv2: true },
-      },
+      bundle: makeSignedBundle('00000000-0000-4000-8000-000000000001'),
     });
 
     await gateway.onPrekeyBundleRequest(requester, {
-      v: 2,
+      v: 1,
       chatId: 'a1b2c3d4e5f6',
       requesterParticipantId: 'requesterParticipant1',
       targetParticipantId: 'publisherParticipant1',
@@ -239,11 +304,105 @@ describe('ChatGateway participant privacy', () => {
     );
     expect(responseCall).toBeDefined();
     expect(responseCall?.[1]).toMatchObject({
-      v: 2,
+      v: 1,
       chatId: 'a1b2c3d4e5f6',
       requesterParticipantId: 'requesterParticipant1',
       targetParticipantId: 'publisherParticipant1',
       found: true,
     });
+  });
+
+  it('M-1: rejects a prekey bundle with an invalid signature before it ever reaches PrekeyBundleRepo.upsert', async () => {
+    const { gateway, prekeyRepo } = buildGateway();
+    const publisher = createFakeSocket({
+      data: {
+        chatId: 'a1b2c3d4e5f6',
+        participantId: 'publisherParticipant1',
+      },
+    });
+
+    const validBundle = makeSignedBundle('00000000-0000-4000-8000-000000000002');
+    const tamperedBundle: DeviceKeyBundleV1 = {
+      ...validBundle,
+      // Swap in a different signed-prekey after the signature was computed
+      // — the signature no longer matches the bundle's own fields.
+      signedPrekeyBoxPkB64: b64(nacl.box.keyPair().publicKey),
+    };
+
+    await gateway.onPrekeyBundlePublish(publisher, {
+      v: 1,
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'publisherParticipant1',
+      bundle: tamperedBundle,
+    });
+
+    expect(prekeyRepo.upsert).not.toHaveBeenCalled();
+    const errorCall = (publisher.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'BAD_PAYLOAD' });
+  });
+
+  it('L-1: a revoked device is rejected with DEVICE_NOT_REGISTERED even though it was previously registered', async () => {
+    const deviceRepo = new InMemoryDeviceRepo();
+    await deviceRepo.upsert({
+      userId: 'user-1',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      platform: DevicePlatform.Android,
+    });
+    await deviceRepo.upsert({
+      userId: 'user-1',
+      deviceId: '00000000-0000-4000-8000-000000000002',
+      platform: DevicePlatform.Ios,
+    });
+
+    // Sanity check: both devices work before revocation.
+    const { gateway: gatewayBefore } = buildGateway({ devices: deviceRepo });
+    const clientBefore = createFakeSocket();
+    await gatewayBefore.onClientHello(clientBefore, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+    expect(
+      (clientBefore.emit as jest.Mock).mock.calls.some(
+        (call) => call[0] === ChatEvents.ServerHello,
+      ),
+    ).toBe(true);
+
+    await deviceRepo.revoke('user-1', '00000000-0000-4000-8000-000000000001');
+
+    const { gateway } = buildGateway({ devices: deviceRepo });
+    const client = createFakeSocket();
+    await gateway.onClientHello(client, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+
+    const errorCall = (client.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'DEVICE_NOT_REGISTERED' });
+    expect(client.disconnect).toHaveBeenCalled();
+
+    // The other (non-revoked) device on the same account is unaffected.
+    const { gateway: gatewayOther } = buildGateway({ devices: deviceRepo });
+    const clientOther = createFakeSocket({ id: 'sock-other' });
+    await gatewayOther.onClientHello(clientOther, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000002',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn2',
+    });
+    expect(
+      (clientOther.emit as jest.Mock).mock.calls.some(
+        (call) => call[0] === ChatEvents.ServerHello,
+      ),
+    ).toBe(true);
   });
 });

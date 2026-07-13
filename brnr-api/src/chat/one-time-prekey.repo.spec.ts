@@ -1,0 +1,180 @@
+import { REDIS_PREFIX } from '@brnr/contracts';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { envSchema } from '../config/env.schema';
+import { RedisService } from '../redis/redis.service';
+import { OneTimePrekeyRepo, type OneTimePrekeyEntry } from './one-time-prekey.repo';
+
+/**
+ * Minimal in-memory Redis fake covering only the list/TTL primitives
+ * OneTimePrekeyRepo depends on. Mirrors the InMemoryRedisService pattern used
+ * in message-store.service.spec.ts. Each method body is synchronous (wrapped
+ * in Promise.resolve() with no intervening await), so concurrent callers
+ * racing via Promise.all still serialize through the single JS event-loop
+ * turn the way a single atomic Redis LPOP command would — this is what makes
+ * the concurrency test below a faithful stand-in for real Redis semantics.
+ */
+class InMemoryRedisService {
+  private readonly lists = new Map<string, string[]>();
+  private readonly ttlSec = new Map<string, number>();
+
+  rPush(key: string, value: string): Promise<number> {
+    const list = this.lists.get(key) ?? [];
+    list.push(value);
+    this.lists.set(key, list);
+    return Promise.resolve(list.length);
+  }
+
+  lPop(key: string): Promise<string | null> {
+    const list = this.lists.get(key);
+    if (!list || list.length === 0) return Promise.resolve(null);
+    const value = list.shift() as string;
+    this.lists.set(key, list);
+    return Promise.resolve(value);
+  }
+
+  lLen(key: string): Promise<number> {
+    return Promise.resolve((this.lists.get(key) ?? []).length);
+  }
+
+  expire(key: string, ttlSec: number): Promise<void> {
+    this.ttlSec.set(key, ttlSec);
+    return Promise.resolve();
+  }
+
+  ttl(key: string): Promise<number> {
+    return Promise.resolve(this.ttlSec.get(key) ?? -2);
+  }
+}
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET ?? 'x'.repeat(32);
+process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
+process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
+process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
+
+describe('OneTimePrekeyRepo', () => {
+  let repo: OneTimePrekeyRepo;
+  let redis: InMemoryRedisService;
+
+  const chatId = 'a1b2c3d4e5f6';
+  const participantId = 'targetParticipant1';
+
+  beforeEach(async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    process.env.REDIS_KEY_PREFIX = REDIS_PREFIX;
+
+    const mod = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          validate: (raw) => envSchema.parse(raw),
+        }),
+      ],
+      providers: [
+        OneTimePrekeyRepo,
+        { provide: RedisService, useClass: InMemoryRedisService },
+      ],
+    }).compile();
+
+    repo = mod.get(OneTimePrekeyRepo);
+    redis = mod.get(RedisService);
+  });
+
+  it('count() is 0 for an unpublished pool and publish() grows it', async () => {
+    expect(await repo.count(chatId, participantId)).toBe(0);
+
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
+      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
+    ]);
+
+    expect(await repo.count(chatId, participantId)).toBe(2);
+  });
+
+  it('publish() is additive across calls (tops up rather than replacing)', async () => {
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
+    ]);
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
+    ]);
+
+    expect(await repo.count(chatId, participantId)).toBe(2);
+  });
+
+  it('publish() refreshes the pool TTL to PREKEY_TTL_SEC', async () => {
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
+    ]);
+    const ttl = await redis.ttl(`${REDIS_PREFIX}otp:${chatId}:${participantId}`);
+    expect(ttl).toBe(30 * 60);
+  });
+
+  it('popOne() returns null for an empty pool and never throws', async () => {
+    await expect(repo.popOne(chatId, participantId)).resolves.toBeNull();
+  });
+
+  it('popOne() returns entries in FIFO order and drains the pool exactly once each', async () => {
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
+      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
+      { otpKeyId: 'k3', otpPubKeyB64: 'C'.repeat(32) },
+    ]);
+
+    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k1');
+    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k2');
+    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k3');
+    expect(await repo.popOne(chatId, participantId)).toBeNull();
+  });
+
+  /**
+   * Provable-atomicity test (RFC AC for task 2): fire 20 concurrent popOne()
+   * calls against a pool of exactly 20 distinct entries. Under a correct
+   * atomic pop (LPOP in real Redis; a synchronous mutation with no await gap
+   * in this in-memory fake, faithfully modeling LPOP's single-command
+   * atomicity), every call must return a distinct otpKeyId, none may error,
+   * and none may return null (pool exactly matches call count) or a
+   * duplicate. A read-then-delete race would manifest here as duplicate
+   * otpKeyIds and/or unexpected nulls.
+   */
+  it('20 concurrent popOne() calls against a pool of 20 return 20 distinct otpKeyIds, no duplicates, no errors', async () => {
+    const entries: OneTimePrekeyEntry[] = Array.from({ length: 20 }, (_, i) => ({
+      otpKeyId: `otp-${i}`,
+      otpPubKeyB64: `${String(i).padStart(2, '0')}${'X'.repeat(30)}`,
+    }));
+    await repo.publish(chatId, participantId, entries);
+    expect(await repo.count(chatId, participantId)).toBe(20);
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => repo.popOne(chatId, participantId)),
+    );
+
+    expect(results.every((r) => r !== null)).toBe(true);
+    const ids = results.map((r) => r?.otpKeyId);
+    expect(new Set(ids).size).toBe(20);
+    expect(await repo.count(chatId, participantId)).toBe(0);
+
+    // A 21st pop against the now-drained pool must return null, not throw
+    // and not resurrect a previously-issued entry.
+    expect(await repo.popOne(chatId, participantId)).toBeNull();
+  });
+
+  it('pools for different (chatId, participantId) pairs are isolated', async () => {
+    await repo.publish(chatId, participantId, [
+      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
+    ]);
+    await repo.publish(chatId, 'otherParticipant1', [
+      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
+      { otpKeyId: 'k3', otpPubKeyB64: 'C'.repeat(32) },
+    ]);
+
+    expect(await repo.count(chatId, participantId)).toBe(1);
+    expect(await repo.count(chatId, 'otherParticipant1')).toBe(2);
+  });
+
+  it('publish() with an empty batch is a no-op', async () => {
+    await repo.publish(chatId, participantId, []);
+    expect(await repo.count(chatId, participantId)).toBe(0);
+  });
+});

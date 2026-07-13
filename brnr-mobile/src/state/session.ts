@@ -103,7 +103,6 @@ function sameEnvelope(a: MessageEnvelope, b: MessageEnvelope): boolean {
     a.senderDeviceId === b.senderDeviceId &&
     a.bodyType === b.bodyType &&
     a.body === b.body &&
-    a.plaintextLen === b.plaintextLen &&
     a.plaintextLenBucket === b.plaintextLenBucket &&
     getClientMessageId(a) === getClientMessageId(b)
   );

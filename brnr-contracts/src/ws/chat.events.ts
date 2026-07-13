@@ -13,6 +13,7 @@ export const ChatEvents = {
   PanicWipe: "chat:panic_wipe",
   PrekeyBundlePublish: "chat:prekey_bundle_publish",
   PrekeyBundleRequest: "chat:prekey_bundle_request",
+  OneTimePrekeysPublish: "chat:one_time_prekeys_publish",
 
   // Client -> Server (typing)
   TypingStart: "chat:typing_start",

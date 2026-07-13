@@ -32,6 +32,18 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /**
+   * Total prekey-bundle responses issued with no one-time prekey available
+   * (pool was empty), forcing a graceful fallback to 3-DH for that
+   * handshake. Tracks one-time-prekey pool health / replenishment lag —
+   * should stay near zero under healthy client replenishment behavior.
+   */
+  readonly e2eeOpkMissingTotal = new Counter({
+    name: 'e2ee_opk_missing_total',
+    help: 'Prekey bundle responses issued without a one-time prekey (pool exhausted)',
+    registers: [this.registry],
+  });
+
   /** Live WebSocket connection count across all namespaces. */
   readonly wsConnectionsActive = new Gauge({
     name: 'brnr_ws_connections_active',

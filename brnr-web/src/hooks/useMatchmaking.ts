@@ -63,11 +63,12 @@ export function useMatchmaking(
     const socket = socketRef.current;
     if (!socket?.connected) return;
     const token = getAccessToken();
-    const id = getOrCreateIdentity();
     setPhase({ kind: "joining" });
-    socket.emit(MatchmakingEvents.JoinRandomQueue, {
-      accessToken: token ?? "",
-      deviceId: id.deviceId,
+    void getOrCreateIdentity().then((id) => {
+      socket.emit(MatchmakingEvents.JoinRandomQueue, {
+        accessToken: token ?? "",
+        deviceId: id.deviceId,
+      });
     });
   }, []);
 
