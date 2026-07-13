@@ -1,0 +1,108 @@
+# BRNR Relaunch — Master Plan
+## Founder's Office — Execution Roadmap Across Five Agency Workstreams
+
+**Status:** v1 — RATIFIED, synthesizing five independent agency engagements
+**Mandate:** commissioned after a failed angel-investment pitch. Full critique on file; the summary that matters is that BRNR built genuinely strong E2EE/privacy infrastructure and pointed it at the one feature — anonymous stranger matchmaking — that turned that infrastructure into a legal and platform liability, while structurally lacking any growth mechanic and shipping under a name that collides with an established competitor.
+**The only sacred constraint:** *ephemeral, secure, encrypted chats.* Every other property of the product — participant limits, session model, identity model, name, palette, feature set — was explicitly authorized to be added, removed, amended, expanded, or contracted without prejudice, in service of one goal: a holistic upward swing that makes BRNR a product an investor would back.
+**Explicitly out of scope everywhere in this folder:** monetization/pricing/revenue-model work (goal is volume, traffic, usage, stickiness — a WhatsApp-shaped trajectory toward eventual acquisition, not near-term revenue); current personal-machine hosting and domain (intentional for this phase, not a gap to close); app-store submission timing (blocked on developer-account enrollment — plan gets the product to a submit-whenever-ready state, submission itself isn't an action item here).
+
+---
+
+## 1. The five workstreams
+
+| # | Document | Agency | Owns |
+|---|---|---|---|
+| 01 | [`01-product-strategy.md`](01-product-strategy.md) | Product Strategy | What BRNR is now, the Random Chat decommission, the new participant model (1:1 + Ephemeral Rooms), personas, competitive positioning |
+| 02 | [`02-trust-safety-compliance.md`](02-trust-safety-compliance.md) | Trust & Safety / Compliance | E2EE-compatible report/block design, age posture, regulatory strategy, store-policy compliance |
+| 03 | [`03-engineering-architecture.md`](03-engineering-architecture.md) | Engineering / Architecture | How to actually build what 01 and 02 specify: group protocol design, report/block implementation, codebase remediation, audit plan |
+| 04 | [`04-brand-identity.md`](04-brand-identity.md) | Brand Identity | The rename (BRNR → **Cinder**, recommended), visual identity evolution, voice/messaging, full-stack rebrand inventory |
+| 05 | [`05-growth-distribution.md`](05-growth-distribution.md) | Growth & Distribution | The Ephemeral Rooms growth loop, launch sequencing, niche wedge, retention levers — all pre-revenue, adoption-only |
+
+Each was commissioned independently but briefed against the prior documents in sequence (02 read 01; 03 read 01+02; 04 read 01; 05 read 01+02), and each was instructed to validate or refine what came before rather than re-litigate it. They agree with each other everywhere it matters and each surfaces its own open risks honestly rather than papering over them — read each document's own §"Open Questions / Risks" before executing its phases, not just this summary.
+
+---
+
+## 2. The five decisions this plan rests on
+
+1. **Random Chat / anonymous matchmaking is deleted, not softened, not flagged off.** This was the single highest-liability surface in the product (the exact fact pattern that ended Omegle) and it is gone. No discovery, no stranger-pairing, no "explore," ever, in any future phase.
+2. **The participant model becomes 1:1 (core) + Ephemeral Rooms (≤8, invite-only, parallel session type)**, built on pairwise Double Ratchet fan-out — zero new cryptographic primitives, reusing the already-hardened `@brnr/crypto` stack, gated on that stack's external audit completing first.
+3. **Report and block become real, and are E2EE-compatible by construction**: a voluntary client-side "report bundle" (Signal's model, not Facebook's message-franking, not server-side scanning) and a code/session-scoped block (local hash-list + server-side rendezvous freeze) — because there is no persistent identity to block a *person*, only a chat artifact to freeze.
+4. **The app ships at a 17+/Mature rating with explicit disclosures**, not 4+ — paired with Apple's Declared Age Range API as an advisory signal. This is honestly incomplete (UK OSA exposure isn't fully closed by rating alone) rather than falsely resolved.
+5. **BRNR is renamed to Cinder** (runner-up: Cairn), because "BRNR" is a direct phonetic contraction of Burner — a live, decade-old, same-category, millions-of-installs competitor — which is a same-word, same-category, same-customer collision, not adjacent-category noise. The visual identity evolves (cooled rust, not discarded ember) rather than being torn down, preserving the token investment already made.
+
+---
+
+## 3. Master execution sequence
+
+This is the "recommended order" — a dependency graph, not a calendar. Parallel lanes are marked; everything else is a hard gate. Doc-phase codes: **P**=Product(01), **T**=Trust&Safety(02), **E**=Engineering(03), **B**=Brand(04, phases A–E), **G**=Growth(05).
+
+### Stage 1 — Cut and ratify (no dependencies beyond this document)
+Runs first, and three of its four tracks are parallelizable from day one:
+- **P0 / E0** — Delete Random Chat entirely (full file list in `01-product-strategy.md` §3); resolve the dual-navigation-stack debt in the same pass (`03-engineering-architecture.md` §5.1 — `app/_layout.tsx` is already canonical, `App.tsx`/`index.ts` are dead code).
+- **B-A** — Name ratification. Founder signs off on Cinder (or requests the live trademark/domain check `04-brand-identity.md` §8 flags as not yet done). *Nothing in Stage 3 starts before this.*
+- **T-2** — Age-rating decision (17+/Mature) and disclosure copy drafted (not yet shipped — bundles into Stage 3's listing rewrite).
+- **G0** *(implicit entry point)* — no growth action yet; G1 below is gated on P0.
+
+**Exit:** zero `matchmaking`/`randchat` references outside git history; one canonical mobile nav stack; name ratified; age-rating decision made. Full type-check and existing test suites green. `archive/random-chat-v1` tag cut. CHANGELOG entry added.
+
+**On exit:** `01-product-strategy.md` §3 and `03-engineering-architecture.md` §5.1 are fully consumed — collapse each to a one-line "done, see CHANGELOG" note on next revision rather than carrying the full file list forward.
+
+### Stage 2 — Harden (gated on Stage 1's engineering cut)
+- **E1 / T1** — Build the real report/block flow: new `POST /chats/:chatId/reports` and `POST /chats/:chatId/block` endpoints, local block-list, preview-before-send UI, mobile + web (`03-engineering-architecture.md` §4).
+- **E2 / P1** — Commission the external `@brnr/crypto` audit (Engagement 1: 1:1 protocol implementation review, SimpleX-2022-shaped, low-to-mid five figures — `03-engineering-architecture.md` §6). This closes **OQ6** from the E2EE hardening RFC.
+- **B-B** — Core identity assets: wordmark, cooled palette tokens, app-icon concept (`04-brand-identity.md` §4). Gated only on B-A; runs in parallel with E1/E2, not blocked by them.
+
+**Exit:** report/block live and tested; audit scheduled or complete with no open P0/P1 findings; new design tokens finalized and re-validated against WCAG AA (`contrast.ts`).
+
+### Stage 3 — Rebrand and store readiness (gated on Stage 1; coordinate with Stage 2's file changes)
+- **B-C** — Codebase rename, one atomic scripted pass across all six touchpoint categories in `04-brand-identity.md` §6 (~1,032 occurrences / 140 files at time of writing). **Sequence this after Stage 2's report/block PR lands**, not before — both touch `SettingsDrawer.tsx` and `chat.gateway.ts`, and the brand doc explicitly flags this collision risk.
+- **B-D / T-listing** — One combined rewrite of `docs/appstore-listing.md` and related docs, merging the naming pass with the T&S-required 17+/UGC-disclosure pass (`02-trust-safety-compliance.md` §5, `04-brand-identity.md` §"Phase D") — **one edit, not two.**
+- **P2** — Store-readiness self-review against current App Store Guideline 1.2 / Play UGC policy, confirming no residual "meet someone" framing survives anywhere in copy or screenshots.
+- **T3** — Integrate Apple's Declared Age Range API as an advisory signal (gated on the 17+ rating from Stage 1/T-2 actually shipping in this stage).
+
+**Exit:** full rebrand live across mobile/web/docs; `docs/appstore-listing.md` compliance checklist (`02-trust-safety-compliance.md` §5) fully green; product left in a submit-whenever-ready state (actual submission stays outside this plan's scope, pending developer-account enrollment).
+
+### Stage 4 — Build Ephemeral Rooms (gated on Stage 2's audit closing clean)
+- **E3 / P3** — Build Rooms behind a flag: `RoomGateway`, invite-link generation/redemption, ≤8 cap, duration-based self-destruct (`03-engineering-architecture.md` §3). **Hard entry gate, stated in the engineering doc itself: this does not start "in earnest" until (a) Engagement 1's audit is clean or has no open P0/P1s, and (b) a cryptographer/security-reviewer has separately signed off on the pairwise-fan-out spec — this document's own proposal is not that sign-off.**
+- **Integration note for whoever executes this stage:** `05-growth-distribution.md` §3 specifies invite links should default to **multi-use, capped at the room's participant limit** (one link pasted into a group chat, not N single-use codes) — this is a growth requirement layered onto, not contradicting, the engineering doc's token-hashing security design (`03-engineering-architecture.md` §3.1). Confirm the invite-token implementation supports bounded multi-redemption before calling this stage done.
+- **G2** — Once a demoable build exists: hand-seed the first 20–30 rooms via hackathons/dev-meetups (`05-growth-distribution.md` §5 step 1) to produce case-study material for Stage 6.
+
+**Exit:** Rooms functional behind a flag; first real (if small) usage cohort exists.
+
+### Stage 5 — Prove the group protocol (gated on Stage 4 shipping with real usage)
+- **E4** — Commission Engagement 2 (group-protocol design review, SimpleX-2024-shaped, narrower/cheaper than Engagement 1) against the shipped, exercised implementation, not a paper design.
+- **G2 (cont.)** — Continue wedge seeding toward mutual-aid/tenant-organizing networks (`05-growth-distribution.md` §5 step 2), sourced from directories like Mutual Aid Hub, once the build is stable enough to demo honestly.
+
+**Exit:** audit clean, no open P0/P1s; Rooms flag removed; a handful of real case studies in hand.
+
+### Stage 6 — Public launch (gated on Stage 3 + Stage 5)
+- **G3** — Sequenced within one tight window: Hacker News Show HN → r/privacy / r/PrivacyGuides / r/selfhosted / r/degoogle → Product Hunt (Privacy topic) → targeted security-press pitch, in that order, each with community-specific framing (`05-growth-distribution.md` §4).
+- **B-E** — Public-facing cutover of domain/store listings to the new name — gated on infra/domain decisions this plan deliberately leaves out of scope; do not let this block the rest of Stage 6.
+- **T4** — Store resubmission preparation under the updated rating/category (execution itself waits on developer-account enrollment, outside this plan).
+
+**Exit:** community launch executed; product publicly demoable under its new name and safety posture.
+
+### Stage 7 — Measure and iterate (ongoing, no exit)
+- **P4 / G4** — Run the Sean Ellis / Superhuman-style PMF survey (`01-product-strategy.md` §2.3) and instrument the Rooms funnel end-to-end (invite sends → clicks → joins → participant-to-creator conversion, `05-growth-distribution.md` §7) as **one combined measurement effort**, not two separate surveys.
+- **P5 / E5 / G5** — Standing iteration: prioritize the 6–12 month feature list against real PMF data; re-run the Sender-Keys/MLS tradeoff analysis (`03-engineering-architecture.md` §2.1) if usage justifies moving beyond O(n²) fan-out; keep launch/community activity running as a standing process rather than a one-time push.
+
+---
+
+## 4. How to use this folder
+
+This folder is a **live execution board, not an archive.** As each stage above exits:
+
+1. Mark the corresponding phase(s) done in the constituent document(s) (strike through or annotate the phase heading with a completion date and the commit/PR that closed it).
+2. Once **every** phase in a given document (01–05) is marked done, **delete that document from this folder** in the same commit that completes its final phase — its content is now expressed in the codebase, the shipped product, and CHANGELOG.md, not in a planning doc that would otherwise drift out of sync with reality.
+3. This document (00) is the last to go — once Stage 7 is running as a standing process and 01–05 have all been cleared, collapse this file to a short pointer in `CHANGELOG.md` ("relaunch plan executed — see git history") rather than leaving a stale roadmap in the repo.
+4. If execution reveals a stage's plan was wrong in a way that matters, edit the relevant document in place and note why — don't silently drift from what's written, and don't let a stale doc block progress either. Each agency document's own "Open Questions / Risks" section is the place new findings belong.
+
+---
+
+## 5. What this plan does and does not claim
+
+**Does:** close the specific fact pattern that failed the investment pitch (stranger-pairing liability, zero moderation, brand collision, no structural growth mechanic); replace it with a narrower, legally coherent product that has exactly one deliberate, bounded, evidence-grounded bet on network effects (Ephemeral Rooms); keep every addition compatible with the one constraint that was never on the table.
+
+**Does not:** guarantee the Rooms K-factor bet pays off (`05-growth-distribution.md` §8 is explicit this is unresolved until real usage data exists, with a named fallback if it doesn't); fully close UK Online Safety Act exposure (`02-trust-safety-compliance.md` §7 — rating alone isn't a safe harbor); resolve domain/hosting/store-enrollment questions (explicitly out of scope throughout); or promise a specific timeline (every phase above is gated by dependency, not by date, because this is a solo/small-team execution reality, not a funded team's calendar).
+
+That is the honest shape of a relaunch plan built to survive the next round of investor scrutiny rather than merely to answer the last one.
