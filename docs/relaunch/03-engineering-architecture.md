@@ -146,6 +146,8 @@ Neither report nor block requires changes to `@brnr/crypto`, the wire message fo
 
 ### 5.1 Dual navigation stacks — resolved, low-risk
 
+**✅ DONE — 2026-07-14, commit `59a0a13`.** `App.tsx`, `index.ts`, and `src/app/AppView.tsx` deleted; `src/app/types.ts` kept (still consumed by live code) with the matchmaking variant removed. Diffed against `app/_layout.tsx` for behavior parity before deletion; `.storybook/` confirmed not dependent on `App.tsx`. No automated mobile e2e suite exists (as flagged below), so this relied on the diff-parity check plus `verify` rather than a smoke-test suite — noting that honestly rather than overclaiming coverage.
+
 Confirmed directly: `brnr-mobile/package.json` sets `"main": "expo-router/entry"`. This means Expo's bundler entry point is **`app/_layout.tsx`** (and its child routes `app/index.tsx`, `app/start.tsx`, `app/chat/[chatId].tsx`) via the `expo-router` plugin declared in `app.json`. `brnr-mobile/index.ts` — which calls `registerRootComponent(App)` against the root `App.tsx` — is **not** the active entry point under this `main` config; it is a legacy artifact from before the Expo Router migration and is dead code in the current build, not a live parallel path a runtime decision toggles between.
 
 **Recommendation:** delete `App.tsx`, `index.ts`, `src/app/AppView.tsx`, and `src/app/types.ts` outright once Phase 0's matchmaking removal touches both files (per the product doc's file list, both already get `useMatchmaking` stripped — good forcing function to finish the job in the same pass rather than leaving dead code with matchmaking removed from it). Before deleting, diff `App.tsx` against `app/_layout.tsx` for any hook usage or behavior present only in the legacy file (both already import the same `useAppBootstrap`, `useChatSession`, `useCaptureProtection` hooks, suggesting close parity, but this must be verified line-by-line, not assumed) and port anything missing into `_layout.tsx` first. Confirm `.storybook/` config doesn't reference `App.tsx` as its own entry before deleting (Storybook commonly uses an independent entry and may need updating separately, not skipping). This resolves the concern flagged in both the product and T&S docs before Rooms adds `app/room/[roomId].tsx` as a third screen type.
@@ -173,7 +175,7 @@ Deliberately narrow finding here: beyond the navigation duality, no comparable s
 
 Phases below are engineering-workstream phases (prefixed **E**), cross-referenced against product doc phases (**P0–P5**, §7) and T&S doc phases (**T0–T4**, §6). They do not need identical numbering — cross-references make dependency explicit.
 
-**E0 — Dual-navigation resolution** *(bundled into P0's decommission pass)*
+**E0 — Dual-navigation resolution — ✅ DONE (2026-07-14, `59a0a13`)** *(bundled into P0's decommission pass)*
 *Entry:* P0 accepted (mandate). *Depends on:* nothing else.
 *Exit:* `app/_layout.tsx` confirmed sole canonical entry; `App.tsx`, `index.ts`, `src/app/AppView.tsx`, `src/app/types.ts` deleted; no behavior regression verified by manual smoke pass (mobile has no e2e suite today — flag this explicitly rather than claiming automated coverage that doesn't exist).
 

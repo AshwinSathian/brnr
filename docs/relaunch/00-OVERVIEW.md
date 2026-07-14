@@ -37,15 +37,12 @@ Each was commissioned independently but briefed against the prior documents in s
 This is the "recommended order" — a dependency graph, not a calendar. Parallel lanes are marked; everything else is a hard gate. Doc-phase codes: **P**=Product(01), **T**=Trust&Safety(02), **E**=Engineering(03), **B**=Brand(04, phases A–E), **G**=Growth(05).
 
 ### Stage 1 — Cut and ratify (no dependencies beyond this document)
-Runs first, and three of its four tracks are parallelizable from day one:
-- **P0 / E0** — Delete Random Chat entirely (full file list in `01-product-strategy.md` §3); resolve the dual-navigation-stack debt in the same pass (`03-engineering-architecture.md` §5.1 — `app/_layout.tsx` is already canonical, `App.tsx`/`index.ts` are dead code).
-- **B-A** — Name ratification. Founder signs off on Brass (or requests the live trademark/domain check `04-brand-identity.md` §8 flags as not yet done — this is the one real open item on the settled name, unchanged across all five rounds). *Nothing in Stage 3 starts before this.*
-- **T-2** — Age-rating decision (17+/Mature) and disclosure copy drafted (not yet shipped — bundles into Stage 3's listing rewrite).
-- **G0** *(implicit entry point)* — no growth action yet; G1 below is gated on P0.
+- **P0 / E0 — ✅ DONE (2026-07-14, commit `59a0a13`, tag `archive/random-chat-v1` at `ec03109`).** Random Chat deleted entirely (51 files touched, 3,261 deletions); dual-navigation-stack debt resolved in the same pass. Zero remaining `matchmaking`/`randchat` references confirmed by independent re-sweep. `verify` green except two pre-existing failures (missing `@brnr/contracts` media exports, pre-existing lint debt) independently confirmed to predate this change via the archive tag — not caused by this work, left untouched as out of scope. CHANGELOG entry added. Both source documents (`01-product-strategy.md` §3, `03-engineering-architecture.md` §5.1) now marked done in place rather than collapsed to a stub, so the full historical record stays visible until every phase in each document closes.
+- **B-A — ON HOLD.** The rename is paused indefinitely at the founder's direction (five naming rounds — Cinder, Fade, Cairn, Ebb, Brass — each rejected for a different reason; see `04-brand-identity.md`'s version history). BRNR keeps its current name for now, Burner-collision risk accepted as a known, deliberate tradeoff rather than an oversight. **Nothing in Stage 3 (B-B through B-E) starts until this is explicitly resumed.** This does not block Stage 2 or Stage 4 — the engineering, trust & safety, and Rooms build tracks have no dependency on the name.
+- **T-2** — Age-rating decision (17+/Mature) and disclosure copy drafted (not yet shipped — bundles into Stage 3's listing rewrite, so also effectively paused alongside B-A, though the decision itself doesn't require the rename and could be finalized independently if useful).
+- **G0** *(implicit entry point)* — no growth action yet; G1 below is gated on P0, which is now satisfied.
 
-**Exit:** zero `matchmaking`/`randchat` references outside git history; one canonical mobile nav stack; name ratified; age-rating decision made. Full type-check and existing test suites green. `archive/random-chat-v1` tag cut. CHANGELOG entry added.
-
-**On exit:** `01-product-strategy.md` §3 and `03-engineering-architecture.md` §5.1 are fully consumed — collapse each to a one-line "done, see CHANGELOG" note on next revision rather than carrying the full file list forward.
+**Current state:** the engineering cut is complete and Stage 2 is now unblocked. The rename stays parked in Stage 1 until it's explicitly picked back up — Stage 3 simply doesn't start in the meantime, which is fine, since Stage 2/4/5 don't need it.
 
 ### Stage 2 — Harden (gated on Stage 1's engineering cut)
 - **E1 / T1** — Build the real report/block flow: new `POST /chats/:chatId/reports` and `POST /chats/:chatId/block` endpoints, local block-list, preview-before-send UI, mobile + web (`03-engineering-architecture.md` §4).

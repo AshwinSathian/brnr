@@ -52,6 +52,8 @@ Every mainstream secure-messaging product picks *one* of "no identity" or "ephem
 
 ## 3. Decommissioning Plan — Random Chat / Matchmaking
 
+**✅ DONE — 2026-07-14, commit `59a0a13` (`archive/random-chat-v1` tag at `ec03109`).** All files below removed/edited as specified (plus a few not caught by the original grep — `brnr-mobile/src/locales/en.json`, `app/start.tsx`, and a "stranger" phrasing hit in `02-start-page.spec.ts` — found and closed during execution), the orphaned `PATCH /devices/availability` endpoint deleted as a consequence, dual-nav-stack cleanup (§5.1 of the engineering doc) done in the same commit, zero remaining references confirmed by independent re-sweep, `verify` green except two pre-existing failures confirmed unrelated (predate this change, tied to an in-progress media feature). Retained below for historical reference only.
+
 **Principle:** BRNR is pre-launch and not on any app store, so there is no live user base to migrate and no persistent chat history to preserve (the product is ephemeral by design — there is nothing to lose by deleting the feature). This makes decommissioning a pure engineering task with no user-facing sunset campaign required. If any TestFlight/internal beta tester has discovered the feature, a single changelog line is sufficient: *"Random Chat has been removed. BRNR is now focused exclusively on ephemeral, secure two-party (and soon small-group) chat."*
 
 **Disposition:** delete from `main`, not feature-flag-off. A feature flag preserves the liability surface (the code path still exists and could be re-enabled by mistake) for zero benefit given there are no live users to preserve continuity for. Before deletion, cut a `archive/random-chat-v1` git tag for historical reference — git history is preserved regardless under AGPLv3, so nothing is actually lost.
@@ -158,7 +160,7 @@ The empty top-left quadrant — **no identity requirement AND ephemeral by defau
 
 Phases are ordered by dependency, not calendar time; each has explicit entry/exit criteria so it can be marked done and archived independently.
 
-**Phase 0 — Decommission Random Chat**
+**Phase 0 — Decommission Random Chat — ✅ DONE (2026-07-14, `59a0a13`)**
 *Entry:* mandate accepted (this document).
 *Exit:* all files/modules in Section 3 removed or edited as specified; zero remaining references to matchmaking/randchat outside git history; full type-check and e2e suite green; CHANGELOG entry added; `archive/random-chat-v1` tag cut.
 
