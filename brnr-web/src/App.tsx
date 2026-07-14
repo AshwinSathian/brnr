@@ -7,7 +7,6 @@ import { ensureAuth } from "./api/auth";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { StartPage } from "./pages/StartPage";
 import { ChatPage } from "./pages/ChatPage";
-import { MatchmakingPage } from "./pages/MatchmakingPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { usePreferences, useResolvedTheme } from "./hooks/usePreferences";
 
@@ -142,7 +141,6 @@ function AppRoutes(): React.ReactElement {
       />
       <Route path="/start" element={<StartPage onJoin={handleJoin} />} />
       <Route path="/chat/:chatId" element={<ChatPageWrapper />} />
-      <Route path="/match" element={<MatchmakingPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/c/:chatId" element={<ShareLinkRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />

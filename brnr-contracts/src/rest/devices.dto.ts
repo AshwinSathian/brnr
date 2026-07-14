@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsEnum,
   IsOptional,
   IsString,
@@ -10,7 +9,6 @@ import {
 export const BRNR_DEVICES_ROUTES = {
   root: "devices",
   register: "register",
-  availability: "availability",
   revoke: "revoke",
 } as const;
 
@@ -50,18 +48,6 @@ export class BrnrDeviceRegisterResponseDto {
    * Backward compatible: older servers may omit this field.
    */
   wakeToken?: string;
-}
-
-export class BrnrDeviceAvailabilityRequestDto {
-  @IsUUID()
-  deviceId!: string;
-
-  @IsBoolean()
-  available!: boolean;
-}
-
-export class BrnrDeviceAvailabilityResponseDto {
-  ok!: true;
 }
 
 /**

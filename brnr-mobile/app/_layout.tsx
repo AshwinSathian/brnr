@@ -5,7 +5,6 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
-import type { RandomMatchFoundPayload } from "@brnr/contracts";
 import { Stack, usePathname, useRouter } from "expo-router";
 import { useFonts } from "expo-font";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -23,10 +22,8 @@ import { ensureNaclPrng } from "../src/crypto/e2ee/prng";
 import { useAppBootstrap } from "../src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "../src/hooks/useCaptureProtection";
 import { useChatSession } from "../src/hooks/useChatSession";
-import { useMatchmaking } from "../src/hooks/useMatchmaking";
 import {
   DEFAULT_HAPTICS_ENABLED,
-  DEFAULT_RANDOM_CHAT_AVAILABLE,
   DEFAULT_SHOW_READ_RECEIPTS,
   DEFAULT_SOUNDS_ENABLED,
   DEFAULT_THEME_MODE,
@@ -68,18 +65,16 @@ export default function RootLayout(): React.ReactElement {
   const [onboardingCompleted, setOnboardingCompletedState] = useState(false);
   const [hapticsEnabled, setHapticsEnabledState] = useState(DEFAULT_HAPTICS_ENABLED);
   const [soundsEnabled, setSoundsEnabledState] = useState(DEFAULT_SOUNDS_ENABLED);
-  const [randomChatAvailable, setRandomChatAvailableState] = useState(DEFAULT_RANDOM_CHAT_AVAILABLE);
   const [showReadReceipts, setShowReadReceiptsState] = useState(DEFAULT_SHOW_READ_RECEIPTS);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [onboardingInfoMode, setOnboardingInfoMode] = useState(false);
 
   const navigate = useCallback(
-    (to: 'start' | 'chat' | 'onboarding' | 'matchmaking', chatId?: string) => {
+    (to: 'start' | 'chat' | 'onboarding', chatId?: string) => {
       switch (to) {
         case 'start': router.replace('/start'); break;
         case 'chat': router.replace(`/chat/${chatId ?? ''}`); break;
         case 'onboarding': router.replace('/onboarding'); break;
-        case 'matchmaking': router.replace('/matchmaking'); break;
       }
     },
     [router],
@@ -102,21 +97,6 @@ export default function RootLayout(): React.ReactElement {
     getSafetyNumber,
   } = useChatSession({ navigate, setBanner, runBootstrap });
 
-  const connectChatFromMatch = useCallback(
-    async (payload: RandomMatchFoundPayload): Promise<void> => {
-      await connectChat(payload.chatId, { preserveScreen: true });
-    },
-    [connectChat],
-  );
-
-  const {
-    matchmakingStatus,
-    matchmakingError,
-    joinRandomQueue,
-    leaveRandomQueue,
-    toggleAvailability,
-  } = useMatchmaking({ navigate, connectChatFromMatch });
-
   useEffect(() => {
     let mounted = true;
     void (async () => {
@@ -126,7 +106,6 @@ export default function RootLayout(): React.ReactElement {
       setOnboardingCompletedState(prefs.onboardingCompleted);
       setHapticsEnabledState(prefs.hapticsEnabled);
       setSoundsEnabledState(prefs.soundsEnabled);
-      setRandomChatAvailableState(prefs.randomChatAvailable);
       setShowReadReceiptsState(prefs.showReadReceipts);
       setFeedbackPrefs({ hapticsEnabled: prefs.hapticsEnabled });
       setSoundPrefs({ soundsEnabled: prefs.soundsEnabled });
@@ -193,11 +172,6 @@ export default function RootLayout(): React.ReactElement {
     try { await setSoundsEnabled(enabled); } catch { /* ignore */ }
   }
 
-  async function handleRandomChatAvailableChange(available: boolean): Promise<void> {
-    setRandomChatAvailableState(available);
-    try { await toggleAvailability(available); } catch { /* ignore */ }
-  }
-
   async function handleShowReadReceiptsChange(enabled: boolean): Promise<void> {
     setShowReadReceiptsState(enabled);
     try { await setShowReadReceipts(enabled); } catch { /* ignore */ }
@@ -252,7 +226,6 @@ export default function RootLayout(): React.ReactElement {
     themeMode,
     hapticsEnabled,
     soundsEnabled,
-    randomChatAvailable,
     showReadReceipts,
     settingsOpen,
     openSettings: () => setSettingsOpen(true),
@@ -261,17 +234,11 @@ export default function RootLayout(): React.ReactElement {
     handleThemeModeChange,
     handleHapticsEnabledChange,
     handleSoundsEnabledChange,
-    handleRandomChatAvailableChange,
     handleShowReadReceiptsChange,
     handleCompleteOnboarding,
     handleResetOnboarding,
     handleOpenOnboardingInfo,
     handleExitOnboardingInfo,
-    matchmakingStatus,
-    matchmakingError,
-    joinRandomQueue,
-    leaveRandomQueue,
-    toggleAvailability,
   };
 
   return (
@@ -289,14 +256,12 @@ export default function RootLayout(): React.ReactElement {
           themeMode={themeMode}
           hapticsEnabled={hapticsEnabled}
           soundsEnabled={soundsEnabled}
-          randomChatAvailable={randomChatAvailable}
           onBannerDismiss={() => setBanner(null)}
           onRetryBootstrap={runBootstrap}
           onCloseSettings={() => setSettingsOpen(false)}
           onThemeModeChange={(mode) => { void handleThemeModeChange(mode); }}
           onHapticsEnabledChange={(enabled) => { void handleHapticsEnabledChange(enabled); }}
           onSoundsEnabledChange={(enabled) => { void handleSoundsEnabledChange(enabled); }}
-          onRandomChatAvailableChange={(available) => { void handleRandomChatAvailableChange(available); }}
           onShowReadReceiptsChange={(enabled) => { void handleShowReadReceiptsChange(enabled); }}
           onResetOnboarding={() => { void handleResetOnboarding(); }}
         />
@@ -314,14 +279,12 @@ type LayoutShellProps = Readonly<{
   themeMode: ThemeMode;
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
-  randomChatAvailable: boolean;
   onBannerDismiss: () => void;
   onRetryBootstrap: () => void;
   onCloseSettings: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
-  onRandomChatAvailableChange: (available: boolean) => void;
   onShowReadReceiptsChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
 }>;
@@ -368,12 +331,10 @@ function LayoutShell(props: LayoutShellProps): React.ReactElement {
             themeMode={props.themeMode}
             hapticsEnabled={props.hapticsEnabled}
             soundsEnabled={props.soundsEnabled}
-            randomChatAvailable={props.randomChatAvailable}
             showReadReceipts={props.showReadReceipts}
             onThemeModeChange={props.onThemeModeChange}
             onHapticsEnabledChange={props.onHapticsEnabledChange}
             onSoundsEnabledChange={props.onSoundsEnabledChange}
-            onRandomChatAvailableChange={props.onRandomChatAvailableChange}
             onShowReadReceiptsChange={props.onShowReadReceiptsChange}
             onResetOnboarding={props.onResetOnboarding}
           />

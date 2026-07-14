@@ -2,7 +2,7 @@ import type { ChatId, ChatTtlOption, TypingPayload, UUID } from "@brnr/contracts
 import React, { createContext, useContext } from "react";
 import type { BannerState, BootstrapState } from "../app/types";
 import type { ThemeMode } from "../state/preferences";
-import type { MatchmakingStatus, SessionState } from "../state/session";
+import type { SessionState } from "../state/session";
 
 export type AppSessionContextValue = Readonly<{
   settingsLoaded: boolean;
@@ -30,7 +30,6 @@ export type AppSessionContextValue = Readonly<{
   themeMode: ThemeMode;
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
-  randomChatAvailable: boolean;
   showReadReceipts: boolean;
 
   settingsOpen: boolean;
@@ -41,18 +40,11 @@ export type AppSessionContextValue = Readonly<{
   handleThemeModeChange: (mode: ThemeMode) => Promise<void>;
   handleHapticsEnabledChange: (enabled: boolean) => Promise<void>;
   handleSoundsEnabledChange: (enabled: boolean) => Promise<void>;
-  handleRandomChatAvailableChange: (available: boolean) => Promise<void>;
   handleShowReadReceiptsChange: (enabled: boolean) => Promise<void>;
   handleCompleteOnboarding: () => Promise<void>;
   handleResetOnboarding: () => Promise<void>;
   handleOpenOnboardingInfo: () => void;
   handleExitOnboardingInfo: () => void;
-
-  matchmakingStatus: MatchmakingStatus;
-  matchmakingError: string | null;
-  joinRandomQueue: () => Promise<void>;
-  leaveRandomQueue: () => void;
-  toggleAvailability: (available: boolean) => Promise<void>;
 }>;
 
 const AppSessionContext = createContext<AppSessionContextValue | null>(null);

@@ -154,19 +154,6 @@ export const Copy = {
     serverMessageInfo: (status: string, timestampText: string): string =>
       ti('chat.serverMessageInfo', { status, timestampText }),
   },
-  randomChat: {
-    get buttonLabel() { return t('randomChat.buttonLabel'); },
-    get waitingTitle() { return t('randomChat.waitingTitle'); },
-    get waitingSubtitle() { return t('randomChat.waitingSubtitle'); },
-    get cancelButton() { return t('randomChat.cancelButton'); },
-    get matched() { return t('randomChat.matched'); },
-    get errorTitle() { return t('randomChat.errorTitle'); },
-    get errorRetry() { return t('randomChat.errorRetry'); },
-    get notOptedInHint() { return t('randomChat.notOptedInHint'); },
-    get settingsSectionLabel() { return t('randomChat.settingsSectionLabel'); },
-    get availableToggleLabel() { return t('randomChat.availableToggleLabel'); },
-    get availableToggleMeta() { return t('randomChat.availableToggleMeta'); },
-  },
   settings: {
     get title() { return t('settings.title'); },
     get theme() { return t('settings.theme'); },

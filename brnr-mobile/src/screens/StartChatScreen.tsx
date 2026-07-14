@@ -36,8 +36,6 @@ type Props = Readonly<{
   statusText?: string;
   onOpenOnboardingInfo: () => void;
   onOpenSettings: () => void;
-  randomChatAvailable?: boolean;
-  onRandomChat?: () => void;
 }>;
 
 export function StartChatScreen(props: Props): React.ReactElement {
@@ -195,9 +193,7 @@ export function StartChatScreen(props: Props): React.ReactElement {
               createDisabled={createDisabled}
               showPasteAffordance={showPasteAffordance}
               statusText={props.statusText}
-              randomChatAvailable={props.randomChatAvailable ?? false}
               selectedTtl={selectedTtl}
-              onRandomChat={props.onRandomChat}
               onPasteChatId={handlePasteChatId}
               onChatIdChange={(value) => {
                 setChatId(value.toLowerCase());

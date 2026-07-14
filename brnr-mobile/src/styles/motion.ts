@@ -24,7 +24,6 @@ export const MotionDurations = {
 //   snap / snappy      → zero-overshoot precision (toggles, segmented controls)
 //   pop / interactive  → light physical feedback (icon taps, button presses)
 //   confirm            → per-send send-button pulse — restrained, telegraphic
-//   celebrate          → matchmaking success ONLY — high energy, never structural
 //   standard / entrance → general scene entrances, element reveals
 //   sheet              → bottom-sheet slide-in — no bounce by design
 //   float              → slow ambient drift (background particles, breathing ring)
@@ -34,7 +33,6 @@ export const MotionSprings = {
   pop:         { speed: 26, bounciness: 22 },  // Telegram-loud: sticker-like bubble pop
   interactive: { speed: 30, bounciness: 15 },  // strong physical press feedback
   confirm:     { speed: 24, bounciness: 16 },  // send-button pulse — deliberate overshoot
-  celebrate:   { speed: 14, bounciness: 26 },  // matchmaking success — max energy
   standard:    { speed: 22, bounciness: 10 },
   entrance:    { speed: 18, bounciness: 16 },  // scene entrances with visible snap
   sheet:       { speed: 16, bounciness:  0 },

@@ -21,10 +21,6 @@ test.describe("Start Page", () => {
     ).toBeVisible({ timeout: 4000 });
   });
 
-  test("Meet a stranger section is visible", async ({ page }) => {
-    await expect(page.locator("text=Meet a stranger")).toBeVisible();
-  });
-
   test("all 4 TTL options visible", async ({ page }) => {
     for (const label of ["1 hour", "4 hours", "24 hours", "This session"]) {
       await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
@@ -164,20 +160,6 @@ test.describe("Start Page", () => {
     ).toBeVisible({ timeout: 5000 });
     // Join button should be disabled for full chat
     await expect(page.getByRole("button", { name: "Join chat" })).toBeDisabled({ timeout: 3000 });
-  });
-
-  test("Random match opt-in shown when random chat disabled", async ({ page }) => {
-    await page.locator("button", { hasText: "Meet a stranger" }).click();
-    await expect(page.locator("text=Enable random chat?")).toBeVisible({ timeout: 3000 });
-    await expect(page.locator("button", { hasText: /enable \+ go/i })).toBeVisible();
-    await expect(page.locator("button", { hasText: /cancel/i })).toBeVisible();
-  });
-
-  test("Cancel opt-in restores 'Meet a stranger' button", async ({ page }) => {
-    await page.locator("button", { hasText: "Meet a stranger" }).click();
-    await expect(page.locator("text=Enable random chat?")).toBeVisible({ timeout: 3000 });
-    await page.locator("button", { hasText: /cancel/i }).click();
-    await expect(page.locator("button", { hasText: "Meet a stranger" })).toBeVisible({ timeout: 3000 });
   });
 
   test("Share link URL: /c/<chatId> routes correctly to /chat/<chatId>", async ({ page }) => {

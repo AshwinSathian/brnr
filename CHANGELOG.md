@@ -9,6 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Removed
+- **Random Chat has been removed.** BRNR is now focused exclusively on ephemeral, secure
+  two-party chat, with small-group support planned. This closes the highest-liability
+  code path in the app (anonymous stranger pairing with no moderation) as Phase 0 of the
+  post-pitch relaunch plan — the matchmaking gateway/service/queue on the API, the
+  Matchmaking screen/hooks/WS client on mobile and web, and all associated preferences,
+  metrics, and Redis key families are deleted outright. A `archive/random-chat-v1` git
+  tag preserves the pre-removal state for historical reference.
+
 ### Added
 - Ephemeral image sharing (T3-A): pick from library or camera, client-side nacl.secretbox
   encryption, upload to `POST /v1/media`; decryption key embedded in E2EE envelope; image

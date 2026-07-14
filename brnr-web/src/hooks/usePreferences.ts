@@ -10,7 +10,6 @@ export function usePreferences(): {
   setTheme: (mode: ThemeMode) => void;
   setSoundEnabled: (v: boolean) => void;
   setShowReadReceipts: (v: boolean) => void;
-  setRandomChatAvailable: (v: boolean) => void;
   setOnboardingCompleted: (v: boolean) => void;
 } {
   const prefs = useSyncExternalStore(
@@ -31,10 +30,6 @@ export function usePreferences(): {
     preferencesStore.set("showReadReceipts", v);
   }, []);
 
-  const setRandomChatAvailable = useCallback((v: boolean) => {
-    preferencesStore.set("randomChatAvailable", v);
-  }, []);
-
   const setOnboardingCompleted = useCallback((v: boolean) => {
     preferencesStore.set("onboardingCompleted", v);
   }, []);
@@ -44,7 +39,6 @@ export function usePreferences(): {
     setTheme,
     setSoundEnabled,
     setShowReadReceipts,
-    setRandomChatAvailable,
     setOnboardingCompleted,
   };
 }

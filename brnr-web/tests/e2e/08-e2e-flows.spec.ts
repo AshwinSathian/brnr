@@ -117,7 +117,7 @@ test.describe("E2E Flows", () => {
       await p1.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p1.route("**/v1/chats/*/availability", (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"status":"open"}' }));
       await p1.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, randomChatAvailable: false, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, onboardingCompleted: true }));
       }, PREFS_KEY);
       await p1.goto("/start");
       await p1.waitForSelector("text=Start new chat", { timeout: 15_000 });
@@ -135,7 +135,7 @@ test.describe("E2E Flows", () => {
       }));
       await p2.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p2.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, randomChatAvailable: false, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, onboardingCompleted: true }));
       }, PREFS_KEY);
       await p2.goto(`/?c=${chatId}`);
       await expect(p2).toHaveURL(`/chat/${chatId}`, { timeout: 8000 });

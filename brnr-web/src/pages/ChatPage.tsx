@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Shield } from "lucide-react";
 import type { ChatId, ChatTtlOption } from "@brnr/contracts";
 import type { DecryptedMessage } from "../hooks/useChatSession";
@@ -116,15 +116,11 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const { chatId: rawChatId } = useParams<{ chatId: string }>();
   const chatId = rawChatId?.toLowerCase();
   const navigate = useNavigate();
-  const location = useLocation();
-  // D5: derive isRandomMatch from navigation state
-  const isRandomMatch = !!(location.state as { role?: string } | null)?.role;
   const {
     prefs,
     setTheme,
     setSoundEnabled,
     setShowReadReceipts,
-    setRandomChatAvailable,
     setOnboardingCompleted,
   } = usePreferences();
 
@@ -546,15 +542,11 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         themeMode={prefs.themeMode}
         soundEnabled={prefs.soundEnabled}
         showReadReceipts={prefs.showReadReceipts}
-        randomChatAvailable={prefs.randomChatAvailable}
         onThemeChange={setTheme}
         onSoundChange={setSoundEnabled}
         onReadReceiptsChange={setShowReadReceipts}
-        onRandomChatChange={setRandomChatAvailable}
         onResetOnboarding={() => setOnboardingCompleted(false)}
         chatId={chatId}
-        isRandomMatch={isRandomMatch}
-        onNextStranger={() => { panicWipe(); navigate("/match"); }}
       />
 
       {/* Leave confirmation */}

@@ -1,4 +1,4 @@
-import type { ChatId, MessageEnvelope, RandomMatchFoundPayload, UUID } from "@brnr/contracts";
+import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
 import {
   DevicePlatform,
   MESSAGE_TTL_SEC,
@@ -11,8 +11,6 @@ export type ConnectionStatus =
   | "connecting"
   | "connected"
   | "error";
-
-export type MatchmakingStatus = "idle" | "queued" | "matched" | "error";
 
 export type SessionState = Readonly<{
   deviceId: UUID | null;
@@ -37,10 +35,6 @@ export type SessionState = Readonly<{
 
   // Correlation: clientMessageId -> messageId
   clientIdToServerId: ReadonlyMap<string, string>;
-
-  // Matchmaking state
-  matchmakingStatus: MatchmakingStatus;
-  pendingRandomChat: RandomMatchFoundPayload | null;
 }>;
 
 const initialState: SessionState = {
@@ -56,8 +50,6 @@ const initialState: SessionState = {
   decryptionFailedIds: new Set<string>(),
   burnedIds: new Set<string>(),
   clientIdToServerId: new Map<string, string>(),
-  matchmakingStatus: "idle",
-  pendingRandomChat: null,
 };
 
 type Listener = () => void;
@@ -402,31 +394,6 @@ class SessionStore {
       refreshToken: null,
       accessTokenExpiresAtMs: null,
       deviceId: null,
-    };
-    this.emit();
-  }
-
-  setMatchmakingStatus(status: MatchmakingStatus): void {
-    if (this.state.matchmakingStatus === status) return;
-    this.state = { ...this.state, matchmakingStatus: status };
-    this.emit();
-  }
-
-  setPendingRandomChat(payload: RandomMatchFoundPayload | null): void {
-    this.state = { ...this.state, pendingRandomChat: payload };
-    this.emit();
-  }
-
-  clearMatchmakingState(): void {
-    if (
-      this.state.matchmakingStatus === "idle" &&
-      this.state.pendingRandomChat === null
-    )
-      return;
-    this.state = {
-      ...this.state,
-      matchmakingStatus: "idle",
-      pendingRandomChat: null,
     };
     this.emit();
   }

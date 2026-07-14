@@ -25,13 +25,6 @@ export class MetricsService {
     registers: [this.registry],
   });
 
-  /** Total random-chat matches created. */
-  readonly matchmakingMatchesTotal = new Counter({
-    name: 'brnr_matchmaking_matches_total',
-    help: 'Total matchmaking matches created',
-    registers: [this.registry],
-  });
-
   /**
    * Total prekey-bundle responses issued with no one-time prekey available
    * (pool was empty), forcing a graceful fallback to 3-DH for that
@@ -48,13 +41,6 @@ export class MetricsService {
   readonly wsConnectionsActive = new Gauge({
     name: 'brnr_ws_connections_active',
     help: 'Active WebSocket connections across all namespaces',
-    registers: [this.registry],
-  });
-
-  /** Users currently waiting in the matchmaking queue. */
-  readonly matchmakingQueueDepth = new Gauge({
-    name: 'brnr_matchmaking_queue_depth',
-    help: 'Users currently waiting in the matchmaking queue',
     registers: [this.registry],
   });
 

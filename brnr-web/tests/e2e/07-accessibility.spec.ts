@@ -55,12 +55,6 @@ test.describe("Accessibility & Responsiveness", () => {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 
-  test("meet a stranger button is at least 44px tall", async ({ page }) => {
-    await goToStart(page);
-    const box = await page.locator("button", { hasText: "Meet a stranger" }).boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  });
-
   test("chat page has no horizontal overflow", async ({ page }) => {
     await goToChat(page);
     const bodyWidth = await page.evaluate(() => document.body.scrollWidth);

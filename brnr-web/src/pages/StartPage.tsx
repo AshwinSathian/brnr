@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
 import { CHAT_ID_REGEX, CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, ArrowRight, Settings, Clock, Link } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -196,13 +195,11 @@ type Props = {
 };
 
 export function StartPage({ onJoin }: Props): React.ReactElement {
-  const navigate = useNavigate();
   const {
     prefs,
     setTheme,
     setSoundEnabled,
     setShowReadReceipts,
-    setRandomChatAvailable,
     setOnboardingCompleted,
   } = usePreferences();
 
@@ -217,7 +214,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   const [newChatId, setNewChatId] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
-  const [randomMatchOptIn, setRandomMatchOptIn] = useState(false);
   const autoNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Handle deep link ?c=<chatId>
@@ -307,14 +303,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
     await navigator.clipboard.writeText(url);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2500);
-  }
-
-  function handleRandomMatch() {
-    if (!prefs.randomChatAvailable) {
-      setRandomMatchOptIn(true);
-    } else {
-      navigate("/match");
-    }
   }
 
   const codeStatusLabel = {
@@ -407,121 +395,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               gap: 16,
             }}
           >
-            {/* P2 — Random match hero */}
-            {!randomMatchOptIn ? (
-              <div
-                style={{
-                  background: "linear-gradient(135deg, rgba(255,92,58,0.12) 0%, rgba(255,92,58,0.06) 100%)",
-                  border: "1.5px solid rgba(255,92,58,0.3)",
-                  borderRadius: "var(--r-xl)",
-                  padding: "20px 20px 16px",
-                }}
-              >
-                <button
-                  onClick={handleRandomMatch}
-                  style={{
-                    width: "100%",
-                    padding: "16px",
-                    borderRadius: "var(--r-lg)",
-                    background: "var(--fg)",
-                    border: "none",
-                    color: "#fff",
-                    fontSize: 17,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 10,
-                    transition: "all 150ms",
-                    minHeight: 56,
-                    fontFamily: "var(--font-sans)",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.9"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
-                >
-                  <span style={{ fontSize: 20 }}>🔥</span>
-                  Meet a stranger
-                </button>
-                <p style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", marginTop: 10 }}>
-                  Drop into an encrypted random conversation
-                </p>
-              </div>
-            ) : (
-              /* Inline opt-in confirmation */
-              <div
-                style={{
-                  background: "rgba(255,92,58,0.08)",
-                  border: "1.5px solid rgba(255,92,58,0.3)",
-                  borderRadius: "var(--r-xl)",
-                  padding: "20px",
-                }}
-              >
-                <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 6 }}>
-                  🔥 Enable random chat?
-                </p>
-                <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 16, lineHeight: 1.5 }}>
-                  You'll be matched with a random stranger. Fully encrypted and anonymous.
-                </p>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    onClick={() => {
-                      setRandomChatAvailable(true);
-                      navigate("/match");
-                    }}
-                    style={{
-                      flex: 1,
-                      padding: "12px",
-                      background: "var(--fg)",
-                      border: "none",
-                      borderRadius: "var(--r-md)",
-                      color: "#fff",
-                      fontSize: 14,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      minHeight: 44,
-                      fontFamily: "var(--font-sans)",
-                    }}
-                  >
-                    Enable + Go 🔥
-                  </button>
-                  <button
-                    onClick={() => setRandomMatchOptIn(false)}
-                    style={{
-                      flex: 1,
-                      padding: "12px",
-                      background: "var(--panel2)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "var(--r-md)",
-                      color: "var(--text-muted)",
-                      fontSize: 14,
-                      fontWeight: 500,
-                      cursor: "pointer",
-                      minHeight: 44,
-                      fontFamily: "var(--font-sans)",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Separator */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                color: "var(--text-muted)",
-                fontSize: 12,
-              }}
-            >
-              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-              Or start your own
-              <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-            </div>
-
             {/* TTL selector */}
             <div
               style={{
@@ -831,11 +704,9 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
         themeMode={prefs.themeMode}
         soundEnabled={prefs.soundEnabled}
         showReadReceipts={prefs.showReadReceipts}
-        randomChatAvailable={prefs.randomChatAvailable}
         onThemeChange={setTheme}
         onSoundChange={setSoundEnabled}
         onReadReceiptsChange={setShowReadReceipts}
-        onRandomChatChange={setRandomChatAvailable}
         onResetOnboarding={() => setOnboardingCompleted(false)}
       />
     </>

@@ -38,12 +38,10 @@ type Props = Readonly<{
   themeMode: ThemeMode;
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
-  randomChatAvailable: boolean;
   showReadReceipts: boolean;
   onThemeModeChange: (mode: ThemeMode) => void;
   onHapticsEnabledChange: (enabled: boolean) => void;
   onSoundsEnabledChange: (enabled: boolean) => void;
-  onRandomChatAvailableChange: (available: boolean) => void;
   onShowReadReceiptsChange: (enabled: boolean) => void;
   onResetOnboarding: () => void;
 }>;
@@ -246,23 +244,6 @@ export function SettingsScreen(props: Props): React.ReactElement {
             <ToggleSwitch
               value={props.soundsEnabled}
               onToggle={() => props.onSoundsEnabledChange(!props.soundsEnabled)}
-            />
-          </View>
-        </GlassCard>
-      </View>
-
-      {/*Random Chat */}
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>{Copy.randomChat.settingsSectionLabel}</Text>
-        <GlassCard style={styles.card}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchLabelCol}>
-              <Text style={styles.switchLabel}>{Copy.randomChat.availableToggleLabel}</Text>
-              <Text style={styles.switchMeta}>{Copy.randomChat.availableToggleMeta}</Text>
-            </View>
-            <ToggleSwitch
-              value={props.randomChatAvailable}
-              onToggle={() => props.onRandomChatAvailableChange(!props.randomChatAvailable)}
             />
           </View>
         </GlassCard>

@@ -17,16 +17,12 @@ type Props = {
   themeMode: ThemeMode;
   soundEnabled: boolean;
   showReadReceipts: boolean;
-  randomChatAvailable: boolean;
   onThemeChange: (mode: ThemeMode) => void;
   onSoundChange: (v: boolean) => void;
   onReadReceiptsChange: (v: boolean) => void;
-  onRandomChatChange: (v: boolean) => void;
   onResetOnboarding: () => void;
-  /** P6/D5: optional chat-level props (only when inside a chat) */
+  /** P6: optional chat-level prop (only when inside a chat) */
   chatId?: string;
-  isRandomMatch?: boolean;
-  onNextStranger?: () => void;
 };
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: React.ReactNode }[] = [
@@ -102,23 +98,18 @@ export function SettingsDrawer({
   themeMode,
   soundEnabled,
   showReadReceipts,
-  randomChatAvailable,
   onThemeChange,
   onSoundChange,
   onReadReceiptsChange,
-  onRandomChatChange,
   onResetOnboarding,
   chatId,
-  isRandomMatch = false,
-  onNextStranger,
 }: Props): React.ReactElement | null {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportCategory, setReportCategory] = useState<ReportCategory | null>(null);
   const [reportSent, setReportSent] = useState(false);
-  const [nextConfirmOpen, setNextConfirmOpen] = useState(false);
 
   const drawerRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(drawerRef, open && !reportOpen && !nextConfirmOpen);
+  useFocusTrap(drawerRef, open && !reportOpen);
 
   useEffect(() => {
     if (!open) return;
@@ -276,20 +267,12 @@ export function SettingsDrawer({
 
           {/* Privacy */}
           <Section title="Privacy">
-            <Row>
+            <Row border={false}>
               <Toggle
                 checked={showReadReceipts}
                 onChange={onReadReceiptsChange}
                 label="Read receipts"
                 description="Show when you've seen messages"
-              />
-            </Row>
-            <Row border={false}>
-              <Toggle
-                checked={randomChatAvailable}
-                onChange={onRandomChatAvailable => { onRandomChatChange(onRandomChatAvailable); }}
-                label="Random chat"
-                description="Allow random matching with strangers"
               />
             </Row>
           </Section>
@@ -382,40 +365,6 @@ export function SettingsDrawer({
             Zero PII · AGPLv3 · End-to-end encrypted
           </p>
         </div>
-
-        {/* D5 — Next 🔥 button (only for random matches) */}
-        {isRandomMatch && randomChatAvailable && onNextStranger && (
-          <div
-            style={{
-              padding: "16px 20px calc(16px + env(safe-area-inset-bottom, 0px))",
-              borderTop: "1px solid var(--border)",
-              background: "var(--bg)",
-            }}
-          >
-            <button
-              onClick={() => setNextConfirmOpen(true)}
-              style={{
-                width: "100%",
-                padding: "16px",
-                minHeight: 56,
-                background: "var(--fg)",
-                border: "none",
-                borderRadius: "var(--r-lg)",
-                color: "#fff",
-                fontSize: 16,
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                fontFamily: "var(--font-sans)",
-              }}
-            >
-              Next 🔥
-            </button>
-          </div>
-        )}
       </div>
     </div>
 
@@ -503,48 +452,6 @@ export function SettingsDrawer({
           </div>
         </>
       )}
-    </Modal>
-
-    {/* D5 — Next stranger confirmation modal */}
-    <Modal
-      open={nextConfirmOpen}
-      onClose={() => setNextConfirmOpen(false)}
-      title="Find a new stranger?"
-    >
-      <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 20 }}>
-        Leave this conversation and find a new stranger? This will permanently end the current chat.
-      </p>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <button
-          onClick={() => {
-            setNextConfirmOpen(false);
-            onClose();
-            onNextStranger?.();
-          }}
-          style={{
-            padding: "16px",
-            minHeight: 56,
-            background: "var(--fg)",
-            border: "none",
-            borderRadius: "var(--r-lg)",
-            color: "#fff",
-            fontSize: 16,
-            fontWeight: 700,
-            cursor: "pointer",
-            fontFamily: "var(--font-sans)",
-          }}
-        >
-          Next 🔥
-        </button>
-        <Button
-          variant="secondary"
-          size="md"
-          fullWidth
-          onClick={() => setNextConfirmOpen(false)}
-        >
-          Cancel
-        </Button>
-      </div>
     </Modal>
     </>
   );

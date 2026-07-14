@@ -97,14 +97,6 @@ test.describe("Routing & Deep Links", () => {
     ).toBeVisible({ timeout: 10_000 });
   });
 
-  test("/match renders matchmaking page", async ({ page }) => {
-    await goToStart(page);
-    await page.goto("/match");
-    await expect(
-      page.locator("text=🔥").or(page.getByRole("button", { name: "Cancel" })).first()
-    ).toBeVisible({ timeout: 8000 });
-  });
-
   test("navigating from chat to leave returns to /", async ({ page }) => {
     await goToStart(page);
     const id = randomChatId();

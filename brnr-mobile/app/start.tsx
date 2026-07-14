@@ -9,8 +9,6 @@ export default function StartRoute(): React.ReactElement {
     snap,
     bootstrapState,
     connectChat,
-    randomChatAvailable,
-    joinRandomQueue,
     openSettings,
     handleOpenOnboardingInfo,
   } = useAppSession();
@@ -31,8 +29,6 @@ export default function StartRoute(): React.ReactElement {
       statusText={statusText}
       onOpenOnboardingInfo={handleOpenOnboardingInfo}
       onOpenSettings={openSettings}
-      randomChatAvailable={randomChatAvailable}
-      onRandomChat={() => void joinRandomQueue()}
     />
   );
 }

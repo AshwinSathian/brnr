@@ -17,8 +17,6 @@ export type DeviceRecord = {
   token?: string;
   wakeToken?: string;
   deviceName?: string;
-  /** Whether this user has opted in to random chat matching. Defaults to false. */
-  randomChatAvailable?: boolean;
   /** L-1: once true, this device's ClientHellos are rejected (DEVICE_NOT_REGISTERED). */
   revoked?: boolean;
   revokedAt?: Date;
@@ -47,12 +45,6 @@ export abstract class DeviceRepo {
     userId: string,
     deviceId: string,
   ): Promise<PushTargetRecord | null>;
-
-  abstract setRandomChatAvailable(
-    userId: string,
-    deviceId: string,
-    available: boolean,
-  ): Promise<void>;
 
   /** L-1: marks a device revoked. Idempotent — revoking an already-revoked or unknown device is a no-op. */
   abstract revoke(userId: string, deviceId: string): Promise<void>;
@@ -141,22 +133,6 @@ export class InMemoryDeviceRepo implements DeviceRepo {
     });
   }
 
-  setRandomChatAvailable(
-    userId: string,
-    deviceId: string,
-    available: boolean,
-  ): Promise<void> {
-    const key = `${userId}:${deviceId}`;
-    const rec = this.byKey.get(key);
-    if (!rec) return Promise.resolve();
-    this.byKey.set(key, {
-      ...rec,
-      randomChatAvailable: available,
-      updatedAt: new Date(),
-    });
-    return Promise.resolve();
-  }
-
   revoke(userId: string, deviceId: string): Promise<void> {
     const key = `${userId}:${deviceId}`;
     const rec = this.byKey.get(key);
@@ -179,7 +155,6 @@ type StoredDeviceRecord = {
   token?: string;
   wakeToken?: string;
   deviceName?: string;
-  randomChatAvailable?: boolean;
   revoked?: boolean;
   revokedAtMs?: number;
   createdAtMs: number;
@@ -220,10 +195,6 @@ export class RedisDeviceRepo implements DeviceRepo {
         ? input.deviceName
         : existing?.deviceName;
 
-    const nextRandomChatAvailable =
-      typeof input.randomChatAvailable === 'boolean'
-        ? input.randomChatAvailable
-        : existing?.randomChatAvailable;
     const nextRevoked =
       typeof input.revoked === 'boolean' ? input.revoked : existing?.revoked;
     const nextRevokedAtMs = input.revokedAt
@@ -237,7 +208,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: nextToken,
       wakeToken: nextWakeToken,
       deviceName: nextDeviceName,
-      randomChatAvailable: nextRandomChatAvailable,
       revoked: nextRevoked,
       revokedAtMs: nextRevokedAtMs,
       createdAtMs,
@@ -277,7 +247,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: stored.token,
       wakeToken: stored.wakeToken,
       deviceName: stored.deviceName,
-      randomChatAvailable: stored.randomChatAvailable,
       revoked: stored.revoked,
       revokedAt: stored.revokedAtMs ? new Date(stored.revokedAtMs) : undefined,
       createdAt: new Date(stored.createdAtMs),
@@ -313,25 +282,6 @@ export class RedisDeviceRepo implements DeviceRepo {
     };
   }
 
-  async setRandomChatAvailable(
-    userId: string,
-    deviceId: string,
-    available: boolean,
-  ): Promise<void> {
-    const rec = await this.getByUserDevice(userId, deviceId);
-    if (!rec) return;
-
-    await this.upsert({
-      userId,
-      deviceId,
-      platform: rec.platform,
-      token: rec.token,
-      wakeToken: rec.wakeToken,
-      deviceName: rec.deviceName,
-      randomChatAvailable: available,
-    });
-  }
-
   async revoke(userId: string, deviceId: string): Promise<void> {
     const rec = await this.getByUserDevice(userId, deviceId);
     if (!rec) return;
@@ -345,7 +295,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       token: rec.token,
       wakeToken: rec.wakeToken,
       deviceName: rec.deviceName,
-      randomChatAvailable: rec.randomChatAvailable,
       revoked: true,
       revokedAt: new Date(),
     });

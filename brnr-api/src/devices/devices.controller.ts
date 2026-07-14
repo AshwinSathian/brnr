@@ -1,13 +1,11 @@
 import {
   BRNR_DEVICES_ROUTES,
-  BrnrDeviceAvailabilityRequestDto,
-  BrnrDeviceAvailabilityResponseDto,
   BrnrDeviceRegisterRequestDto,
   BrnrDeviceRegisterResponseDto,
   BrnrDeviceRevokeRequestDto,
   BrnrDeviceRevokeResponseDto,
 } from '@brnr/contracts';
-import { Body, Controller, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -48,24 +46,6 @@ export class DevicesController {
     @Body() dto: BrnrDeviceRegisterRequestDto,
   ): Promise<BrnrDeviceRegisterResponseDto> {
     return this.devices.register(userId, dto);
-  }
-
-  @ApiOperation({
-    summary: 'Set push availability',
-    description: 'Opt a device in or out of push notifications.',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Availability updated.',
-    schema: { properties: { ok: { type: 'boolean', enum: [true] } }, required: ['ok'] },
-  })
-  @ApiResponse({ status: 401, description: 'Unauthenticated.' })
-  @Patch(BRNR_DEVICES_ROUTES.availability)
-  async setAvailability(
-    @UserId() userId: string,
-    @Body() dto: BrnrDeviceAvailabilityRequestDto,
-  ): Promise<BrnrDeviceAvailabilityResponseDto> {
-    return this.devices.setAvailability(userId, dto.deviceId, dto.available);
   }
 
   @ApiOperation({

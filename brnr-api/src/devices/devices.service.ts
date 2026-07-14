@@ -3,19 +3,12 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import { DeviceRepo } from './repos/device.repo';
-import { MATCHMAKING_KEYS } from '../common/constants/redis.constants';
-import { RedisService } from '../redis/redis.service';
-import { ConfigService } from '@nestjs/config';
-import type { Env } from '../config/env.schema';
-import { normalizeRedisPrefix } from '../common/constants/redis.constants';
 
 @Injectable()
 export class DevicesService {
   constructor(
     private readonly repo: DeviceRepo,
     private readonly logger: AppLogger,
-    private readonly redis: RedisService,
-    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async register(
@@ -41,31 +34,6 @@ export class DevicesService {
     });
 
     return { ok: true, wakeToken };
-  }
-
-  async setAvailability(
-    userId: string,
-    deviceId: string,
-    available: boolean,
-  ): Promise<{ ok: true }> {
-    await this.repo.setRandomChatAvailable(userId, deviceId, available);
-
-    const prefix = normalizeRedisPrefix(
-      this.config.get('REDIS_KEY_PREFIX', { infer: true }),
-    );
-    const availKey = `${prefix}${MATCHMAKING_KEYS.AVAIL}:${userId}`;
-
-    if (available) {
-      await this.redis.set(availKey, '1');
-    } else {
-      await this.redis.del(availKey);
-    }
-
-    this.logger.log(
-      `device availability updated userId=${userId} deviceId=${deviceId} available=${available}`,
-    );
-
-    return { ok: true };
   }
 
   /**

@@ -4,7 +4,6 @@ export type Preferences = {
   themeMode: ThemeMode;
   soundEnabled: boolean;
   showReadReceipts: boolean;
-  randomChatAvailable: boolean;
   onboardingCompleted: boolean;
 };
 
@@ -14,7 +13,6 @@ const DEFAULTS: Preferences = {
   themeMode: "dark",
   soundEnabled: true,
   showReadReceipts: true,
-  randomChatAvailable: false,
   onboardingCompleted: false,
 };
 
