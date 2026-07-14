@@ -9,6 +9,7 @@ import { signDeviceBundlePayload } from '@brnr/crypto';
 import nacl from 'tweetnacl';
 import * as naclUtil from 'tweetnacl-util';
 import { InMemoryDeviceRepo } from '../devices/repos/device.repo';
+import { ChatFrozenError } from '../messages/message-store.service';
 import type { ChatRosterEntry } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { ChatGateway } from './chat.gateway';
@@ -116,7 +117,10 @@ function createMockPrekeyRepo() {
 
 /** Minimal in-memory OTP repo that satisfies the async OneTimePrekeyRepo interface. */
 function createMockOtpRepo() {
-  const store = new Map<string, Array<{ otpKeyId: string; otpPubKeyB64: string }>>();
+  const store = new Map<
+    string,
+    Array<{ otpKeyId: string; otpPubKeyB64: string }>
+  >();
   return {
     publish: jest
       .fn()
@@ -176,10 +180,12 @@ describe('ChatGateway participant privacy', () => {
 
     const store = {
       ensureChatNotWiped: jest.fn().mockResolvedValue(undefined),
+      isChatFrozen: jest.fn().mockResolvedValue(false),
       sync: jest.fn().mockResolvedValue({ messages: [], tombstones: [] }),
       putMessage: jest.fn().mockResolvedValue({ ttlSec: 3600 }),
     } as unknown as Mocked<{
       ensureChatNotWiped: (chatId: string) => Promise<void>;
+      isChatFrozen: (chatId: string) => Promise<boolean>;
       sync: (
         chatId: string,
         since: string | undefined,
@@ -234,7 +240,7 @@ describe('ChatGateway participant privacy', () => {
       {} as any, // redis — unused by the flows exercised in this suite
     );
 
-    return { gateway, roster, presence, prekeyRepo, otpRepo, metrics };
+    return { gateway, roster, presence, prekeyRepo, otpRepo, metrics, store };
   }
 
   it('emits server hello roster without stable identity fields', async () => {
@@ -321,7 +327,9 @@ describe('ChatGateway participant privacy', () => {
       },
     });
 
-    const validBundle = makeSignedBundle('00000000-0000-4000-8000-000000000002');
+    const validBundle = makeSignedBundle(
+      '00000000-0000-4000-8000-000000000002',
+    );
     const tamperedBundle: DeviceKeyBundleV1 = {
       ...validBundle,
       // Swap in a different signed-prekey after the signature was computed
@@ -404,5 +412,64 @@ describe('ChatGateway participant privacy', () => {
         (call) => call[0] === ChatEvents.ServerHello,
       ),
     ).toBe(true);
+  });
+
+  it('rejects ClientHello on a frozen (blocked) chat with CHAT_FROZEN and disconnects', async () => {
+    const { gateway, store } = buildGateway();
+    store.isChatFrozen.mockResolvedValue(true);
+    const client = createFakeSocket();
+
+    await gateway.onClientHello(client, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+
+    const errorCall = (client.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'CHAT_FROZEN' });
+    expect(client.disconnect).toHaveBeenCalled();
+
+    const helloCall = (client.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.ServerHello,
+    );
+    expect(helloCall).toBeUndefined();
+  });
+
+  it('rejects SendMessage on a frozen (blocked) chat with CHAT_FROZEN', async () => {
+    const { gateway, store } = buildGateway();
+    const client = createFakeSocket({
+      data: {
+        userId: 'user-1',
+        deviceId: '00000000-0000-4000-8000-000000000001',
+        participantId: 'pAbCdEfGhIjKlMn1',
+        chatId: 'a1b2c3d4e5f6',
+      },
+    });
+
+    store.putMessage.mockRejectedValue(new ChatFrozenError('a1b2c3d4e5f6'));
+
+    const ack = jest.fn();
+    await gateway.onSendMessage(
+      client,
+      {
+        chatId: 'a1b2c3d4e5f6',
+        createdAt: new Date().toISOString(),
+        body: 'hello',
+      },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CHAT_FROZEN' }),
+    );
+    const errorCall = (client.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'CHAT_FROZEN' });
   });
 });

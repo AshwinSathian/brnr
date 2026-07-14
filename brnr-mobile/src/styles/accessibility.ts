@@ -22,6 +22,11 @@ type A11yCopy = Readonly<{
     jumpToLatest: string;
     destructiveConfirm: string;
     destructiveCancel: string;
+    reportChat: string;
+    blockChat: string;
+    reportSubmit: string;
+    reportCategory: string;
+    reportNote: string;
   };
   hints: {
     howItWorks: string;
@@ -50,6 +55,11 @@ type A11yCopy = Readonly<{
     jumpToLatest: string;
     destructiveConfirm: string;
     destructiveCancel: string;
+    reportChat: string;
+    blockChat: string;
+    reportSubmit: string;
+    reportCategory: string;
+    reportNote: string;
   };
 }>;
 
@@ -77,6 +87,11 @@ export const A11Y: A11yCopy = {
     jumpToLatest: "Jump to latest messages",
     destructiveConfirm: "Confirm destructive action",
     destructiveCancel: "Cancel destructive action",
+    reportChat: "Report this chat",
+    blockChat: "Block this chat",
+    reportSubmit: "Send report",
+    reportCategory: "Report category",
+    reportNote: "Report note",
   },
   hints: {
     howItWorks: "Opens an overview of private chat basics.",
@@ -101,11 +116,16 @@ export const A11Y: A11yCopy = {
     shareChatId: "Opens the system share sheet with your chat code.",
     copyChatId: "Copies your chat code to the clipboard.",
     encryptionDetails: "Shows encryption status and verification options.",
-    chatActions: "Opens more actions, including disconnect and panic wipe.",
+    chatActions: "Opens more actions, including report, disconnect, block, and panic wipe.",
     chatIdValue: "Shows the current chat ID. You can select text to copy it.",
     jumpToLatest: "Scrolls to the newest message.",
     destructiveConfirm: "Confirms this irreversible action.",
     destructiveCancel: "Cancels and keeps the current chat state.",
+    reportChat: "Opens a preview of messages to voluntarily send for review.",
+    blockChat: "Freezes this chat code so it can never be rejoined.",
+    reportSubmit: "Sends the previewed report bundle.",
+    reportCategory: "Selects the reason for this report.",
+    reportNote: "Optional context to include with your report.",
   },
 };
 

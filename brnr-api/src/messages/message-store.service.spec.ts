@@ -13,6 +13,7 @@ import { AppLogger } from '../common/logger/logger.service';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import {
+  ChatFrozenError,
   ChatWipedError,
   DeleteCapabilityInvalidError,
   DeleteCapabilityMissingError,
@@ -157,6 +158,8 @@ process.env.JWT_REFRESH_SECRET =
   process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
 process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
 process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
+process.env.REPORT_BUNDLE_ENCRYPTION_KEY =
+  process.env.REPORT_BUNDLE_ENCRYPTION_KEY ?? 'a'.repeat(64);
 
 function hashDeleteToken(token: string): string {
   return createHash(DELETE_TOKEN_HASH_ALGO).update(token, 'utf8').digest('hex');
@@ -456,5 +459,54 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
         requesterDeviceId: env.senderDeviceId,
       }),
     ).resolves.toMatchObject({ messageId: env.messageId });
+  });
+
+  describe('freezeChat / block', () => {
+    it('is not frozen by default', async () => {
+      await expect(store.isChatFrozen('c-fresh')).resolves.toBe(false);
+      await expect(
+        store.ensureChatNotFrozen('c-fresh'),
+      ).resolves.toBeUndefined();
+    });
+
+    it('freezeChat marks the chat frozen and putMessage then rejects with ChatFrozenError', async () => {
+      const chatId = 'c-block';
+      await store.setChatTtl(chatId, '1h');
+
+      await store.freezeChat(chatId);
+
+      await expect(store.isChatFrozen(chatId)).resolves.toBe(true);
+      await expect(store.ensureChatNotFrozen(chatId)).rejects.toThrow(
+        ChatFrozenError,
+      );
+
+      const env: MessageEnvelope = {
+        messageId: 'm-frozen',
+        chatId,
+        senderDeviceId: 'd1',
+        createdAt: new Date().toISOString(),
+        ttlSec: 0,
+        bodyType: MessageBodyType.Plaintext,
+        body: 'blocked',
+      };
+
+      await expect(store.putMessage(env)).rejects.toThrow(ChatFrozenError);
+    });
+
+    it('freezeChat falls back to MESSAGE_TTL_SEC when no chat TTL key exists yet', async () => {
+      const chatId = 'c-block-no-ttl';
+
+      await store.freezeChat(chatId);
+
+      expect(
+        redis.calls.some(
+          (c) =>
+            c.op === 'set' &&
+            typeof c.args[0] === 'string' &&
+            c.args[0].endsWith(`${chatId}:frozen`) &&
+            c.args[1] === MESSAGE_TTL_SEC,
+        ),
+      ).toBe(true);
+    });
   });
 });

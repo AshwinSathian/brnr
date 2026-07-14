@@ -13,11 +13,13 @@ import {
   type ParticipantJoinedPayload,
   type PrekeyBundleRequestPayload,
   type PrekeyBundleResponsePayload,
+  type ReportCategory,
+  type ReportBundleResponseDto,
   type SendMessagePayload,
   type ServerHelloPayload,
   type UUID,
 } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
+import { MAX_MESSAGE_LEN, MessageBodyType, REPORT_MAX_MESSAGES, REPORT_WINDOW_MS } from "@brnr/contracts";
 import { plaintextByteLenBucket } from "@brnr/crypto";
 import * as Crypto from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +27,10 @@ import { AppState, type AppStateStatus } from "react-native";
 import * as naclUtil from "tweetnacl-util";
 import type { BannerState } from "../app/types";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
+import {
+  blockChat as blockChatRequest,
+  submitReport as submitReportRequest,
+} from "../api/chats";
 import {
   computeSafetyNumber,
   getDeviceBundle,
@@ -45,7 +51,8 @@ import { cachePeerOtp, ensureOtpPoolReplenished } from "../crypto/e2ee/otp";
 import { usePanicWipe } from "../hooks/usePanicWipe";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
-import { computeSinceISO, sessionStore } from "../state/session";
+import { computeSinceISO, getDevicePlatform, sessionStore } from "../state/session";
+import { blockChatLocally, isChatBlocked } from "../state/preferences";
 import { registerWakePushHandler } from "../utils/notifications";
 import { sound } from "../utils/sound";
 import { createChatSocket, type ChatSocketClient } from "../ws/chat";
@@ -74,6 +81,20 @@ type UseChatSessionOptions = Readonly<{
   runBootstrap: (opts?: { clearBanner?: boolean }) => void;
 }>;
 
+/**
+ * Display-only preview of a message that would be included in a report bundle.
+ * `isOwn` is derived locally (never sent to the server) so ReportSheet can
+ * render "You" / "Them" without needing the raw chatParticipantId threaded
+ * through props. The exact same array (minus `isOwn`) is what gets POSTed —
+ * see submitReport() below — so what the user previews is what is sent.
+ */
+export type ReportPreviewMessage = Readonly<{
+  senderParticipantId: string;
+  plaintext: string;
+  sentAt: string;
+  isOwn: boolean;
+}>;
+
 type UseChatSessionResult = Readonly<{
   snap: SessionState;
   connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) => Promise<void>;
@@ -95,6 +116,16 @@ type UseChatSessionResult = Readonly<{
   /** Compute the safety number for the current chat session.
    *  Returns null if own or peer identity key is not yet available. */
   getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
+  /** Synchronous preview of the message bundle a report would include right now. */
+  getReportPreview: () => ReportPreviewMessage[];
+  /** Submits exactly the given (previously previewed) message bundle. Returns null on failure. */
+  submitReport: (input: {
+    category: ReportCategory;
+    note?: string;
+    messages: ReadonlyArray<ReportPreviewMessage>;
+  }) => Promise<ReportBundleResponseDto | null>;
+  /** Blocks the current chat: server-side freeze + local device block-list, then disconnects and navigates to start. */
+  blockChat: () => Promise<void>;
 }>;
 
 function isErrorPayload(v: unknown): v is ErrorPayload {
@@ -267,6 +298,13 @@ export function useChatSession({
     opts: ConnectChatOptions = {},
   ): Promise<void> {
     try {
+      // Local, zero-round-trip check: never even attempt to reach a chat this
+      // device has blocked, regardless of how the code was obtained again.
+      if (await isChatBlocked(chatId)) {
+        setBanner({ kind: "warn", text: Copy.block.blockedCannotRejoin });
+        return;
+      }
+
       const latest = sessionStore.getSnapshot();
       if (!latest.deviceId) {
         setBanner({
@@ -629,6 +667,21 @@ export function useChatSession({
           setBanner({
             kind: "warn",
             text: Copy.errors.chatWipedCannotRejoin,
+          });
+          navigate("start");
+          return;
+        }
+
+        if (payload.code === "CHAT_FROZEN") {
+          pendingChatIdRef.current = null;
+          clearConnectTimer();
+          clearQueuedMessages();
+          destroySocketClient();
+          resetActiveChatTracking();
+          sessionStore.clearChatState();
+          setBanner({
+            kind: "warn",
+            text: Copy.block.chatFrozenBanner,
           });
           navigate("start");
           return;
@@ -1075,6 +1128,115 @@ export function useChatSession({
     return { number, changed };
   }
 
+  /**
+   * Assembles the same "last REPORT_MAX_MESSAGES messages within
+   * REPORT_WINDOW_MS" bundle the server expects — see
+   * docs/relaunch/02-trust-safety-compliance.md §3.1. The server re-enforces
+   * the time window itself; this pre-filter just avoids sending obviously
+   * stale content. Messages with no cached plaintext (already expired /
+   * purged) are silently omitted rather than erroring.
+   */
+  function getReportPreview(): ReportPreviewMessage[] {
+    const latest = sessionStore.getSnapshot();
+    const ownParticipantId = latest.chatParticipantId;
+    const peerParticipantId = peerParticipantIdRef.current;
+    if (!ownParticipantId) return [];
+
+    const windowStartMs = Date.now() - REPORT_WINDOW_MS;
+
+    const candidates = latest.messages.filter((env) => {
+      const createdAtMs = Date.parse(env.createdAt);
+      return Number.isFinite(createdAtMs) && createdAtMs >= windowStartMs;
+    });
+
+    const result: ReportPreviewMessage[] = [];
+    for (const env of candidates.slice(-REPORT_MAX_MESSAGES)) {
+      const plaintext = sessionStore.getPlaintextSync(env.messageId);
+      if (!plaintext) continue;
+
+      const isOwn = env.senderDeviceId === latest.deviceId;
+      const senderParticipantId = isOwn ? ownParticipantId : peerParticipantId;
+      if (!senderParticipantId) continue;
+
+      result.push({
+        senderParticipantId,
+        plaintext,
+        sentAt: env.createdAt,
+        isOwn,
+      });
+    }
+
+    return result;
+  }
+
+  /**
+   * Submits exactly the message bundle passed in — deliberately does NOT
+   * re-derive it from live state, so what the user previewed in ReportSheet
+   * is guaranteed to be what gets sent (non-negotiable per the T&S doc: this
+   * is voluntary disclosure, not surprise surveillance).
+   */
+  async function submitReport(input: {
+    category: ReportCategory;
+    note?: string;
+    messages: ReadonlyArray<ReportPreviewMessage>;
+  }): Promise<ReportBundleResponseDto | null> {
+    const chatId = sessionStore.getSnapshot().chatId;
+    if (!chatId || input.messages.length === 0) return null;
+
+    try {
+      return await submitReportRequest(chatId, {
+        category: input.category,
+        note: input.note,
+        devicePlatform: getDevicePlatform(),
+        messages: input.messages.map(({ senderParticipantId, plaintext, sentAt }) => ({
+          senderParticipantId,
+          plaintext,
+          sentAt,
+        })),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Blocking has no "person" to block — only the chat code. The local
+   * write happens regardless of whether the server call succeeds, since its
+   * whole purpose is to stop *this device* from ever rejoining even if the
+   * freeze call itself fails or the server never learns about it.
+   */
+  async function blockChat(): Promise<void> {
+    const latest = sessionStore.getSnapshot();
+    const chatId = latest.chatId;
+    const participantId = latest.chatParticipantId;
+
+    if (chatId && participantId) {
+      try {
+        await blockChatRequest(chatId, { participantId });
+      } catch {
+        // Best-effort — the local block-list write below is what actually
+        // guarantees this device can't rejoin, regardless of server state.
+      }
+    }
+
+    if (chatId) {
+      await blockChatLocally(chatId);
+    }
+
+    intentionalDisconnectRef.current = true;
+    pendingChatIdRef.current = null;
+    clearConnectTimer();
+    clearQueuedMessages();
+    destroySocketClient();
+    resetActiveChatTracking();
+    sessionStore.clearChatState();
+    navigate("start");
+    setBanner({
+      kind: "warn",
+      text: Copy.block.completedBanner,
+    });
+  }
+
   return {
     snap,
     connectChat: (chatId: ChatId, opts?: { preserveScreen?: boolean; ttl?: ChatTtlOption }) =>
@@ -1101,5 +1263,8 @@ export function useChatSession({
     typingStop: (payload: import("@brnr/contracts").TypingPayload) =>
       socketRef.current?.typingStop(payload),
     getSafetyNumber,
+    getReportPreview,
+    submitReport,
+    blockChat,
   };
 }

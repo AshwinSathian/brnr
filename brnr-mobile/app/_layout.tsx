@@ -95,6 +95,9 @@ export default function RootLayout(): React.ReactElement {
     typingStart,
     typingStop,
     getSafetyNumber,
+    getReportPreview,
+    submitReport,
+    blockChat,
   } = useChatSession({ navigate, setBanner, runBootstrap });
 
   useEffect(() => {
@@ -222,6 +225,9 @@ export default function RootLayout(): React.ReactElement {
     typingStart,
     typingStop,
     getSafetyNumber,
+    getReportPreview,
+    submitReport,
+    blockChat,
     onboardingCompleted,
     themeMode,
     hapticsEnabled,

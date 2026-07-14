@@ -1,4 +1,4 @@
-import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
+import type { ChatId, MessageEnvelope, ReportCategory, ReportBundleResponseDto, UUID } from "@brnr/contracts";
 import { MAX_MESSAGE_LEN, MessageBodyType } from "@brnr/contracts";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -30,13 +30,16 @@ import {
     useSafeAreaInsets
 } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import { ChatActionsSheet, type ChatAction } from "../components/ChatActionsSheet";
 import { ConfirmSheet } from "../components/ConfirmSheet";
 import { PressableScale } from "../components/PressableScale";
+import { ReportSheet } from "../components/ReportSheet";
 import { SafetyNumberSheet } from "../components/SafetyNumberSheet";
 import { ScanlineWipe } from "../components/ScanlineWipe";
 import { StatusRibbon } from "../components/StatusRibbon";
 import { Toast, type ToastState } from "../components/Toast";
 import { TypingIndicator } from "../components/TypingIndicator";
+import type { ReportPreviewMessage } from "../hooks/useChatSession";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { sessionStore } from "../state/session";
 import { A11Y } from "../styles/accessibility";
@@ -95,6 +98,16 @@ type Props = Readonly<{
   onSendReadReceipt?: (messageId: string) => void;
   /** Resolves to safety number data, or null if not yet available. */
   onGetSafetyNumber?: () => Promise<{ number: string; changed: boolean } | null>;
+  /** Synchronous preview of the message bundle a report would include right now. */
+  onGetReportPreview?: () => ReportPreviewMessage[];
+  /** Submits exactly the given (previously previewed) message bundle. */
+  onSubmitReport?: (input: {
+    category: ReportCategory;
+    note?: string;
+    messages: ReadonlyArray<ReportPreviewMessage>;
+  }) => Promise<ReportBundleResponseDto | null>;
+  /** Blocks the current chat: server-side freeze + local device block-list, then disconnects. */
+  onBlockChat?: () => Promise<void>;
 }>;
 
 export function ChatScreen(props: Props): React.ReactElement {
@@ -661,13 +674,18 @@ export function ChatScreen(props: Props): React.ReactElement {
   const listBottomPad = LIST_BOTTOM_GAP;
   const keyboardVerticalOffset = Platform.OS === "ios" ? insets.top : 0;
 
-  type ConfirmKind = "delete" | "panic" | "disconnect";
+  type ConfirmKind = "delete" | "panic" | "disconnect" | "block";
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>("delete");
   const [confirmDeleteId, setConfirmDeleteId] = useState<UUID | null>(null);
   const [panicConfirmStep, setPanicConfirmStep] = useState(0);
+
+  const [chatActionsOpen, setChatActionsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportPreview, setReportPreview] = useState<ReadonlyArray<ReportPreviewMessage>>([]);
+  const [reportSubmitting, setReportSubmitting] = useState(false);
 
   const openConfirmDelete = useCallback((messageId: UUID): void => {
     setConfirmKind("delete");
@@ -688,6 +706,44 @@ export function ChatScreen(props: Props): React.ReactElement {
     setPanicConfirmStep(0);
     setConfirmOpen(true);
   }, []);
+
+  const openConfirmBlock = useCallback((): void => {
+    setConfirmKind("block");
+    setConfirmDeleteId(null);
+    setPanicConfirmStep(0);
+    setConfirmOpen(true);
+  }, []);
+
+  const openReportSheet = useCallback((): void => {
+    setReportPreview(props.onGetReportPreview?.() ?? []);
+    setReportOpen(true);
+  }, [props]);
+
+  const handleSubmitReport = useCallback(
+    (input: { category: ReportCategory; note?: string }): void => {
+      if (reportSubmitting) return;
+      setReportSubmitting(true);
+      void (async () => {
+        try {
+          const result = await props.onSubmitReport?.({
+            ...input,
+            messages: reportPreview,
+          });
+          if (result) {
+            setReportOpen(false);
+            setToast({ message: Copy.chat.reportSuccessToast, kind: "success" });
+          } else {
+            setToast({ message: Copy.chat.reportFailedToast, kind: "error" });
+          }
+        } catch {
+          setToast({ message: Copy.chat.reportFailedToast, kind: "error" });
+        } finally {
+          setReportSubmitting(false);
+        }
+      })();
+    },
+    [props, reportPreview, reportSubmitting],
+  );
 
   const openSafetyNumberSheet = useCallback((): void => {
     setSafetyNumberState({ kind: "loading" });
@@ -752,41 +808,19 @@ export function ChatScreen(props: Props): React.ReactElement {
 
   const handleOpenOverflowMenu = useCallback((): void => {
     feedback.selection();
-    if (Platform.OS === "ios") {
-      const options = [
-        Copy.chat.disconnect,
-        Copy.chat.panicWipeChat,
-        Copy.alerts.cancel,
-      ];
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options,
-          cancelButtonIndex: 2,
-          destructiveButtonIndex: 1,
-          title: Copy.chat.chatActionsTitle,
-        },
-        (selectedIndex) => {
-          if (selectedIndex === 0) {
-            openConfirmDisconnect();
-          }
-          if (selectedIndex === 1) {
-            openConfirmPanic();
-          }
-        },
-      );
-      return;
-    }
+    setChatActionsOpen(true);
+  }, []);
 
-    Alert.alert(Copy.chat.chatActionsTitle, Copy.chat.chatActionsMessage, [
-      { text: Copy.alerts.cancel, style: "cancel" },
-      { text: Copy.chat.disconnect, onPress: openConfirmDisconnect },
-      {
-        text: Copy.chat.panicWipeChat,
-        style: "destructive",
-        onPress: openConfirmPanic,
-      },
-    ]);
-  }, [openConfirmDisconnect, openConfirmPanic]);
+  const handleChatAction = useCallback(
+    (action: ChatAction): void => {
+      setChatActionsOpen(false);
+      if (action === "report") openReportSheet();
+      if (action === "disconnect") openConfirmDisconnect();
+      if (action === "block") openConfirmBlock();
+      if (action === "panicWipe") openConfirmPanic();
+    },
+    [openConfirmBlock, openConfirmDisconnect, openConfirmPanic, openReportSheet],
+  );
 
   async function runConfirm(): Promise<void> {
     if (confirmBusy) return;
@@ -827,6 +861,11 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       if (confirmKind === "disconnect") {
         await runDisconnectWithGoodbye();
+        return;
+      }
+
+      if (confirmKind === "block") {
+        await props.onBlockChat?.();
         return;
       }
 
@@ -1213,15 +1252,15 @@ export function ChatScreen(props: Props): React.ReactElement {
 
       <ConfirmSheet
         visible={confirmOpen}
-        danger={confirmKind === "panic" || confirmKind === "delete"}
+        danger={confirmKind === "panic" || confirmKind === "delete" || confirmKind === "block"}
         disabled={confirmBusy}
         confirmAccessibilityLabel={
-          confirmKind === "panic" || confirmKind === "delete"
+          confirmKind === "panic" || confirmKind === "delete" || confirmKind === "block"
             ? A11Y.labels.destructiveConfirm
             : undefined
         }
         cancelAccessibilityLabel={
-          confirmKind === "panic" || confirmKind === "delete"
+          confirmKind === "panic" || confirmKind === "delete" || confirmKind === "block"
             ? A11Y.labels.destructiveCancel
             : undefined
         }
@@ -1230,7 +1269,9 @@ export function ChatScreen(props: Props): React.ReactElement {
             ? Copy.chat.deleteMessageTitle
             : confirmKind === "panic"
               ? Copy.chat.wipeChatTitle
-              : Copy.chat.disconnectTitle
+              : confirmKind === "block"
+                ? Copy.block.confirmTitle
+                : Copy.chat.disconnectTitle
         }
         message={
           confirmKind === "delete"
@@ -1239,7 +1280,9 @@ export function ChatScreen(props: Props): React.ReactElement {
               ? panicConfirmStep === 0
                 ? Copy.chat.wipeChatBodyStepOne
                 : Copy.chat.wipeChatBodyStepTwo
-              : Copy.chat.disconnectBody
+              : confirmKind === "block"
+                ? Copy.block.confirmBody
+                : Copy.chat.disconnectBody
         }
         cancelText={Copy.alerts.cancel}
         confirmText={
@@ -1249,7 +1292,9 @@ export function ChatScreen(props: Props): React.ReactElement {
               ? panicConfirmStep === 0
                 ? Copy.actions.continue
                 : Copy.chat.wipeChatConfirm
-              : Copy.chat.disconnect
+              : confirmKind === "block"
+                ? Copy.block.confirmAction
+                : Copy.chat.disconnect
         }
         onCancel={() => {
           if (confirmBusy) return;
@@ -1263,6 +1308,21 @@ export function ChatScreen(props: Props): React.ReactElement {
         visible={safetyNumberOpen}
         onClose={() => setSafetyNumberOpen(false)}
         state={safetyNumberState}
+      />
+      <ChatActionsSheet
+        visible={chatActionsOpen}
+        onClose={() => setChatActionsOpen(false)}
+        onSelect={handleChatAction}
+      />
+      <ReportSheet
+        visible={reportOpen}
+        onClose={() => {
+          if (reportSubmitting) return;
+          setReportOpen(false);
+        }}
+        messages={reportPreview}
+        submitting={reportSubmitting}
+        onSubmit={handleSubmitReport}
       />
     </SafeAreaView>
   );

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Copy, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
+import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 import { formatChatCode } from "../../chatUtils";
 import { deriveSafetyCode, formatSafetyCode, type SafetyCode } from "../../crypto/safetyCode";
 import { Modal } from "../ui/Modal";
@@ -60,6 +60,8 @@ type Props = {
   onShareCode?: () => void;
   onOpenSettings?: () => void;
   onShowSafety?: () => void;
+  onReport?: () => void;
+  onBlock?: () => void;
   myIdentitySignPkB64?: string | null;
   peerIdentitySignPkB64?: string | null;
   /** P5: ISO string when this chat expires; null = session-only */
@@ -143,6 +145,8 @@ export function ChatHeader({
   onShareCode,
   onOpenSettings,
   onShowSafety,
+  onReport,
+  onBlock,
   myIdentitySignPkB64,
   peerIdentitySignPkB64,
   expiresAt = null,
@@ -443,6 +447,21 @@ export function ChatHeader({
                   icon={<Settings size={14} />}
                   label="Settings"
                   onClick={() => { closeMenu(); onOpenSettings!(); }}
+                />
+              )}
+              {onReport && (
+                <MenuItem
+                  icon={<Flag size={14} />}
+                  label="Report"
+                  onClick={() => { closeMenu(); onReport!(); }}
+                />
+              )}
+              {onBlock && (
+                <MenuItem
+                  icon={<Ban size={14} />}
+                  label="Block chat"
+                  onClick={() => { closeMenu(); onBlock!(); }}
+                  danger
                 />
               )}
               <MenuItem

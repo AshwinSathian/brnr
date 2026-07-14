@@ -204,6 +204,7 @@ export type ChatErrorCode =
   | "RATE_LIMITED"
   | "CHAT_WIPED"
   | "CHAT_FULL"
+  | "CHAT_FROZEN"
   | "BAD_CHAT_CONTEXT"
   | "NONCE_REUSED"
   | DeleteCapabilityErrorCode

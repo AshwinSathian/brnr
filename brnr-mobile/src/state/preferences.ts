@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Crypto from "expo-crypto";
 
 export const ONBOARDING_COMPLETED_KEY = "brnr:onboardingCompleted";
 export const ONBOARDING_COMPLETED_FALLBACK_KEY =
@@ -118,4 +119,82 @@ export async function setSoundsEnabled(enabled: boolean): Promise<void> {
 export async function setShowReadReceipts(enabled: boolean): Promise<void> {
   const value = enabled ? "true" : "false";
   await SecureStore.setItemAsync(SETTINGS_SHOW_READ_RECEIPTS_KEY, value);
+}
+
+// ─── Local chat block-list ───────────────────────────────────────────────
+// Client-side only, never synced to the server. Stores sha256(chatId) hex
+// hashes rather than raw chat codes, mirroring how the server never learns
+// which chats a device has blocked — see docs/relaunch/02-trust-safety-compliance.md §3.2.
+
+export const BLOCKED_CHATS_KEY = "brnr:blockedChats";
+export const BLOCKED_CHATS_FALLBACK_KEY = "brnr:blockedChats:fallback";
+
+// Bounds long-term storage growth; oldest entries are trimmed first.
+export const MAX_BLOCKED_CHATS = 200;
+
+async function hashChatId(chatId: string): Promise<string> {
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, chatId, {
+    encoding: Crypto.CryptoEncoding.HEX,
+  });
+}
+
+function parseHashList(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((v): v is string => typeof v === "string");
+  } catch {
+    return [];
+  }
+}
+
+async function readBlockedHashes(): Promise<string[]> {
+  let raw: string | null = null;
+  try {
+    raw = await SecureStore.getItemAsync(BLOCKED_CHATS_KEY);
+  } catch {
+    raw = null;
+  }
+
+  if (raw === null) {
+    try {
+      raw = await AsyncStorage.getItem(BLOCKED_CHATS_FALLBACK_KEY);
+    } catch {
+      raw = null;
+    }
+  }
+
+  return parseHashList(raw);
+}
+
+async function writeBlockedHashes(hashes: ReadonlyArray<string>): Promise<void> {
+  const value = JSON.stringify(hashes);
+  await Promise.allSettled([
+    SecureStore.setItemAsync(BLOCKED_CHATS_KEY, value),
+    AsyncStorage.setItem(BLOCKED_CHATS_FALLBACK_KEY, value),
+  ]);
+}
+
+/** Zero server round-trip: checked entirely from on-device storage. */
+export async function isChatBlocked(chatId: string): Promise<boolean> {
+  try {
+    const hash = await hashChatId(chatId);
+    const hashes = await readBlockedHashes();
+    return hashes.includes(hash);
+  } catch {
+    return false;
+  }
+}
+
+export async function blockChatLocally(chatId: string): Promise<void> {
+  try {
+    const hash = await hashChatId(chatId);
+    const hashes = await readBlockedHashes();
+    if (hashes.includes(hash)) return;
+    const next = [...hashes, hash].slice(-MAX_BLOCKED_CHATS);
+    await writeBlockedHashes(next);
+  } catch {
+    // Best-effort: local block-list persistence must never throw into the caller.
+  }
 }

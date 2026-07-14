@@ -52,6 +52,8 @@ process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET ?? 'x'.repeat(32);
 process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
 process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
 process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
+process.env.REPORT_BUNDLE_ENCRYPTION_KEY =
+  process.env.REPORT_BUNDLE_ENCRYPTION_KEY ?? 'a'.repeat(64);
 
 describe('OneTimePrekeyRepo', () => {
   let repo: OneTimePrekeyRepo;

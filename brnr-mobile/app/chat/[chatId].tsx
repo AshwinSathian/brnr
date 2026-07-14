@@ -18,6 +18,9 @@ export default function ChatRoute(): React.ReactElement | null {
     typingStart,
     typingStop,
     getSafetyNumber,
+    getReportPreview,
+    submitReport,
+    blockChat,
   } = useAppSession();
 
   if (!snap.chatId || !snap.deviceId) return null;
@@ -50,6 +53,9 @@ export default function ChatRoute(): React.ReactElement | null {
       }}
       onSendReadReceipt={showReadReceipts ? sendReadReceipt : undefined}
       onGetSafetyNumber={getSafetyNumber}
+      onGetReportPreview={getReportPreview}
+      onSubmitReport={submitReport}
+      onBlockChat={blockChat}
     />
   );
 }

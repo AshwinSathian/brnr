@@ -31,3 +31,8 @@ export function chatTtlKey(prefixRaw: string, chatId: string): string {
   const prefix = normalizeRedisPrefix(prefixRaw);
   return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.TTL}`;
 }
+
+export function chatFrozenKey(prefixRaw: string, chatId: string): string {
+  const prefix = normalizeRedisPrefix(prefixRaw);
+  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.FROZEN}`;
+}

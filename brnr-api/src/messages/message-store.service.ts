@@ -16,6 +16,7 @@ import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import {
+  chatFrozenKey,
   chatMsgsIndexKey,
   chatTombstoneKey,
   chatTtlKey,
@@ -70,6 +71,18 @@ export class DeleteCapabilityMissingError extends Error {
     this.message = 'Delete capability missing';
     this.chatId = chatId;
     this.messageId = messageId;
+  }
+}
+
+export class ChatFrozenError extends Error {
+  public readonly code = 'CHAT_FROZEN' as const;
+  public readonly chatId: string;
+
+  constructor(chatId: string) {
+    super('Chat has been blocked');
+    this.name = 'ChatFrozenError';
+    this.message = 'Chat has been blocked';
+    this.chatId = chatId;
   }
 }
 
@@ -193,6 +206,7 @@ export class MessageStoreService {
     opts?: Readonly<{ deleteTokenHash?: string }>,
   ): Promise<{ ttlSec: number }> {
     await this.ensureChatNotWiped(envelope.chatId);
+    await this.ensureChatNotFrozen(envelope.chatId);
 
     const ttlSec = await this.getChatTtlSec(envelope.chatId);
 
@@ -250,6 +264,40 @@ export class MessageStoreService {
     if (await this.isChatWiped(chatId)) {
       throw new ChatWipedError(chatId);
     }
+  }
+
+  async isChatFrozen(chatId: string): Promise<boolean> {
+    const prefix = this.keyPrefix();
+    const kFrozen = chatFrozenKey(prefix, chatId);
+    const raw = await this.redis.get(kFrozen);
+    return raw !== null;
+  }
+
+  async ensureChatNotFrozen(chatId: string): Promise<void> {
+    if (await this.isChatFrozen(chatId)) {
+      throw new ChatFrozenError(chatId);
+    }
+  }
+
+  /**
+   * Freezes a chat's rendezvous so it can never be rejoined, for the
+   * remainder of the chat's own lifetime — no separate "unblock" ever
+   * needed, since the freeze expires exactly when the chat itself would
+   * have. TTL is read off the chat's own kTtl key rather than a fixed
+   * new duration; if that key is missing (chat abandoned pre-hello) or
+   * already expired, fall back to the standard message TTL so the freeze
+   * still has a bounded, sane lifetime instead of living forever.
+   */
+  async freezeChat(chatId: string): Promise<void> {
+    const prefix = this.keyPrefix();
+    const kTtl = chatTtlKey(prefix, chatId);
+    const kFrozen = chatFrozenKey(prefix, chatId);
+
+    const remainingTtlSec = await this.redis.ttl(kTtl);
+    const ttlSec = remainingTtlSec > 0 ? remainingTtlSec : MESSAGE_TTL_SEC;
+
+    await this.redis.set(kFrozen, '1', { ex: ttlSec });
+    this.logger.log('redis chat_frozen', { chatId, ttlSec });
   }
 
   async panicWipe(chatId: string): Promise<void> {

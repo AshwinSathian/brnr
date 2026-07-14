@@ -6,6 +6,9 @@ import { AmbientBackground } from "../components/layout/AmbientBackground";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability } from "../api/chats";
+import { isChatCodeBlocked } from "../state/blockedChats";
+
+const BLOCKED_CHAT_MESSAGE = "You blocked this chat. It can't be rejoined on this device.";
 
 const CODE_LEN = 12;
 
@@ -220,9 +223,18 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const c = params.get("c");
-    if (c && CHAT_ID_REGEX.test(c.toLowerCase())) {
-      onJoin(c.toLowerCase(), "24h");
-    }
+    if (!c || !CHAT_ID_REGEX.test(c.toLowerCase())) return;
+    const lower = c.toLowerCase();
+    void (async () => {
+      // Zero server round-trip: local block-list check happens before we
+      // ever attempt to connect.
+      if (await isChatCodeBlocked(lower)) {
+        setCode(lower);
+        setCodeError(BLOCKED_CHAT_MESSAGE);
+        return;
+      }
+      onJoin(lower, "24h");
+    })();
   }, [onJoin]);
 
   // Auto-navigate after new chat created
@@ -263,18 +275,30 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
     setCode(lower);
     setCodeError("");
     setChatStatus("idle");
-    if (CHAT_ID_REGEX.test(lower)) {
+    if (!CHAT_ID_REGEX.test(lower)) return;
+    void (async () => {
+      // Zero server round-trip: skip the availability check entirely if
+      // this device has blocked the code.
+      if (await isChatCodeBlocked(lower)) {
+        setChatStatus("error");
+        setCodeError(BLOCKED_CHAT_MESSAGE);
+        return;
+      }
       void handleCheckCode(lower);
-    }
+    })();
   }
 
-  function handleJoin() {
+  async function handleJoin() {
     if (!isValid) {
       setCodeError("Must be a 12-character alphanumeric code.");
       return;
     }
     if (chatStatus === "full") {
       setCodeError("This chat is full.");
+      return;
+    }
+    if (await isChatCodeBlocked(trimmed)) {
+      setCodeError(BLOCKED_CHAT_MESSAGE);
       return;
     }
     onJoin(trimmed, ttl);

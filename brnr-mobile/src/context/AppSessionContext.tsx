@@ -1,6 +1,14 @@
-import type { ChatId, ChatTtlOption, TypingPayload, UUID } from "@brnr/contracts";
+import type {
+  ChatId,
+  ChatTtlOption,
+  ReportBundleResponseDto,
+  ReportCategory,
+  TypingPayload,
+  UUID,
+} from "@brnr/contracts";
 import React, { createContext, useContext } from "react";
 import type { BannerState, BootstrapState } from "../app/types";
+import type { ReportPreviewMessage } from "../hooks/useChatSession";
 import type { ThemeMode } from "../state/preferences";
 import type { SessionState } from "../state/session";
 
@@ -25,6 +33,13 @@ export type AppSessionContextValue = Readonly<{
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
   getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
+  getReportPreview: () => ReportPreviewMessage[];
+  submitReport: (input: {
+    category: ReportCategory;
+    note?: string;
+    messages: ReadonlyArray<ReportPreviewMessage>;
+  }) => Promise<ReportBundleResponseDto | null>;
+  blockChat: () => Promise<void>;
 
   onboardingCompleted: boolean;
   themeMode: ThemeMode;

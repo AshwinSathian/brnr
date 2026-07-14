@@ -19,6 +19,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   tag preserves the pre-removal state for historical reference.
 
 ### Added
+- Report and Block (T&S Phase 1 / E1): real report/block flow replacing the
+  category-only `ReportConcern` stub. Report is a Signal-style voluntary
+  client-side disclosure — `POST /chats/:chatId/reports` accepts a
+  founder-reviewable bundle (up to 20 already-decrypted messages within a
+  10-minute window, category, optional note) that the reporting device
+  assembles and previews before sending; bundles are AES-256-GCM encrypted
+  at rest (BRNR's first server-held plaintext) and auto-purge after 30 days.
+  Block has no persistent identity to target, so it freezes the chat code
+  instead: `POST /chats/:chatId/block` marks the rendezvous frozen for the
+  remainder of its own TTL (new `CHAT_FROZEN` WS error code, enforced in
+  `ChatGateway`), force-disconnects the room, and every client also keeps a
+  local, never-synced `sha256(chatId)` block-list so a re-shared code can
+  never be rejoined from that device. Shipped mobile + web.
 - Ephemeral image sharing (T3-A): pick from library or camera, client-side nacl.secretbox
   encryption, upload to `POST /v1/media`; decryption key embedded in E2EE envelope; image
   renders inline in the chat bubble; server stores blob in Redis with chat TTL, hourly audit

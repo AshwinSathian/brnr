@@ -107,6 +107,7 @@ function baseEnv(): void {
   process.env.JWT_REFRESH_SECRET = 'y'.repeat(32);
   process.env.REDIS_URL = 'redis://unused';
   process.env.REDIS_KEY_PREFIX = 'brnr:';
+  process.env.REPORT_BUNDLE_ENCRYPTION_KEY = 'a'.repeat(64);
 }
 
 describe('Epic 4: Push wake-up only + presence offline detection', () => {

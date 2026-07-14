@@ -5,6 +5,9 @@ export const REDIS_KEYS = {
   TOMB: 'tomb',
   WIPED: 'wiped',
   TTL: 'ttl',
+  FROZEN: 'frozen',
+  REPORT: 'report',
+  REPORTS_INDEX: 'reports:index',
 } as const;
 
 /**

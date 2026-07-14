@@ -20,6 +20,8 @@ describe('Health (e2e)', () => {
       process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
     process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
     process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
+    process.env.REPORT_BUNDLE_ENCRYPTION_KEY =
+      process.env.REPORT_BUNDLE_ENCRYPTION_KEY ?? 'a'.repeat(64);
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

@@ -40,6 +40,7 @@ import { RedisService } from '../redis/redis.service';
 import { verifyDeviceBundle } from '@brnr/crypto';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
+  ChatFrozenError,
   ChatWipedError,
   DeleteCapabilityInvalidError,
   DeleteCapabilityMissingError,
@@ -65,7 +66,11 @@ import {
 } from './dto';
 
 function isDevicePlatform(v: unknown): v is DevicePlatform {
-  return v === DevicePlatform.Android || v === DevicePlatform.Ios || v === DevicePlatform.Web;
+  return (
+    v === DevicePlatform.Android ||
+    v === DevicePlatform.Ios ||
+    v === DevicePlatform.Web
+  );
 }
 
 type SocketData = {
@@ -90,7 +95,9 @@ function isObject(v: unknown): v is Record<string, unknown> {
 @WebSocketGateway({
   namespace: '/chat',
   cors: {
-    origin: (process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr.ashwinsathian.com')
+    origin: (
+      process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr.ashwinsathian.com'
+    )
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
@@ -203,6 +210,37 @@ export class ChatGateway {
 
     if (client.data.chatId) {
       void this.maybeSessionExpire(client.data.chatId);
+    }
+  }
+
+  /**
+   * Force-disconnects every socket currently in a chat room, except the
+   * blocker's own live socket(s) — called by BlockService once a chat has
+   * been frozen server-side. Mirrors the fetchSockets()-based sweep already
+   * used by maybeSessionExpire/onPanicWipe.
+   */
+  async disconnectRoomExcept(
+    chatId: string,
+    exceptParticipantId: string,
+  ): Promise<void> {
+    const room = `chat:${chatId}`;
+    const exemptSocketIds = new Set(
+      this.presence.getSocketIdsForParticipant(chatId, exceptParticipantId),
+    );
+
+    const sockets = await this.server.in(room).fetchSockets();
+    for (const sock of sockets) {
+      if (exemptSocketIds.has(sock.id)) continue;
+      try {
+        const payload: ErrorPayload = {
+          code: 'CHAT_FROZEN',
+          message: 'This chat has been blocked.',
+        };
+        sock.emit(ChatEvents.Error, payload);
+        sock.disconnect(true);
+      } catch {
+        // ignore — socket may already be gone
+      }
     }
   }
 
@@ -336,6 +374,18 @@ export class ChatGateway {
     const payload: ErrorPayload = {
       code: 'CHAT_FULL',
       message: 'This chat already has two participants.',
+    };
+    client.emit(ChatEvents.Error, payload);
+    ack?.(payload);
+  }
+
+  private emitChatFrozenError(
+    client: ChatSocket,
+    ack?: (x: unknown) => void,
+  ): void {
+    const payload: ErrorPayload = {
+      code: 'CHAT_FROZEN',
+      message: 'This chat has been blocked.',
     };
     client.emit(ChatEvents.Error, payload);
     ack?.(payload);
@@ -484,6 +534,23 @@ export class ChatGateway {
     }
 
     const platform = deviceUnknown.platform;
+
+    if (await this.store.isChatFrozen(dto.chatId)) {
+      this.logger.warn('ws_hello_chat_frozen', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        userId,
+        deviceId: dto.deviceId,
+        chatId: dto.chatId,
+      });
+      this.emitChatFrozenError(client);
+      this.disconnectWithReason(client, 'hello_chat_frozen', {
+        userId,
+        deviceId: dto.deviceId,
+        chatId: dto.chatId,
+      });
+      return;
+    }
 
     const existingParticipant = await this.roster.getByParticipantId(
       dto.chatId,
@@ -701,7 +768,9 @@ export class ChatGateway {
         dto.plaintextLenBucket as MessageEnvelope['plaintextLenBucket'];
       const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
         validatedPlaintextLenBucket ??
-        (bodyType === MessageBodyType.Plaintext ? getLenBucket(body.length) : undefined);
+        (bodyType === MessageBodyType.Plaintext
+          ? getLenBucket(body.length)
+          : undefined);
 
       const env: MessageEnvelope = {
         messageId,
@@ -724,6 +793,10 @@ export class ChatGateway {
       } catch (err) {
         if (err instanceof ChatWipedError) {
           this.emitChatWipedError(client, ack);
+          return;
+        }
+        if (err instanceof ChatFrozenError) {
+          this.emitChatFrozenError(client, ack);
           return;
         }
         this.logger.error(
@@ -820,11 +893,18 @@ export class ChatGateway {
     const room = `chat:${chatId}`;
 
     // Replay protection: if a nonce is provided, ensure it hasn't been used before
-    if (isObject(raw) && typeof raw.nonce === 'string' && raw.nonce.length > 0) {
+    if (
+      isObject(raw) &&
+      typeof raw.nonce === 'string' &&
+      raw.nonce.length > 0
+    ) {
       const nonceKey = `brnr:panic_nonce:${chatId}:${raw.nonce}`;
       const stored = !(await this.redis.setNx(nonceKey, '1', 86400));
       if (stored) {
-        const payload: ErrorPayload = { code: 'NONCE_REUSED', message: 'Action already performed' };
+        const payload: ErrorPayload = {
+          code: 'NONCE_REUSED',
+          message: 'Action already performed',
+        };
         client.emit(ChatEvents.Error, payload);
         ack?.({ ok: false, code: 'NONCE_REUSED' });
         return;
@@ -1299,8 +1379,13 @@ export class ChatGateway {
     try {
       const tomb = await this.store.burnMessage(dto.chatId, dto.messageId);
       if (tomb) {
-        this.server.to(`chat:${dto.chatId}`).emit(ChatEvents.MessageDeleted, tomb);
-        this.logger.log('ws_message_burned', { chatId: dto.chatId, messageId: dto.messageId });
+        this.server
+          .to(`chat:${dto.chatId}`)
+          .emit(ChatEvents.MessageDeleted, tomb);
+        this.logger.log('ws_message_burned', {
+          chatId: dto.chatId,
+          messageId: dto.messageId,
+        });
       }
       ack?.({ ok: true });
     } catch (err) {
@@ -1353,7 +1438,10 @@ export class ChatGateway {
     }
 
     const reportKey = `brnr:reports:${chatId}`;
-    const entry = JSON.stringify({ category, reportedAt: new Date().toISOString() });
+    const entry = JSON.stringify({
+      category,
+      reportedAt: new Date().toISOString(),
+    });
     await this.redis.rPush(reportKey, entry);
     await this.redis.expire(reportKey, 604800); // 7 days
 

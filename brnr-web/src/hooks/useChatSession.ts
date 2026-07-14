@@ -1,4 +1,5 @@
 import type {
+  BlockChatRequestDto,
   ChatId,
   ChatTtlOption,
   ClientHelloPayload,
@@ -9,6 +10,10 @@ import type {
   ParticipantId,
   PrekeyBundleRequestPayload,
   PrekeyBundleResponsePayload,
+  ReportBundleRequestDto,
+  ReportBundleResponseDto,
+  ReportCategory,
+  ReportedMessageDto,
   SendMessagePayload,
   ServerHelloPayload,
   SyncPayload,
@@ -17,13 +22,18 @@ import type {
 } from "@brnr/contracts";
 import {
   ChatEvents,
+  DevicePlatform,
   MessageBodyType,
   parseBrnrReactionBody,
+  REPORT_MAX_MESSAGES,
+  REPORT_WINDOW_MS,
 } from "@brnr/contracts";
 import { plaintextByteLenBucket } from "@brnr/crypto";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
+import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
 import { getAccessToken } from "../api/client";
+import { blockChatCodeLocally } from "../state/blockedChats";
 import {
   acknowledgePeerIdentityChange as acknowledgePeerIdentityChangeInStore,
   buildPrekeyPublishPayload,
@@ -62,6 +72,12 @@ export type ChatSessionState = {
   peerSeenMessageId: string | null;
   participantJoinedAt: number | null;
   chatWiped: boolean;
+  /**
+   * True once this chat's rendezvous has been frozen by a block — either
+   * this device blocked it, or the peer did (learned via ChatEvents.Error
+   * "CHAT_FROZEN"), or a reconnect attempt hit an already-frozen chat.
+   */
+  chatFrozen: boolean;
   peerIdentitySignPkB64: string | null;
   reactions: Map<string, string[]>;
   /** P5: ISO expiry time for this chat; null = session-only */
@@ -95,6 +111,7 @@ export function useChatSession(
     peerSeenMessageId: null,
     participantJoinedAt: null,
     chatWiped: false,
+    chatFrozen: false,
     peerIdentitySignPkB64: null,
     reactions: new Map(),
     expiresAt: null,
@@ -360,6 +377,14 @@ export function useChatSession(
 
       socket.on(ChatEvents.Error, (payload: { code?: string } | undefined) => {
         const code = payload?.code ?? null;
+        if (code === "CHAT_FROZEN") {
+          // Either the peer blocked this chat, or a (re)join hit a code
+          // that was already frozen — same terminal state either way, no
+          // abrupt navigation-away, mirrors chatWiped's "state flag → UI"
+          // pattern rather than the generic connection-error path.
+          setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
+          return;
+        }
         setState((s) => ({ ...s, status: "error", lastErrorCode: code }));
       });
 
@@ -534,6 +559,69 @@ export function useChatSession(
     setState((s) => ({ ...s, messages: [], chatWiped: true }));
   }, [chatId]);
 
+  // §3.1 report bundle: "the flagged message(s) plus up to the last 20
+  // messages (or 10 minutes, whichever is smaller) of that chat's
+  // already-decrypted local history". Reads only from local `messages`
+  // state — never re-derives anything from ciphertext, and skips any
+  // message this device never managed to decrypt.
+  const getReportableMessages = useCallback((): ReportedMessageDto[] => {
+    const myDeviceId = identityRef.current?.deviceId ?? null;
+    const peerParticipantId = peerParticipantIdRef.current;
+    const cutoff = Date.now() - REPORT_WINDOW_MS;
+
+    const eligible: ReportedMessageDto[] = [];
+    for (const m of state.messages) {
+      if (!m.plaintext) continue;
+      const sentAtMs = new Date(m.createdAt).getTime();
+      if (!Number.isFinite(sentAtMs) || sentAtMs < cutoff) continue;
+      const senderParticipantId =
+        myDeviceId && m.senderDeviceId === myDeviceId
+          ? (myDeviceId as ParticipantId)
+          : peerParticipantId;
+      if (!senderParticipantId) continue;
+      eligible.push({
+        senderParticipantId,
+        plaintext: m.plaintext,
+        sentAt: new Date(sentAtMs).toISOString(),
+      });
+    }
+    return eligible.slice(-REPORT_MAX_MESSAGES);
+  }, [state.messages]);
+
+  // Takes an explicit `messages` bundle (rather than re-assembling from
+  // current state) so the UI can show a preview and guarantee the bytes
+  // sent on confirm are exactly the bytes the user reviewed.
+  const sendReport = useCallback(
+    (
+      category: ReportCategory,
+      messages: ReportedMessageDto[],
+      note?: string,
+    ): Promise<ReportBundleResponseDto> => {
+      if (!chatId) return Promise.reject(new Error("NO_ACTIVE_CHAT"));
+      const dto: ReportBundleRequestDto = {
+        category,
+        messages,
+        note,
+        devicePlatform: DevicePlatform.Web,
+      };
+      return submitReportApi(chatId, dto);
+    },
+    [chatId],
+  );
+
+  // §3.2 block: freeze the server-side rendezvous, then also record the
+  // local device block-list entry — the local write is what stops *this*
+  // device from ever rejoining via this code again, independent of the
+  // server-side freeze which only disconnects the current sockets.
+  const blockCurrentChat = useCallback(async (): Promise<void> => {
+    if (!chatId || !participantIdRef.current) return;
+    const dto: BlockChatRequestDto = { participantId: participantIdRef.current };
+    await blockChatApi(chatId, dto);
+    await blockChatCodeLocally(chatId);
+    socketRef.current?.disconnect();
+    setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
+  }, [chatId]);
+
   const disconnect = useCallback((): void => {
     socketRef.current?.disconnect();
     setState((s) => ({ ...s, status: "disconnected" }));
@@ -627,5 +715,8 @@ export function useChatSession(
     sendReadReceipt,
     burnMessage,
     acknowledgePeerIdentityChange,
+    getReportableMessages,
+    sendReport,
+    blockCurrentChat,
   };
 }

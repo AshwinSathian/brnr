@@ -71,6 +71,17 @@ export const envSchema = z
     REDIS_KEY_PREFIX: z.string().min(1).default(REDIS_PREFIX),
 
     /**
+     * Report-bundle at-rest encryption key (AES-256-GCM, 32 bytes as 64 hex chars).
+     * Report bundles are the first plaintext BRNR ever stores server-side — everything
+     * else is opaque E2EE ciphertext — so they get their own encryption-at-rest layer
+     * rather than relying on "Redis already holds ciphertext" like message storage does.
+     * Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+     */
+    REPORT_BUNDLE_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, 'must be 64 hex chars (32 bytes)'),
+
+    /**
      * Push (Epic 4)
      */
     PUSH_ENABLED: zBool(false),

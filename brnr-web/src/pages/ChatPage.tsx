@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Shield } from "lucide-react";
-import type { ChatId, ChatTtlOption } from "@brnr/contracts";
+import type { ChatId, ChatTtlOption, ReportCategory, ReportedMessageDto } from "@brnr/contracts";
 import type { DecryptedMessage } from "../hooks/useChatSession";
 import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
 import { EmptyState } from "../components/chat/EmptyState";
+import { ReportModal } from "../components/ReportModal";
 import { Modal } from "../components/ui/Modal";
 import { Button } from "../components/ui/Button";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
@@ -139,6 +140,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     sendReadReceipt,
     burnMessage,
     acknowledgePeerIdentityChange,
+    getReportableMessages,
+    sendReport,
+    blockCurrentChat,
   } = useChatSession(chatId as ChatId | null, { chatTtl: ttl });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -146,6 +150,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [wipeStep, setWipeStep] = useState(0);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
+  const [blockStep, setBlockStep] = useState(0);
+  const [blocking, setBlocking] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -244,6 +252,42 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     setWipeStep(0);
   }, [wipeStep, panicWipe, showToast]);
 
+  const handleReport = useCallback(() => {
+    setReportModalOpen(true);
+  }, []);
+
+  const handleReportSubmit = useCallback(
+    async (category: ReportCategory, messages: ReportedMessageDto[], note?: string) => {
+      const res = await sendReport(category, messages, note);
+      showToast({ message: "Report submitted — thank you.", kind: "success", duration: 4000 });
+      return res;
+    },
+    [sendReport, showToast],
+  );
+
+  const handleBlock = useCallback(() => {
+    setBlockStep(0);
+    setBlockConfirmOpen(true);
+  }, []);
+
+  const confirmBlock = useCallback(() => {
+    if (blockStep === 0) {
+      showToast({ message: "Tap Block again to confirm", kind: "info" });
+      setBlockStep(1);
+      return;
+    }
+    setBlocking(true);
+    blockCurrentChat()
+      .catch(() => {
+        showToast({ message: "Couldn't block chat — please try again", kind: "error" });
+      })
+      .finally(() => {
+        setBlocking(false);
+        setBlockConfirmOpen(false);
+        setBlockStep(0);
+      });
+  }, [blockStep, blockCurrentChat, showToast]);
+
   if (!chatId) {
     navigate("/");
     return <></>;
@@ -314,6 +358,72 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     );
   }
 
+  // §3.2 — this code's rendezvous has been frozen by a block (this device's
+  // own block action, the peer's, or a (re)join hitting an already-frozen
+  // code). Distinct copy from chatWiped: nothing was deleted, the code is
+  // just permanently unusable now.
+  if (state.chatFrozen) {
+    return (
+      <>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            flex: 1,
+            padding: "32px 24px",
+            background: "var(--bg)",
+            textAlign: "center",
+            animation: "fadeSlideUp 350ms var(--ease-out) both",
+          }}
+        >
+          <div style={{ fontSize: 72, marginBottom: 24 }}>🚫</div>
+          <h1
+            style={{
+              fontSize: "clamp(24px, 7vw, 32px)",
+              fontWeight: 900,
+              color: "var(--text-primary)",
+              letterSpacing: "-0.02em",
+              marginBottom: 12,
+            }}
+          >
+            This chat is blocked.
+          </h1>
+          <p
+            style={{
+              fontSize: 16,
+              color: "var(--text-muted)",
+              lineHeight: 1.6,
+              maxWidth: 340,
+              marginBottom: 40,
+            }}
+          >
+            This code can never be rejoined, on any device.
+          </p>
+          <button
+            onClick={() => navigate("/")}
+            style={{
+              padding: "16px 32px",
+              minHeight: 56,
+              background: "var(--fg)",
+              border: "none",
+              borderRadius: "var(--r-lg)",
+              color: "#fff",
+              fontSize: 16,
+              fontWeight: 700,
+              cursor: "pointer",
+              fontFamily: "var(--font-sans)",
+            }}
+          >
+            Start a new chat →
+          </button>
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   const myDeviceId = state.identity?.deviceId ?? "";
   const renderList = useMemo(
     () => buildRenderList(state.messages, myDeviceId),
@@ -351,6 +461,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onPanicWipe={handlePanicWipe}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
+            onReport={handleReport}
+            onBlock={handleBlock}
             myIdentitySignPkB64={state.identity?.bundle.identitySignPkB64 ?? null}
             peerIdentitySignPkB64={state.peerIdentitySignPkB64}
             expiresAt={state.expiresAt}
@@ -594,6 +706,43 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             size="md"
             fullWidth
             onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
+          >
+            Cancel
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Report modal */}
+      <ReportModal
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        getReportableMessages={getReportableMessages}
+        onSubmit={handleReportSubmit}
+        myParticipantId={state.participantId}
+      />
+
+      {/* Block confirmation */}
+      <Modal
+        open={blockConfirmOpen}
+        onClose={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
+        title="Block this chat?"
+      >
+        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 8 }}>
+          This chat will be frozen — you and the other participant will both be disconnected, and
+          this code can never be rejoined.
+        </p>
+        <p style={{ fontSize: 14, color: "var(--danger)", lineHeight: 1.6, marginBottom: 20 }}>
+          This cannot be undone.
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Button variant="danger" size="md" fullWidth loading={blocking} onClick={confirmBlock}>
+            {blockStep === 0 ? "Block chat" : "Confirm — block chat"}
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            onClick={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
           >
             Cancel
           </Button>
