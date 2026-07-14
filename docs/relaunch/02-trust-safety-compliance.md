@@ -116,8 +116,8 @@ This answers "how do you block someone with no persistent identity" honestly: yo
 ## 5. App Store Compliance Checklist (pass/fail gates for resubmission)
 
 - [ ] Random Chat / matchmaking fully removed — no `matchmaking` events, screens, or Redis queue references in a shipped build (`grep -r matchmaking brnr-mobile/src brnr-web/src brnr-api/src`).
-- [ ] In-app **Report** implemented per §3.1 (bundle-preview-confirm), reachable from every active chat, mobile + web.
-- [ ] In-app **Block** implemented per §3.2 (local block-list + server-side code freeze), reachable from every active chat.
+- [x] In-app **Report** implemented per §3.1 (bundle-preview-confirm), reachable from every active chat, mobile + web. *(2026-07-14 — `ReportSheet`/`ReportModal`, preview snapshotted on open and sent verbatim on confirm.)*
+- [x] In-app **Block** implemented per §3.2 (local block-list + server-side code freeze), reachable from every active chat. *(2026-07-14 — `POST /chats/:chatId/block` freezes the rendezvous; local `sha256(chatId)` block-list mobile + web.)*
 - [ ] **Published, monitored contact channel** for enforcement (`mailto:ashwinsathyan19@gmail.com`) with a committed response practice (recommend: actioned within 5 business days, documented internally).
 - [ ] **Age rating updated to 17+/Mature 17+** in App Store Connect and Play Console, UGC/messaging descriptors enabled.
 - [ ] `docs/appstore-listing.md` rewritten: rating questionnaire, description copy (remove anything implying moderation-free = safe; add 17+ disclosure), no residual "no objectionable content" claims.
@@ -132,7 +132,7 @@ This answers "how do you block someone with no persistent identity" honestly: yo
 
 **Phase 0 — Prerequisite** (owned by the decommission workstream, tracked here as a gate): Random Chat / matchmaking fully removed from `brnr-mobile`, `brnr-web`, `brnr-api`, including Redis queue infra and matchmaking contracts. *Exit:* zero references in a grep sweep. Report/block UX shouldn't be built against a chat surface that's about to change shape.
 
-**Phase 1 — Report/Block foundation** (engineering-owned; this doc specifies requirements, not implementation): build the real report-bundle endpoint and flow (§3.1) alongside the existing `ReportConcern` stub; build local block-list + server-side code-freeze (§3.2). *Entry:* Phase 0 done. *Exit:* report and block functional on mobile + web, bundle-preview UX reviewed for honesty, rate limits re-tuned.
+**Phase 1 — Report/Block foundation — ✅ DONE (2026-07-14)** (engineering-owned; this doc specified requirements, `03-engineering-architecture.md` §4/E1 has the implementation record): real report-bundle endpoint and flow (§3.1) shipped alongside the existing, untouched `ReportConcern` stub; local block-list + server-side code-freeze (§3.2) shipped. *Entry:* Phase 0 done. *Exit:* report and block functional on mobile + web — ✅; bundle-preview UX reviewed for honesty — ✅ (preview is snapshotted on open and is the literal payload sent, both platforms); rate limits re-tuned — ✅ (3/day report, 10/hour block, corrected to the `@nestjs/throttler` v6 millisecond `ttl` unit).
 
 **Phase 2 — Age posture and disclosures**: age ratings, store listings, first-launch disclosure, privacy-policy language (§4, §5). *Entry:* none — can run parallel to Phase 1. *Exit:* all §5 items green.
 
