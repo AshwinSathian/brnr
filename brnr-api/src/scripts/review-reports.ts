@@ -41,9 +41,9 @@ async function main() {
 
   const kIndex = reportsIndexKey(prefix);
   // Sorted set is scored by reportedAt ms ascending — reverse for most-recent-first.
-  const reportIds = (await redis.raw.zRange(kIndex, 0, limit - 1, {
+  const reportIds = await redis.raw.zRange(kIndex, 0, limit - 1, {
     REV: true,
-  })) as string[];
+  });
 
   if (reportIds.length === 0) {
     console.log('No reports in the last 30 days.');

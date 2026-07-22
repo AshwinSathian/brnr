@@ -1,11 +1,8 @@
-import { BRNR_JWT_TOKEN_TYPE, BrnrRefreshRequestDto } from '@brnr/contracts';
+import { BRNR_JWT_TOKEN_TYPE } from '@brnr/contracts';
 import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AppLogger } from '../common/logger/logger.service';
-import {
-  InMemoryRefreshTokenRepo,
-  RefreshTokenRepo,
-} from './repos/refresh-token.repo';
+import { InMemoryRefreshTokenRepo } from './repos/refresh-token.repo';
 import { BurnerUserRepo } from './repos/burner-user.repo';
 import { AuthService } from './auth.service';
 import { ConfigService } from '@nestjs/config';
@@ -44,7 +41,7 @@ function buildService() {
     config,
     logger,
     users,
-    refreshTokens as RefreshTokenRepo,
+    refreshTokens,
   );
 
   return { service, refreshTokens, logger };
@@ -58,7 +55,7 @@ describe('AuthService refresh token family tracking', () => {
 
     const result = await service.refresh({
       refreshToken: burner.refreshToken,
-    } as BrnrRefreshRequestDto);
+    });
 
     expect(result.refreshToken).not.toBe(burner.refreshToken);
 
@@ -77,12 +74,12 @@ describe('AuthService refresh token family tracking', () => {
     // Legitimate rotation
     await service.refresh({
       refreshToken: firstToken,
-    } as BrnrRefreshRequestDto);
+    });
 
     // Replay the consumed first token — should trigger reuse detection
-    await expect(
-      service.refresh({ refreshToken: firstToken } as BrnrRefreshRequestDto),
-    ).rejects.toThrow(UnauthorizedException);
+    await expect(service.refresh({ refreshToken: firstToken })).rejects.toThrow(
+      UnauthorizedException,
+    );
 
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('refresh_token_reuse_detected'),
@@ -111,7 +108,7 @@ describe('AuthService refresh token family tracking', () => {
     await new Promise((r) => setTimeout(r, 1100));
 
     await expect(
-      service.refresh({ refreshToken: expiredToken } as BrnrRefreshRequestDto),
+      service.refresh({ refreshToken: expiredToken }),
     ).rejects.toThrow(UnauthorizedException);
   });
 });

@@ -10,7 +10,11 @@ export type OneTimePrekeyEntry = {
   otpPubKeyB64: string;
 };
 
-function otpPoolKey(prefix: string, chatId: string, participantId: string): string {
+function otpPoolKey(
+  prefix: string,
+  chatId: string,
+  participantId: string,
+): string {
   return `${prefix}otp:${chatId}:${participantId}`;
 }
 

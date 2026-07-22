@@ -258,16 +258,6 @@ export const Copy = {
     get chatFrozenBanner() { return t('block.chatFrozenBanner'); },
     get blockedCannotRejoin() { return t('block.blockedCannotRejoin'); },
   },
-  media: {
-    get camera() { return t('media.camera'); },
-    get photoLibrary() { return t('media.photoLibrary'); },
-    get uploadFailed() { return t('media.uploadFailed'); },
-    get imagePermissionDenied() { return t('media.imagePermissionDenied'); },
-    get cameraPermissionDenied() { return t('media.cameraPermissionDenied'); },
-    get micPermissionDenied() { return t('media.micPermissionDenied'); },
-    get recordFailed() { return t('media.recordFailed'); },
-    get voiceTooShort() { return t('media.voiceTooShort'); },
-  },
   offline: {
     get title() { return t('offline.title'); },
     get defaultError() { return t('offline.defaultError'); },

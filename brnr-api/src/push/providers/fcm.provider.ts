@@ -23,7 +23,7 @@ async function safeFetch(
   input: string,
   init: RequestInit,
 ): Promise<FetchResponse> {
-  const resUnknown: unknown = (await fetch(input, init)) as unknown;
+  const resUnknown: unknown = await fetch(input, init);
   return resUnknown as FetchResponse;
 }
 

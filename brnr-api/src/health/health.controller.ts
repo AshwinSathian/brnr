@@ -27,7 +27,9 @@ export class HealthController {
   @ApiResponse({ status: 503, description: 'One or more checks failed.' })
   @Get()
   @HttpCode(HttpStatus.OK)
-  async getHealth(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {
+  async getHealth(
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<HealthResponse> {
     const redisOk = await this.redis.ping();
     const redisCheck: CheckResult = redisOk ? 'ok' : 'fail';
 

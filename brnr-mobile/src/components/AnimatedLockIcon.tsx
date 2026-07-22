@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
-import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Animated, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { rs } from "../styles/scale";
@@ -27,7 +27,7 @@ const A11Y_LABELS: Record<LockState, string> = {
 };
 
 export function AnimatedLockIcon({ state, size = rs(18), style }: Props): React.ReactElement {
-  const { colors: C, tokens } = useAppTheme();
+  const { colors: C } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const opacity = useRef(new Animated.Value(1)).current;
   const spinAnim = useRef(new Animated.Value(0)).current;

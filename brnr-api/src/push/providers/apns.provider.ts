@@ -81,7 +81,7 @@ export class ApnsProvider implements PushProvider {
       ...msg.data,
     };
 
-    const client = http2.connect(origin) as unknown as http2.ClientHttp2Session;
+    const client = http2.connect(origin);
 
     await new Promise<void>((resolve) => {
       client.on('error', (err: unknown) => {
@@ -98,7 +98,7 @@ export class ApnsProvider implements PushProvider {
         'apns-priority': '10',
         'apns-expiration': String(expiration),
         'content-type': 'application/json',
-      }) as unknown as http2.ClientHttp2Stream;
+      });
 
       req.setEncoding('utf8');
 

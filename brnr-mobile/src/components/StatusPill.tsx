@@ -14,7 +14,7 @@ type Props = Readonly<{
 }>;
 
 export function StatusPill({ status }: Props): React.ReactElement {
-  const { colors: C, tokens } = useAppTheme();
+  const { colors: C } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
   const styles = useMemo(() => createStyles(C), [C]);
   const pulse = useRef(new Animated.Value(1)).current;

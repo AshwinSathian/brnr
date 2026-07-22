@@ -24,7 +24,7 @@ import { Copy } from "../styles/microcopy";
 import { getDuration } from "../styles/motion";
 import { rf, rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
-import { fonts, R, type MatrixColors } from "../styles/theme";
+import { R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
 import { T as Ty } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -128,7 +128,6 @@ function ToggleSwitch(props: Readonly<{ value: boolean; onToggle: () => void; di
 
 export function SettingsScreen(props: Props): React.ReactElement {
   const { colors: C, tokens } = useAppTheme();
-  const { reduceMotion } = useReduceMotion();
   const { width: windowWidth } = useWindowDimensions();
   const themeSegmentWidth = React.useMemo(
     () => Math.floor((windowWidth - SR.S4 * 2 - SR.S3 * 2) / 3),

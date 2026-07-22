@@ -34,7 +34,7 @@ export function ChatCodeDisplay({
   onCopy,
   style,
 }: Props): React.ReactElement {
-  const { colors: C, tokens } = useAppTheme();
+  const { colors: C } = useAppTheme();
   const styles = useMemo(() => createStyles(C), [C]);
   const formatted = useMemo(() => formatChatId(chatId), [chatId]);
 

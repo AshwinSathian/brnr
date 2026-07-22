@@ -41,6 +41,10 @@ class InMemoryDeviceRepoForTest implements DeviceRepo {
   ): Promise<PushTargetRecord | null> {
     return Promise.resolve(this.byKey.get(`${userId}:${deviceId}`) ?? null);
   }
+
+  revoke(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 /** In-memory roster that implements the async ChatRosterRepo interface without Redis. */

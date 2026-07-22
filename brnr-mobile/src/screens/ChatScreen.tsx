@@ -49,12 +49,6 @@ import { SR } from "../styles/spacing";
 import { useAppTheme } from "../theme/AppThemeContext";
 import { feedback } from "../utils/feedback";
 import { sound } from "../utils/sound";
-import { pickAndSendImage, captureAndSendImage } from "../hooks/useImageSend";
-import {
-  startVoiceRecording,
-  stopAndSendVoice,
-  cancelVoiceRecording,
-} from "../hooks/useVoiceSend";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { createChatScreenStyles } from "./chat/ChatScreen.styles";
@@ -126,8 +120,6 @@ export function ChatScreen(props: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [burnMode, setBurnMode] = useState(false);
-  const [voiceRecording, setVoiceRecording] = useState(false);
-  const [mediaSending, setMediaSending] = useState(false);
   const [pending, setPending] = useState<ReadonlyArray<LocalPending>>([]);
   const pendingByLocalId = useRef(new Map<string, LocalPending>());
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -358,139 +350,6 @@ export function ChatScreen(props: Props): React.ReactElement {
       setPending((p) => p.map((x) => (x.localId === localId ? failed : x)));
       setToast({ message: Copy.chat.sendFailedCheckConnection, kind: "error" });
     }
-  }
-
-  async function sendMediaPayload(payloadJson: string): Promise<void> {
-    const clientMessageId = Crypto.randomUUID();
-    const createdAt = new Date().toISOString();
-    const localId = `local:${Date.now()}:${Math.random().toString(16).slice(2)}`;
-
-    sessionStore.setPendingPlaintext(clientMessageId, payloadJson, createdAt);
-    animateMessageLayout(reduceMotion);
-    pendingByLocalId.current.set(localId, {
-      localId,
-      createdAt,
-      text: payloadJson,
-      status: "pending",
-      clientMessageId,
-    });
-    setPending((p) => [
-      ...p,
-      { localId, createdAt, text: payloadJson, status: "pending", clientMessageId },
-    ]);
-
-    try {
-      await props.onSend(payloadJson, clientMessageId);
-    } catch {
-      setPending((p) =>
-        p.map((m) =>
-          m.localId === localId ? { ...m, status: "failed" } : m,
-        ),
-      );
-      pendingByLocalId.current.set(localId, {
-        ...pendingByLocalId.current.get(localId)!,
-        status: "failed",
-      });
-      setToast({ message: Copy.chat.sendFailedCheckConnection, kind: "error" });
-    }
-  }
-
-  async function handleImageSend(): Promise<void> {
-    if (mediaSending) return;
-    setMediaSending(true);
-    feedback.tap();
-
-    try {
-      const result = await pickAndSendImage();
-      if (!result.ok) {
-        if (result.reason === "permission_denied") {
-          setToast({ message: Copy.media.imagePermissionDenied, kind: "error" });
-        } else if (result.reason === "upload_failed") {
-          setToast({ message: Copy.media.uploadFailed, kind: "error" });
-        }
-        return;
-      }
-      await sendMediaPayload(JSON.stringify(result.bodyPayload));
-    } finally {
-      setMediaSending(false);
-    }
-  }
-
-  async function handleCameraCapture(): Promise<void> {
-    if (mediaSending) return;
-    setMediaSending(true);
-    feedback.tap();
-
-    try {
-      const result = await captureAndSendImage();
-      if (!result.ok) {
-        if (result.reason === "permission_denied") {
-          setToast({ message: Copy.media.cameraPermissionDenied, kind: "error" });
-        } else if (result.reason === "upload_failed") {
-          setToast({ message: Copy.media.uploadFailed, kind: "error" });
-        }
-        return;
-      }
-      await sendMediaPayload(JSON.stringify(result.bodyPayload));
-    } finally {
-      setMediaSending(false);
-    }
-  }
-
-  function handleImagePress(): void {
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { options: [Copy.media.camera, Copy.media.photoLibrary, Copy.alerts.cancel], cancelButtonIndex: 2 },
-        (idx) => {
-          if (idx === 0) void handleCameraCapture();
-          if (idx === 1) void handleImageSend();
-        },
-      );
-    } else {
-      void handleImageSend();
-    }
-  }
-
-  async function handleVoiceStart(): Promise<void> {
-    feedback.tap();
-    const status = await startVoiceRecording();
-    if (status === "permission_denied") {
-      setToast({ message: Copy.media.micPermissionDenied, kind: "error" });
-      return;
-    }
-    if (status === "error") {
-      setToast({ message: Copy.media.recordFailed, kind: "error" });
-      return;
-    }
-    setVoiceRecording(true);
-  }
-
-  async function handleVoiceStop(): Promise<void> {
-    if (!voiceRecording) return;
-    setVoiceRecording(false);
-    setMediaSending(true);
-    feedback.tap();
-
-    try {
-      const result = await stopAndSendVoice();
-      if (!result.ok) {
-        if (result.reason === "too_short") {
-          setToast({ message: Copy.media.voiceTooShort, kind: "error" });
-        } else if (result.reason === "upload_failed") {
-          setToast({ message: Copy.media.uploadFailed, kind: "error" });
-        }
-        return;
-      }
-      await sendMediaPayload(JSON.stringify(result.bodyPayload));
-    } finally {
-      setMediaSending(false);
-    }
-  }
-
-  function handleVoiceCancel(): void {
-    if (!voiceRecording) return;
-    setVoiceRecording(false);
-    void cancelVoiceRecording();
   }
 
   const handleCopyFailedMessage = useCallback(
@@ -1161,39 +1020,6 @@ export function ChatScreen(props: Props): React.ReactElement {
                   {remaining}
                 </Animated.Text>
               </Animated.View>
-
-              {/* Image attachment */}
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="Send image"
-                onPress={handleImagePress}
-                disabled={mediaSending || voiceRecording}
-                style={styles.burnBtn}
-              >
-                <MaterialIcons
-                  name="image"
-                  size={IconSizes.md}
-                  color={mediaSending ? C.muted : C.muted}
-                />
-              </PressableScale>
-
-              {/* Hold-to-record voice */}
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={voiceRecording ? "Release to send voice message" : "Hold to record voice message"}
-                onPressIn={() => void handleVoiceStart()}
-                onPressOut={() => void handleVoiceStop()}
-                onLongPress={handleVoiceCancel}
-                delayLongPress={5000}
-                disabled={mediaSending}
-                style={[styles.burnBtn, voiceRecording && styles.burnBtnActive]}
-              >
-                <MaterialIcons
-                  name={voiceRecording ? "stop" : "mic"}
-                  size={IconSizes.md}
-                  color={voiceRecording ? tokens.gradientEmber[0] : C.muted}
-                />
-              </PressableScale>
 
               {/* Burn-after-reading toggle */}
               <PressableScale

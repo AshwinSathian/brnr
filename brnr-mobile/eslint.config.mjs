@@ -12,6 +12,7 @@ export default [
       "build/**",
       ".expo/**",
       "coverage/**",
+      ".storybook/**",
     ],
   },
 
@@ -41,6 +42,11 @@ export default [
 
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
+
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
     },
   },
   {
@@ -49,6 +55,15 @@ export default [
       globals: {
         ...globals.node,
       },
+    },
+  },
+  {
+    // jest.mock() factories are hoisted above imports and can't reference
+    // out-of-scope ESM bindings, so a require() inside the factory body is
+    // the standard escape hatch.
+    files: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
     },
   },
 ];

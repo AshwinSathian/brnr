@@ -20,7 +20,10 @@ async function bootstrap() {
     bufferLogs: true,
     bodyParser: false,
   });
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
+
+  // express isn't a direct dependency (only hoisted via @nestjs/platform-express),
+  // so a static import can't be relied on to resolve consistently.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const express = require('express') as typeof import('express');
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));

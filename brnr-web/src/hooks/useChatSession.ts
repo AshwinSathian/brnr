@@ -634,21 +634,6 @@ export function useChatSession(
     setState((s) => ({ ...s, status: "connecting" }));
   }, []);
 
-  const typingStart = useCallback((): void => {
-    const socket = socketRef.current;
-    const participantId = participantIdRef.current;
-    if (!socket?.connected || !chatId || !participantId) return;
-    if (!isTypingRef.current) {
-      isTypingRef.current = true;
-      const payload: TypingPayload = { chatId, participantId };
-      socket.emit(ChatEvents.TypingStart, payload);
-    }
-    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = setTimeout(() => {
-      typingStop();
-    }, TYPING_STOP_DEBOUNCE_MS);
-  }, [chatId]);
-
   const typingStop = useCallback((): void => {
     const socket = socketRef.current;
     const participantId = participantIdRef.current;
@@ -663,6 +648,21 @@ export function useChatSession(
       socket.emit(ChatEvents.TypingStop, payload);
     }
   }, [chatId]);
+
+  const typingStart = useCallback((): void => {
+    const socket = socketRef.current;
+    const participantId = participantIdRef.current;
+    if (!socket?.connected || !chatId || !participantId) return;
+    if (!isTypingRef.current) {
+      isTypingRef.current = true;
+      const payload: TypingPayload = { chatId, participantId };
+      socket.emit(ChatEvents.TypingStart, payload);
+    }
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      typingStop();
+    }, TYPING_STOP_DEBOUNCE_MS);
+  }, [chatId, typingStop]);
 
   const sendReadReceipt = useCallback(
     (messageId: string): void => {

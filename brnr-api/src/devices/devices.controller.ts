@@ -34,7 +34,10 @@ export class DevicesController {
     schema: {
       properties: {
         ok: { type: 'boolean', enum: [true] },
-        wakeToken: { type: 'string', description: 'Opaque token for wake push validation.' },
+        wakeToken: {
+          type: 'string',
+          description: 'Opaque token for wake push validation.',
+        },
       },
       required: ['ok'],
     },
@@ -51,14 +54,17 @@ export class DevicesController {
   @ApiOperation({
     summary: 'Revoke a device',
     description:
-      'Invalidates a specific device\'s standing (e.g. lost/stolen device, suspected key ' +
-      'compromise). That device\'s subsequent chat ClientHellos are rejected with ' +
+      "Invalidates a specific device's standing (e.g. lost/stolen device, suspected key " +
+      "compromise). That device's subsequent chat ClientHellos are rejected with " +
       'DEVICE_NOT_REGISTERED even though it was previously registered.',
   })
   @ApiResponse({
     status: 200,
     description: 'Device revoked (idempotent).',
-    schema: { properties: { ok: { type: 'boolean', enum: [true] } }, required: ['ok'] },
+    schema: {
+      properties: { ok: { type: 'boolean', enum: [true] } },
+      required: ['ok'],
+    },
   })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @Post(BRNR_DEVICES_ROUTES.revoke)

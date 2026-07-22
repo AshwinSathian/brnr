@@ -9,10 +9,8 @@ import {
 } from "react-native";
 import { useReduceMotion } from "../hooks/useReduceMotion";
 import { getDuration, MotionDurations, MotionCurves } from "../styles/motion";
-import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
 import { type MatrixColors } from "../styles/theme";
-import type { SemanticTokens } from "../styles/tokens";
 import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
@@ -27,9 +25,9 @@ type Props = Readonly<{
 }>;
 
 export function StatusRibbon({ kind, message, visible, onPress, style }: Props): React.ReactElement {
-  const { colors: C, tokens } = useAppTheme();
+  const { colors: C } = useAppTheme();
   const { reduceMotion } = useReduceMotion();
-  const styles = useMemo(() => createStyles(C, tokens), [C, tokens]);
+  const styles = useMemo(() => createStyles(C), [C]);
   const translateY = useRef(new Animated.Value(-44)).current;
 
   useEffect(() => {
@@ -80,7 +78,6 @@ export function StatusRibbon({ kind, message, visible, onPress, style }: Props):
 
 function createStyles(
   C: MatrixColors,
-  tokens: SemanticTokens,
 ): ReturnType<typeof StyleSheet.create> {
   return StyleSheet.create({
     root: {

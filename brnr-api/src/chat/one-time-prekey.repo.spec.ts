@@ -3,7 +3,10 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { OneTimePrekeyRepo, type OneTimePrekeyEntry } from './one-time-prekey.repo';
+import {
+  OneTimePrekeyRepo,
+  type OneTimePrekeyEntry,
+} from './one-time-prekey.repo';
 
 /**
  * Minimal in-memory Redis fake covering only the list/TTL primitives
@@ -49,7 +52,8 @@ class InMemoryRedisService {
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET ?? 'x'.repeat(32);
-process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
+process.env.JWT_REFRESH_SECRET =
+  process.env.JWT_REFRESH_SECRET ?? 'y'.repeat(32);
 process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://unused';
 process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
 process.env.REPORT_BUNDLE_ENCRYPTION_KEY =
@@ -109,7 +113,9 @@ describe('OneTimePrekeyRepo', () => {
     await repo.publish(chatId, participantId, [
       { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
     ]);
-    const ttl = await redis.ttl(`${REDIS_PREFIX}otp:${chatId}:${participantId}`);
+    const ttl = await redis.ttl(
+      `${REDIS_PREFIX}otp:${chatId}:${participantId}`,
+    );
     expect(ttl).toBe(30 * 60);
   });
 
@@ -141,10 +147,13 @@ describe('OneTimePrekeyRepo', () => {
    * otpKeyIds and/or unexpected nulls.
    */
   it('20 concurrent popOne() calls against a pool of 20 return 20 distinct otpKeyIds, no duplicates, no errors', async () => {
-    const entries: OneTimePrekeyEntry[] = Array.from({ length: 20 }, (_, i) => ({
-      otpKeyId: `otp-${i}`,
-      otpPubKeyB64: `${String(i).padStart(2, '0')}${'X'.repeat(30)}`,
-    }));
+    const entries: OneTimePrekeyEntry[] = Array.from(
+      { length: 20 },
+      (_, i) => ({
+        otpKeyId: `otp-${i}`,
+        otpPubKeyB64: `${String(i).padStart(2, '0')}${'X'.repeat(30)}`,
+      }),
+    );
     await repo.publish(chatId, participantId, entries);
     expect(await repo.count(chatId, participantId)).toBe(20);
 

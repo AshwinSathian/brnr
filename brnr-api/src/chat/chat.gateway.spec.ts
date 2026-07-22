@@ -77,7 +77,7 @@ function createMockRoster() {
           (e) => e.participantId.startsWith('p') || chatId,
         ),
       ),
-    listPublic: jest.fn().mockImplementation(async (chatId: string) => {
+    listPublic: jest.fn().mockImplementation(async (_chatId: string) => {
       const entries = Array.from(store.values());
       return entries.map((e) => ({
         participantId: e.participantId,
@@ -165,18 +165,11 @@ describe('ChatGateway participant privacy', () => {
       get: jest.fn().mockReturnValue('secret'),
     } as unknown as Mocked<{ get: (key: string) => string }>;
 
-    const devices =
-      overrides?.devices ??
-      ({
-        getByUserDevice: jest
-          .fn()
-          .mockResolvedValue({ platform: DevicePlatform.Android }),
-      } as unknown as Mocked<{
-        getByUserDevice: (
-          userId: string,
-          deviceId: string,
-        ) => Promise<{ platform: DevicePlatform }>;
-      }>);
+    const devices = overrides?.devices ?? {
+      getByUserDevice: jest
+        .fn()
+        .mockResolvedValue({ platform: DevicePlatform.Android }),
+    };
 
     const store = {
       ensureChatNotWiped: jest.fn().mockResolvedValue(undefined),

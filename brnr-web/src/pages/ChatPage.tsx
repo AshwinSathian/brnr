@@ -288,6 +288,12 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       });
   }, [blockStep, blockCurrentChat, showToast]);
 
+  const myDeviceId = state.identity?.deviceId ?? "";
+  const renderList = useMemo(
+    () => buildRenderList(state.messages, myDeviceId),
+    [state.messages, myDeviceId],
+  );
+
   if (!chatId) {
     navigate("/");
     return <></>;
@@ -423,12 +429,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       </>
     );
   }
-
-  const myDeviceId = state.identity?.deviceId ?? "";
-  const renderList = useMemo(
-    () => buildRenderList(state.messages, myDeviceId),
-    [state.messages, myDeviceId],
-  );
 
   return (
     <>

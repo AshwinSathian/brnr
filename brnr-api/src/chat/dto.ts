@@ -56,7 +56,9 @@ class DeviceKeyBundleDto {
   @MaxLength(128)
   identityBoxPkB64!: string;
 
-  @ApiProperty({ description: 'X25519 signed pre-key boxing public key (base64).' })
+  @ApiProperty({
+    description: 'X25519 signed pre-key boxing public key (base64).',
+  })
   @IsString()
   @MinLength(32)
   @MaxLength(128)
@@ -68,7 +70,9 @@ class DeviceKeyBundleDto {
   @MaxLength(128)
   signedPrekeySigB64!: string;
 
-  @ApiProperty({ description: 'ISO-8601 creation timestamp for this key bundle.' })
+  @ApiProperty({
+    description: 'ISO-8601 creation timestamp for this key bundle.',
+  })
   @IsISO8601()
   createdAt!: string;
 
@@ -152,7 +156,8 @@ export class SendMessageDto {
   deleteTokenHash?: string;
 
   @ApiPropertyOptional({
-    description: 'Bucketed plaintext length. The exact length is never sent — clients pad ' +
+    description:
+      'Bucketed plaintext length. The exact length is never sent — clients pad ' +
       'ciphertext up to this bucket, so ciphertext size does not reveal exact plaintext length.',
     enum: MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   })
@@ -169,7 +174,8 @@ export class SendMessageDto {
   bodyType?: MessageBodyType;
 
   @ApiProperty({
-    description: 'Message body. Plaintext or encrypted ciphertext depending on bodyType.',
+    description:
+      'Message body. Plaintext or encrypted ciphertext depending on bodyType.',
     minLength: 1,
     maxLength: MAX_MESSAGE_BODY_LEN,
   })
@@ -220,7 +226,9 @@ export class MessageBurnDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'UUID of the burn-after-reading message that was opened.' })
+  @ApiProperty({
+    description: 'UUID of the burn-after-reading message that was opened.',
+  })
   @IsUUID()
   messageId!: string;
 }
@@ -235,7 +243,9 @@ class PrekeyBundlePayloadDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'Participant ID of the device publishing this bundle.' })
+  @ApiProperty({
+    description: 'Participant ID of the device publishing this bundle.',
+  })
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   participantId!: string;
@@ -259,12 +269,16 @@ export class PrekeyBundleRequestDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'Participant ID of the device requesting a bundle.' })
+  @ApiProperty({
+    description: 'Participant ID of the device requesting a bundle.',
+  })
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   requesterParticipantId!: string;
 
-  @ApiProperty({ description: 'Participant ID of the device whose bundle is requested.' })
+  @ApiProperty({
+    description: 'Participant ID of the device whose bundle is requested.',
+  })
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   targetParticipantId!: string;
@@ -280,13 +294,17 @@ export class OneTimePrekeysPublishDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'Participant ID of the device publishing these one-time prekeys.' })
+  @ApiProperty({
+    description:
+      'Participant ID of the device publishing these one-time prekeys.',
+  })
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   participantId!: string;
 
   @ApiProperty({
-    description: 'Batch of one-time X25519 prekey public keys (base64), bounded to prevent an unbounded pool dump.',
+    description:
+      'Batch of one-time X25519 prekey public keys (base64), bounded to prevent an unbounded pool dump.',
     minItems: ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
     maxItems: ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
     type: [String],
@@ -317,7 +335,9 @@ export class MessageSeenDto {
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'UUID of the message being acknowledged as seen.' })
+  @ApiProperty({
+    description: 'UUID of the message being acknowledged as seen.',
+  })
   @IsUUID()
   messageId!: string;
 

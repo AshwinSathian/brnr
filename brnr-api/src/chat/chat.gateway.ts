@@ -1,5 +1,4 @@
 import type {
-  DeviceKeyBundleV1,
   ErrorPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
@@ -1068,7 +1067,7 @@ export class ChatGateway {
     // PrekeyBundleRepo.upsert / Redis. Uses the same implementation
     // (@brnr/crypto) both clients use, so a bundle that a peer will accept
     // is exactly the same bundle the server accepts.
-    if (!verifyDeviceBundle(dto.bundle as DeviceKeyBundleV1).ok) {
+    if (!verifyDeviceBundle(dto.bundle).ok) {
       this.logger.warn('ws_prekey_bundle_invalid_signature', {
         sid: client.id,
         nsp: client.nsp.name,
@@ -1079,11 +1078,7 @@ export class ChatGateway {
       return;
     }
 
-    await this.prekeyRepo.upsert(
-      dto.chatId,
-      dto.participantId,
-      dto.bundle as DeviceKeyBundleV1,
-    );
+    await this.prekeyRepo.upsert(dto.chatId, dto.participantId, dto.bundle);
   }
 
   @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)

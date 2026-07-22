@@ -13,7 +13,6 @@ import { getDuration, MotionSprings } from "../styles/motion";
 import { rf, rs } from "../styles/scale";
 import { R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
-import { T } from "../styles/typography";
 import { useAppTheme } from "../theme/AppThemeContext";
 
 export type BubbleSide = "sent" | "received";

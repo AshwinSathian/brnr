@@ -28,7 +28,7 @@ describe('Health (e2e)', () => {
     })
       .overrideProvider(RedisService)
 
-      .useValue(new MockRedisService() as unknown as RedisService)
+      .useValue(new MockRedisService())
       .compile();
 
     app = moduleFixture.createNestApplication();
