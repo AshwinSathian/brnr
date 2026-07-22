@@ -245,50 +245,134 @@ info "Log directory: $LOG_DIR"
 WATCHDOG="$BRNR_HOME/pm2-watchdog.sh"
 cat > "$WATCHDOG" <<'WATCHDOG_EOF'
 #!/bin/bash
-# pm2-watchdog.sh — persistent bash daemon that keeps PM2 (and brnr-api) alive.
-# This script is supervised by launchd (com.brnr.pm2, KeepAlive: true).
-# Being bash, it survives `killall node`. PM2 ping is checked every 10 s;
-# if the daemon is gone, pm2 resurrect brings everything back.
+# pm2-watchdog.sh — persistent bash daemon that keeps PM2 (brnr-api, brnr-web)
+# alive.
+#
+# This script runs as a long-lived launchd service (com.brnr.pm2).
+# Because it is bash (not node), `killall node` cannot kill it.
+# When the PM2 daemon dies the watchdog detects and resurrects it within the
+# poll interval (~10 s). If this script itself dies, launchd restarts it
+# (KeepAlive: true in the plist).
+#
+# macOS note: GNU `timeout` is not available without Homebrew coreutils, so
+# we use perl's alarm() syscall for hard timeouts instead. Every blocking
+# pm2 call is wrapped in with_timeout — a wedged/split-brain PM2 daemon
+# (rpc.sock and pub.sock ending up owned by two different orphaned daemon
+# processes has happened in practice) can otherwise make `pm2 resurrect`
+# hang forever and freeze this entire watchdog loop.
 
 NODE_BIN="$HOME/.nvm/versions/node/v__NODE_VERSION__/bin"
 PM2="$NODE_BIN/pm2"
-ECOSYSTEM="$HOME/Documents/Personal/brnr/brnr-api/ecosystem.config.js"
+ECOSYSTEM_API="$HOME/Documents/Personal/brnr/brnr-api/ecosystem.config.js"
+ECOSYSTEM_WEB="$HOME/Documents/Personal/brnr/brnr-web/ecosystem.config.cjs"
 POLL_INTERVAL=10
 PING_TIMEOUT_SEC=5
+CMD_TIMEOUT_SEC=45
 
-export PATH="$NODE_BIN:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [pm2-watchdog] $*"; }
 
+# Run pm2 ping with a hard timeout (perl alarm — available on all macOS systems)
 ping_pm2() {
   /usr/bin/perl -e "alarm($PING_TIMEOUT_SEC); exec '$PM2', 'ping'" >/dev/null 2>&1
 }
 
+# Run an arbitrary command with a hard wall-clock timeout via perl alarm().
+with_timeout() {
+  local secs="$1"; shift
+  /usr/bin/perl -e 'alarm(shift @ARGV); exec @ARGV' "$secs" "$@"
+}
+
 resurrect_pm2() {
   log "Attempting pm2 resurrect..."
-  if "$PM2" resurrect 2>/dev/null; then
-    log "pm2 resurrect succeeded."; return 0
+  if with_timeout "$CMD_TIMEOUT_SEC" "$PM2" resurrect 2>/dev/null; then
+    log "pm2 resurrect succeeded."
+    return 0
   fi
-  log "resurrect failed (no dump?), starting via ecosystem.config.js..."
-  if "$PM2" start "$ECOSYSTEM" 2>/dev/null; then
-    log "Ecosystem start succeeded."
-    "$PM2" save >/dev/null 2>&1 || true; return 0
+  # Fallback: no saved dump, or resurrect hung/timed out — start directly
+  # from ecosystem configs instead.
+  log "resurrect failed or timed out, starting via ecosystem configs..."
+  with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_API" 2>/dev/null || true
+  with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_WEB" 2>/dev/null || true
+  with_timeout 15 "$PM2" save >/dev/null 2>&1 || true
+  log "Ecosystem start attempted."
+  return 0
+}
+
+# Returns 0 if the named PM2 process is online
+process_online() {
+  local name="$1"
+  with_timeout 10 "$PM2" jlist 2>/dev/null | python3 -c \
+    "import sys,json; procs=json.load(sys.stdin); exit(0 if any(p['name']=='$name' and p.get('pm2_env',{}).get('status')=='online' for p in procs) else 1)" \
+    2>/dev/null
+}
+
+# Returns 0 if something is actually listening on the given TCP port.
+# Guards against PM2 reporting a process "online" while the app itself
+# grabbed a different port (e.g. `serve` falling back to a random port
+# because its configured port was still held by a dying sibling process
+# during a restart race).
+port_listening() {
+  local port="$1"
+  with_timeout 10 lsof -iTCP:"$port" -sTCP:LISTEN -t >/dev/null 2>&1
+}
+
+# Ensure brnr-api and brnr-web are running on their expected ports —
+# catches max_restarts exhaustion and wrong-port restart races.
+ensure_brnr() {
+  if ! process_online "brnr-api"; then
+    log "brnr-api is not running — starting from ecosystem config"
+    if with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_API" --only brnr-api 2>/dev/null; then
+      log "brnr-api started"
+      with_timeout 15 "$PM2" save >/dev/null 2>&1 || true
+    else
+      log "WARN: failed to start brnr-api"
+    fi
+  elif ! port_listening 3000; then
+    log "brnr-api is online but nothing is listening on :3000 — restarting"
+    with_timeout "$CMD_TIMEOUT_SEC" "$PM2" restart brnr-api 2>/dev/null || true
   fi
-  log "All restart attempts failed."; return 1
+
+  if ! process_online "brnr-web"; then
+    log "brnr-web is not running — starting from ecosystem config"
+    if with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_WEB" 2>/dev/null; then
+      log "brnr-web started"
+      with_timeout 15 "$PM2" save >/dev/null 2>&1 || true
+    else
+      log "WARN: failed to start brnr-web"
+    fi
+  elif ! port_listening 4174; then
+    log "brnr-web is online but nothing is listening on :4174 — restarting"
+    with_timeout "$CMD_TIMEOUT_SEC" "$PM2" restart brnr-web 2>/dev/null || true
+  fi
 }
 
 log "Watchdog starting — node bin: $NODE_BIN"
+
+# Brief pause on early boot so the OS network stack and user session are ready
 sleep 3
+
+# Initial resurrect: bring back all saved PM2 processes
 resurrect_pm2 || true
+
+# Give PM2 daemon a moment to fully come up before the first poll
 sleep 5
 
+# Ensure brnr-api/brnr-web are online after initial resurrect (handles empty dump case)
+ensure_brnr || true
+
 CONSECUTIVE_FAILURES=0
+
 while true; do
   sleep "$POLL_INTERVAL"
+
   if ping_pm2; then
     CONSECUTIVE_FAILURES=0
+    # Also verify brnr-api/brnr-web are actually online and on the right port
+    ensure_brnr || true
   else
     CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
     log "PM2 daemon unresponsive (failure #${CONSECUTIVE_FAILURES}) — resurrecting..."
@@ -363,7 +447,9 @@ echo "Last log: \$(tail -1 ~/.brnr/logs/pm2-startup.out.log 2>/dev/null || echo 
 echo; hr; echo " Redis"; hr
 redis-cli ping
 echo; hr; echo " API Health (local)"; hr
-curl -s --max-time 5 http://localhost:3000/health || echo "unreachable"
+curl -s --max-time 5 http://localhost:3000/v1/health || echo "unreachable"
+echo; hr; echo " Web Health (local)"; hr
+curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://localhost:4174/ || echo "unreachable"
 echo; hr
 STATUS_EOF
 chmod +x "$STATUS"
@@ -502,9 +588,9 @@ info "PM2 process list:"
 "$PM2" list
 
 # Local health check
-HTTP_CODE=$(curl -o /dev/null -s -w "%{http_code}" --max-time 8 http://localhost:3000/health 2>/dev/null || echo "000")
+HTTP_CODE=$(curl -o /dev/null -s -w "%{http_code}" --max-time 8 http://localhost:3000/v1/health 2>/dev/null || echo "000")
 if [[ "$HTTP_CODE" == "200" ]]; then
-  BODY=$(curl -s --max-time 5 http://localhost:3000/health 2>/dev/null || echo "")
+  BODY=$(curl -s --max-time 5 http://localhost:3000/v1/health 2>/dev/null || echo "")
   success "Health check passed — HTTP $HTTP_CODE: $BODY"
 else
   warn "Health check returned HTTP $HTTP_CODE. Check logs: pm2 logs brnr-api"
