@@ -28,10 +28,8 @@ class InMemoryRedisService {
   }
 }
 
-process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
-process.env.REDIS_KEY_PREFIX = process.env.REDIS_KEY_PREFIX ?? 'brnr:';
-process.env.REPORT_BUNDLE_ENCRYPTION_KEY =
-  process.env.REPORT_BUNDLE_ENCRYPTION_KEY ?? 'a'.repeat(64);
+// Baseline required env vars (JWT secrets, REDIS_URL, REPORT_BUNDLE_ENCRYPTION_KEY)
+// are set by test/env-setup.ts (jest `setupFiles`), which runs before this file.
 
 describe('ChatRosterRepo.setNickname', () => {
   let roster: ChatRosterRepo;

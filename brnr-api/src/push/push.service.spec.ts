@@ -105,18 +105,11 @@ class FakeApnsProvider {
   }
 }
 
-function baseEnv(): void {
-  process.env.NODE_ENV = 'test';
-  process.env.JWT_ACCESS_SECRET = 'x'.repeat(32);
-  process.env.JWT_REFRESH_SECRET = 'y'.repeat(32);
-  process.env.REDIS_URL = 'redis://unused';
-  process.env.REDIS_KEY_PREFIX = 'brnr:';
-  process.env.REPORT_BUNDLE_ENCRYPTION_KEY = 'a'.repeat(64);
-}
+// Baseline required env vars (JWT secrets, REDIS_URL, REPORT_BUNDLE_ENCRYPTION_KEY)
+// are set by test/env-setup.ts (jest `setupFiles`), which runs before this file.
 
 describe('Epic 4: Push wake-up only + presence offline detection', () => {
   it('invokes push when roster contains an offline target', async () => {
-    baseEnv();
     process.env.PUSH_ENABLED = 'true';
     process.env.PUSH_TTL_SEC = '600';
 
@@ -208,7 +201,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
   });
 
   it('does not invoke push when target device is online', async () => {
-    baseEnv();
     process.env.PUSH_ENABLED = 'true';
 
     const mod = await Test.createTestingModule({
@@ -286,7 +278,6 @@ describe('Epic 4: Push wake-up only + presence offline detection', () => {
   });
 
   it('when PUSH_ENABLED=false, push is a no-op', async () => {
-    baseEnv();
     process.env.PUSH_ENABLED = 'false';
     process.env.PUSH_TTL_SEC = '600';
 

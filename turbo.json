@@ -8,7 +8,16 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "outputs": []
+      "outputs": [],
+      "env": [
+        "NODE_ENV",
+        "JWT_ACCESS_SECRET",
+        "JWT_REFRESH_SECRET",
+        "REDIS_URL",
+        "REDIS_KEY_PREFIX",
+        "REPORT_BUNDLE_ENCRYPTION_KEY",
+        "PUSH_ENABLED"
+      ]
     },
     "lint": {
       "dependsOn": ["^build"],
