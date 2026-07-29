@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { X, Moon, Sun, Monitor, Info, RotateCcw, AlertTriangle, ExternalLink } from "lucide-react";
+import { X, Moon, Sun, Monitor, Info, RotateCcw, AlertTriangle, ExternalLink, UserRound } from "lucide-react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { Toggle } from "../ui/Toggle";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import type { ThemeMode } from "../../state/preferences";
-import { ChatEvents } from "@brnr/contracts";
+import { ChatEvents, NICKNAME_MAX_LEN } from "@brnr/contracts";
 import type { ReportConcernPayload } from "@brnr/contracts";
 
 type ReportCategory = ReportConcernPayload["category"];
@@ -23,6 +23,9 @@ type Props = {
   onResetOnboarding: () => void;
   /** P6: optional chat-level prop (only when inside a chat) */
   chatId?: string;
+  /** Chat-scoped nickname UI (only when inside a chat) */
+  myNickname?: string | null;
+  onSetNickname?: (nickname: string) => void;
 };
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: React.ReactNode }[] = [
@@ -103,10 +106,17 @@ export function SettingsDrawer({
   onReadReceiptsChange,
   onResetOnboarding,
   chatId,
+  myNickname,
+  onSetNickname,
 }: Props): React.ReactElement | null {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportCategory, setReportCategory] = useState<ReportCategory | null>(null);
   const [reportSent, setReportSent] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState(myNickname ?? "");
+
+  useEffect(() => {
+    setNicknameDraft(myNickname ?? "");
+  }, [myNickname, open]);
 
   const drawerRef = useRef<HTMLDivElement>(null);
   useFocusTrap(drawerRef, open && !reportOpen);
@@ -331,6 +341,45 @@ export function SettingsDrawer({
               </Link>
             </Row>
           </Section>
+
+          {/* Chat-scoped nickname — ephemeral, not persisted beyond this chat */}
+          {chatId && onSetNickname && (
+            <Section title="Nickname">
+              <Row border={false}>
+                <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>
+                  Only visible in this chat. Not saved anywhere else.
+                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <UserRound size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                  <input
+                    type="text"
+                    value={nicknameDraft}
+                    onChange={(e) => setNicknameDraft(e.target.value.slice(0, NICKNAME_MAX_LEN))}
+                    onBlur={() => onSetNickname(nicknameDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        onSetNickname(nicknameDraft);
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
+                    placeholder="Your nickname in this chat"
+                    maxLength={NICKNAME_MAX_LEN}
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      padding: "8px 12px",
+                      borderRadius: "var(--r-md)",
+                      border: "1px solid var(--border)",
+                      background: "var(--panel2)",
+                      color: "var(--text-primary)",
+                      fontSize: 14,
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  />
+                </div>
+              </Row>
+            </Section>
+          )}
 
           {/* P6 — Report a concern (only inside a chat) */}
           {chatId && (

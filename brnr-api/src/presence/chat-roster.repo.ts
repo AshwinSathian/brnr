@@ -17,6 +17,8 @@ export type ChatRosterEntry = {
   userId: string;
   deviceId: string;
   platform: DevicePlatform;
+  /** Chat-scoped display nickname the participant set for themselves. No crypto role. */
+  nickname?: string;
 };
 
 function rosterKey(
@@ -51,6 +53,9 @@ export class ChatRosterRepo {
       ...entry,
       joinedAt: existing?.joinedAt ?? entry.joinedAt,
       lastSeenAt: undefined,
+      // A (re)join upsert never carries a nickname — preserve whatever this
+      // participant previously set for this chat rather than clobbering it.
+      nickname: entry.nickname ?? existing?.nickname,
     };
 
     await this.redis.setJsonEx(key, MESSAGE_TTL_SEC, stored);
@@ -75,6 +80,28 @@ export class ChatRosterRepo {
     return this.redis.getJson<ChatRosterEntry>(
       rosterKey(prefix, chatId, participantId),
     );
+  }
+
+  /**
+   * Sets (or clears, with an empty string) a participant's chat-scoped
+   * nickname. No-ops if the participant isn't in the roster — a nickname
+   * can't be set for a participant who was never in the chat, and this
+   * should be unreachable in practice since the gateway only accepts
+   * chat:set_nickname from an already-hello'd, already-upserted client.
+   */
+  async setNickname(
+    chatId: string,
+    participantId: ParticipantId,
+    nickname: string,
+  ): Promise<void> {
+    const prefix = this.prefix();
+    const key = rosterKey(prefix, chatId, participantId);
+    const existing = await this.redis.getJson<ChatRosterEntry>(key);
+    if (!existing) return;
+    await this.redis.setJsonEx(key, MESSAGE_TTL_SEC, {
+      ...existing,
+      nickname,
+    });
   }
 
   async markOffline(
@@ -111,6 +138,7 @@ export class ChatRosterRepo {
       joinedAt: entry.joinedAt,
       lastSeenAt: entry.lastSeenAt,
       e2eeBundleAvailable: entry.e2eeBundleAvailable,
+      ...(entry.nickname ? { nickname: entry.nickname } : {}),
     }));
   }
 }

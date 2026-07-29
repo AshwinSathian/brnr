@@ -327,6 +327,10 @@ describe("webE2ee", () => {
   });
 
   describe("getOrCreateIdentity persistence", () => {
+    beforeEach(() => {
+      (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+    });
+
     it("survives a simulated browser restart (module reload) via IndexedDB", async () => {
       const mod1 = await import("./webE2ee");
       const identity1 = await mod1.getOrCreateIdentity();
@@ -340,6 +344,65 @@ describe("webE2ee", () => {
 
       expect(identity2.deviceId).toBe(identity1.deviceId);
       expect(identity2.bundle.identitySignPkB64).toBe(identity1.bundle.identitySignPkB64);
+    });
+
+    it("reports identity confidence 'new' on first mint and 'recognized' after a simulated restart", async () => {
+      const mod1 = await import("./webE2ee");
+      expect(mod1.getIdentityConfidence()).toBeNull();
+      const identity1 = await mod1.getOrCreateIdentity();
+      expect(mod1.getIdentityConfidence()).toBe("new");
+
+      vi.resetModules();
+      const mod2 = await import("./webE2ee");
+      const identity2 = await mod2.getOrCreateIdentity();
+      expect(identity2.deviceId).toBe(identity1.deviceId);
+      expect(mod2.getIdentityConfidence()).toBe("recognized");
+    });
+
+    it("recovers after a transient IndexedDB open failure instead of permanently disabling persistence for the rest of the session", async () => {
+      // Simulates the exact failure mode that used to cause a silent,
+      // permanent re-mint: the first indexedDB.open() call fails (e.g. a
+      // transient storage-eviction hiccup), but IndexedDB itself is
+      // otherwise usable. Before the fix, openDb() cached the rejected
+      // promise forever, so every later idbGet/idbSet call — including the
+      // write of the freshly minted identity — would silently no-op against
+      // that same dead promise.
+      const realFactory = new IDBFactory();
+      let failNext = true;
+      const flakyIndexedDB = {
+        open: (name: string, version?: number) => {
+          if (failNext) {
+            failNext = false;
+            const fakeReq: Partial<IDBOpenDBRequest> = {};
+            queueMicrotask(() => {
+              (fakeReq as { error: Error }).error = new Error(
+                "simulated transient open failure",
+              );
+              (fakeReq.onerror as ((ev: unknown) => void) | undefined)?.(
+                new Event("error"),
+              );
+            });
+            return fakeReq as IDBOpenDBRequest;
+          }
+          return realFactory.open(name, version);
+        },
+      } as unknown as IDBFactory;
+      (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = flakyIndexedDB;
+
+      const mod = await import("./webE2ee");
+      const identity1 = await mod.getOrCreateIdentity();
+      // The identity write must have succeeded on the retried (second) open
+      // — confirmed by verify-by-readback reporting "new", not "unavailable".
+      expect(mod.getIdentityConfidence()).toBe("new");
+
+      // And it must actually be persisted: a fresh module instance against
+      // the same (now-healthy) backing store finds it.
+      vi.resetModules();
+      (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = realFactory;
+      const mod2 = await import("./webE2ee");
+      const identity2 = await mod2.getOrCreateIdentity();
+      expect(identity2.deviceId).toBe(identity1.deviceId);
+      expect(mod2.getIdentityConfidence()).toBe("recognized");
     });
   });
 });

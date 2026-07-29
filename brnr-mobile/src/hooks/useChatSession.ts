@@ -1209,10 +1209,11 @@ export function useChatSession({
     const latest = sessionStore.getSnapshot();
     const chatId = latest.chatId;
     const participantId = latest.chatParticipantId;
+    const deviceId = latest.deviceId;
 
-    if (chatId && participantId) {
+    if (chatId && participantId && deviceId) {
       try {
-        await blockChatRequest(chatId, { participantId });
+        await blockChatRequest(chatId, { participantId, deviceId });
       } catch {
         // Best-effort — the local block-list write below is what actually
         // guarantees this device can't rejoin, regardless of server state.

@@ -22,17 +22,12 @@ export function chatTombstoneKey(prefixRaw: string, chatId: string): string {
   return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.TOMB}`;
 }
 
-export function chatWipeKey(prefixRaw: string, chatId: string): string {
+/**
+ * Single canonical key for a chat's scalar state (ttlOption/wiped/frozen) —
+ * see ChatRecordRepo. Replaces the formerly-independent chatTtlKey /
+ * chatWipeKey / chatFrozenKey.
+ */
+export function chatRecordKey(prefixRaw: string, chatId: string): string {
   const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.WIPED}`;
-}
-
-export function chatTtlKey(prefixRaw: string, chatId: string): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.TTL}`;
-}
-
-export function chatFrozenKey(prefixRaw: string, chatId: string): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.FROZEN}`;
+  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.RECORD}`;
 }

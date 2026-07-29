@@ -174,6 +174,8 @@ export type ChatParticipantPayload = Readonly<{
   joinedAt: number;
   lastSeenAt?: number;
   e2eeBundleAvailable?: boolean;
+  /** Chat-scoped, user-supplied display label. No crypto role, no cross-chat linkage. */
+  nickname?: string;
 }>;
 
 /**
@@ -320,6 +322,25 @@ export type PanicWipePayload = Readonly<{
   chatId: ChatId;
   /** One-time nonce to prevent replay attacks. */
   nonce?: string;
+}>;
+
+/**
+ * Sets (or clears, with an empty string) the caller's own nickname for one
+ * chat. Chat-scoped and ephemeral — never persisted beyond the chat's own
+ * TTL, never linked across chats, and plays no role in the E2EE associated-
+ * data binding (see senderHandle in @brnr/crypto's buildAssociatedData).
+ */
+export type SetNicknamePayload = Readonly<{
+  chatId: ChatId;
+  participantId: ParticipantId;
+  nickname: string;
+}>;
+
+/** Broadcast to the whole room (including the setter) whenever a participant's nickname changes. */
+export type NicknameUpdatedPayload = Readonly<{
+  chatId: ChatId;
+  participantId: ParticipantId;
+  nickname: string;
 }>;
 
 export type ReportConcernPayload = Readonly<{

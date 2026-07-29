@@ -15,14 +15,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import {
-  chatFrozenKey,
-  chatMsgsIndexKey,
-  chatTombstoneKey,
-  chatTtlKey,
-  chatWipeKey,
-  msgKey,
-} from './redis-keys';
+import { ChatRecordRepo } from './chat-record.repo';
+import { chatMsgsIndexKey, chatTombstoneKey, msgKey } from './redis-keys';
 
 type SyncResult = Readonly<{
   messages: MessageEnvelope[];
@@ -116,6 +110,7 @@ export class MessageStoreService {
     private readonly redis: RedisService,
     private readonly config: ConfigService<Env, true>,
     private readonly logger: AppLogger,
+    private readonly chatRecord: ChatRecordRepo,
   ) {}
 
   private keyPrefix(): string {
@@ -130,26 +125,21 @@ export class MessageStoreService {
   }
 
   async setChatTtl(chatId: string, ttl: ChatTtlOption): Promise<void> {
-    const prefix = this.keyPrefix();
-    const kTtl = chatTtlKey(prefix, chatId);
     const value = ttl === 'session' ? 'session' : String(CHAT_TTL_SEC[ttl]);
-    await this.redis.set(kTtl, value, { ex: MESSAGE_TTL_SEC });
+    await this.chatRecord.setTtlOption(chatId, value);
   }
 
   async getChatTtlSec(chatId: string): Promise<number> {
-    const prefix = this.keyPrefix();
-    const kTtl = chatTtlKey(prefix, chatId);
-    const raw = await this.redis.get(kTtl);
+    const record = await this.chatRecord.get(chatId);
+    const raw = record?.ttlOption;
     if (!raw || raw === 'session') return MESSAGE_TTL_SEC;
     const parsed = parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : MESSAGE_TTL_SEC;
   }
 
   async isChatSessionTtl(chatId: string): Promise<boolean> {
-    const prefix = this.keyPrefix();
-    const kTtl = chatTtlKey(prefix, chatId);
-    const raw = await this.redis.get(kTtl);
-    return raw === 'session';
+    const record = await this.chatRecord.get(chatId);
+    return record?.ttlOption === 'session';
   }
 
   async sessionExpire(chatId: string): Promise<void> {
@@ -254,10 +244,8 @@ export class MessageStoreService {
   }
 
   async isChatWiped(chatId: string): Promise<boolean> {
-    const prefix = this.keyPrefix();
-    const kWipe = chatWipeKey(prefix, chatId);
-    const entry = await this.redis.getJson<unknown>(kWipe);
-    return Boolean(entry);
+    const record = await this.chatRecord.get(chatId);
+    return record?.wiped === true;
   }
 
   async ensureChatNotWiped(chatId: string): Promise<void> {
@@ -267,10 +255,8 @@ export class MessageStoreService {
   }
 
   async isChatFrozen(chatId: string): Promise<boolean> {
-    const prefix = this.keyPrefix();
-    const kFrozen = chatFrozenKey(prefix, chatId);
-    const raw = await this.redis.get(kFrozen);
-    return raw !== null;
+    const record = await this.chatRecord.get(chatId);
+    return record?.frozen === true;
   }
 
   async ensureChatNotFrozen(chatId: string): Promise<void> {
@@ -283,28 +269,28 @@ export class MessageStoreService {
    * Freezes a chat's rendezvous so it can never be rejoined, for the
    * remainder of the chat's own lifetime — no separate "unblock" ever
    * needed, since the freeze expires exactly when the chat itself would
-   * have. TTL is read off the chat's own kTtl key rather than a fixed
-   * new duration; if that key is missing (chat abandoned pre-hello) or
-   * already expired, fall back to the standard message TTL so the freeze
-   * still has a bounded, sane lifetime instead of living forever.
+   * have. TTL is read off the chat record's own remaining Redis TTL rather
+   * than a fixed new duration; if the record is missing (chat abandoned
+   * pre-hello) or already expired, fall back to the standard message TTL so
+   * the freeze still has a bounded, sane lifetime instead of living forever.
    */
   async freezeChat(chatId: string): Promise<void> {
-    const prefix = this.keyPrefix();
-    const kTtl = chatTtlKey(prefix, chatId);
-    const kFrozen = chatFrozenKey(prefix, chatId);
-
-    const remainingTtlSec = await this.redis.ttl(kTtl);
-    const ttlSec = remainingTtlSec > 0 ? remainingTtlSec : MESSAGE_TTL_SEC;
-
-    await this.redis.set(kFrozen, '1', { ex: ttlSec });
-    this.logger.log('redis chat_frozen', { chatId, ttlSec });
+    await this.chatRecord.markFrozen(chatId);
+    this.logger.log('redis chat_frozen', { chatId });
   }
 
+  /**
+   * Message/index/tombstone deletion is still one atomic multi/exec; marking
+   * the chat record wiped happens as a separate read-modify-write
+   * immediately after (ChatRecordRepo owns that key, not this multi). A
+   * message read landing in the narrow gap between the two would see zero
+   * messages and wiped:false rather than wiped:true — still never exposes
+   * stale content, just a momentarily stale wiped flag.
+   */
   async panicWipe(chatId: string): Promise<void> {
     const prefix = this.keyPrefix();
     const kIdx = chatMsgsIndexKey(prefix, chatId);
     const kTomb = chatTombstoneKey(prefix, chatId);
-    const kWipe = chatWipeKey(prefix, chatId);
 
     const messageIds = await this.redis.zRange(kIdx, 0, -1);
     const wipedAt = new Date().toISOString();
@@ -317,11 +303,9 @@ export class MessageStoreService {
 
     multi.del(kIdx);
     multi.del(kTomb);
-    multi.set(kWipe, JSON.stringify({ wipedAt }), {
-      EX: MESSAGE_TTL_SEC,
-    });
 
     await multi.exec();
+    await this.chatRecord.markWiped(chatId, wipedAt);
 
     this.logger.log('redis panic_wipe', {
       chatId,

@@ -140,6 +140,6 @@ export class ChatsController {
     if (!CHAT_ID_REGEX.test(chatId)) {
       throw new BadRequestException('Invalid chat ID format');
     }
-    return this.block.block(chatId, userId, dto.participantId);
+    return this.block.block(chatId, userId, dto.participantId, dto.deviceId);
   }
 }

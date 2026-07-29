@@ -7,6 +7,7 @@ import type {
   DeviceKeyBundleV1,
   MessageEnvelope,
   MessageSeenPayloadV1,
+  NicknameUpdatedPayload,
   ParticipantId,
   PrekeyBundleRequestPayload,
   PrekeyBundleResponsePayload,
@@ -16,6 +17,7 @@ import type {
   ReportedMessageDto,
   SendMessagePayload,
   ServerHelloPayload,
+  SetNicknamePayload,
   SyncPayload,
   TypingPayload,
   UUID,
@@ -24,6 +26,7 @@ import {
   ChatEvents,
   DevicePlatform,
   MessageBodyType,
+  NICKNAME_MAX_LEN,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
   REPORT_WINDOW_MS,
@@ -39,6 +42,7 @@ import {
   buildPrekeyPublishPayload,
   cachePeerOtp,
   ensureOtpPoolReplenished,
+  getIdentityConfidence,
   getOrCreateIdentity,
   initOtpStore,
   initWebSession,
@@ -46,6 +50,7 @@ import {
   observePeerBundle,
   tryDecryptIncoming,
   tryEncryptOutgoing,
+  type IdentityConfidence,
   type WebIdentity,
 } from "../crypto/webE2ee";
 
@@ -55,6 +60,30 @@ const WS_BASE =
   "";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
+
+// Chat-scoped nickname, persisted in sessionStorage — same storage tier the
+// double-ratchet session state already uses (see webE2ee.ts's module doc
+// comment): must not outlive the chat's own ephemeral, per-tab lifetime.
+function nicknameStorageKey(chatId: ChatId): string {
+  return `brnr.web.nickname.${chatId}`;
+}
+
+function readStoredNickname(chatId: ChatId): string | null {
+  try {
+    return sessionStorage.getItem(nicknameStorageKey(chatId));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredNickname(chatId: ChatId, nickname: string): void {
+  try {
+    if (nickname) sessionStorage.setItem(nicknameStorageKey(chatId), nickname);
+    else sessionStorage.removeItem(nicknameStorageKey(chatId));
+  } catch {
+    // private browsing — nickname just won't survive a same-tab reconnect.
+  }
+}
 
 export type DecryptedMessage = MessageEnvelope & {
   plaintext: string | null;
@@ -94,6 +123,16 @@ export type ChatSessionState = {
    * layer while this is true — see acknowledgePeerIdentityChange().
    */
   peerIdentityBlocked: boolean;
+  /**
+   * Whether this session's device identity was recognized from a prior
+   * visit, freshly minted, or IndexedDB is unusable in this browser context.
+   * Null until getOrCreateIdentity() resolves.
+   */
+  identityConfidence: IdentityConfidence | null;
+  /** Chat-scoped nickname the local user set for themselves in this chat, if any. */
+  myNickname: string | null;
+  /** Chat-scoped nickname the peer set for themselves in this chat, if any. */
+  peerNickname: string | null;
 };
 
 const TYPING_STOP_DEBOUNCE_MS = 1500;
@@ -119,6 +158,9 @@ export function useChatSession(
     peerActiveRecently: false,
     lastErrorCode: null,
     peerIdentityBlocked: false,
+    identityConfidence: null,
+    myNickname: null,
+    peerNickname: null,
   });
 
   const socketRef = useRef<Socket | null>(null);
@@ -175,7 +217,14 @@ export function useChatSession(
       participantIdRef.current = participantId;
       initWebSession(identity, participantId);
 
-      setState((s) => ({ ...s, identity, participantId, status: "connecting" }));
+      setState((s) => ({
+        ...s,
+        identity,
+        participantId,
+        status: "connecting",
+        identityConfidence: getIdentityConfidence(),
+        myNickname: readStoredNickname(chatId),
+      }));
 
       const token = getAccessToken();
       const socket = io(`${WS_BASE}/chat`, {
@@ -233,7 +282,25 @@ export function useChatSession(
         const decrypted = (payload.sync as SyncPayload).messages.map(
           decryptEnvelope,
         );
-        setState((s) => ({ ...s, messages: decrypted }));
+        setState((s) => ({
+          ...s,
+          messages: decrypted,
+          peerNickname: peer?.nickname ?? null,
+        }));
+
+        // A rejoin's fresh roster entry never carries a nickname the server
+        // doesn't already know about locally — re-emitting here is what
+        // covers the case where the participant's prior roster entry
+        // expired/was purged. Idempotent and cheap otherwise.
+        const storedNickname = readStoredNickname(chatId);
+        if (storedNickname) {
+          const nicknamePayload: SetNicknamePayload = {
+            chatId,
+            participantId,
+            nickname: storedNickname,
+          };
+          socket.emit(ChatEvents.SetNickname, nicknamePayload);
+        }
       });
 
       socket.on(
@@ -356,8 +423,22 @@ export function useChatSession(
         if (payload?.participant?.participantId) {
           peerParticipantIdRef.current = payload.participant.participantId;
           requestPeerBundle(payload.participant.participantId);
+          if (payload.participant.nickname) {
+            setState((s) => ({ ...s, peerNickname: payload.participant.nickname ?? null }));
+          }
         }
       });
+
+      socket.on(
+        ChatEvents.NicknameUpdated,
+        (payload: NicknameUpdatedPayload) => {
+          if (payload.participantId === participantIdRef.current) {
+            setState((s) => ({ ...s, myNickname: payload.nickname || null }));
+          } else if (payload.participantId === peerParticipantIdRef.current) {
+            setState((s) => ({ ...s, peerNickname: payload.nickname || null }));
+          }
+        },
+      );
 
       // Typing + D4 peer activity tracking
       socket.on("chat:peer_typing_start", () => {
@@ -614,8 +695,11 @@ export function useChatSession(
   // device from ever rejoining via this code again, independent of the
   // server-side freeze which only disconnects the current sockets.
   const blockCurrentChat = useCallback(async (): Promise<void> => {
-    if (!chatId || !participantIdRef.current) return;
-    const dto: BlockChatRequestDto = { participantId: participantIdRef.current };
+    if (!chatId || !participantIdRef.current || !identityRef.current) return;
+    const dto: BlockChatRequestDto = {
+      participantId: participantIdRef.current,
+      deviceId: identityRef.current.deviceId,
+    };
     await blockChatApi(chatId, dto);
     await blockChatCodeLocally(chatId);
     socketRef.current?.disconnect();
@@ -691,6 +775,29 @@ export function useChatSession(
     [chatId],
   );
 
+  // Chat-scoped nickname — ephemeral (sessionStorage, not IndexedDB), no
+  // crypto role, never linked across chats. Setting it to "" clears it.
+  const setNickname = useCallback(
+    (nickname: string): void => {
+      const socket = socketRef.current;
+      const participantId = participantIdRef.current;
+      if (!chatId || !participantId) return;
+
+      const trimmed = nickname.trim().slice(0, NICKNAME_MAX_LEN);
+      writeStoredNickname(chatId, trimmed);
+      setState((s) => ({ ...s, myNickname: trimmed || null }));
+
+      if (!socket?.connected) return;
+      const payload: SetNicknamePayload = {
+        chatId,
+        participantId,
+        nickname: trimmed,
+      };
+      socket.emit(ChatEvents.SetNickname, payload);
+    },
+    [chatId],
+  );
+
   // OQ4: explicit user acknowledgement that the peer's new identity key has
   // been re-verified (e.g. safety number compared out of band). Clears the
   // send block for this chat+participant.
@@ -718,5 +825,6 @@ export function useChatSession(
     getReportableMessages,
     sendReport,
     blockCurrentChat,
+    setNickname,
   };
 }

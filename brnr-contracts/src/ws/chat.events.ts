@@ -28,6 +28,9 @@ export const ChatEvents = {
   // Client -> Server (abuse reporting — rate-limited, never stores message content)
   ReportConcern: "chat:report_concern",
 
+  // Client -> Server (chat-scoped nickname, rate-limited)
+  SetNickname: "chat:set_nickname",
+
   // Server -> Client
   ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",
@@ -37,6 +40,7 @@ export const ChatEvents = {
   PrekeyBundleResponse: "chat:prekey_bundle_response",
   ParticipantJoined: "chat:participant_joined",
   ReportAck: "chat:report_ack",
+  NicknameUpdated: "chat:nickname_updated",
 } as const;
 
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];

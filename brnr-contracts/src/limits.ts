@@ -12,3 +12,6 @@ export const CHAT_TTL_SEC: Readonly<Record<Exclude<ChatTtlOption, "session">, nu
   "4h": 14400,
   "24h": MESSAGE_TTL_SEC,
 } as const;
+
+/** Max length of a chat-scoped nickname. Chat-scoped, ephemeral, no crypto role. */
+export const NICKNAME_MAX_LEN = 24 as const;

@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
+import { ChatRecordRepo } from './chat-record.repo';
 import {
   ChatFrozenError,
   ChatWipedError,
@@ -21,8 +22,8 @@ import {
 } from './message-store.service';
 import {
   chatMsgsIndexKey,
+  chatRecordKey,
   chatTombstoneKey,
-  chatWipeKey,
   msgKey,
 } from './redis-keys';
 
@@ -182,6 +183,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       ],
       providers: [
         MessageStoreService,
+        ChatRecordRepo,
         AppLogger,
         { provide: RedisService, useClass: InMemoryRedisService },
       ],
@@ -341,7 +343,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     const prefix = REDIS_PREFIX;
     const kIdx = chatMsgsIndexKey(prefix, chatId);
     const kTomb = chatTombstoneKey(prefix, chatId);
-    const kWipe = chatWipeKey(prefix, chatId);
+    const kRecord = chatRecordKey(prefix, chatId);
 
     const wipedMsg = await store.getMessage(chatId, env.messageId);
     expect(wipedMsg).toBeNull();
@@ -349,7 +351,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     expect(
       await redis.zRangeByScore(kTomb, 0, Number.POSITIVE_INFINITY, 50),
     ).toEqual([]);
-    expect(await redis.ttl(kWipe)).toBe(MESSAGE_TTL_SEC);
+    expect(await redis.ttl(kRecord)).toBe(MESSAGE_TTL_SEC);
     expect(await store.isChatWiped(chatId)).toBe(true);
   });
 
@@ -493,7 +495,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
       await expect(store.putMessage(env)).rejects.toThrow(ChatFrozenError);
     });
 
-    it('freezeChat falls back to MESSAGE_TTL_SEC when no chat TTL key exists yet', async () => {
+    it('freezeChat falls back to MESSAGE_TTL_SEC when no chat record exists yet', async () => {
       const chatId = 'c-block-no-ttl';
 
       await store.freezeChat(chatId);
@@ -503,7 +505,7 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
           (c) =>
             c.op === 'set' &&
             typeof c.args[0] === 'string' &&
-            c.args[0].endsWith(`${chatId}:frozen`) &&
+            c.args[0].endsWith(`${chatId}:record`) &&
             c.args[1] === MESSAGE_TTL_SEC,
         ),
       ).toBe(true);

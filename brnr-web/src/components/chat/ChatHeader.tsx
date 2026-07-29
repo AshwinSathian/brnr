@@ -68,6 +68,8 @@ type Props = {
   expiresAt?: string | null;
   /** D4: true when peer sent an event in the last 30s */
   peerActiveRecently?: boolean;
+  /** Chat-scoped nickname the peer set for themselves, if any */
+  peerNickname?: string | null;
 };
 
 const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
@@ -151,6 +153,7 @@ export function ChatHeader({
   peerIdentitySignPkB64,
   expiresAt = null,
   peerActiveRecently = false,
+  peerNickname = null,
 }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -296,6 +299,21 @@ export function ChatHeader({
           >
             {label}
           </span>
+          {peerNickname && (
+            <span
+              style={{
+                fontSize: 11,
+                color: "var(--text-muted)",
+                fontWeight: 500,
+                lineHeight: 1,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              · {peerNickname}
+            </span>
+          )}
           {status === "connecting" && (
             <Loader2
               size={10}

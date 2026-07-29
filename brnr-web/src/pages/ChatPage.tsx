@@ -143,6 +143,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     getReportableMessages,
     sendReport,
     blockCurrentChat,
+    setNickname,
   } = useChatSession(chatId as ChatId | null, { chatTtl: ttl });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -154,6 +155,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blockStep, setBlockStep] = useState(0);
   const [blocking, setBlocking] = useState(false);
+  const [identityNoticeDismissed, setIdentityNoticeDismissed] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -467,6 +469,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             peerIdentitySignPkB64={state.peerIdentitySignPkB64}
             expiresAt={state.expiresAt}
             peerActiveRecently={state.peerActiveRecently}
+            peerNickname={state.peerNickname}
           />
 
           {/* Error retry bar */}
@@ -504,6 +507,51 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               </button>
             </div>
           )}
+
+          {/* New/unavailable device identity — surfaces what used to be a
+              silent re-mint (or IndexedDB unavailability) instead of letting
+              it present later as an unexplained "old messages look like
+              someone else's" bug. Not shown for the common "recognized" case. */}
+          {!identityNoticeDismissed &&
+            (state.identityConfidence === "new" ||
+              state.identityConfidence === "unavailable") && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  padding: "7px 16px",
+                  background: "rgba(217,119,6,0.09)",
+                  borderBottom: "1px solid rgba(217,119,6,0.22)",
+                  fontSize: 13,
+                  color: "#D97706",
+                  flexShrink: 0,
+                  textAlign: "center",
+                }}
+              >
+                {state.identityConfidence === "unavailable"
+                  ? "This browser can't persist your device identity — it won't be remembered next visit."
+                  : "New device identity created for this browser."}
+                <button
+                  onClick={() => setIdentityNoticeDismissed(true)}
+                  style={{
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    fontSize: 13,
+                    padding: "0 4px",
+                    textDecoration: "underline",
+                    textUnderlineOffset: 2,
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
           {/* OQ4 — peer identity changed, sending is blocked until re-verified */}
           {state.peerIdentityBlocked && (
@@ -595,6 +643,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                       showReadReceipts={prefs.showReadReceipts}
                       reactions={state.reactions.get(msg.messageId) ?? []}
                       onReact={(emoji) => sendReaction(emoji, msg.messageId)}
+                      senderNickname={mine ? null : state.peerNickname}
                     />
                   </React.Fragment>
                 ))}
@@ -659,6 +708,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         onReadReceiptsChange={setShowReadReceipts}
         onResetOnboarding={() => setOnboardingCompleted(false)}
         chatId={chatId}
+        myNickname={state.myNickname}
+        onSetNickname={setNickname}
       />
 
       {/* Leave confirmation */}

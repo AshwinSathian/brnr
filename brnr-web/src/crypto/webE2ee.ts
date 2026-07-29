@@ -72,6 +72,12 @@ function openDb(): Promise<IDBDatabase> {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    }).catch((err) => {
+      // A failed open must not poison every future call for the rest of the
+      // tab session — reset the cache so the next caller retries a fresh
+      // indexedDB.open() instead of re-awaiting this same rejected promise.
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
@@ -92,7 +98,7 @@ async function idbGet<T>(key: string): Promise<T | null> {
   }
 }
 
-async function idbSet(key: string, value: unknown): Promise<void> {
+async function idbSet(key: string, value: unknown): Promise<boolean> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -101,8 +107,10 @@ async function idbSet(key: string, value: unknown): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("IndexedDB set failed"));
     });
+    return true;
   } catch {
-    // Best-effort persistence only.
+    // Best-effort persistence only — caller decides how to react to failure.
+    return false;
   }
 }
 
@@ -197,11 +205,28 @@ function identityFromStored(s: StoredIdentity): WebIdentity {
 
 let identityCache: WebIdentity | null = null;
 
+/**
+ * Whether this session's device identity was found already persisted
+ * (`"recognized"`), had to be freshly minted because none was found or a
+ * persisted write couldn't be confirmed (`"new"`), or IndexedDB is entirely
+ * unusable in this browser context (`"unavailable"`). Surfaced in the UI so
+ * a silent re-mint (e.g. from a transient IndexedDB failure) is visible
+ * instead of presenting as an unexplained "old messages look like someone
+ * else's" bug.
+ */
+export type IdentityConfidence = "recognized" | "new" | "unavailable";
+let identityConfidence: IdentityConfidence | null = null;
+
+export function getIdentityConfidence(): IdentityConfidence | null {
+  return identityConfidence;
+}
+
 export async function getOrCreateIdentity(): Promise<WebIdentity> {
   if (identityCache) return identityCache;
 
   const existing = await idbGet<StoredIdentity>(IDENTITY_KEY);
   if (existing) {
+    identityConfidence = "recognized";
     identityCache = identityFromStored(existing);
     return identityCache;
   }
@@ -235,7 +260,16 @@ export async function getOrCreateIdentity(): Promise<WebIdentity> {
     spkSigB64: spkSig,
     createdAt,
   };
-  await idbSet(IDENTITY_KEY, stored);
+
+  const wrote = await idbSet(IDENTITY_KEY, stored);
+  // Verify-by-readback: confirm the write actually landed before trusting it
+  // as persisted. A write that silently no-ops (private browsing, quota,
+  // storage eviction) must not be reported as "recognized" on the next load —
+  // it must be reported as "unavailable" now, since this device's identity
+  // cannot survive a restart either way.
+  const readBack = wrote ? await idbGet<StoredIdentity>(IDENTITY_KEY) : null;
+  identityConfidence =
+    readBack?.deviceId === deviceId ? "new" : "unavailable";
 
   identityCache = identityFromStored(stored);
   return identityCache;

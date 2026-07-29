@@ -18,6 +18,8 @@ type Props = {
   showReadReceipts: boolean;
   reactions?: string[];
   onReact?: (emoji: string) => void;
+  /** Chat-scoped nickname the sender set for themselves, shown above the first bubble of a peer's group. */
+  senderNickname?: string | null;
 };
 
 function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): string {
@@ -93,6 +95,7 @@ export function MessageBubble({
   showReadReceipts,
   reactions,
   onReact,
+  senderNickname = null,
 }: Props): React.ReactElement | null {
   const shouldShowTime = showTime ?? isLast;
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -214,6 +217,20 @@ export function MessageBubble({
         marginTop: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)",
       }}
     >
+      {/* Chat-scoped sender nickname, above the first bubble of a peer's group */}
+      {!mine && isFirst && senderNickname && (
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--text-muted)",
+            marginBottom: 3,
+            marginLeft: 4,
+          }}
+        >
+          {senderNickname}
+        </div>
+      )}
       {/* Burn after reading indicator */}
       {msg.burnAfterReading && !mine && (
         <div

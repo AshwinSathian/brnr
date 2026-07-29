@@ -8,6 +8,7 @@ import {
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MAX_MESSAGE_BODY_LEN,
   MessageBodyType,
+  NICKNAME_MAX_LEN,
   ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
   ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
   PARTICIPANT_ID_REGEX,
@@ -327,6 +328,27 @@ export class TypingDto {
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   participantId!: string;
+}
+
+export class SetNicknameDto {
+  @ApiProperty({ description: 'Chat room identifier.' })
+  @IsString()
+  @Matches(CHAT_ID_REGEX)
+  chatId!: string;
+
+  @ApiProperty({ description: "The caller's own participantId in this chat." })
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  participantId!: string;
+
+  @ApiProperty({
+    description:
+      'Chat-scoped display nickname. Empty string clears a previously-set nickname.',
+    maxLength: NICKNAME_MAX_LEN,
+  })
+  @IsString()
+  @MaxLength(NICKNAME_MAX_LEN)
+  nickname!: string;
 }
 
 export class MessageSeenDto {

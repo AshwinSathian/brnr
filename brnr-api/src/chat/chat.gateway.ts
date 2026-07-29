@@ -2,6 +2,7 @@ import type {
   ErrorPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
+  NicknameUpdatedPayload,
   ParticipantJoinedPayload,
   ReportConcernPayload,
   TypingPayload,
@@ -61,6 +62,7 @@ import {
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
   SendMessageDto,
+  SetNicknameDto,
   TypingDto,
 } from './dto';
 
@@ -551,15 +553,17 @@ export class ChatGateway {
       return;
     }
 
+    // Continuity is keyed on deviceId, not userId: userId is a session-scoped
+    // burner identity (sessionStorage-backed) that churns on every browser
+    // restart, while deviceId is the durable, IndexedDB-backed identity that
+    // survives one. Comparing userId here would spuriously reject a same-
+    // device rejoin after a tab/browser restart. deviceId was already
+    // independently verified against DeviceRepo above (hello_device_not_registered).
     const existingParticipant = await this.roster.getByParticipantId(
       dto.chatId,
       dto.participantId,
     );
-    if (
-      existingParticipant &&
-      (existingParticipant.userId !== userId ||
-        existingParticipant.deviceId !== dto.deviceId)
-    ) {
+    if (existingParticipant && existingParticipant.deviceId !== dto.deviceId) {
       this.logger.warn('ws_hello_participant_conflict', {
         sid: client.id,
         nsp: client.nsp.name,
@@ -1391,6 +1395,54 @@ export class ChatGateway {
       );
       this.emitInternal(client, ack);
     }
+  }
+
+  @SubscribeMessage(ChatEvents.SetNickname)
+  async onSetNickname(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+  ): Promise<void> {
+    if (
+      !this.wsAllow(client, ChatEvents.SetNickname, {
+        limit: 10,
+        windowMs: 60_000,
+      })
+    ) {
+      return;
+    }
+
+    let dto: SetNicknameDto;
+    try {
+      dto = await this.validateDto(raw, SetNicknameDto);
+    } catch {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    if (!client.data.participantId || !client.data.chatId) {
+      this.emitUnauth(client);
+      return;
+    }
+
+    if (
+      dto.chatId !== client.data.chatId ||
+      dto.participantId !== client.data.participantId
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    await this.roster.setNickname(dto.chatId, dto.participantId, dto.nickname);
+
+    const room = `chat:${dto.chatId}`;
+    const payload: NicknameUpdatedPayload = {
+      chatId: dto.chatId,
+      participantId: dto.participantId,
+      nickname: dto.nickname,
+    };
+    // Broadcast to the whole room including the sender — a second tab on
+    // the same device (same participantId) should also see the update live.
+    this.server.to(room).emit(ChatEvents.NicknameUpdated, payload);
   }
 
   @SubscribeMessage(ChatEvents.ReportConcern)

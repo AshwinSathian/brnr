@@ -87,6 +87,16 @@ function createMockRoster() {
       }));
     }),
     markOffline: jest.fn().mockResolvedValue(undefined),
+    setNickname: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, participantId: string, nickname: string) => {
+          const k = `${chatId}:${participantId}`;
+          const existing = store.get(k);
+          if (!existing) return;
+          store.set(k, { ...existing, nickname });
+        },
+      ),
     _store: store,
   };
 }
@@ -154,9 +164,13 @@ function createMockOtpRepo() {
 }
 
 describe('ChatGateway participant privacy', () => {
-  function buildGateway(overrides?: { devices?: unknown }) {
+  function buildGateway(overrides?: {
+    devices?: unknown;
+    roster?: ReturnType<typeof createMockRoster>;
+    jwtSub?: string;
+  }) {
     const jwt = {
-      verify: jest.fn().mockReturnValue({ sub: 'user-1' }),
+      verify: jest.fn().mockReturnValue({ sub: overrides?.jwtSub ?? 'user-1' }),
     } as unknown as Mocked<{
       verify: (token: string, opts: unknown) => unknown;
     }>;
@@ -199,7 +213,7 @@ describe('ChatGateway participant privacy', () => {
       debug: (...args: unknown[]) => void;
     }>;
 
-    const roster = createMockRoster();
+    const roster = overrides?.roster ?? createMockRoster();
     const presence = new PresenceRegistry(roster as any);
 
     const push = {
@@ -405,6 +419,173 @@ describe('ChatGateway participant privacy', () => {
         (call) => call[0] === ChatEvents.ServerHello,
       ),
     ).toBe(true);
+  });
+
+  it('allows a same-device rejoin under a fresh burner userId (device-ID fix)', async () => {
+    // Simulates a browser restart: userId churns (a fresh burner session),
+    // deviceId is unchanged (IndexedDB-persisted). The roster entry from the
+    // first session still has the stale userId recorded against it.
+    const deviceId = '00000000-0000-4000-8000-000000000001';
+    const roster = createMockRoster();
+    const devices = {
+      getByUserDevice: jest
+        .fn()
+        .mockResolvedValue({ platform: DevicePlatform.Android }),
+    };
+
+    const { gateway: firstSession } = buildGateway({
+      roster,
+      devices,
+      jwtSub: 'user-session-1',
+    });
+    const firstClient = createFakeSocket({ id: 'sock-first' });
+    await firstSession.onClientHello(firstClient, {
+      accessToken: 'token',
+      deviceId,
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+    expect(
+      (firstClient.emit as jest.Mock).mock.calls.some(
+        (call) => call[0] === ChatEvents.ServerHello,
+      ),
+    ).toBe(true);
+
+    const { gateway: secondSession } = buildGateway({
+      roster,
+      devices,
+      jwtSub: 'user-session-2',
+    });
+    const secondClient = createFakeSocket({ id: 'sock-second' });
+    await secondSession.onClientHello(secondClient, {
+      accessToken: 'token',
+      deviceId,
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+
+    const errorCall = (secondClient.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeUndefined();
+    expect(
+      (secondClient.emit as jest.Mock).mock.calls.some(
+        (call) => call[0] === ChatEvents.ServerHello,
+      ),
+    ).toBe(true);
+  });
+
+  it('still rejects a genuine deviceId mismatch for the same participantId', async () => {
+    const roster = createMockRoster();
+    const devices = {
+      getByUserDevice: jest
+        .fn()
+        .mockResolvedValue({ platform: DevicePlatform.Android }),
+    };
+
+    const { gateway: firstSession } = buildGateway({
+      roster,
+      devices,
+      jwtSub: 'user-1',
+    });
+    const firstClient = createFakeSocket({ id: 'sock-first' });
+    await firstSession.onClientHello(firstClient, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+
+    const { gateway: secondSession } = buildGateway({
+      roster,
+      devices,
+      jwtSub: 'user-1',
+    });
+    const secondClient = createFakeSocket({ id: 'sock-second' });
+    await secondSession.onClientHello(secondClient, {
+      accessToken: 'token',
+      deviceId: '00000000-0000-4000-8000-000000000002',
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+
+    const errorCall = (secondClient.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'BAD_PAYLOAD' });
+    expect(secondClient.disconnect).toHaveBeenCalled();
+  });
+
+  it('SetNickname updates the roster and broadcasts NicknameUpdated to the whole room, including the sender', async () => {
+    const { gateway, roster } = buildGateway();
+    const client = createFakeSocket({
+      data: {
+        chatId: 'a1b2c3d4e5f6',
+        participantId: 'pAbCdEfGhIjKlMn1',
+      },
+    });
+
+    // A participant must already be in the roster (set by a prior
+    // ClientHello) before a nickname can attach to their entry.
+    await roster.upsert('a1b2c3d4e5f6', {
+      participantId: 'pAbCdEfGhIjKlMn1',
+      joinedAt: Date.now(),
+      e2eeBundleAvailable: false,
+      userId: 'user-1',
+      deviceId: '00000000-0000-4000-8000-000000000001',
+      platform: DevicePlatform.Web,
+    });
+
+    const roomEmit = jest.fn();
+    (gateway as unknown as { server: unknown }).server = {
+      to: jest.fn().mockReturnValue({ emit: roomEmit }),
+    };
+
+    await gateway.onSetNickname(client, {
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+      nickname: 'Nightowl',
+    });
+
+    const entry = await roster.getByParticipantId(
+      'a1b2c3d4e5f6',
+      'pAbCdEfGhIjKlMn1',
+    );
+    expect(entry?.nickname).toBe('Nightowl');
+
+    expect(
+      (gateway as unknown as { server: { to: jest.Mock } }).server.to.mock
+        .calls[0][0],
+    ).toBe('chat:a1b2c3d4e5f6');
+    expect(roomEmit).toHaveBeenCalledWith(ChatEvents.NicknameUpdated, {
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'pAbCdEfGhIjKlMn1',
+      nickname: 'Nightowl',
+    });
+  });
+
+  it('rejects SetNickname when the payload chatId/participantId does not match the authenticated socket', async () => {
+    const { gateway, roster } = buildGateway();
+    const client = createFakeSocket({
+      data: {
+        chatId: 'a1b2c3d4e5f6',
+        participantId: 'pAbCdEfGhIjKlMn1',
+      },
+    });
+
+    await gateway.onSetNickname(client, {
+      chatId: 'a1b2c3d4e5f6',
+      participantId: 'someone-elses-participant-id-00',
+      nickname: 'Nightowl',
+    });
+
+    const errorCall = (client.emit as jest.Mock).mock.calls.find(
+      (call) => call[0] === ChatEvents.Error,
+    );
+    expect(errorCall).toBeDefined();
+    expect(errorCall?.[1]).toMatchObject({ code: 'BAD_PAYLOAD' });
+    expect(roster.setNickname).not.toHaveBeenCalled();
   });
 
   it('rejects ClientHello on a frozen (blocked) chat with CHAT_FROZEN and disconnects', async () => {
