@@ -6,8 +6,7 @@ Expo-managed React Native app for BRNR. iOS and Android.
 
 - **Create or join a burner chat** by entering a 12-character chat code — random or user-chosen
 - **Real-time encrypted messaging** over Socket.IO
-- **End-to-end encryption** using a Double Ratchet protocol (TweetNaCl) — the server cannot read your messages
-- **Random chat** — opt in to be matched anonymously with a stranger
+- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet (shared `@brnr/crypto` implementation, TweetNaCl primitives) — the server cannot read your messages
 - **Ephemeral by design** — messages expire after 24 hours; panic-wipe clears everything instantly for both participants
 - **Screen capture protection** — while a chat is open, the app requests the OS to block screenshots and recording
 - **Cinder theme** — warm charcoal background (#0D0B0A), ember orange accents (#FF5C3A), Plus Jakarta Sans typeface
@@ -91,7 +90,6 @@ API_BASE_URL=https://your-api.example.com npx expo start
 | **Random ID** | Tap "New Chat" — a cryptographically random 12-char code is generated and you enter the room immediately |
 | **Custom ID** | Type your own 12-character code (`[a-z0-9]`) in the code input — the app checks live room availability and labels the button "Start Chat" (room free) or "Join Chat" (someone waiting) |
 | **Join by code** | Same input — enter a code someone shared with you |
-| **Random match** | Tap "Random Chat" (requires opt-in in Settings) — server matches you with another opted-in user |
 
 The code input performs a debounced availability check (400 ms) against the server. Results:
 
@@ -104,15 +102,11 @@ The code input performs a debounced availability check (400 ms) against the serv
 
 ### End-to-end encryption
 
-Once both participants connect and exchange prekey bundles, all subsequent messages are encrypted with a Double Ratchet protocol. The server stores ciphertext only. Encryption status is visible in the chat header.
+Once both participants connect and exchange signed prekey bundles, an X3DH-style handshake bootstraps a Double Ratchet session (shared `@brnr/crypto` implementation) and all subsequent messages are encrypted client-side. The server stores ciphertext only. Encryption status is visible in the chat header. See the root [README's Protocol section](../README.md#protocol) and [SECURITY.md](../SECURITY.md) for details.
 
 ### Panic wipe
 
-Either participant can panic-wipe the room at any time. This instantly deletes all messages on the server and disconnects both clients. There is no undo.
-
-### Random Chat
-
-Users who opt in (Settings → Random Chat → Available) can be matched with another opted-in user. The matchmaking system uses an atomic queue to prevent race conditions. The 120-second queue timeout and in-app cancel button prevent users from being stuck.
+Either participant can panic-wipe the room at any time. This instantly deletes all messages on the server, clears local E2EE session state, and disconnects both clients. There is no undo — this is deliberate: a user under duress can wipe instantly with zero extra taps.
 
 ---
 

@@ -50,20 +50,29 @@ cd brnr-mobile && npx expo start
 brnr/                         root workspace (npm workspaces)
 ├── brnr-contracts/           Shared TypeScript types, event names, DTOs
 │   └── src/                  → ws/, rest/, limits.ts, chat-id.ts
+├── brnr-crypto/               Shared E2EE implementation (X3DH + Double Ratchet, KDF)
+│   └── src/                  → doubleRatchet.ts, kdf.ts, padding.ts, safetyNumber.ts, ...
 ├── brnr-api/                 NestJS 11 backend
-│   └── src/                  → auth/, chat/, matchmaking/, messages/, presence/, push/
-└── brnr-mobile/              Expo SDK 54 / React Native app
-    └── src/                  → api/, auth/, crypto/, hooks/, screens/, state/, styles/
+│   └── src/                  → auth/, chat/, devices/, messages/, presence/, push/
+├── brnr-mobile/              Expo SDK 54 / React Native app
+│   └── src/                  → api/, auth/, crypto/, hooks/, screens/, state/, styles/
+└── brnr-web/                 React 19 / Vite PWA
+    └── src/                  → api/, crypto/, components/, hooks/, pages/, state/
 ```
 
-**Why three packages?** `@brnr/contracts` is the single source of truth for all types
-shared between the backend and the mobile client. It prevents type drift and documents every
-API surface explicitly. Both `brnr-api` and `brnr-mobile` depend on it as a local workspace
-package.
+**Why five packages?** `@brnr/contracts` is the single source of truth for all types
+shared across the backend and both clients — it prevents type drift and documents every
+API surface explicitly. `@brnr/crypto` is the single implementation of BRNR's E2EE
+protocol, so web and mobile can't drift into two different (and differently reviewable)
+cryptography codebases. `brnr-api`, `brnr-mobile`, and `brnr-web` all depend on
+`@brnr/contracts` as a local workspace package; `brnr-mobile` and `brnr-web` additionally
+depend on `@brnr/crypto`.
 
-**When to run `npm -w @brnr/contracts run build`:** Any time you change anything in
-`brnr-contracts/src/`. Both API and mobile reference the compiled output in `brnr-contracts/dist/`.
-This is automatically done by `npm install` (via the `postinstall` script) and before all test/lint runs.
+**When to run `npm -w @brnr/contracts run build` / `npm -w @brnr/crypto run build`:** Any
+time you change anything in `brnr-contracts/src/` or `brnr-crypto/src/`. Downstream
+packages reference the compiled `dist/` output, not the source directly. This is
+automatically done by `npm install` (via the `postinstall` script) and before all
+test/lint runs.
 
 ---
 
@@ -107,12 +116,17 @@ if the message doesn't match the pattern.
 Before opening a PR, confirm all of the following:
 
 - [ ] `npm -w @brnr/contracts run build` exits 0
+- [ ] `npm -w @brnr/crypto run build` exits 0
+- [ ] `npm -w @brnr/crypto run test` exits 0 — required for any change touching E2EE code
 - [ ] `cd brnr-api && npx tsc --noEmit` exits 0
 - [ ] `cd brnr-api && npm run lint` exits 0
 - [ ] `cd brnr-api && npm test -- --passWithNoTests` exits 0
 - [ ] `cd brnr-mobile && npm run typecheck` exits 0
 - [ ] `cd brnr-mobile && npm run lint` exits 0
 - [ ] `cd brnr-mobile && npm test -- --passWithNoTests` exits 0
+- [ ] `cd brnr-web && npm run typecheck` exits 0
+- [ ] `cd brnr-web && npm run lint` exits 0
+- [ ] `cd brnr-web && npm run test` exits 0
 - [ ] No new hardcoded UI strings — all user-visible text lives in `brnr-mobile/src/styles/microcopy.ts`
 - [ ] No hardcoded hex colors — all colors come from `useAppTheme()` → `colors`
 - [ ] New WebSocket event handlers apply `wsAllow(...)` rate limiting
@@ -124,8 +138,14 @@ Before opening a PR, confirm all of the following:
 ## Running Tests
 
 ```bash
-# All packages
+# All packages (contracts, crypto, api, mobile — see note below)
 npm test
+
+# Everything, exactly as CI runs it (adds brnr-web)
+npx turbo run build lint typecheck test
+
+# Crypto only — run this for any E2EE change
+npm -w @brnr/crypto run test
 
 # API only
 cd brnr-api && npm test
@@ -133,9 +153,15 @@ cd brnr-api && npm test
 # Mobile only
 cd brnr-mobile && npm test
 
+# Web only
+cd brnr-web && npm test
+
 # Contracts typecheck
 npm -w @brnr/contracts run typecheck
 ```
+
+The root `npm test` script predates `brnr-web` joining the workspace and doesn't include
+it yet — use the `turbo` command above for full parity with CI.
 
 ---
 
@@ -149,8 +175,10 @@ These are hard constraints, not guidelines:
 - **Never send data** to third-party analytics or crash reporting services without explicit
   approval. Self-hosted GlitchTip is approved; Sentry cloud is not.
 - All new Redis keys **must** have an explicit TTL (`EX` option). Never store without expiry.
-- The files in `brnr-mobile/src/crypto/` are the highest-trust code in the project. Changes
-  there require a security review comment explaining why the change is safe.
+- `brnr-crypto/src/` (the shared X3DH + Double Ratchet implementation, consumed by both
+  clients) and each client's platform glue (`brnr-mobile/src/crypto/`,
+  `brnr-web/src/crypto/`) are the highest-trust code in the project. Changes there
+  require a security review comment explaining why the change is safe.
 
 ---
 

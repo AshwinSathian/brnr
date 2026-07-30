@@ -103,25 +103,15 @@ import type {
   ParticipantJoinedPayload,
   ErrorPayload,
   SendMessagePayload,
-  PrekeyBundlePublishPayloadV2,
-  PrekeyBundleRequestPayloadV2,
-  PrekeyBundleResponsePayloadV2,
+  PrekeyBundlePublishPayload,
+  PrekeyBundleRequestPayload,
+  PrekeyBundleResponsePayload,
 } from "@brnr/contracts";
 ```
 
 `ChatEvents` enum contains all event name strings (e.g. `ChatEvents.ClientHello`, `ChatEvents.ServerHello`, etc.).
 
-### WebSocket — Matchmaking (`/matchmaking` namespace)
-
-```ts
-import { MatchmakingEvents, MatchmakingErrorCode, RandomChatRole } from "@brnr/contracts";
-import type {
-  RandomMatchFoundPayload,
-  RandomQueueJoinedPayload,
-  RandomQueueErrorPayload,
-  SetRandomAvailabilityPayload,
-} from "@brnr/contracts";
-```
+> There is no `/matchmaking` namespace or random-match feature in the current codebase — it shipped in `0.9.0` and was removed as part of the ephemeral-messaging relaunch (see [CHANGELOG.md](../CHANGELOG.md)). BRNR is chat-code-only: create or join a room by its 12-character id.
 
 ### E2EE types
 
@@ -129,12 +119,14 @@ import type {
 import type {
   ParticipantId,
   DeviceKeyBundleV1,
-  E2eeDoubleRatchetMessageV2,
-  E2eeAssociatedDataV2,
-  E2eeHandshakeInitV2,
+  E2eeDoubleRatchetMessage,
+  E2eeAssociatedData,
+  E2eeHandshakeInit,
 } from "@brnr/contracts";
 import { PARTICIPANT_ID_REGEX } from "@brnr/contracts";
 ```
+
+These are consumed directly by [`@brnr/crypto`](../brnr-crypto/), the single shared implementation of BRNR's E2EE protocol — see its README for the protocol description.
 
 ---
 

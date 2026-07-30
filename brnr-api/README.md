@@ -4,7 +4,7 @@ Minimal, real-time, burner chat backend for BRNR.
 
 ## What this service does
 
-- **Real-time transport:** Socket.IO on the `/chat` and `/matchmaking` namespaces
+- **Real-time transport:** Socket.IO on the `/chat` namespace
 - **Storage:** Redis only — no relational database
 - **Message retention:** 24 hours, strictly enforced via Redis TTL
 - **Auth:** JWT access tokens (15 min) + refresh tokens (30 days) with rotation
@@ -31,7 +31,6 @@ brnr-api/src/
 ├── redis/                     Redis client module + typed helpers
 ├── messages/                  Message storage with TTL enforcement
 ├── chat/                      Socket.IO gateway (/chat namespace) + REST availability endpoint
-├── matchmaking/               Random chat queue + match orchestration (/matchmaking namespace)
 ├── presence/                  Online/offline tracking (in-memory roster + registry)
 ├── push/                      FCM + APNs providers, wakeup orchestration
 └── health/                    GET /health liveness check
@@ -155,8 +154,8 @@ Base path: `/`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/devices/register` | Bearer | Register device for push wake-up. Body: `{ deviceId, platform, token?, deviceName? }` |
-| `PATCH` | `/devices/availability` | Bearer | Set random chat opt-in. Body: `{ deviceId, available }` |
+| `POST` | `/devices/register` | Bearer | Register device for push wake-up and set its initial E2EE key bundle. Body: `{ deviceId, platform, token?, deviceName? }` |
+| `POST` | `/devices/revoke` | Bearer | Revoke one of the caller's own devices (idempotent). Body: `{ deviceId }`. A revoked device's subsequent `client_hello`s are rejected with `DEVICE_NOT_REGISTERED` |
 
 ### Chats — `/chats`
 
@@ -183,7 +182,7 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 | Event | Payload | Description |
 |---|---|---|
 | `chat:client_hello` | `{ accessToken, deviceId, chatId, participantId, since?, e2eeDeviceBundle? }` | Join a chat room. Required first event after connect |
-| `chat:send_message` | `{ chatId, body, bodyType?, clientMessageId?, deleteTokenHash?, plaintextLen?, plaintextLenBucket? }` | Send a message to the room |
+| `chat:send_message` | `{ chatId, body, bodyType?, clientMessageId?, deleteTokenHash?, plaintextLenBucket? }` | Send a message to the room. Only the length *bucket* is carried on the wire — a payload including an exact `plaintextLen` is rejected, not silently accepted |
 | `chat:delete_message` | `{ chatId, messageId, deleteToken? }` | Delete a specific message |
 | `chat:panic_wipe` | `{ chatId }` | Wipe all messages in the room for all participants |
 | `chat:prekey_bundle_publish` | `{ chatId, participantId, bundle }` | Publish an E2EE prekey bundle (Double Ratchet) |
@@ -198,7 +197,7 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 | `chat:message_deleted` | `DeleteEnvelope` | Tombstone broadcast when a message is deleted |
 | `chat:wiped` | `{ chatId }` | Broadcast when the room is panic-wiped; all clients disconnect |
 | `chat:participant_joined` | `{ chatId, participant }` | A new user joined the room |
-| `chat:prekey_bundle_response` | `PrekeyBundleResponsePayloadV2` | Response to a prekey bundle request |
+| `chat:prekey_bundle_response` | `PrekeyBundleResponsePayload` | Response to a prekey bundle request |
 | `chat:error` | `{ code, message? }` | Error sent to the individual client |
 
 ### Error codes (`chat:error`)
@@ -215,59 +214,17 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 
 ---
 
-## WebSocket — Socket.IO `/matchmaking` namespace
-
-Allows users who opt in to be matched anonymously with a random stranger.
-
-### Prerequisites
-
-The user must have opted in via `PATCH /devices/availability` with `available: true`.
-
-### Client → Server events
-
-| Event | Payload | Description |
-|---|---|---|
-| `matchmaking:join_random_queue` | `{ accessToken, deviceId }` | Join the random match queue. Rate limited: 1 join per 5 seconds |
-| `matchmaking:leave_random_queue` | `{ accessToken, deviceId }` | Leave the queue |
-| `matchmaking:set_random_availability` | `{ accessToken, deviceId, available }` | Update opt-in preference |
-
-### Server → Client events
-
-| Event | Payload | Description |
-|---|---|---|
-| `matchmaking:random_queue_joined` | `{ estimatedWaitMs? }` | Confirmed in queue |
-| `matchmaking:random_match_found` | `{ chatId, participantId, role }` | Match found. Client should connect to `/chat` with the provided `chatId` and `participantId` |
-| `matchmaking:random_queue_left` | — | Confirmed left queue |
-| `matchmaking:random_queue_error` | `{ code, message? }` | Error during matchmaking |
-
-### Matchmaking error codes
-
-| Code | Meaning |
-|---|---|
-| `NOT_OPTED_IN` | User has not set `available: true` |
-| `ALREADY_IN_QUEUE` | User is already queued |
-| `RATE_LIMITED` | Joined too recently (< 5 seconds) |
-| `UNAUTHENTICATED` | Invalid JWT or unregistered device |
-| `MATCH_EXPIRED` | A pending match was not claimed in time (60 s) |
-| `INTERNAL` | Server-side error |
-
-### Queue mechanics
-
-- Queue entries expire automatically after **120 seconds** (prevents ghost entries from disconnected clients).
-- Matching uses an atomic Lua script to prevent race conditions — no two clients can be matched to the same waiter.
-- If a match is found but the waiter went offline, the match is held for **60 seconds** in Redis. When the waiter reconnects, the pending match is delivered immediately.
-- Queue is capped at **1000 entries**; older entries are dropped on overflow.
-
----
-
 ## E2EE overview
 
-BRNR uses a **Double Ratchet** protocol (similar to Signal) implemented with TweetNaCl.
+BRNR uses one E2EE suite: an X3DH-style handshake (3-DH, upgraded to 4-DH when a one-time prekey is available) feeding a Double Ratchet, implemented once in [`@brnr/crypto`](../brnr-crypto/) and shared unmodified by both clients (TweetNaCl primitives, RFC 5869 HKDF-SHA256 for key derivation).
 
-1. On `server_hello`, each client publishes its prekey bundle to the in-memory store and requests its peer's bundle.
-2. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt.
-3. The server stores only ciphertext; it cannot decrypt messages.
-4. Prekey bundles are ephemeral (in-memory, 30-minute TTL) and tied to the chat room. They are never persisted to Redis.
+1. On `server_hello`, each client publishes its signed prekey bundle and requests its peer's bundle over the `/chat` gateway.
+2. The server verifies each bundle's signature (`@brnr/crypto`'s `verifyDeviceBundle`) before storing it — an invalid signature is rejected with `BAD_PAYLOAD` and never reaches Redis.
+3. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt.
+4. The server stores only ciphertext; it cannot decrypt messages.
+5. Prekey bundles are relay state, not identity state: they're stored in Redis with a 30-minute TTL, keyed per chat + participant (`prekey-bundle.repo.ts`), and are unrelated to the longer-lived device identity itself.
+
+See [SECURITY.md](../SECURITY.md) for the full threat model, and [`brnr-crypto/README.md`](../brnr-crypto/README.md) for the protocol implementation.
 
 ---
 
