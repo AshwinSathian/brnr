@@ -9,7 +9,7 @@ development environment, how the monorepo is structured, and what every PR must 
 
 ### Prerequisites
 
-- Node.js 20.x (see `.nvmrc` — run `nvm use` if you have nvm)
+- Node.js 20.x (see `.nvmrc`; run `nvm use` if you have nvm)
 - npm 10.x (bundled with Node 20)
 - Redis 7.x running locally **or** Docker (see Docker Compose quickstart below)
 - Expo CLI: `npm install -g expo-cli` (for mobile development)
@@ -61,7 +61,7 @@ brnr/                         root workspace (npm workspaces)
 ```
 
 **Why five packages?** `@brnr/contracts` is the single source of truth for all types
-shared across the backend and both clients — it prevents type drift and documents every
+shared across the backend and both clients. It prevents type drift and documents every
 API surface explicitly. `@brnr/crypto` is the single implementation of BRNR's E2EE
 protocol, so web and mobile can't drift into two different (and differently reviewable)
 cryptography codebases. `brnr-api`, `brnr-mobile`, and `brnr-web` all depend on
@@ -117,7 +117,7 @@ Before opening a PR, confirm all of the following:
 
 - [ ] `npm -w @brnr/contracts run build` exits 0
 - [ ] `npm -w @brnr/crypto run build` exits 0
-- [ ] `npm -w @brnr/crypto run test` exits 0 — required for any change touching E2EE code
+- [ ] `npm -w @brnr/crypto run test` exits 0 (required for any change touching E2EE code)
 - [ ] `cd brnr-api && npx tsc --noEmit` exits 0
 - [ ] `cd brnr-api && npm run lint` exits 0
 - [ ] `cd brnr-api && npm test -- --passWithNoTests` exits 0
@@ -127,8 +127,8 @@ Before opening a PR, confirm all of the following:
 - [ ] `cd brnr-web && npm run typecheck` exits 0
 - [ ] `cd brnr-web && npm run lint` exits 0
 - [ ] `cd brnr-web && npm run test` exits 0
-- [ ] No new hardcoded UI strings — all user-visible text lives in `brnr-mobile/src/styles/microcopy.ts`
-- [ ] No hardcoded hex colors — all colors come from `useAppTheme()` → `colors`
+- [ ] No new hardcoded UI strings: all user-visible text lives in `brnr-mobile/src/styles/microcopy.ts`
+- [ ] No hardcoded hex colors: all colors come from `useAppTheme()` → `colors`
 - [ ] New WebSocket event handlers apply `wsAllow(...)` rate limiting
 - [ ] New HTTP routes have `@UseGuards(JwtAuthGuard)` or a documented public-route comment
 - [ ] New Redis keys have explicit TTLs and are documented in the module's `redis-keys.ts`
@@ -138,13 +138,13 @@ Before opening a PR, confirm all of the following:
 ## Running Tests
 
 ```bash
-# All packages (contracts, crypto, api, mobile — see note below)
+# All packages (contracts, crypto, api, mobile; see note below)
 npm test
 
 # Everything, exactly as CI runs it (adds brnr-web)
 npx turbo run build lint typecheck test
 
-# Crypto only — run this for any E2EE change
+# Crypto only, run this for any E2EE change
 npm -w @brnr/crypto run test
 
 # API only
@@ -161,7 +161,7 @@ npm -w @brnr/contracts run typecheck
 ```
 
 The root `npm test` script predates `brnr-web` joining the workspace and doesn't include
-it yet — use the `turbo` command above for full parity with CI.
+it yet. Use the `turbo` command above for full parity with CI.
 
 ---
 
@@ -171,7 +171,7 @@ These are hard constraints, not guidelines:
 
 - **Never log** access tokens, refresh tokens, push tokens, wake tokens, plaintext message
   content, or cryptographic key material.
-- **Never store PII** — no names, emails, phone numbers anywhere on the server.
+- **Never store PII**: no names, emails, phone numbers anywhere on the server.
 - **Never send data** to third-party analytics or crash reporting services without explicit
   approval. Self-hosted GlitchTip is approved; Sentry cloud is not.
 - All new Redis keys **must** have an explicit TTL (`EX` option). Never store without expiry.
