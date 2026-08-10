@@ -1,5 +1,5 @@
 /**
- * Founder-review script for report bundles (docs/relaunch/02-trust-safety-compliance.md §3.1).
+ * Founder-review script for report bundles.
  *
  * Report bundles are retained 30 days, encrypted at rest, and otherwise
  * invisible to the server. This script is the only intended way to read

@@ -10,6 +10,5 @@
 - Review Redis AOF log size; run `redis-cli BGREWRITEAOF` if large
 
 ## Protocol v2 Roadmap
-- Message padding to bucket boundary (prevents length-based traffic analysis)
 - Forward secrecy improvement: delete ratchet state after N messages without reply
 - Multi-device support: prekey bundles per device, not per participant

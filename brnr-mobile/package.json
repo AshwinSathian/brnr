@@ -1,6 +1,7 @@
 {
   "name": "brnr-mobile",
   "version": "1.0.0",
+  "description": "Expo-managed React Native app for BRNR, an end-to-end encrypted ephemeral messaging app.",
   "author": {
     "name": "Ashwin Sathian",
     "email": "ashwinsathyan19@gmail.com"

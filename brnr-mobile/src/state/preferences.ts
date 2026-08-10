@@ -124,7 +124,7 @@ export async function setShowReadReceipts(enabled: boolean): Promise<void> {
 // ─── Local chat block-list ───────────────────────────────────────────────
 // Client-side only, never synced to the server. Stores sha256(chatId) hex
 // hashes rather than raw chat codes, mirroring how the server never learns
-// which chats a device has blocked — see docs/relaunch/02-trust-safety-compliance.md §3.2.
+// which chats a device has blocked.
 
 export const BLOCKED_CHATS_KEY = "brnr:blockedChats";
 export const BLOCKED_CHATS_FALLBACK_KEY = "brnr:blockedChats:fallback";

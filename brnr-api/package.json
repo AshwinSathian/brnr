@@ -4,7 +4,7 @@
     "name": "Ashwin Sathian",
     "email": "ashwinsathyan19@gmail.com"
   },
-  "description": "",
+  "description": "Real-time burner chat backend for BRNR: NestJS REST auth/devices, Socket.IO chat gateway, Redis-only storage.",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {

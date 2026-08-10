@@ -12,11 +12,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Removed
 - **Random Chat has been removed.** BRNR is now focused exclusively on ephemeral, secure
   two-party chat, with small-group support planned. This closes the highest-liability
-  code path in the app (anonymous stranger pairing with no moderation) as Phase 0 of the
-  post-pitch relaunch plan — the matchmaking gateway/service/queue on the API, the
-  Matchmaking screen/hooks/WS client on mobile and web, and all associated preferences,
-  metrics, and Redis key families are deleted outright. A `archive/random-chat-v1` git
-  tag preserves the pre-removal state for historical reference.
+  code path in the app (anonymous stranger pairing with no moderation) — the matchmaking
+  gateway/service/queue on the API, the Matchmaking screen/hooks/WS client on mobile and
+  web, and all associated preferences, metrics, and Redis key families are deleted
+  outright. An `archive/random-chat-v1` git tag preserves the pre-removal state for
+  historical reference.
 
 ### Added
 - Report and Block (T&S Phase 1 / E1): real report/block flow replacing the

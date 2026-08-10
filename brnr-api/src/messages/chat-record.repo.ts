@@ -7,9 +7,7 @@ import { chatRecordKey } from './redis-keys';
 
 /**
  * A chat's scalar, chat-level state — TTL option, wiped, frozen — collapsed
- * into one Redis key instead of three independently-expiring ones. See
- * docs/relaunch/03-engineering-architecture.md's note that BRNR has no
- * single canonical per-chat record.
+ * into one Redis key instead of three independently-expiring ones.
  *
  * Message and tombstone storage (ZSETs) are intentionally NOT part of this
  * record — those are growing per-item collections, a single JSON blob is

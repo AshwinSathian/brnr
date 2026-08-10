@@ -1130,8 +1130,7 @@ export function useChatSession({
 
   /**
    * Assembles the same "last REPORT_MAX_MESSAGES messages within
-   * REPORT_WINDOW_MS" bundle the server expects — see
-   * docs/relaunch/02-trust-safety-compliance.md §3.1. The server re-enforces
+   * REPORT_WINDOW_MS" bundle the server expects. The server re-enforces
    * the time window itself; this pre-filter just avoids sending obviously
    * stale content. Messages with no cached plaintext (already expired /
    * purged) are silently omitted rather than erroring.

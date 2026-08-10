@@ -20,7 +20,6 @@ export class BlockService {
    * Freezes a chat's rendezvous so it can never be rejoined, then
    * force-disconnects every other live socket in the room. BRNR has no
    * persistent identity to block a *person* — only a chat code to freeze.
-   * See docs/relaunch/02-trust-safety-compliance.md §3.2.
    *
    * Authorization is keyed on deviceId, not userId: userId is a
    * session-scoped burner identity that churns on every browser restart,

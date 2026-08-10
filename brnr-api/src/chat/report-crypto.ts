@@ -5,7 +5,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  * every other Redis write is already E2EE ciphertext at rest by construction.
  * This gives report bundles their own application-level AES-256-GCM
  * encryption-at-rest layer rather than relying on "Redis already holds
- * ciphertext" like message storage does. See docs/relaunch/03-engineering-architecture.md §4.1.
+ * ciphertext" like message storage does.
  */
 const AES_ALGO = 'aes-256-gcm';
 const IV_LEN_BYTES = 12;

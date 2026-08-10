@@ -81,7 +81,7 @@ export class ChatsController {
     description:
       'Voluntary client-side disclosure (Signal-model): the reporting device bundles ' +
       'flagged messages it already holds decrypted, plus category/note/platform, and the ' +
-      'server never decrypts anything from the non-reporting party. See docs/relaunch/02-trust-safety-compliance.md §3.1.',
+      'server never decrypts anything from the non-reporting party.',
   })
   @ApiParam({
     name: 'chatId',
@@ -115,8 +115,7 @@ export class ChatsController {
     description:
       'BRNR has no persistent identity to block a person — only a chat code to freeze. ' +
       'Marks the chat rendezvous frozen for the remainder of its own TTL (no unblock ever ' +
-      'needed) and force-disconnects every other live socket in the room. ' +
-      'See docs/relaunch/02-trust-safety-compliance.md §3.2.',
+      'needed) and force-disconnects every other live socket in the room.',
   })
   @ApiParam({
     name: 'chatId',

@@ -1,6 +1,12 @@
 {
   "name": "brnr-web",
   "version": "0.1.0",
+  "description": "React 19 / Vite PWA browser client for BRNR, an end-to-end encrypted ephemeral messaging app.",
+  "author": {
+    "name": "Ashwin Sathian",
+    "email": "ashwinsathyan19@gmail.com"
+  },
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {

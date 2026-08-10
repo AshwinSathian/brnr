@@ -17,7 +17,7 @@ No sign-up. No phone number. No cloud history. Just open the app, start a chat, 
 
 **How it works**
 
-Start a new private chat and share your 6-character chat ID. The other person enters it to join. Every message is encrypted on-device using X25519 key exchange and XSalsa20-Poly1305 — the same battle-tested cryptography used by security professionals worldwide.
+Start a new private chat and share your 12-character chat ID. The other person enters it to join. Every message is encrypted on-device using X25519 key exchange and XSalsa20-Poly1305 authenticated encryption.
 
 **What makes BRNR different**
 
@@ -26,11 +26,11 @@ Start a new private chat and share your 6-character chat ID. The other person en
 - Two-person maximum — no group bloat, no accidental adds
 - Messages live only in memory. Close the app, they're gone.
 - Panic wipe — instantly clear the session and return to the start screen
-- Ephemeral by design, not as an afterthought
+- Ephemeral by design: messages expire after 24 hours, no history kept
 
 **Who it's for**
 
-BRNR is for anyone who needs to share something sensitive without leaving a trail: a password, a location, a private thought. It's for people who believe privacy is a default, not a premium feature.
+BRNR is for anyone who needs to share something sensitive without leaving a trail: a password, a location, a private thought.
 
 **Technical details**
 

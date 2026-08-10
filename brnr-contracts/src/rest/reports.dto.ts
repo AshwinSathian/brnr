@@ -25,7 +25,7 @@ export const REPORT_CATEGORIES = [
 
 export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 
-/** "20 messages or 10 minutes, whichever is smaller" — see docs/relaunch/02-trust-safety-compliance.md §3.1. */
+/** Report bundles are capped at 20 messages or 10 minutes, whichever is smaller. */
 export const REPORT_MAX_MESSAGES = 20 as const;
 export const REPORT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 export const REPORT_NOTE_MAX_LEN = 500 as const;
