@@ -157,7 +157,7 @@ export default function RootLayout(): React.ReactElement {
 
   useCaptureProtection({
     enabled: settingsLoaded && pathname.startsWith('/chat/') && onboardingCompleted,
-    onScreenshot: () => setBanner({ kind: "warn", text: "Screenshot detected." }),
+    onScreenshot: () => setBanner({ kind: "warn", text: Copy.chat.screenshotDetected }),
   });
 
   async function handleThemeModeChange(mode: ThemeMode): Promise<void> {
@@ -327,6 +327,7 @@ function LayoutShell(props: LayoutShellProps): React.ReactElement {
         {props.fontsLoaded && props.bootstrapState === "error" ? (
           <OfflineScreen
             errorMessage={props.banner?.text}
+            reason={props.banner?.reason}
             onRetry={props.onRetryBootstrap}
           />
         ) : null}

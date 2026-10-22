@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Copy } from "../styles/microcopy";
 import { rf, rs } from "../styles/scale";
 import { R, type MatrixColors } from "../styles/theme";
 import type { SemanticTokens } from "../styles/tokens";
@@ -15,9 +16,9 @@ type Props = Readonly<{
 }>;
 
 const VARIANT_LABELS: Record<SecurePillVariant, string> = {
-  secured:    "Secured",
-  unverified: "Unverified",
-  verifying:  "Verifying…",
+  secured:    Copy.components.securePill.secured,
+  unverified: Copy.components.securePill.unverified,
+  verifying:  Copy.components.securePill.verifying,
 };
 
 const LOCK_STATE_MAP: Record<SecurePillVariant, LockState> = {

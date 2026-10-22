@@ -166,6 +166,7 @@ export const Copy = {
     get burnAfterReadingOn() { return t('chat.burnAfterReadingOn'); },
     get burnAfterReadingOff() { return t('chat.burnAfterReadingOff'); },
     get openedAndBurned() { return t('chat.openedAndBurned'); },
+    get screenshotDetected() { return t('chat.screenshotDetected'); },
     shareChatTemplate: (chatId: string): string => ti('chat.shareChatTemplate', { chatId }),
     localMessageInfo: (status: string, timestampText: string): string =>
       ti('chat.localMessageInfo', { status, timestampText }),
@@ -264,6 +265,15 @@ export const Copy = {
     get defaultError() { return t('offline.defaultError'); },
     get retryLabel() { return t('offline.retryLabel'); },
     get hint() { return t('offline.hint'); },
+    get retryHint() { return t('offline.retryHint'); },
+    get serverDownTitle() { return t('offline.serverDownTitle'); },
+    get serverDownBody() { return t('offline.serverDownBody'); },
+    get deviceOfflineTitle() { return t('offline.deviceOfflineTitle'); },
+    get deviceOfflineBody() { return t('offline.deviceOfflineBody'); },
+    get dailyLimitTitle() { return t('offline.dailyLimitTitle'); },
+    get dailyLimitBody() { return t('offline.dailyLimitBody'); },
+    retryingIn: (seconds: number): string => ti('offline.retryingIn', { seconds: String(seconds) }),
+    get checking() { return t('offline.checking'); },
   },
   toasts: {
     get verificationComingSoon() { return t('toasts.verificationComingSoon'); },
@@ -273,11 +283,22 @@ export const Copy = {
     get bannerDismiss() { return t('components.bannerDismiss'); },
     get confirmSheetConfirm() { return t('components.confirmSheetConfirm'); },
     get confirmSheetCancel() { return t('components.confirmSheetCancel'); },
+    get typingIndicator() { return t('components.typingIndicator'); },
     statusPill: {
       get connected() { return t('components.statusPill.connected'); },
       get connecting() { return t('components.statusPill.connecting'); },
       get error() { return t('components.statusPill.error'); },
       get disconnected() { return t('components.statusPill.disconnected'); },
+    },
+    securePill: {
+      get secured() { return t('components.securePill.secured'); },
+      get unverified() { return t('components.securePill.unverified'); },
+      get verifying() { return t('components.securePill.verifying'); },
+    },
+    lockIcon: {
+      get locked() { return t('components.lockIcon.locked'); },
+      get unlocked() { return t('components.lockIcon.unlocked'); },
+      get verifying() { return t('components.lockIcon.verifying'); },
     },
     emptyState: {
       get title() { return t('components.emptyState.title'); },

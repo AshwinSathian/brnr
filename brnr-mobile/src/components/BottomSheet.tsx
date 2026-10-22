@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { Copy } from "../styles/microcopy";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { rs } from "../styles/scale";
 import { SR } from "../styles/spacing";
@@ -189,7 +190,7 @@ export function BottomSheet(props: Props): React.ReactElement | null {
         style={StyleSheet.absoluteFill}
         onPress={handleClose}
         accessibilityRole="button"
-        accessibilityLabel="Dismiss"
+        accessibilityLabel={Copy.components.bannerDismiss}
       >
         <Animated.View
           style={[styles.backdrop, { opacity: backdropOpacity }]}

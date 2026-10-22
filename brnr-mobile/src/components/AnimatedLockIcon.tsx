@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
 import { Animated, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { Copy } from "../styles/microcopy";
 import { getDuration, MotionDurations } from "../styles/motion";
 import { rs } from "../styles/scale";
 import { useAppTheme } from "../theme/AppThemeContext";
@@ -21,9 +22,9 @@ const ICON_MAP: Record<LockState, React.ComponentProps<typeof MaterialIcons>["na
 };
 
 const A11Y_LABELS: Record<LockState, string> = {
-  locked:    "End-to-end encrypted",
-  unlocked:  "Encryption not verified",
-  verifying: "Verifying encryption",
+  locked:    Copy.components.lockIcon.locked,
+  unlocked:  Copy.components.lockIcon.unlocked,
+  verifying: Copy.components.lockIcon.verifying,
 };
 
 export function AnimatedLockIcon({ state, size = rs(18), style }: Props): React.ReactElement {

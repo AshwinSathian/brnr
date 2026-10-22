@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import type { HealthFailure } from "../api/health";
 import {
   Animated,
   Easing,
@@ -18,8 +19,26 @@ import { useAppTheme } from "../theme/AppThemeContext";
 
 type Props = Readonly<{
   errorMessage?: string;
+  /** Why the health check failed; absent for other bootstrap errors. */
+  reason?: HealthFailure;
   onRetry: () => void;
 }>;
+
+/** Matches the "tries again every 15 seconds" promise in offline.serverDownBody. */
+const AUTO_RETRY_S = 15;
+
+function copyFor(reason: HealthFailure | undefined, fallback: string): { title: string; body: string } {
+  switch (reason) {
+    case "device-offline":
+      return { title: Copy.offline.deviceOfflineTitle, body: Copy.offline.deviceOfflineBody };
+    case "server-down":
+      return { title: Copy.offline.serverDownTitle, body: Copy.offline.serverDownBody };
+    case "daily-limit":
+      return { title: Copy.offline.dailyLimitTitle, body: Copy.offline.dailyLimitBody };
+    default:
+      return { title: Copy.offline.title, body: fallback };
+  }
+}
 
 const BARS: Array<{ height: number; peakAt: number }> = [
   { height: rs(10), peakAt: 0.7 },
@@ -109,7 +128,21 @@ export function OfflineScreen(props: Props): React.ReactElement {
     outputRange: [0, 0.55, 0.55, 0],
   });
 
-  const errorText = props.errorMessage ?? Copy.offline.defaultError;
+  const { title, body } = copyFor(props.reason, props.errorMessage ?? Copy.offline.defaultError);
+
+  // Health failures retry on their own, except the daily limit, which won't lift before midnight UTC.
+  const autoRetry = props.reason === "device-offline" || props.reason === "server-down";
+  const [secondsLeft, setSecondsLeft] = useState(AUTO_RETRY_S);
+  const { onRetry } = props;
+  useEffect(() => {
+    if (!autoRetry) return;
+    if (secondsLeft <= 0) {
+      onRetry();
+      return;
+    }
+    const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [autoRetry, secondsLeft, onRetry]);
 
   return (
     <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
@@ -150,8 +183,13 @@ export function OfflineScreen(props: Props): React.ReactElement {
         <Text style={styles.signalLabel} accessibilityElementsHidden>
           {Copy.offline.hint}
         </Text>
-        <Text style={styles.title}>{Copy.offline.title}</Text>
-        <Text style={styles.description}>{errorText}</Text>
+        <Text style={styles.title} accessibilityRole="header">{title}</Text>
+        <Text style={styles.description}>{body}</Text>
+        {autoRetry ? (
+          <Text style={styles.signalLabel} accessibilityLiveRegion="polite">
+            {secondsLeft > 0 ? Copy.offline.retryingIn(secondsLeft) : Copy.offline.checking}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.footer}>
@@ -160,7 +198,7 @@ export function OfflineScreen(props: Props): React.ReactElement {
           onPress={props.onRetry}
           accessibilityRole="button"
           accessibilityLabel={Copy.offline.retryLabel}
-          accessibilityHint="Attempts to reconnect to BRNR servers"
+          accessibilityHint={Copy.offline.retryHint}
         >
           <Text style={styles.retryBtnText}>{Copy.offline.retryLabel}</Text>
         </Pressable>

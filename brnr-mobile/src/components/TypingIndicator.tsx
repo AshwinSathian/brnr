@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useReduceMotion } from "../hooks/useReduceMotion";
+import { Copy } from "../styles/microcopy";
 import { type MatrixColors } from "../styles/theme";
 import { useAppTheme } from "../theme/AppThemeContext";
 
@@ -55,7 +56,7 @@ export function TypingIndicator({ style }: Props): React.ReactElement {
   return (
     <View
       style={[styles.root, style]}
-      accessibilityLabel="Typing"
+      accessibilityLabel={Copy.components.typingIndicator}
       accessibilityLiveRegion="polite"
     >
       <Animated.View style={[styles.dot, { transform: [{ translateY: dot1Y }] }]} />

@@ -3,7 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createBurner } from "../api/auth";
 import { registerDevice } from "../api/devices";
-import { getHealth } from "../api/health";
+import { getHealth, HealthError } from "../api/health";
 import { CONFIG, configIssues } from "../config";
 import { getDevicePlatform, SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { BannerState, BootstrapState } from "../app/types";
@@ -126,7 +126,7 @@ export function useAppBootstrap(): {
 
         try {
           await getHealth({ timeoutMs: 3500 });
-        } catch {
+        } catch (err) {
           if (!mountedRef.current) return;
           if (runIdRef.current !== runId) return;
           clearBootstrapTimeout();
@@ -135,6 +135,7 @@ export function useAppBootstrap(): {
           setBanner({
             kind: "error",
             text: Copy.errors.cannotReachServer,
+            reason: err instanceof HealthError ? err.reason : "server-down",
           });
           return;
         }
