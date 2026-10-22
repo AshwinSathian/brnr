@@ -10,16 +10,16 @@ BRNR is an end-to-end encrypted ephemeral messaging app. Chats are identified by
 
 ## Protocol
 
-BRNR's E2EE is implemented once, in [`@brnr/crypto`](brnr-crypto/), and shared unmodified by both clients:
+BRNR encrypts with `@brnr/e2ee` 1.0.0, a private library vendored as an owner-signed tarball in [`vendor/brnr-e2ee/`](vendor/brnr-e2ee/) and checked by `npm run e2ee:verify` before every install:
 
-1. **X3DH-style handshake.** Session setup runs a 3-DH exchange over each side's identity key, ephemeral key, and signed prekey, upgraded to 4-DH whenever the responder still has a one-time prekey available (falling back to 3-DH, never blocking, once the pool is exhausted). The resulting DH outputs are combined into a session seed via HKDF-SHA256, per [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869).
-2. **Double Ratchet for ongoing messages.** Each message advances a symmetric-key chain (KDF chain), and every time the conversation turns (a reply is sent), a fresh Diffie-Hellman ratchet step mixes in new randomness. This gives **forward secrecy** (a compromised message key doesn't expose past messages) and **post-compromise recovery** (a compromised session key doesn't stay compromised once a fresh DH ratchet occurs).
-3. **Authenticated encryption.** Each message key is bound to associated data (chat id, suite, sender identity, message id) via a further HKDF derivation before being used with `nacl.secretbox` (XSalsa20-Poly1305), so ciphertexts can't be replayed into a different chat or re-attributed to a different sender.
-4. **TOFU device pinning + safety numbers.** Device identity keys are pinned on first contact per chat; a later key change blocks sending until the user re-verifies. Both clients derive an identical 12-group safety number (PBKDF2-HMAC-SHA256 over the two identity keys) for out-of-band verification.
+1. **X3DH** with separate Ed25519 and X25519 device keys: 4-DH when the responder still has a one-time prekey, 3-DH otherwise.
+2. **The Double Ratchet** with XChaCha20-Poly1305, HKDF-SHA256 and HMAC-SHA256: forward secrecy per message and recovery after compromise at the next DH step. Up to three sessions per peer device, routed by session id, with rate-limited recovery.
+3. **Bound associated data**: each message key binds the chat, the sending device and both identity keys, and the AEAD covers the header and handshake.
+4. **TOFU per chat + safety numbers**: one peer identity is pinned per chat; any other identity blocks the chat until the user re-verifies the 60-digit safety number.
 
-See [`brnr-crypto/src/`](brnr-crypto/src/) for the implementation and [`brnr-crypto/README.md`](brnr-crypto/README.md) for exports.
+Both clients share one caller-side implementation of the library's flows in [`brnr-contracts/src/e2ee/`](brnr-contracts/src/e2ee/). The server accepts only protocol-v2 clients and only canonical E2EE bodies; there is no plaintext path.
 
-**What this does *not* claim:** BRNR has not undergone an independent third-party security audit (scope is drafted in [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md) but no audit has been commissioned). Without out-of-band safety-number verification, a first-contact MITM is theoretically possible. TOFU pinning stops silent key swaps *after* the first pin, not before it. The server never sees plaintext, but it does see chat metadata (participant/device ids, timing, approximate message size bucket). Full details, including what's explicitly in and out of scope, live in [SECURITY.md](SECURITY.md).
+**What this does *not* claim:** neither BRNR nor `@brnr/e2ee` has had an independent security audit (scope: [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md)). Without comparing safety numbers, a first-contact MITM is possible. The server sees metadata (who is in which chat, timing, size buckets). Details in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -43,8 +43,8 @@ flowchart TD
         WUI --> WREST
     end
 
-    subgraph Crypto["@brnr/crypto"]
-        E2EE[X3DH handshake + Double Ratchet\nHKDF-SHA256 · secretbox AEAD]
+    subgraph Crypto["@brnr/e2ee (vendored, signed)"]
+        E2EE[X3DH + Double Ratchet\nXChaCha20-Poly1305 · HKDF-SHA256]
     end
 
     subgraph Contracts["@brnr/contracts"]
@@ -77,7 +77,6 @@ flowchart TD
     Contracts -.->|imported by| Mobile
     Contracts -.->|imported by| Web
     Contracts -.->|imported by| API
-    Contracts -.->|imported by| Crypto
     Crypto -.->|imported by| Mobile
     Crypto -.->|imported by| Web
 ```
@@ -125,7 +124,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for physical-device setup and Cloudflare Tu
 - **Expo Go** or a development build for the mobile app
 
 ```bash
-npm install                              # installs all workspaces, builds contracts + crypto
+npm run e2ee:verify && npm ci --ignore-scripts && npm run build:contracts && npx husky
 cp brnr-api/.env.example brnr-api/.env  # edit secrets
 npm -w brnr-api run start:dev           # API on :3000
 cd brnr-mobile && npx expo start        # Expo dev server
@@ -140,7 +139,7 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 | Package | Description |
 |---|---|
 | [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, DTOs, event names, route constants; source of truth |
-| [`brnr-crypto`](brnr-crypto/) | Shared E2EE implementation (X3DH handshake + Double Ratchet, KDF, padding, safety numbers); consumed by web and mobile, no platform code |
+| [`vendor/brnr-e2ee`](vendor/brnr-e2ee/) | Signed `@brnr/e2ee` release (X3DH, Double Ratchet, sessions, safety numbers); verified by `scripts/e2ee-verify.mjs` |
 | [`brnr-api`](brnr-api/) | NestJS 11 backend: REST auth/devices, Socket.IO chat gateway, Redis |
 | [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android |
 | [`brnr-web`](brnr-web/) | React 19 / Vite PWA: browser client |
@@ -153,9 +152,9 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 npx turbo run build lint typecheck test
 ```
 
-Checks run locally: build, lint, typecheck, and test across all five workspaces (contracts, crypto, api, mobile, web). GitHub Actions is manual-only (`workflow_dispatch`).
+Checks run locally: build, lint, typecheck, and test across all four workspaces (contracts, api, mobile, web). GitHub Actions is manual-only (`workflow_dispatch`).
 
-`npm run verify` runs a narrower subset (contracts, crypto, api, mobile).
+`npm run check:all` is the full local gate: `e2ee:verify`, the verifier tests, contracts, api, mobile, web and the licence audit.
 
 ---
 
@@ -176,7 +175,6 @@ These are enforced in code, not just policy:
 - [DEVELOPMENT.md](DEVELOPMENT.md): local setup, Docker, physical devices
 - [SECURITY.md](SECURITY.md): responsible disclosure + E2EE internals + threat model
 - [CONTRIBUTING.md](CONTRIBUTING.md): development workflow and checks
-- [brnr-crypto/README.md](brnr-crypto/README.md): shared E2EE implementation reference
 - [brnr-api/README.md](brnr-api/README.md): API reference, env vars, self-hosting
 - [brnr-mobile/README.md](brnr-mobile/README.md): mobile setup, builds
 - [brnr-web/README.md](brnr-web/README.md): web client setup, builds

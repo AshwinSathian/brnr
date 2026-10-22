@@ -37,7 +37,7 @@ BRNR is for anyone who needs to share something sensitive without leaving a trai
 - All encryption runs on-device. The server never sees plaintext.
 - Session keys are generated fresh for every chat.
 - No analytics, no trackers, no ads.
-- Open to audit: the cryptographic layer is built on TweetNaCl, a widely reviewed library.
+- Built on widely reviewed cryptography libraries (@noble). BRNR's own encryption has not yet been independently audited.
 
 **Permissions**
 

@@ -216,15 +216,16 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 
 ## E2EE overview
 
-BRNR uses one E2EE suite: an X3DH-style handshake (3-DH, upgraded to 4-DH when a one-time prekey is available) feeding a Double Ratchet, implemented once in [`@brnr/crypto`](../brnr-crypto/) and shared unmodified by both clients (TweetNaCl primitives, RFC 5869 HKDF-SHA256 for key derivation).
+BRNR uses E2EE protocol v2: `@brnr/e2ee` 1.0.0 (X3DH, 4-DH when a one-time prekey is available, feeding a Double Ratchet with XChaCha20-Poly1305), vendored and signature-checked in [`../vendor/brnr-e2ee/`](../vendor/brnr-e2ee/). The server uses the library only to check bundles and message format; it never decrypts.
 
 1. On `server_hello`, each client publishes its signed prekey bundle and requests its peer's bundle over the `/chat` gateway.
-2. The server verifies each bundle's signature (`@brnr/crypto`'s `verifyDeviceBundle`) before storing it — an invalid signature is rejected with `BAD_PAYLOAD` and never reaches Redis.
-3. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt.
+2. The server runs the library's strict parse and `verifyDeviceBundle` on every uploaded bundle (hello and publish), requires it to name the authenticated device and carry no OTP, and rejects anything else with `BAD_PAYLOAD`.
+   A hello without `e2eeProtocol: 2` is refused. OTP batches are `{ otpId, pk }`; the pool keeps each for at most 24 h and never holds an `otpId` twice.
+3. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt. The server accepts only E2EE bodies: the canonical JSON of a valid message, at most 12,288 bytes, whose associated data names the chat and the sending device.
 4. The server stores only ciphertext; it cannot decrypt messages.
 5. Prekey bundles are relay state, not identity state: they're stored in Redis with a 30-minute TTL, keyed per chat + participant (`prekey-bundle.repo.ts`), and are unrelated to the longer-lived device identity itself.
 
-See [SECURITY.md](../SECURITY.md) for the full threat model, and [`brnr-crypto/README.md`](../brnr-crypto/README.md) for the protocol implementation.
+See [SECURITY.md](../SECURITY.md) for the full threat model.
 
 ---
 

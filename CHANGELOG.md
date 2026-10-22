@@ -7,6 +7,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security
+- **E2EE protocol v2: BRNR now encrypts with `@brnr/e2ee` 1.0.0** (X3DH, Double Ratchet,
+  Sesame-style sessions; XChaCha20-Poly1305). Single cutover: v1 clients are refused with an
+  "update the app" message, and `@brnr/crypto` and TweetNaCl are gone. The library is vendored
+  as an owner-signed tarball and verified (`npm run e2ee:verify`) before every install.
+  Neither BRNR nor the library has had an independent audit.
+- **E2EE only.** The server accepts only canonical v2 message bodies (at most 12,288 bytes,
+  AD bound to the chat and sender); clients never send or show plaintext, so nothing can be
+  sent before the peer has joined and its keys are pinned.
+- **TOFU per chat.** One peer identity is pinned per chat; any other identity blocks the chat
+  until the safety number is re-verified (now on mobile too, which previously only warned).
+  Safety numbers are now the library's 60-digit fingerprint. **The cutover resets all pins:
+  compare safety numbers again.**
+- Signed prekeys rotate every 7 days (kept 48 h after retirement); one-time prekeys use counter
+  ids, expire 72 h after upload, and the server never pools an id twice.
+- Web keeps sessions in IndexedDB (one transaction per write, cross-tab locks) and deletes
+  them on wipe, block, roster departure and at startup for closed chats. Mobile keeps them in
+  encrypted two-slot files with crash-safe OTP deletion, device-only keychain items and backup
+  exclusion; it installs a WebCrypto polyfill before the library loads. New mobile
+  `runtimeVersion` 2.0.0 (binary release).
+- Accepted deviation: skipped message keys expire by time (30 days or 2,000 keys), not by
+  event (Double Ratchet §8.7).
+
+### Changed
+- Node 24.19.0 everywhere (`.nvmrc`, engines, Docker `node:24-bookworm-slim`).
+
 ### Changed
 - **BRNR is now proprietary.** `LICENSE` is "All rights reserved", every `package.json` is
   `"license": "UNLICENSED"` and `"private": true`, and the app no longer claims to be open

@@ -10,13 +10,18 @@ BRNR uses end-to-end encryption implemented in third-party JavaScript libraries,
 
 | Purpose | Primitive | Key size |
 | --- | --- | --- |
-| Key agreement | X25519 (RFC 7748) | 256-bit |
+| Key agreement | X25519 (RFC 7748), X3DH | 256-bit |
 | Signatures on device keys | Ed25519 (RFC 8032) | 256-bit |
-| Message encryption | XSalsa20-Poly1305 (`secretbox`) | 256-bit |
-| Key derivation | HKDF-SHA256 (RFC 5869) | 256-bit |
-| Safety numbers | PBKDF2-HMAC-SHA256 | n/a |
+| Message encryption | XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha-03), Double Ratchet | 256-bit |
+| Session-file encryption (mobile) | XChaCha20-Poly1305 | 256-bit |
+| Key derivation | HKDF-SHA256 (RFC 5869), HMAC-SHA256 (RFC 2104) | 256-bit |
+| Safety numbers | iterated SHA-512 fingerprint | n/a |
 
-All of it protects the content of messages between the two people in a chat. Nothing else in the app uses encryption beyond the TLS provided by the operating system.
+The primitives come from `@noble/curves`, `@noble/ciphers` and `@noble/hashes`, through the
+vendored `@brnr/e2ee` library. Nothing else in the app uses encryption beyond the TLS provided
+by the operating system.
+
+All of it protects the content of messages between the two people in a chat.
 
 ## App Store Connect answers
 

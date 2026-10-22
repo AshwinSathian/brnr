@@ -51,8 +51,7 @@ cd brnr-mobile && npx expo start
 brnr/                         root workspace (npm workspaces)
 ├── brnr-contracts/           Shared TypeScript types, event names, DTOs
 │   └── src/                  → ws/, rest/, limits.ts, chat-id.ts
-├── brnr-crypto/               Shared E2EE implementation (X3DH + Double Ratchet, KDF)
-│   └── src/                  → doubleRatchet.ts, kdf.ts, padding.ts, safetyNumber.ts, ...
+│   └── src/e2ee/             → shared @brnr/e2ee caller flows (receive, send, recovery, delete, prekeys)
 ├── brnr-api/                 NestJS 11 backend
 │   └── src/                  → auth/, chat/, devices/, messages/, presence/, push/
 ├── brnr-mobile/              Expo SDK 54 / React Native app
@@ -61,19 +60,23 @@ brnr/                         root workspace (npm workspaces)
     └── src/                  → api/, crypto/, components/, hooks/, pages/, state/
 ```
 
-**Why five packages?** `@brnr/contracts` is the single source of truth for all types
-shared across the backend and both clients. It prevents type drift and documents every
-API surface explicitly. `@brnr/crypto` is the single implementation of BRNR's E2EE
-protocol, so web and mobile can't drift into two different (and differently reviewable)
-cryptography codebases. `brnr-api`, `brnr-mobile`, and `brnr-web` all depend on
-`@brnr/contracts` as a local workspace package; `brnr-mobile` and `brnr-web` additionally
-depend on `@brnr/crypto`.
+**Why four packages?** `@brnr/contracts` is the single source of truth for all types
+shared across the backend and both clients, and it holds the one implementation of the
+caller-side `@brnr/e2ee` flows both clients use (`src/e2ee/`), so web and mobile cannot
+drift into two different security implementations. The protocol itself is the vendored
+`@brnr/e2ee` release in `vendor/brnr-e2ee/`.
 
-**When to run `npm -w @brnr/contracts run build` / `npm -w @brnr/crypto run build`:** Any
-time you change anything in `brnr-contracts/src/` or `brnr-crypto/src/`. Downstream
-packages reference the compiled `dist/` output, not the source directly. This is
-automatically done by `npm install` (via the `postinstall` script) and before all
-test/lint runs.
+**Installing.** `.npmrc` sets `ignore-scripts=true`, so no lifecycle script runs on install:
+
+```bash
+npm run e2ee:verify            # signed-release checks (plan §2.2); needs /etc/brnr-e2ee/signer-fps
+npm ci --ignore-scripts
+npm run build:contracts        # downstream packages use the compiled dist/
+npx husky                      # install the git hooks (prepare does not run)
+```
+
+Rebuild contracts whenever `brnr-contracts/src/` changes. To take a new library release:
+`npm run e2ee:update -- X.Y.Z` (downloads, verifies, vendors and installs; it commits nothing).
 
 ---
 
@@ -116,9 +119,9 @@ if the message doesn't match the pattern.
 
 GitHub Actions is manual-only and Dependabot is off, so these run locally. Confirm all of the following:
 
+- [ ] `npm run check:all` exits 0 (this runs everything below plus `e2ee:verify`, the
+      verifier tests and the licence audit; the pre-push hook runs it too)
 - [ ] `npm -w @brnr/contracts run build` exits 0
-- [ ] `npm -w @brnr/crypto run build` exits 0
-- [ ] `npm -w @brnr/crypto run test` exits 0 (required for any change touching E2EE code)
 - [ ] `cd brnr-api && npx tsc --noEmit` exits 0
 - [ ] `cd brnr-api && npm run lint` exits 0
 - [ ] `cd brnr-api && npm test -- --passWithNoTests` exits 0
@@ -139,14 +142,11 @@ GitHub Actions is manual-only and Dependabot is off, so these run locally. Confi
 ## Running Tests
 
 ```bash
-# All packages (contracts, crypto, api, mobile; see note below)
+# The full local gate
+npm run check:all
+
+# All package tests (api, mobile, web)
 npm test
-
-# Everything, exactly as CI runs it (adds brnr-web)
-npx turbo run build lint typecheck test
-
-# Crypto only, run this for any E2EE change
-npm -w @brnr/crypto run test
 
 # API only
 cd brnr-api && npm test
@@ -161,9 +161,6 @@ cd brnr-web && npm test
 npm -w @brnr/contracts run typecheck
 ```
 
-The root `npm test` script predates `brnr-web` joining the workspace and doesn't include
-it yet. Use the `turbo` command above for full parity with CI.
-
 ---
 
 ## Privacy Notes
@@ -176,9 +173,9 @@ These are hard constraints, not guidelines:
 - **Never send data** to third-party analytics or crash reporting services without explicit
   approval. Self-hosted GlitchTip is approved; Sentry cloud is not.
 - All new Redis keys **must** have an explicit TTL (`EX` option). Never store without expiry.
-- `brnr-crypto/src/` (the shared X3DH + Double Ratchet implementation, consumed by both
-  clients) and each client's platform glue (`brnr-mobile/src/crypto/`,
-  `brnr-web/src/crypto/`) are the highest-trust code in the project. Changes there
+- `vendor/brnr-e2ee/`, `scripts/e2ee-verify.mjs`, `brnr-contracts/src/e2ee/` and each
+  client's adapter and KeyStore (`brnr-mobile/src/crypto/`, `brnr-web/src/crypto/`) are the
+  highest-trust code in the project. Changes there
   require a security review comment explaining why the change is safe.
 
 ---

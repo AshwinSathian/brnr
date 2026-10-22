@@ -84,43 +84,71 @@ acceptance decision on the record.
 
 # BRNR E2EE Security Notes
 
-## What is protected
-- Chat message bodies are encrypted end-to-end using `double_ratchet` (BRNR's single E2EE suite,
-  see below) and transmitted/stored as opaque ciphertext bundles (`MessageBodyType.E2EE`).
-- The API acts as a blind relay for E2EE message bodies and prekey-bundle relay events; it only handles metadata for routing and TTL.
-- Both web and mobile clients verify a peer's device bundle signature (`nacl.sign.detached.verify`)
-  before any of its key material is used. Neither client will derive a session from an unverified
-  bundle.
-- Mobile clients keep E2EE identity and chat secrets in `expo-secure-store`; web keeps device identity
-  and TOFU pin state in IndexedDB (survives browser restarts) and ratchet session state in
-  `sessionStorage` (cleared per tab). Both only cache decrypted plaintext in local in-memory session
-  state for rendering.
+**BRNR's end-to-end encryption has not had an independent security audit**, and neither has
+the `@brnr/e2ee` library it uses. The library's own SPEC.md, THREATMODEL.md and SECURITY.md
+(private repository `brnr-e2ee`) are the normative description of the protocol.
 
-## Protocol
-- BRNR uses one Double Ratchet suite (`E2eeSuite.DoubleRatchet`, shared implementation in
-  `@brnr/crypto`, consumed by both clients; no per-platform duplicate implementation) for 1:1 chats.
-- Handshake is X3DH-style: 3-DH (identity, ephemeral, signed-prekey) upgraded to 4-DH whenever the
-  responder's one-time-prekey pool has a key available (`one-time-prekey.repo.ts`, Redis-backed,
-  atomic single-use pop). Exhaustion degrades gracefully to 3-DH (never blocks or errors the
-  handshake) and is observable via `e2ee_opk_missing_total`.
-- Key derivation is standard RFC 5869 HKDF-SHA256 throughout (`@brnr/crypto/kdf.ts`), not a hand-rolled
-  construction.
-- The protocol provides per-message forward secrecy and post-compromise recovery through DH ratchets and chain advancement.
-- Bounded skipped-message-key storage for out-of-order delivery and replay rejection.
-- There is exactly one implementation of the protocol and one wire format: no legacy fallback, no
-  capability negotiation, no version branching. See OQ3 above.
+## Protocol (E2EE protocol v2, `@brnr/e2ee` 1.0.0)
+
+- **Library.** Every client encrypts with `@brnr/e2ee`, suite
+  `x25519-xchacha20poly1305-sha256-v1`: X3DH key agreement (4-DH when the responder has a one-time
+  prekey, 3-DH otherwise), the Double Ratchet, and Sesame-style management of up to three
+  sessions per peer device with routing by session id. Primitives are X25519, Ed25519,
+  XChaCha20-Poly1305, HKDF-SHA256, HMAC-SHA256 and SHA-256/512 from `@noble/*`.
+- **Distribution.** The library is vendored as an owner-signed tarball in `vendor/brnr-e2ee/`.
+  `scripts/e2ee-verify.mjs` checks the SSHSIG signature, the sha512 against the signed manifest
+  and the lockfile, the version, a downgrade baseline, and that every allowed signer is pinned
+  outside the repository (`/etc/brnr-e2ee/signer-fps` or `E2EE_SIGNER_FPS`). It runs before
+  every install: `check:all`, the pre-push hook, the setup and deploy scripts (which run a
+  root-owned copy, `/etc/brnr-e2ee/e2ee-verify.mjs`), the Docker build and the EAS pre-install
+  hook. Installs never run lifecycle scripts (`.npmrc` `ignore-scripts=true`).
+- **E2EE only.** The server accepts only protocol-v2 clients (`e2eeProtocol: 2` in the hello)
+  and only E2EE message bodies. Clients neither send nor display plaintext. Nothing can be sent
+  until the peer has joined and its bundle has been verified and pinned.
+- **One code path.** Both clients run the same caller-side flows
+  (`brnr-contracts/src/e2ee/`): the receive and conflict flow, recovery and refresh with a
+  `session-refresh` control message, the delete path and the prekey lifecycle. Every encrypt
+  and decrypt goes through the library's `withSession`.
+
+## Keys and storage
+
+- **Device identity.** One Ed25519 + X25519 identity per registered device, bound to its
+  `deviceId`. A new `deviceId` (for example after a panic wipe) discards every old key,
+  session and pin.
+- **Signed prekeys** rotate every 7 days; a retired SPK and its replay set are kept 48 hours
+  (the longest offline-delivery window is 24 h messages plus a 30 min bundle), then deleted.
+  **One-time prekeys** are generated in batches of 20, ids come from persisted counters and are
+  never reused, and each is deleted 72 hours after upload. The server hands out an OTP at most
+  24 hours after it was published and never pools an `otpId` twice.
+- **Web** keeps keys and sessions in IndexedDB. One transaction writes a session, its recovery
+  tracker, OTP deletions and replay records together. `navigator.locks` serialises work across
+  tabs. Sessions are deleted on panic wipe, chat wipe and block, for peers that left the
+  roster, and at startup for every chat no open tab holds.
+- **Mobile** keeps sessions in two-slot files encrypted with XChaCha20-Poly1305 under a
+  wrapping key in SecureStore. Every SecureStore item uses `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so
+  it never moves to another device. Session files are excluded from iOS backups (a local Expo
+  module) and Android backup is disabled (`allowBackup: false`). OTP deletions follow the
+  session write and are tracked by version-aware tombstones, so an OTP is never deleted before
+  the session that used it is durable. Mobile passes the platform CSPRNG to the library and
+  installs a WebCrypto polyfill before the library loads, so `@noble/curves` can blind scalar
+  multiplications.
 
 ## Trust model
-- BRNR uses TOFU (trust on first use) device identity pinning per chat/device, persisted in IndexedDB
-  (web) / `expo-secure-store` (mobile) so pins survive app/browser restarts.
-- On first observation of a `deviceId`'s identity keys for a given chat+participant, they are pinned.
-- If the same `deviceId` later presents different identity keys, the client **blocks sending** in that
-  conversation until the user explicitly re-verifies and acknowledges the new safety number (OQ4);
-  this is enforced inside the encrypt path itself, not just a UI hint that can be bypassed.
 
-## Known limitation
-- Without out-of-band verification, first-contact MITM is still theoretically possible.
-- TOFU + pinning prevents silent ongoing key swaps after the initial pin, but does not cryptographically prove the first observed identity was authentic.
+- **TOFU per chat.** BRNR chats are 1:1, so each chat pins one peer identity from the first
+  bundle that passes `verifyDeviceBundle`. Any later bundle with another device or other keys,
+  whichever participant the server attributes it to, re-pins the chat as **blocked**: nothing is
+  sent and no new session is accepted until the user compares the new safety number and
+  confirms (OQ4). The old sessions end.
+- **Pinned keys only.** The peer box key the library checks a handshake against always comes
+  from the pin, never from the message (SPEC §19.4). A handshake with any other key fails.
+- **Safety numbers** use the library's libsignal-style fingerprint over each device's signing
+  key with its `deviceId` as the stable id (BRNR has no accounts): 60 digits in 12 groups. Web
+  also shows an emoji mnemonic derived from the digits; it is decoration, never the compared value.
+- **The v2 cutover reset all pins.** Every identity key is new, so every chat starts again from
+  trust on first use. Compare safety numbers again.
+- **First contact** is still trust on first use: without comparing safety numbers, a server
+  that substitutes keys before the first pin is not detected.
 
 ## Device revocation
 - An authenticated user can revoke one of their own devices
@@ -130,51 +158,29 @@ acceptance decision on the record.
   `DEVICE_NOT_REGISTERED` error and disconnect path as an unregistered device. The client learns
   nothing beyond "this device can't proceed." Other devices on the same account are unaffected.
 
-## Server-side bundle signature verification
-- The server verifies a device bundle's signature (`@brnr/crypto`'s `verifyDeviceBundle`, the same
-  implementation both clients use) before it is ever persisted to Redis
-  (`chat.gateway.ts`'s `onPrekeyBundlePublish`). A bundle with an invalid signature is rejected with
-  `BAD_PAYLOAD` and never reaches storage, rather than being silently accepted and only caught later
-  by a peer client.
+## Server-side checks
+
+- Every uploaded bundle (hello and publish) passes the library's strict parse and both
+  signatures, carries no OTP and names the authenticated device; otherwise `BAD_PAYLOAD`.
+- An E2EE body must be the canonical JSON of a valid message (`canonicalJson(parseMessage(body))`),
+  at most 12,288 bytes (`MAX_WIRE_BYTES`), whose associated data names the chat and the sending
+  device. The server never decrypts.
+- A hello without `e2eeProtocol: 2` is refused with an "update the app" message.
 
 ## Panic wipe behavior
-- Panic wipe clears server-side stored chat ciphertext/tombstone state (existing server behavior).
-- Panic wipe also clears local per-chat E2EE secrets (`pins`, `sender state`, `received sender keys`) and in-memory plaintext caches on mobile.
+- Panic wipe clears server-side stored chat ciphertext/tombstone state.
+- Locally it runs the delete path for the chat (pending OTP deletions and replay records are
+  flushed first, then sessions, trackers and the pin are deleted) and clears in-memory
+  plaintext. On mobile it also drops the device registration, so the next start creates a new
+  identity and discards every remaining key.
 
-## Metadata minimization (real padding)
-- Clients send only `plaintextLenBucket` (bucket upper bound). The exact `plaintextLen` field no
-  longer exists in the wire contract (`brnr-contracts`) or the API DTO; a payload that includes it is
-  rejected, not silently accepted.
-- Padding is real, not just bucketed metadata: `@brnr/crypto/padding.ts` pads the UTF-8 plaintext
-  bytes up to its bucket's upper bound (4-byte big-endian exact-length prefix, stripped on decrypt)
-  *before* `secretbox`, so two plaintexts sharing a bucket produce identical-length ciphertext.
-- The bucket itself is computed from UTF-8 byte length (`plaintextByteLenBucket`), not JS string
-  `.length` (UTF-16 code units), keeping the padded size, the wire metadata, and the real ciphertext
-  length consistent even for non-ASCII text (emoji, multi-byte characters).
-- Remaining leakage: which bucket a message falls into is still observable (by design; full
-  length-hiding would require padding every message to the same maximum size).
-
-## Associated data binding
-- Ciphertext keys are bound to associated data including `chatId`, suite, sender participant id,
-  sender handle, and optional client/message ids (`deriveBoundMessageKey`).
-- The receiver never trusts `senderParticipantId`/`senderHandle` from the incoming message's own
-  claimed associated data. That would make the check tautological (a forged envelope could claim
-  any sender and "pass" against its own claim). Both fields are independently derived from the
-  server-attested roster (`ServerHello`/`ParticipantJoined`) on both web and mobile before comparison,
-  so a mismatch is a real, distinguishable failure (`E2EE_INVALID_ASSOCIATED_DATA`), not a
-  self-fulfilling one. Session storage is likewise keyed by this trusted roster id, never by an
-  attacker-suppliable claim from the message body.
-- This prevents valid ciphertexts from being replayed across chats or against a different claimed
-  sender.
-
-## Safety-number verification ceremony
-- Both clients derive the compared safety-number value via the same shared function
-  (`@brnr/crypto`'s `computeSafetyNumber`): PBKDF2-HMAC-SHA256 over the two participants'
-  order-sorted identity signing keys, 5000 iterations, formatted as 12 groups of 5 decimal digits.
-  A web and a mobile session in the same conversation see byte-identical digit groups.
-- Web additionally renders a 6-emoji mnemonic purely as decoration, deterministically derived from
-  the same digit groups. It is never an independent value and is never the thing users are asked to
-  compare; the digits are.
+## Metadata and padding
+- Plaintext is padded to the library's buckets (64 bytes to 8 KiB) before encryption; E2EE
+  messages carry no separate length field.
+- The server sees who talks in which chat, when, ciphertext size buckets, session ids and
+  handshakes (no header encryption or sealed sender).
+- `session-refresh` control messages are ordinary-looking short messages. They still cause a
+  push wake-up and a stored history entry; the receiving client drops them.
 
 ## Push notification privacy (wake-only payload)
 - BRNR push payloads are wake-only and contain only `type: "wake_v1"` and a per-device opaque `wakeToken`.
@@ -182,6 +188,14 @@ acceptance decision on the record.
 - Push providers can still observe delivery timing and the target push token at transport level.
 - Residual metadata leakage: a specific device received a wake signal at time `T`; message details are fetched only after client reconnect/sync over authenticated channels.
 
-## Residual exposures
-- Server-visible metadata still includes sender device id, chat id, timing, and traffic volume.
-- Multi-device and group SenderKey v2 distribution hardening is out of scope for this 1:1 rollout.
+## Accepted deviations and residual risks
+- **Skipped message keys are deleted by time, not by event** (Double Ratchet §8.7): keys for
+  out-of-order messages live up to 30 days or until 2,000 are held, then the oldest go. BRNR
+  messages live at most 24 hours on the server, so this bounds exposure acceptably.
+- A hostile server can force up to three session re-initiations per chat per day, delaying a
+  genuine recovery by up to a day (library THREATMODEL).
+- A worst-case message (2,000 skipped keys) takes about 0.6 s to decrypt on Hermes on a laptop
+  and likely 1–2 s on a phone (`docs/e2ee-hermes-timing.md`).
+- Restored backups of session state would lose messages; the stores prevent backups rather than
+  detect rollback.
+- Multi-device, groups, key backup and sealed sender are out of scope.

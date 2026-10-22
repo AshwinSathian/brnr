@@ -9,7 +9,7 @@ This package is the single source of truth for:
 - DTO shapes (request and response types)
 - Shared business constants (message TTL, chat ID format, length limits)
 
-No runtime behaviour. No side effects. Keep it small and stable.
+No side effects. Runtime code is limited to constants, validators and the shared E2EE flows in `src/e2ee/`. Keep it small and stable.
 
 ---
 
@@ -23,7 +23,7 @@ npm -w @brnr/contracts run build
 
 Output goes to `dist/`. Both the API and mobile app resolve `@brnr/contracts` to this compiled output.
 
-The root `postinstall` script builds contracts automatically after every `npm install`.
+Installs run no lifecycle scripts (`.npmrc`), so build contracts after every install and after every change.
 
 ---
 
@@ -126,7 +126,11 @@ import type {
 import { PARTICIPANT_ID_REGEX } from "@brnr/contracts";
 ```
 
-These are consumed directly by [`@brnr/crypto`](../brnr-crypto/), the single shared implementation of BRNR's E2EE protocol — see its README for the protocol description.
+E2EE wire types are v2 (`PublishedDeviceBundle`, `PrekeyBundlePublishPayloadV2`, `PrekeyBundleResponsePayloadV2`, `OneTimePrekeysPublishPayloadV2`, `E2EE_PROTOCOL`, `MAX_E2EE_BODY_BYTES`).
+
+## Shared E2EE flows (`src/e2ee/`)
+
+The one implementation of BRNR's caller-side `@brnr/e2ee` flows, used by both clients: `receiveMessage` (SPEC §8.3), `sendText`, `maintainSession` (recovery, refresh and the control message, §8.4), `deleteConversationSession` (§8.5), `nextChatPin` (TOFU per chat), `brnrSafetyNumber` and `refreshPrekeys` (SPK/OTP lifecycle). This is the only part of the package with runtime behaviour beyond constants.
 
 ---
 
