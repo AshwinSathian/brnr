@@ -47,11 +47,11 @@ function parseThemeMode(raw: string | null): ThemeMode {
 }
 
 export async function loadPreferences(): Promise<AppPreferences> {
-  let onboardingRaw: string | null = null;
-  let themeModeRaw: string | null = null;
-  let hapticsEnabledRaw: string | null = null;
-  let soundsEnabledRaw: string | null = null;
-  let showReadReceiptsRaw: string | null = null;
+  let onboardingRaw: string | null;
+  let themeModeRaw: string | null;
+  let hapticsEnabledRaw: string | null;
+  let soundsEnabledRaw: string | null;
+  let showReadReceiptsRaw: string | null;
 
   try {
     [
@@ -150,7 +150,7 @@ function parseHashList(raw: string | null): string[] {
 }
 
 async function readBlockedHashes(): Promise<string[]> {
-  let raw: string | null = null;
+  let raw: string | null;
   try {
     raw = await SecureStore.getItemAsync(BLOCKED_CHATS_KEY);
   } catch {
