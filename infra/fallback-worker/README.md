@@ -1,0 +1,65 @@
+# Fallback Worker
+
+BRNR runs on one machine behind a Cloudflare Tunnel. When that machine or its tunnel is down,
+Cloudflare has nothing to forward to and shows its own error (530, error 1033). This Worker sits
+on both BRNR hostnames and answers in BRNR's place when that happens:
+
+- a browser loading a page on `brnr.ashwinsathian.com` gets a BRNR page (503, `Retry-After: 30`)
+  that checks `/__brnr/status` with backoff (15 s, doubling to 2 min) and reloads the moment
+  BRNR answers again, or when the device comes back online;
+- the API, its WebSocket and any `fetch()` caller get JSON in brnr-api's error shape with
+  `code: "SERVER_DOWN"`; the web and mobile apps show their own "BRNR is down" state for it;
+- `GET /__brnr/status` on either hostname asks the origin directly and returns
+  `{ up, reason?, checkedAt }`. The web app may read it from the API hostname (CORS is allowed
+  for `https://brnr.ashwinsathian.com` only).
+
+At every other time it passes the request to the origin and the response back, unchanged.
+`src/index.js` says exactly when it steps in. Copy follows `docs/voice.md`.
+
+## Shared daily limit
+
+The free Workers plan allows 100,000 requests a day per account, and Booklet's fallback Worker
+runs on the same account. Both report to Booklet's `RequestCounter` Durable Object (bound here
+with `script_name: "booklet-fallback"`), so the count covers both sites. From 95,000 requests to
+midnight UTC this Worker answers everything itself (a "today's allowance is spent" page, or JSON
+with `code: "DAILY_LIMIT"`) and nothing reaches the origin. Booklet's fallback must stay deployed
+for this binding to work.
+
+## Deploy
+
+```bash
+cd infra/fallback-worker
+npx wrangler deploy --env=""
+```
+
+## Try it without touching the live site
+
+```bash
+npx wrangler dev --env preview --var ORIGIN:http://127.0.0.1:9     # local, against a dead origin
+npx wrangler deploy --env preview --var ORIGIN:https://<a hostname that is down>
+curl -i -H 'accept: text/html' https://brnr-fallback-preview.<your-subdomain>.workers.dev/
+npx wrangler delete --env preview
+```
+
+## Test
+
+```bash
+node --test infra/fallback-worker/test/index.test.mjs
+```
+
+## Remove it
+
+```bash
+npx wrangler delete --env=""
+```
+
+The hostnames then go straight to the tunnel again.
+
+## Limits
+
+- If the Worker itself throws, the request goes to the origin as if the Worker were not there
+  (`passThroughOnException`), so a broken fallback never takes BRNR down.
+- Only GET and HEAD requests get a 20 s timeout. A POST is never aborted (it could be
+  half-applied) and a WebSocket is never cut.
+- Above the shared limit's last 5%, the routes fail closed (Cloudflare error 1027) until
+  midnight UTC. Keep the routes on "fail closed".

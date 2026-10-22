@@ -1,0 +1,31 @@
+// A Worker in front of the tunnel. It passes every request to the origin untouched and answers
+// itself only when the origin cannot be reached (src/index.js says exactly when). See README.md.
+{
+  
+  "name": "brnr-fallback",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-15",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "brnr.ashwinsathian.com/*", "zone_name": "ashwinsathian.com" },
+    { "pattern": "brnr-api.ashwinsathian.com/*", "zone_name": "ashwinsathian.com" }
+  ],
+  // The account's daily request count lives in Booklet's fallback Worker: both Workers share
+  // the free plan's 100,000 requests a day, so they share one counter.
+  "durable_objects": {
+    "bindings": [{ "name": "COUNTER", "class_name": "RequestCounter", "script_name": "booklet-fallback" }]
+  },
+  "observability": { "enabled": true, "head_sampling_rate": 0.1, "traces": { "enabled": true, "head_sampling_rate": 0.1 } },
+  "env": {
+    // A copy at a workers.dev address for trying the fallback without touching the live routes:
+    // npx wrangler deploy --env preview --var ORIGIN:https://<a host that is down>
+    "preview": {
+      "name": "brnr-fallback-preview",
+      "workers_dev": true,
+      "routes": [],
+      "durable_objects": {
+        "bindings": [{ "name": "COUNTER", "class_name": "RequestCounter", "script_name": "booklet-fallback" }]
+      }
+    }
+  }
+}

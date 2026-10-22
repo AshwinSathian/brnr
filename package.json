@@ -31,7 +31,7 @@
     "check:all": "npm run e2ee:verify && npm run test:scripts && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",
     "e2ee:verify": "node scripts/e2ee-verify.mjs",
     "e2ee:update": "node scripts/e2ee-update.mjs",
-    "test:scripts": "node --test scripts/e2ee-verify.test.mjs"
+    "test:scripts": "node --test scripts/e2ee-verify.test.mjs infra/fallback-worker/test/index.test.mjs"
   },
   "engines": {
     "node": "24.19.0"
