@@ -1,8 +1,10 @@
 import type {
+  ChatId,
   ErrorPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
+  ParticipantId,
   ParticipantJoinedPayload,
   ReportConcernPayload,
   TypingPayload,
@@ -1125,6 +1127,11 @@ export class ChatGateway {
     }
 
     await this.prekeyRepo.upsert(dto.chatId, dto.participantId, bundle);
+    // Prefer to answer a waiter once OTPs exist, so it gets a 4-DH bundle; OTPs normally
+    // follow this publish, and onOneTimePrekeysPublish delivers then.
+    if ((await this.otpRepo.count(dto.chatId, dto.participantId)) > 0) {
+      await this.deliverToWaiter(dto.chatId, dto.participantId);
+    }
   }
 
   @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)
@@ -1175,6 +1182,7 @@ export class ChatGateway {
     }
 
     await this.otpRepo.publish(dto.chatId, dto.participantId, otps);
+    await this.deliverToWaiter(dto.chatId, dto.participantId);
   }
 
   @SubscribeMessage(ChatEvents.PrekeyBundleRequest)
@@ -1212,35 +1220,56 @@ export class ChatGateway {
       return;
     }
 
-    const stored = await this.prekeyRepo.get(
+    const response = await this.bundleResponse(
       dto.chatId,
+      dto.requesterParticipantId,
       dto.targetParticipantId,
     );
 
-    // Best-effort 3-DH -> 4-DH upgrade: pop one OTP for the target, if any
-    // remain. Only pop when a bundle was actually found — otherwise this
-    // response can't seed a handshake anyway (no signed prekey to pair it
-    // with) and popping would just waste an OTP from the pool. Never blocks
-    // or errors the handshake either way — an empty pool simply means this
-    // response carries no OTP fields, and the initiator falls back to the
-    // 3-DH path.
-    const otp = stored
-      ? await this.otpRepo.popOne(dto.chatId, dto.targetParticipantId)
-      : null;
-    const remainingOtpCount = await this.otpRepo.count(
-      dto.chatId,
-      dto.targetParticipantId,
-    );
+    if (!response.found) {
+      // Ask the target to publish, and remember who asked: the bundle is pushed to them
+      // when it lands (see deliverToWaiter). Otherwise a creator who asks the moment the
+      // joiner arrives, before the joiner has published, would never get it.
+      await this.prekeyRepo.markWaiting(
+        dto.chatId,
+        dto.targetParticipantId,
+        dto.requesterParticipantId,
+      );
+      const targetSocketIds = this.presence.getSocketIdsForParticipant(
+        dto.chatId,
+        dto.targetParticipantId,
+      );
+      for (const socketId of targetSocketIds) {
+        this.server.to(socketId).emit(ChatEvents.PrekeyBundleRequest, dto);
+      }
+    }
+    client.emit(ChatEvents.PrekeyBundleResponse, response);
+  }
+
+  /**
+   * Builds a bundle response for `requester`. Best-effort 3-DH -> 4-DH upgrade: pops one of
+   * the target's OTPs when a bundle exists (never without one: the response couldn't seed a
+   * handshake, and the OTP would be wasted). An empty pool just means no OTP and the 3-DH
+   * fallback (SPEC §5.4).
+   */
+  private async bundleResponse(
+    chatId: ChatId,
+    requester: ParticipantId,
+    target: ParticipantId,
+  ): Promise<PrekeyBundleResponsePayloadV2> {
+    const stored = await this.prekeyRepo.get(chatId, target);
+    const otp = stored ? await this.otpRepo.popOne(chatId, target) : null;
+    const remainingOtpCount = await this.otpRepo.count(chatId, target);
     if (stored && !otp) {
       this.metrics.e2eeOpkMissingTotal.inc();
     }
 
     // The popped OTP rides in the bundle's unsigned `otp` field (SPEC §5.4).
-    const response: PrekeyBundleResponsePayloadV2 = {
+    return {
       v: 2,
-      chatId: dto.chatId,
-      requesterParticipantId: dto.requesterParticipantId,
-      targetParticipantId: dto.targetParticipantId,
+      chatId,
+      requesterParticipantId: requester,
+      targetParticipantId: target,
       found: Boolean(stored),
       ...(stored
         ? {
@@ -1252,18 +1281,26 @@ export class ChatGateway {
         : {}),
       remainingOtpCount,
     };
+  }
 
-    if (stored) {
-      client.emit(ChatEvents.PrekeyBundleResponse, response);
-    } else {
-      const targetSocketIds = this.presence.getSocketIdsForParticipant(
-        dto.chatId,
-        dto.targetParticipantId,
-      );
-      for (const socketId of targetSocketIds) {
-        this.server.to(socketId).emit(ChatEvents.PrekeyBundleRequest, dto);
-      }
-      client.emit(ChatEvents.PrekeyBundleResponse, response);
+  /**
+   * Pushes `target`'s bundle to a participant whose earlier request found none. Called after
+   * the target publishes its bundle or OTPs. The response is the same one a fresh request
+   * would get, still only for the participant who asked, so it reveals nothing new.
+   */
+  private async deliverToWaiter(
+    chatId: ChatId,
+    target: ParticipantId,
+  ): Promise<void> {
+    if (!(await this.prekeyRepo.get(chatId, target))) return;
+    const requester = await this.prekeyRepo.takeWaiting(chatId, target);
+    if (!requester) return;
+    const response = await this.bundleResponse(chatId, requester, target);
+    for (const socketId of this.presence.getSocketIdsForParticipant(
+      chatId,
+      requester,
+    )) {
+      this.server.to(socketId).emit(ChatEvents.PrekeyBundleResponse, response);
     }
   }
 

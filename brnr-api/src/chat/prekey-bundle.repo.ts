@@ -5,6 +5,8 @@ import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 
 export const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
+/** How long a request that found no bundle waits for the target to publish one. */
+export const BUNDLE_WAITER_TTL_SEC = 120;
 
 type StoredPrekey = {
   bundle: PublishedDeviceBundle;
@@ -17,6 +19,10 @@ function prekeyKey(
   participantId: string,
 ): string {
   return `${prefix}prekey:${chatId}:${participantId}`;
+}
+
+function waiterKey(prefix: string, chatId: string, target: string): string {
+  return `${prefix}prekey_waiter:${chatId}:${target}`;
 }
 
 @Injectable()
@@ -46,6 +52,25 @@ export class PrekeyBundleRepo {
   ): Promise<{ bundle: PublishedDeviceBundle; createdAtMs: number } | null> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
     return this.redis.getJson<StoredPrekey>(key);
+  }
+
+  /** Remembers that `requester` asked for `target`'s bundle before one existed. */
+  async markWaiting(
+    chatId: string,
+    target: ParticipantId,
+    requester: ParticipantId,
+  ): Promise<void> {
+    await this.redis.set(waiterKey(this.prefix(), chatId, target), requester, {
+      ex: BUNDLE_WAITER_TTL_SEC,
+    });
+  }
+
+  /** Returns and clears the participant waiting for `target`'s bundle, if any. */
+  async takeWaiting(
+    chatId: string,
+    target: ParticipantId,
+  ): Promise<ParticipantId | null> {
+    return await this.redis.getDel(waiterKey(this.prefix(), chatId, target));
   }
 
   async delete(chatId: string, participantId: ParticipantId): Promise<void> {

@@ -107,6 +107,7 @@ function createMockRoster() {
 /** Minimal in-memory prekey repo that satisfies the async PrekeyBundleRepo interface. */
 function createMockPrekeyRepo() {
   const store = new Map<string, { bundle: unknown; createdAtMs: number }>();
+  const waiters = new Map<string, string>();
   return {
     upsert: jest
       .fn()
@@ -125,6 +126,21 @@ function createMockPrekeyRepo() {
           store.get(`${chatId}:${participantId}`) ?? null,
       ),
     delete: jest.fn().mockResolvedValue(undefined),
+    markWaiting: jest
+      .fn()
+      .mockImplementation(
+        async (chatId: string, target: string, requester: string) => {
+          waiters.set(`${chatId}:${target}`, requester);
+        },
+      ),
+    takeWaiting: jest
+      .fn()
+      .mockImplementation(async (chatId: string, target: string) => {
+        const key = `${chatId}:${target}`;
+        const requester = waiters.get(key) ?? null;
+        waiters.delete(key);
+        return requester;
+      }),
   };
 }
 
@@ -344,6 +360,135 @@ describe('ChatGateway participant privacy', () => {
     // The served bundle still verifies; the OTP is unsigned by design (SPEC §5.4).
     const served = lastEmit(requester, ChatEvents.PrekeyBundleResponse).bundle;
     expect(() => lib.verifyDeviceBundle(lib.parseBundle(served))).not.toThrow();
+  });
+
+  describe('a bundle requested before it was published', () => {
+    // The chat creator asks for the joiner's bundle the moment the joiner arrives, which is
+    // before the joiner has published one. The server must deliver it once it lands.
+    function setup() {
+      const built = buildGateway();
+      const pushed = jest.fn();
+      (built.gateway as unknown as { server: unknown }).server = {
+        to: jest.fn().mockImplementation((socketId: string) => ({
+          emit: (event: string, payload: unknown) =>
+            pushed(socketId, event, payload),
+        })),
+      };
+      built.presence.register({
+        socketId: 'sock-2',
+        chatId: CHAT,
+        participantId: 'requesterParticipant1',
+      });
+      return { ...built, pushed };
+    }
+    const request = (gateway: ChatGateway, sock: unknown) =>
+      gateway.onPrekeyBundleRequest(sock as any, {
+        v: 1,
+        chatId: CHAT,
+        requesterParticipantId: 'requesterParticipant1',
+        targetParticipantId: 'publisherParticipant1',
+      });
+    const responsesTo = (pushed: jest.Mock, socketId: string) =>
+      pushed.mock.calls
+        .filter(
+          (c) => c[0] === socketId && c[1] === ChatEvents.PrekeyBundleResponse,
+        )
+        .map((c) => c[2]);
+
+    it('pushes the bundle, with an OTP, once the target publishes', async () => {
+      const { gateway, pushed } = setup();
+      const publisher = publisherSocket();
+      const requester = requesterSocket();
+      const { bundle } = makeDevice(DEV_A);
+      const [otp] = lib.generateOneTimePrekeys(1, 1);
+
+      await request(gateway, requester);
+      expect(
+        lastEmit(requester, ChatEvents.PrekeyBundleResponse),
+      ).toMatchObject({
+        found: false,
+      });
+
+      await gateway.onPrekeyBundlePublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        bundle,
+      });
+      // No OTPs yet: hold off so the waiter gets a 4-DH bundle.
+      expect(responsesTo(pushed, 'sock-2')).toHaveLength(0);
+
+      await gateway.onOneTimePrekeysPublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        otps: [{ otpId: otp.otpId, pk: otp.pk }],
+      });
+      expect(responsesTo(pushed, 'sock-2')).toEqual([
+        {
+          v: 2,
+          chatId: CHAT,
+          requesterParticipantId: 'requesterParticipant1',
+          targetParticipantId: 'publisherParticipant1',
+          found: true,
+          bundle: { ...bundle, otp: { otpId: otp.otpId, pk: otp.pk } },
+          remainingOtpCount: 0,
+        },
+      ]);
+
+      // Delivered once: a later OTP top-up pushes nothing more.
+      const [otp2] = lib.generateOneTimePrekeys(2, 1);
+      await gateway.onOneTimePrekeysPublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        otps: [{ otpId: otp2.otpId, pk: otp2.pk }],
+      });
+      expect(responsesTo(pushed, 'sock-2')).toHaveLength(1);
+    });
+
+    it('pushes on the bundle publish when OTPs are already there', async () => {
+      const { gateway, pushed } = setup();
+      const publisher = publisherSocket();
+      const { bundle } = makeDevice(DEV_A);
+      const [otp] = lib.generateOneTimePrekeys(1, 1);
+
+      await gateway.onOneTimePrekeysPublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        otps: [{ otpId: otp.otpId, pk: otp.pk }],
+      });
+      await request(gateway, requesterSocket());
+      await gateway.onPrekeyBundlePublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        bundle,
+      });
+      expect(responsesTo(pushed, 'sock-2')).toMatchObject([
+        { found: true, bundle: { otp: { otpId: otp.otpId } } },
+      ]);
+    });
+
+    it('pushes nothing when nobody was waiting', async () => {
+      const { gateway, pushed } = setup();
+      const publisher = publisherSocket();
+      await gateway.onPrekeyBundlePublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        bundle: makeDevice(DEV_A).bundle,
+      });
+      const [otp] = lib.generateOneTimePrekeys(1, 1);
+      await gateway.onOneTimePrekeysPublish(publisher, {
+        v: 2,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        otps: [{ otpId: otp.otpId, pk: otp.pk }],
+      });
+      expect(responsesTo(pushed, 'sock-2')).toHaveLength(0);
+    });
   });
 
   it('M-1: rejects a bundle with an invalid signature before it reaches PrekeyBundleRepo.upsert', async () => {
