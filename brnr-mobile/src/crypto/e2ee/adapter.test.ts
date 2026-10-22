@@ -166,10 +166,12 @@ it("M4: chats idle for a week lose sessions, pin and participant id at startup",
 
 it("M1: after a reinstall (files gone, keychain kept) every old key and pin is discarded", async () => {
   const before = await helloBundle(BOB);
+  await prekeyPublishPayloads(BOB, CHAT, "p"); // OTP keys exist
   await observePeerBundle(BOB, CHAT, "aliceParticipant1", peer().bundle);
   files.clear();
   resetForTests();
   const after = await helloBundle(BOB);
   expect(after.deviceSignPk).not.toBe(before.deviceSignPk);
+  expect([...secrets.keys()].filter((k) => k.startsWith("brnr.e2ee.v2.otp."))).toEqual([]);
   expect(await peerPin(BOB, CHAT)).toBeNull();
 });

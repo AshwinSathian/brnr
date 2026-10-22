@@ -359,8 +359,8 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
         [],
       ),
     );
-    // Both slots are made undecryptable before either is removed, so a crash between the two
-    // removals can never bring the deleted session back.
+    // Both slots are made undecryptable before either is removed. Known limit (Low): a crash
+    // between the two overwrites can still leave the other slot readable, restoring the session.
     const base = this.sessionBase(peer, conv);
     await this.files.write(`${base}.A`, new Uint8Array(1));
     await this.files.write(`${base}.B`, new Uint8Array(1));
@@ -505,7 +505,12 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
   /** Removes every file and the keys this store owns (identity change, panic wipe of keys). */
   async clearAll(): Promise<void> {
     const spkIds = await this.spkIds();
-    const otpIds = await this.otpIds();
+    let otpIds = await this.otpIds();
+    // A fresh container has lost the file index; the surviving counters bound every id used.
+    if (this.fresh) {
+      const upTo = Number((await this.secrets.get(K.counter("otp"))) ?? "1");
+      otpIds = Array.from({ length: Math.max(0, upTo - 1) }, (_, i) => i + 1);
+    }
     for (const id of spkIds) await this.secrets.remove(K.spk(id));
     for (const id of otpIds) await this.secrets.remove(K.otp(id));
     await this.secrets.remove(K.spkIds);
