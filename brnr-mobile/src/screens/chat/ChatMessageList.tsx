@@ -245,7 +245,7 @@ const ChatMessageRow = React.memo(
     const m = row.m;
     const mine = m.senderDeviceId === props.deviceId;
     const deletable = canDeleteMessage(m.senderDeviceId, props.deviceId);
-    const cached = sessionStore.getPlaintextSync(m.messageId);
+    const cached = sessionStore.getPlaintextSync(m.messageId, m.senderDeviceId);
     const fallback = m.bodyType === MessageBodyType.Plaintext ? m.body : undefined;
     const decryptFailed = props.decryptionFailedIds.has(m.messageId);
     const burned = props.burnedIds.has(m.messageId);

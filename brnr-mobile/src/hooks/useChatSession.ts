@@ -1153,7 +1153,7 @@ export function useChatSession({
 
     const result: ReportPreviewMessage[] = [];
     for (const env of candidates.slice(-REPORT_MAX_MESSAGES)) {
-      const plaintext = sessionStore.getPlaintextSync(env.messageId);
+      const plaintext = sessionStore.getPlaintextSync(env.messageId, env.senderDeviceId);
       if (!plaintext) continue;
 
       const isOwn = env.senderDeviceId === latest.deviceId;

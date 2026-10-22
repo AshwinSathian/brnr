@@ -465,6 +465,8 @@ export function ChatScreen(props: Props): React.ReactElement {
 
     const byClientId = new Map<string, MessageEnvelope>();
     for (const m of props.messages) {
+      // Only our own envelopes may match our pending sends (the ids come from the server).
+      if (m.senderDeviceId !== props.deviceId) continue;
       const cid = getClientMessageId(m);
       if (cid) byClientId.set(cid, m);
     }

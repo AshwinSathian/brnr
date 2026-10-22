@@ -277,8 +277,9 @@ class SessionStore {
 
     this.cachePlaintextFromEnvelope(env);
 
-    // Opportunistically reconcile pending plaintext if this is an echo/ack.
-    if (clientId) {
+    // Opportunistically reconcile pending plaintext if this is our own echo. Only our own
+    // envelopes may claim our clientMessageId: both fields come from the server.
+    if (clientId && env.senderDeviceId === this.state.deviceId) {
       this.reconcilePendingToServer(
         clientId as UUID,
         env.messageId,
@@ -320,7 +321,8 @@ class SessionStore {
         messagesChanged = true;
         this.cachePlaintextFromEnvelope(env);
         if (clientId) {
-          this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
+          if (env.senderDeviceId === this.state.deviceId)
+            this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
         }
         continue;
       }
@@ -332,7 +334,8 @@ class SessionStore {
       messagesChanged = true;
       this.cachePlaintextFromEnvelope(env);
       if (clientId) {
-        this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
+        if (env.senderDeviceId === this.state.deviceId)
+          this.reconcilePendingToServer(clientId as UUID, env.messageId, env.createdAt);
       }
     }
 
@@ -484,9 +487,10 @@ class SessionStore {
     this.pendingDeleteTokenByClientMessageId.delete(clientMessageId);
   }
 
-  getPlaintextSync(messageId: UUID): string | undefined {
+  /** Cached plaintext for this message, only if it belongs to `senderDeviceId`. */
+  getPlaintextSync(messageId: UUID, senderDeviceId: string): string | undefined {
     const entry = this.plaintextByMessageId.get(messageId);
-    if (!entry) return undefined;
+    if (!entry || entry.senderDeviceId !== senderDeviceId) return undefined;
     if (isExpired(entry.createdAt)) {
       this.plaintextByMessageId.delete(messageId);
       return undefined;
