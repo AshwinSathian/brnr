@@ -1,7 +1,10 @@
 import { CONFIG } from "../config";
 
-/** Why BRNR can't be reached. "device-offline" covers any request that got no answer at all. */
-export type HealthFailure = "device-offline" | "server-down" | "daily-limit";
+/**
+ * Why BRNR can't be reached. "device-offline" is a request that failed outright; a timeout counts
+ * as "server-down", because a slow or hung server looks the same from here.
+ */
+export type HealthFailure = "device-offline" | "server-down" | "degraded" | "daily-limit";
 
 export class HealthError extends Error {
   constructor(readonly reason: HealthFailure) {
@@ -19,6 +22,7 @@ export function classifyHealth(status: number, body: unknown): HealthFailure | n
   const b = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
   if (status >= 200 && status < 300 && b.status === "ok") return null;
   if (b.code === "DAILY_LIMIT") return "daily-limit";
+  if (b.status === "degraded") return "degraded";
   return "server-down";
 }
 
@@ -32,9 +36,9 @@ export async function getHealth(opts?: { timeoutMs?: number }): Promise<void> {
   try {
     res = await fetch(url, { method: "GET", signal: controller.signal });
   } catch {
-    // With the edge Worker in front, a machine that is off still gets an answer, so no answer
-    // at all means this phone's connection (or the network it's on).
-    throw new HealthError("device-offline");
+    // With the edge Worker in front, a machine that is off still gets an answer, so a request
+    // that fails outright means this phone's connection (or the network it's on).
+    throw new HealthError(controller.signal.aborted ? "server-down" : "device-offline");
   } finally {
     clearTimeout(timer);
   }

@@ -33,6 +33,8 @@ function copyFor(reason: HealthFailure | undefined, fallback: string): { title: 
       return { title: Copy.offline.deviceOfflineTitle, body: Copy.offline.deviceOfflineBody };
     case "server-down":
       return { title: Copy.offline.serverDownTitle, body: Copy.offline.serverDownBody };
+    case "degraded":
+      return { title: Copy.offline.degradedTitle, body: Copy.offline.degradedBody };
     case "daily-limit":
       return { title: Copy.offline.dailyLimitTitle, body: Copy.offline.dailyLimitBody };
     default:
@@ -131,7 +133,7 @@ export function OfflineScreen(props: Props): React.ReactElement {
   const { title, body } = copyFor(props.reason, props.errorMessage ?? Copy.offline.defaultError);
 
   // Health failures retry on their own, except the daily limit, which won't lift before midnight UTC.
-  const autoRetry = props.reason === "device-offline" || props.reason === "server-down";
+  const autoRetry = props.reason === "device-offline" || props.reason === "server-down" || props.reason === "degraded";
   const [secondsLeft, setSecondsLeft] = useState(AUTO_RETRY_S);
   const { onRetry } = props;
   useEffect(() => {

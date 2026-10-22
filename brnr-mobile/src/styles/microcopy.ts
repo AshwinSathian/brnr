@@ -270,6 +270,8 @@ export const Copy = {
     get serverDownBody() { return t('offline.serverDownBody'); },
     get deviceOfflineTitle() { return t('offline.deviceOfflineTitle'); },
     get deviceOfflineBody() { return t('offline.deviceOfflineBody'); },
+    get degradedTitle() { return t('offline.degradedTitle'); },
+    get degradedBody() { return t('offline.degradedBody'); },
     get dailyLimitTitle() { return t('offline.dailyLimitTitle'); },
     get dailyLimitBody() { return t('offline.dailyLimitBody'); },
     retryingIn: (seconds: number): string => ti('offline.retryingIn', { seconds: String(seconds) }),

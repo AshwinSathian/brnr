@@ -25,7 +25,7 @@
     "invalidChatId": "That code doesn’t look right",
     "connecting": "Connecting",
     "connected": "Connected",
-    "disconnected": "Offline",
+    "disconnected": "Disconnected",
     "error": "Can’t connect"
   },
   "onboarding": {
@@ -252,6 +252,8 @@
     "serverDownBody": "BRNR runs on a single server, and it can’t be reached right now. The app tries again every 15 seconds, so you can leave this open.",
     "deviceOfflineTitle": "You’re offline",
     "deviceOfflineBody": "This phone can’t get online, or the network it’s on is blocking BRNR. Check Wi-Fi or mobile data. The app tries again every 15 seconds.",
+    "degradedTitle": "BRNR is having a moment",
+    "degradedBody": "BRNR’s server is up but having trouble, so chats can’t connect right now. The app tries again every 15 seconds.",
     "dailyLimitTitle": "Burned out for today",
     "dailyLimitBody": "BRNR runs on a free hosting plan and has used up today’s requests. It opens again at midnight UTC.",
     "retryingIn": "Trying again in {{seconds}} s",
@@ -271,7 +273,7 @@
       "connected": "Connected",
       "connecting": "Connecting",
       "error": "Can’t connect",
-      "disconnected": "Offline"
+      "disconnected": "Disconnected"
     },
     "securePill": {
       "secured": "Encrypted",

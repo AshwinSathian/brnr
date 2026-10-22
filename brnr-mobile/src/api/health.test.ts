@@ -8,10 +8,13 @@ describe("classifyHealth", () => {
   });
 
   it("treats a degraded API, a Worker SERVER_DOWN and junk as server down", () => {
-    expect(classifyHealth(503, { status: "degraded" })).toBe("server-down");
     expect(classifyHealth(503, { code: "SERVER_DOWN" })).toBe("server-down");
     expect(classifyHealth(200, null)).toBe("server-down");
     expect(classifyHealth(200, { ok: true })).toBe("server-down");
+  });
+
+  it("tells a degraded API (it answered, but is unwell) apart from one that is off", () => {
+    expect(classifyHealth(503, { status: "degraded", checks: { redis: "down" } })).toBe("degraded");
   });
 
   it("recognises the shared daily limit", () => {
