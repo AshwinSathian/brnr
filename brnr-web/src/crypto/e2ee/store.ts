@@ -20,7 +20,7 @@ const S = { kv: "kv", sessions: "sessions", spks: "spks", otps: "otps", replay: 
 
 type SessionRow = StoredSession & { peer: string; conv: string };
 type SpkRow = { spk: SignedPrekeyPair; retiredAt: number | null };
-type OtpRow = { otp: OneTimePrekeyPair; uploadedAt: number | null };
+type OtpRow = { otp: OneTimePrekeyPair; uploadedAt: number | null; chatId?: string | null };
 
 /** Test-only crash points, mirroring the library's reference store (test/store.ts). */
 export type CrashPoint = "put:before" | "put:mid-tx" | "put:after" | "deleteOtp:before";
@@ -218,7 +218,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
 
   async listOtps(): Promise<StoredOtpMeta[]> {
     const rows = (await req(this.tx([S.otps]).objectStore(S.otps).getAll())) as OtpRow[];
-    return rows.map((r) => ({ otpId: r.otp.otpId, uploadedAt: r.uploadedAt }));
+    return rows.map((r) => ({ otpId: r.otp.otpId, uploadedAt: r.uploadedAt, chatId: r.chatId ?? null }));
   }
 
   async putOtps(otps: OneTimePrekeyPair[]): Promise<void> {
@@ -227,12 +227,12 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     await done(tx);
   }
 
-  async markOtpsUploaded(otpIds: number[], at: number): Promise<void> {
+  async markOtpsUploaded(otpIds: number[], at: number, chatId: string): Promise<void> {
     const tx = this.tx([S.otps], "readwrite");
     const store = tx.objectStore(S.otps);
     for (const id of otpIds) {
       const row = (await req(store.get(id))) as OtpRow | undefined;
-      if (row && row.uploadedAt === null) store.put({ ...row, uploadedAt: at }, id);
+      if (row && row.uploadedAt === null) store.put({ ...row, uploadedAt: at, chatId }, id);
     }
     await done(tx);
   }
@@ -269,10 +269,16 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     await done(tx);
   }
 
-  /** Removes every key, session and prekey (identity change). */
+  /** Removes every key, session and prekey (identity change). The id counters survive, so no
+   *  spkId or otpId is ever reused on this device (SPEC §19.12). */
   async clearAll(): Promise<void> {
     const tx = this.tx(Object.values(S), "readwrite");
+    const kv = tx.objectStore(S.kv);
+    const counters = await Promise.all(
+      ["counter.spk", "counter.otp"].map(async (k) => [k, await req(kv.get(k))] as const),
+    );
     for (const s of Object.values(S)) tx.objectStore(s).clear();
+    for (const [k, v] of counters) if (v !== undefined) kv.put(v, k);
     await done(tx);
   }
 }

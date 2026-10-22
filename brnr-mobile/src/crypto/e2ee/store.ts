@@ -68,18 +68,17 @@ const dec = {
 const K = {
   wrap: "brnr.e2ee.v2.wrap",
   spkIds: "brnr.e2ee.v2.spks",
-  otpIds: "brnr.e2ee.v2.otps",
   spk: (id: number) => `brnr.e2ee.v2.spk.${id}`,
   otp: (id: number) => `brnr.e2ee.v2.otp.${id}`,
   counter: (kind: string) => `brnr.e2ee.v2.counter.${kind}`,
 };
-const FILE = { tombstones: "otp-tombstones", replay: "replay", markers: "deleted", index: "sessions" } as const;
+const FILE = { tombstones: "otp-tombstones", replay: "replay", markers: "deleted", index: "sessions", otpIndex: "otp-index" } as const;
 type Pair = { peer: string; conv: string };
 
 type SessionBlob = { peer: string; conv: string; serialized: string | null; tracker: string | null };
 type Tombstone = { otpId: number; peer: string; conv: string; afterVersion: number; at: number };
 type SpkSecret = { spk: SignedPrekeyPair; retiredAt: number | null };
-type OtpSecret = { otp: OneTimePrekeyPair; uploadedAt: number | null };
+type OtpSecret = { otp: OneTimePrekeyPair; uploadedAt: number | null; chatId?: string | null };
 
 function u32(n: number): Uint8Array {
   const b = new Uint8Array(4);
@@ -318,7 +317,7 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
     await this.secrets.remove(K.otp(otpId));
     await this.device.run(async () => {
       const ids = await this.otpIds();
-      if (ids.includes(otpId)) await this.setSecret(K.otpIds, JSON.stringify(ids.filter((i) => i !== otpId)));
+      if (ids.includes(otpId)) await this.writeDevice<number[]>(FILE.otpIndex, (v) => v.filter((i) => i !== otpId), []);
       const ts = await this.readDevice<Tombstone[]>(FILE.tombstones, []);
       if (ts.value.some((t) => t.otpId === otpId))
         await this.writeDevice<Tombstone[]>(FILE.tombstones, (v) => v.filter((t) => t.otpId !== otpId), []);
@@ -379,7 +378,9 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
       const durable = s.version !== null && s.version >= t.afterVersion;
       const gone =
         s.version === null &&
-        (markers.some((m) => m.peer === t.peer && m.conv === t.conv) || this.now() - t.at > REDELIVERY_WINDOW_MS);
+        // A marker only explains a missing slot if it was written after the tombstone.
+        (markers.some((m) => m.peer === t.peer && m.conv === t.conv && m.at >= t.at) ||
+          this.now() - t.at > REDELIVERY_WINDOW_MS);
       if (durable || gone) await this.deleteOtp(t.otpId);
     }
     const left = (await this.readDevice<Tombstone[]>(FILE.tombstones, [])).value;
@@ -397,8 +398,9 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
   private async spkIds(): Promise<number[]> {
     return JSON.parse((await this.secrets.get(K.spkIds)) ?? "[]") as number[];
   }
+  /** OTP ids live in an encrypted device file: with many chats the list outgrows SecureStore's 2 KB. */
   private async otpIds(): Promise<number[]> {
-    return JSON.parse((await this.secrets.get(K.otpIds)) ?? "[]") as number[];
+    return (await this.readDevice<number[]>(FILE.otpIndex, [])).value;
   }
 
   async listSpks(): Promise<StoredSpk[]> {
@@ -410,12 +412,13 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
     return out;
   }
 
+  /** The index entry is written first, so a crash can never leave a key nothing lists. */
   async putSpk(spk: SignedPrekeyPair): Promise<void> {
-    await this.setSecret(K.spk(spk.spkId), JSON.stringify({ spk, retiredAt: null } satisfies SpkSecret));
     await this.device.run(async () => {
       const ids = await this.spkIds();
       if (!ids.includes(spk.spkId)) await this.setSecret(K.spkIds, JSON.stringify([...ids, spk.spkId]));
     });
+    await this.setSecret(K.spk(spk.spkId), JSON.stringify({ spk, retiredAt: null } satisfies SpkSecret));
   }
 
   async retireSpk(spkId: number, at: number): Promise<void> {
@@ -445,26 +448,27 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
     const out: StoredOtpMeta[] = [];
     for (const id of await this.otpIds()) {
       const raw = await this.secrets.get(K.otp(id));
-      if (raw) out.push({ otpId: id, uploadedAt: (JSON.parse(raw) as OtpSecret).uploadedAt });
+      if (raw) {
+        const o = JSON.parse(raw) as OtpSecret;
+        out.push({ otpId: id, uploadedAt: o.uploadedAt, chatId: o.chatId ?? null });
+      }
     }
     return out;
   }
 
   async putOtps(otps: OneTimePrekeyPair[]): Promise<void> {
-    for (const otp of otps) await this.setSecret(K.otp(otp.otpId), JSON.stringify({ otp, uploadedAt: null } satisfies OtpSecret));
     await this.device.run(async () => {
-      const ids = new Set(await this.otpIds());
-      for (const o of otps) ids.add(o.otpId);
-      await this.setSecret(K.otpIds, JSON.stringify([...ids]));
+      await this.writeDevice<number[]>(FILE.otpIndex, (v) => [...new Set([...v, ...otps.map((o) => o.otpId)])], []);
     });
+    for (const otp of otps) await this.setSecret(K.otp(otp.otpId), JSON.stringify({ otp, uploadedAt: null } satisfies OtpSecret));
   }
 
-  async markOtpsUploaded(otpIds: number[], at: number): Promise<void> {
+  async markOtpsUploaded(otpIds: number[], at: number, chatId: string): Promise<void> {
     for (const id of otpIds) {
       const raw = await this.secrets.get(K.otp(id));
       if (!raw) continue;
       const s = JSON.parse(raw) as OtpSecret;
-      if (s.uploadedAt === null) await this.setSecret(K.otp(id), JSON.stringify({ ...s, uploadedAt: at }));
+      if (s.uploadedAt === null) await this.setSecret(K.otp(id), JSON.stringify({ ...s, uploadedAt: at, chatId }));
     }
   }
 
@@ -478,11 +482,12 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
 
   /** Removes every file and the keys this store owns (identity change, panic wipe of keys). */
   async clearAll(): Promise<void> {
-    for (const f of await this.files.list()) await this.files.remove(f);
-    for (const id of await this.spkIds()) await this.secrets.remove(K.spk(id));
-    for (const id of await this.otpIds()) await this.secrets.remove(K.otp(id));
+    const spkIds = await this.spkIds();
+    const otpIds = await this.otpIds();
+    for (const id of spkIds) await this.secrets.remove(K.spk(id));
+    for (const id of otpIds) await this.secrets.remove(K.otp(id));
     await this.secrets.remove(K.spkIds);
-    await this.secrets.remove(K.otpIds);
+    for (const f of await this.files.list()) await this.files.remove(f);
     // Counters are kept: ids are never reused on this device (SPEC §19.12).
   }
 }

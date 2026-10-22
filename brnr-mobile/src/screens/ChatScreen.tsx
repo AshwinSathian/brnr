@@ -498,7 +498,7 @@ export function ChatScreen(props: Props): React.ReactElement {
       animateMessageLayout(reduceMotion);
       setPending(nextPending);
     }
-  }, [pending, props.messages, props.chatId, reduceMotion]);
+  }, [pending, props.messages, props.chatId, props.deviceId, reduceMotion]);
 
   const merged = useMemo<ReadonlyArray<Row>>(() => {
     const localByClientId = new Map<string, LocalPending>();

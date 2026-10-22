@@ -49,7 +49,8 @@
         {
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withNoDataExtraction"
     ],
     "extra": {
       "eas": {

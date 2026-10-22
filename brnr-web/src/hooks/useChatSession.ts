@@ -51,6 +51,7 @@ import {
   maintain,
   observePeerBundle,
   peerSafetyGroups,
+  helloBundle,
   prekeyPublishPayloads,
   type IdentityConfidence,
 } from "../crypto/e2ee";
@@ -194,6 +195,8 @@ export function useChatSession(
   const skipTooLargeRef = useRef(0);
   /** clientMessageIds of our own control messages, so their echo is never shown. */
   const controlIdsRef = useRef<Set<string>>(new Set());
+  /** Messages never shown (control messages, reactions): a re-sync must not bring them back. */
+  const hiddenIdsRef = useRef<Set<string>>(new Set());
   const lastBundleRequestRef = useRef<Map<string, number>>(new Map());
 
   const requestPeerBundle = useCallback(
@@ -308,6 +311,7 @@ export function useChatSession(
   /** Shows a decrypted message: reactions update the reaction map, everything else the list. */
   const applyMessage = useCallback((envelope: MessageEnvelope, dm: DecryptedMessage | null) => {
     if (dm === null) {
+      hiddenIdsRef.current.add(envelope.messageId);
       setState((s) => ({ ...s, messages: s.messages.filter((m) => m.messageId !== envelope.messageId) }));
       return;
     }
@@ -318,6 +322,7 @@ export function useChatSession(
         setState((s) => {
           const next = new Map(s.reactions);
           next.set(targetMessageId, [...(next.get(targetMessageId) ?? []), emoji]);
+          hiddenIdsRef.current.add(dm.messageId);
           return { ...s, reactions: next, messages: s.messages.filter((m) => m.messageId !== dm.messageId) };
         });
         return;
@@ -346,7 +351,10 @@ export function useChatSession(
   /** Queues an envelope for decryption, preserving arrival order. */
   const processEnvelope = useCallback(
     (envelope: MessageEnvelope): Promise<void> => {
-      const next = queueRef.current.then(async () => applyMessage(envelope, await decryptEnvelope(envelope)));
+      const next = queueRef.current.then(async () => {
+        if (hiddenIdsRef.current.has(envelope.messageId)) return;
+        applyMessage(envelope, await decryptEnvelope(envelope));
+      });
       queueRef.current = next.catch(() => undefined);
       return next;
     },
@@ -366,6 +374,7 @@ export function useChatSession(
     plaintextRef.current = new Map();
     pendingRef.current = new Map();
     controlIdsRef.current = new Set();
+    hiddenIdsRef.current = new Set();
     skipTooLargeRef.current = 0;
 
     void (async () => {
@@ -380,9 +389,9 @@ export function useChatSession(
       identityRef.current = identity;
       const participantId = deviceId as ParticipantId;
       participantIdRef.current = participantId;
-      const hello = await prekeyPublishPayloads(chatId, participantId);
+      // OTPs are published after ServerHello, never consumed by the hello itself.
+      const helloBundleValue: PublishedDeviceBundle = await helloBundle();
       if (cancelled) return;
-      const helloBundle: PublishedDeviceBundle = hello.bundle.bundle;
 
       setState((s) => ({
         ...s,
@@ -416,7 +425,7 @@ export function useChatSession(
           chatId,
           participantId,
           e2eeProtocol: E2EE_PROTOCOL,
-          e2eeDeviceBundle: helloBundle,
+          e2eeDeviceBundle: helloBundleValue,
           ...(withTtl && opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
         };
         socket.emit(ChatEvents.ClientHello, payload);
@@ -447,7 +456,7 @@ export function useChatSession(
             messages: sync.messages.map((m) => ({
               ...m,
               plaintext: plaintextRef.current.get(cacheKey(m)) ?? null,
-            })).filter((m) => m.bodyType === MessageBodyType.E2EE),
+            })).filter((m) => m.bodyType === MessageBodyType.E2EE && !hiddenIdsRef.current.has(m.messageId)),
           }));
           for (const m of sync.messages) void processEnvelope(m);
         })();
@@ -512,7 +521,8 @@ export function useChatSession(
       socket.on(ChatEvents.ChatWiped, () => {
         plaintextRef.current.clear();
         pendingRef.current.clear();
-        void forgetChat(chatId);
+        // Server-sent: sessions go, the pin stays (a fake wipe must not reset TOFU).
+        void forgetChat(chatId, { dropPin: false });
         setState((s) => ({ ...s, messages: [], chatWiped: true }));
       });
 
@@ -564,7 +574,7 @@ export function useChatSession(
           // that was already frozen — same terminal state either way, no
           // abrupt navigation-away, mirrors chatWiped's "state flag → UI"
           // pattern rather than the generic connection-error path.
-          void forgetChat(chatId);
+          void forgetChat(chatId, { dropPin: false });
           setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
           return;
         }
@@ -746,7 +756,7 @@ export function useChatSession(
     socket.emit(ChatEvents.PanicWipe, { chatId, nonce });
     plaintextRef.current.clear();
     pendingRef.current.clear();
-    void forgetChat(chatId);
+    void forgetChat(chatId, { dropPin: true });
     setState((s) => ({ ...s, messages: [], chatWiped: true }));
   }, [chatId]);
 
@@ -812,7 +822,7 @@ export function useChatSession(
     };
     await blockChatApi(chatId, dto);
     await blockChatCodeLocally(chatId);
-    await forgetChat(chatId);
+    await forgetChat(chatId, { dropPin: true });
     socketRef.current?.disconnect();
     setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
   }, [chatId]);

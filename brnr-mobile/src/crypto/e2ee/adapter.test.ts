@@ -6,9 +6,15 @@ jest.mock("expo-crypto", () => ({
 import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "@brnr/e2ee";
 import {
   acknowledgePeerIdentityChange,
+  CHAT_IDLE_DELETE_MS,
   configureE2eeStorage,
   decryptIncoming,
   encryptOutgoing,
+  forgetChat,
+  getOrCreateChatParticipantId,
+  helloBundle,
+  touchChat,
+  wipeAllE2ee,
   observePeerBundle,
   peerPin,
   prekeyPublishPayloads,
@@ -113,5 +119,47 @@ it("installs a getRandomValues polyfill only where WebCrypto is missing", () => 
     expect(() => (g.crypto as { getRandomValues: (a: unknown) => unknown }).getRandomValues(new Float32Array(1))).toThrow();
   } finally {
     if (saved) Object.defineProperty(globalThis, "crypto", saved);
+  }
+});
+
+it("H1/M1: the hello bundle consumes no OTPs; each chat pool gets its own batch", async () => {
+  await helloBundle(BOB);
+  expect((await prekeyPublishPayloads(BOB, CHAT, "p")).otps?.otps).toHaveLength(20);
+  expect((await prekeyPublishPayloads(BOB, CHAT, "p")).otps).toBeNull();
+  expect((await prekeyPublishPayloads(BOB, "zzzzzzzzzzzz", "p")).otps?.otps).toHaveLength(20);
+});
+
+it("H2: wipeAllE2ee leaves no identity, key, pin, participant id or file", async () => {
+  await getOrCreateChatParticipantId(BOB, CHAT);
+  await observePeerBundle(BOB, CHAT, "aliceParticipant1", peer().bundle);
+  await prekeyPublishPayloads(BOB, CHAT, "p");
+  await wipeAllE2ee();
+  expect([...secrets.keys()].filter((k) => !k.includes("counter") && k !== "brnr.e2ee.v2.wrap")).toEqual([]);
+  expect(files.size).toBe(0);
+});
+
+it("M2: a server-sent wipe keeps the pin; only a user action drops it", async () => {
+  const alice = peer();
+  await observePeerBundle(BOB, CHAT, "aliceParticipant1", alice.bundle);
+  await forgetChat(BOB, CHAT, { dropPin: false });
+  expect(await peerPin(BOB, CHAT)).not.toBeNull();
+  expect(await observePeerBundle(BOB, CHAT, "aliceParticipant1", peer(alice.self.deviceId).bundle)).toEqual({ verified: true, blocked: true });
+  await forgetChat(BOB, CHAT, { dropPin: true });
+  expect(await peerPin(BOB, CHAT)).toBeNull();
+});
+
+it("M4: chats idle for a week lose sessions, pin and participant id at startup", async () => {
+  const realNow = Date.now;
+  try {
+    await getOrCreateChatParticipantId(BOB, CHAT);
+    await observePeerBundle(BOB, CHAT, "aliceParticipant1", peer().bundle);
+    await touchChat(BOB, CHAT);
+    const later = realNow() + CHAT_IDLE_DELETE_MS + 1000;
+    Date.now = () => later;
+    resetForTests();
+    expect(await peerPin(BOB, CHAT)).toBeNull();
+    expect(secrets.has(`brnr.chat.participant.${CHAT}`)).toBe(false);
+  } finally {
+    Date.now = realNow;
   }
 });

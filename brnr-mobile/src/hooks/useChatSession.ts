@@ -40,13 +40,15 @@ import {
   dropPeerIfNotInRoster,
   encryptOutgoing,
   forgetChat,
+  getOrCreateChatParticipantId,
+  helloBundle,
   maintain,
   observePeerBundle,
   peerPin,
   prekeyPublishPayloads,
   safetyNumber,
+  touchChat,
 } from "../crypto/e2ee";
-import { getOrCreateChatParticipantId } from "../crypto/e2ee/participant";
 import { usePanicWipe } from "../hooks/usePanicWipe";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
@@ -243,6 +245,7 @@ export function useChatSession({
     unauthRetryAttemptedRef.current = false;
     peerParticipantIdRef.current = null;
     pendingDecryptRef.current.clear();
+    pendingKeysRef.current.clear(); // never replay one chat's envelopes into another
     seenMessageIdsRef.current.clear();
     clearQueuedMessages();
     setPeerSeenMessageId(null);
@@ -275,8 +278,9 @@ export function useChatSession({
   /** Delete path for this chat's sessions and pin (SPEC §8.5): wipe, freeze, block. */
   function forgetCurrentChat(): void {
     const snapNow = sessionStore.getSnapshot();
+    // Server-sent wipe/freeze: sessions go, the pin stays (a fake wipe must not reset TOFU).
     if (snapNow.chatId && snapNow.deviceId)
-      void forgetChat(snapNow.deviceId, snapNow.chatId).catch(() => undefined);
+      void forgetChat(snapNow.deviceId, snapNow.chatId, { dropPin: false }).catch(() => undefined);
     pendingKeysRef.current.clear();
   }
 
@@ -366,22 +370,27 @@ export function useChatSession({
 
       const socket = ensureSocket();
       const since = computeSinceISO(snapAfterRefresh.messages);
+      // Keys are device-only keychain items: on a locked device (e.g. a wake push) they are
+      // unreadable, which must not end the chat when the caller asked for a non-fatal connect.
+      const keysUnavailable = (): void => {
+        if (shouldTreatAsFatalFailure(opts.fatalOnFailure)) {
+          handleFatalJoinFailure(Copy.errors.unableToInitChatIdentity);
+        } else {
+          pendingChatIdRef.current = null;
+          sessionStore.setConnectionStatus("error");
+        }
+      };
       let participantId: ParticipantId;
+      let e2eeDeviceBundle;
       try {
-        participantId = await getOrCreateChatParticipantId(chatId);
+        participantId = await getOrCreateChatParticipantId(snapAfterRefresh.deviceId, chatId);
+        // The hello bundle never consumes OTPs; they are published after ServerHello.
+        e2eeDeviceBundle = await helloBundle(snapAfterRefresh.deviceId);
       } catch {
-        handleFatalJoinFailure(Copy.errors.unableToInitChatIdentity);
+        keysUnavailable();
         return;
       }
       sessionStore.setChatParticipantId(participantId);
-
-      let e2eeDeviceBundle;
-      try {
-        e2eeDeviceBundle = (await prekeyPublishPayloads(snapAfterRefresh.deviceId, chatId, participantId)).bundle.bundle;
-      } catch {
-        handleFatalJoinFailure(Copy.errors.unableToInitChatIdentity);
-        return;
-      }
 
       socket.clientHello({
         accessToken: snapAfterRefresh.accessToken,
@@ -557,7 +566,7 @@ export function useChatSession({
           // The control message looks like any short message to the server; the peer drops it.
           const clientMessageId = Crypto.randomUUID() as UUID;
           controlIdsRef.current.add(clientMessageId);
-          await socketRef.current
+          const ack = await socketRef.current
             ?.sendMessage({
               chatId: snapNow.chatId,
               clientMessageId,
@@ -566,6 +575,8 @@ export function useChatSession({
               body: r.control,
             })
             .catch(() => undefined);
+          // A local tombstone keeps our own control message out of every later sync.
+          if (ack?.messageId) sessionStore.applyTombstone(ack.messageId);
         }
       });
       maintainRef.current = next.catch(() => undefined);
@@ -608,9 +619,11 @@ export function useChatSession({
         if (outcome.skipTooLarge) skipTooLargeRef.current += 1;
         if (outcome.recovery || outcome.skipTooLarge) void runMaintain();
       });
+      // A storage error (for example keys unreadable while the device is locked) is not a
+      // verdict on the message: keep it waiting and retry with the next bundle or unlock.
       decryptQueueRef.current = run.catch(() => {
         pendingDecryptRef.current.delete(env.messageId);
-        sessionStore.markDecryptionFailed(env.messageId);
+        pendingKeysRef.current.set(env.messageId, env);
       });
     }
 
@@ -655,6 +668,7 @@ export function useChatSession({
         const ownDeviceId = sessionStore.getSnapshot().deviceId;
         if (chatIdForDecrypt && currentParticipantId && ownDeviceId) {
           void (async () => {
+            await touchChat(ownDeviceId, chatIdForDecrypt).catch(() => undefined);
             await publishPrekeys(chatIdForDecrypt, currentParticipantId).catch(() => undefined);
             // Sessions with a peer who left the roster are deleted (plan §8.4).
             await dropPeerIfNotInRoster(
@@ -935,6 +949,13 @@ export function useChatSession({
         return;
       }
 
+      if (nextState === "active") {
+        // Keys may have become readable again (device unlocked): retry waiting messages.
+        const snapActive = sessionStore.getSnapshot();
+        if (snapActive.chatId && snapActive.chatParticipantId)
+          retryPendingRef.current(snapActive.chatId, snapActive.chatParticipantId);
+      }
+
       if (nextState === "active" && wasBackgroundedRef.current) {
         wasBackgroundedRef.current = false;
         const latest = sessionStore.getSnapshot();
@@ -1020,7 +1041,6 @@ export function useChatSession({
       const body = await encryptOutgoing(latest.deviceId, latest.chatId, trimmed);
       if (body === null) {
         if (selfParticipantId && peerParticipantId) {
-          lastBundleRequestRef.current.delete(peerParticipantId);
           socket.prekeyBundleRequest({
             v: 1,
             chatId: latest.chatId,
@@ -1224,7 +1244,7 @@ export function useChatSession({
 
     if (chatId) {
       await blockChatLocally(chatId);
-      if (deviceId) await forgetChat(deviceId, chatId).catch(() => undefined);
+      if (deviceId) await forgetChat(deviceId, chatId, { dropPin: true }).catch(() => undefined);
     }
 
     intentionalDisconnectRef.current = true;

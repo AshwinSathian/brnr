@@ -19,6 +19,7 @@ export function expoFiles(): FileApi {
   const dir = new Directory(Paths.document, "brnr-e2ee");
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   backupExcluded = excludeFromBackup(dir.uri);
+  if (!backupExcluded && __DEV__) console.warn("[e2ee] session directory is not excluded from backups");
   return {
     async read(name) {
       const f = new File(dir, name);

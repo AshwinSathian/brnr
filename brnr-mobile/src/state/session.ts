@@ -236,6 +236,8 @@ class SessionStore {
   }
 
   setMessages(messages: ReadonlyArray<MessageEnvelope>): void {
+    // A re-sync must not resurrect anything this device already removed (e.g. control messages).
+    messages = messages.filter((m) => !this.state.tombstones.has(m.messageId));
     this.state = { ...this.state, messages };
     for (const msg of messages) {
       this.cachePlaintextFromEnvelope(msg);

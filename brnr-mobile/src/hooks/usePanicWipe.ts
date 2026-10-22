@@ -1,7 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { useCallback } from "react";
-import { forgetChat } from "../crypto/e2ee";
-import { forgetChatParticipantId } from "../crypto/e2ee/participant";
+import { wipeAllE2ee } from "../crypto/e2ee";
 import { SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { ChatSocketClient } from "../ws/chat";
 
@@ -12,50 +11,43 @@ type Params = Readonly<{
 
 export function usePanicWipe(params: Params): () => void {
   return useCallback(() => {
-    const { chatId, deviceId } = sessionStore.getSnapshot();
+    const { chatId } = sessionStore.getSnapshot();
+    const socket = params.socketRef.current;
+    params.socketRef.current = null;
     sessionStore.resetEphemeral();
 
+    // Server side: wipe the chat, then drop the old socket. Runs alongside the local wipe.
     void (async () => {
-      if (chatId) {
-        try {
-          await params.socketRef.current?.panicWipe({ chatId });
-        } catch {
-          // ignore
-        }
-
-        // Delete path (SPEC §8.5): flush pending lists, then delete sessions, tracker and pin.
-        try {
-          if (deviceId) await forgetChat(deviceId, chatId);
-          await forgetChatParticipantId(chatId);
-        } catch {
-          // ignore
-        }
-      }
-
       try {
-        params.socketRef.current?.destroy();
-      } catch {
-        // ignore
-      } finally {
-        params.socketRef.current = null;
-      }
-
-      try {
-        await SecureStore.deleteItemAsync(SECURESTORE_KEYS.deviceId);
+        if (chatId) await socket?.panicWipe({ chatId });
       } catch {
         // ignore
       }
-
       try {
-        await SecureStore.deleteItemAsync(SECURESTORE_KEYS.wakeToken);
+        socket?.destroy();
       } catch {
         // ignore
       }
-
-      // Ensure no message bodies remain cached even if something re-renders.
-      sessionStore.clearMessageContentCaches();
     })();
 
-    params.onAfterWipe?.();
+    // Local side, finished before the app bootstraps again: the device registration goes first
+    // (so bootstrap cannot reuse it), then every E2EE key, session, pin and participant id.
+    void (async () => {
+      for (const key of [SECURESTORE_KEYS.deviceId, SECURESTORE_KEYS.wakeToken]) {
+        try {
+          await SecureStore.deleteItemAsync(key);
+        } catch {
+          // ignore
+        }
+      }
+      try {
+        await wipeAllE2ee();
+      } catch {
+        // ignore: the next identity check (new deviceId) wipes again
+      }
+      // Ensure no message bodies remain cached even if something re-renders.
+      sessionStore.clearMessageContentCaches();
+      params.onAfterWipe?.();
+    })();
   }, [params]);
 }

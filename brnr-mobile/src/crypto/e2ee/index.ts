@@ -14,7 +14,9 @@
 import {
   BUNDLE_MAX_AGE_MS,
   brnrSafetyNumber,
+  currentSpk,
   deleteConversationSession,
+  expirePrekeys,
   maintainSession,
   nextChatPin,
   receiveMessage,
@@ -39,14 +41,20 @@ import { MobileKeyStore, type FileApi, type SecretApi } from "./store";
 
 const IDENTITY_KEY = "brnr.e2ee.v2.identity";
 const pinKey = (chatId: ChatId) => `brnr.e2ee.v2.pin.${chatId}`;
-/** Chats that have a pin, so an identity reset can remove them all. */
-const PIN_INDEX_KEY = "brnr.e2ee.v2.pins";
+const participantKey = (chatId: ChatId) => `brnr.chat.participant.${chatId}`;
+/** chatId → last connect time, for every chat with local E2EE state (pins, participant ids). */
+const CHATS_KEY = "brnr.e2ee.v2.chats";
 const PREKEY_LOCK = "~prekeys";
+/** A chat not connected to for this long has its sessions, pin and participant id deleted. */
+export const CHAT_IDLE_DELETE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CHATS_BYTES = 2048;
 
-type Ctx = { e2ee: E2ee; store: MobileKeyStore; self: DeviceIdentityKeyPair; secrets: SecretApi };
+type Base = { e2ee: E2ee; store: MobileKeyStore; secrets: SecretApi };
+type Ctx = Base & { self: DeviceIdentityKeyPair };
 
+/** One store per process: two would race over the same files with separate mutexes. */
+let basePromise: Promise<Base> | null = null;
 let ctxPromise: Promise<Ctx> | null = null;
-let ctxDeviceId: string | null = null;
 /** Latest verified peer bundle per chat and when it arrived; its OTP is handed out once. */
 const bundles = new Map<ChatId, { bundle: DeviceBundleV2; at: number }>();
 const pins = new Map<ChatId, ChatPin | null>();
@@ -86,44 +94,121 @@ async function dropLegacyV1(secrets: SecretApi): Promise<void> {
   }
 }
 
+function base(): Promise<Base> {
+  if (!basePromise) {
+    if (!platform) throw new Error("E2EE storage not configured");
+    const { files, secrets } = platform();
+    basePromise = MobileKeyStore.open(files, secrets, rng).then(
+      (store) => ({ e2ee: createE2ee({ rng }), store, secrets }),
+      (err: unknown) => {
+        basePromise = null;
+        throw err;
+      },
+    );
+  }
+  return basePromise;
+}
+
+async function readChats(secrets: SecretApi): Promise<Record<string, number>> {
+  return JSON.parse((await secrets.get(CHATS_KEY)) ?? "{}") as Record<string, number>;
+}
+
+async function writeChats(secrets: SecretApi, chats: Record<string, number>): Promise<void> {
+  // Keep the newest chats when the index would outgrow a SecureStore item.
+  let entries = Object.entries(chats).sort((a, b) => b[1] - a[1]);
+  while (entries.length > 0 && JSON.stringify(Object.fromEntries(entries)).length > MAX_CHATS_BYTES) entries = entries.slice(0, -1);
+  await secrets.set(CHATS_KEY, JSON.stringify(Object.fromEntries(entries)));
+}
+
+/** Deletes every key, session, pin and participant id this device holds. */
+async function wipeLocal(b: Base): Promise<void> {
+  await b.store.clearAll();
+  await dropLegacyV1(b.secrets);
+  for (const chat of Object.keys(await readChats(b.secrets))) {
+    await b.secrets.remove(pinKey(chat));
+    await b.secrets.remove(participantKey(chat));
+  }
+  await b.secrets.remove(CHATS_KEY);
+  await b.secrets.remove(IDENTITY_KEY);
+  pins.clear();
+  bundles.clear();
+}
+
 async function load(deviceId: string): Promise<Ctx> {
-  if (!platform) throw new Error("E2EE storage not configured");
-  const { files, secrets } = platform();
-  const e2ee = createE2ee({ rng });
-  const store = await MobileKeyStore.open(files, secrets, rng);
-  const raw = await secrets.get(IDENTITY_KEY);
+  const b = await base();
+  const raw = await b.secrets.get(IDENTITY_KEY);
   let self = raw ? (JSON.parse(raw) as DeviceIdentityKeyPair) : null;
   if (self === null || self.deviceId !== deviceId) {
     // New device registration: nothing from the old identity may be reused.
-    await store.clearAll();
-    await dropLegacyV1(secrets);
-    for (const chat of JSON.parse((await secrets.get(PIN_INDEX_KEY)) ?? "[]") as string[])
-      await secrets.remove(pinKey(chat));
-    await secrets.remove(PIN_INDEX_KEY);
-    self = e2ee.generateDeviceIdentity(deviceId);
-    await secrets.set(IDENTITY_KEY, JSON.stringify(self));
-    pins.clear();
-    bundles.clear();
+    await wipeLocal(b);
+    self = b.e2ee.generateDeviceIdentity(deviceId);
+    await b.secrets.set(IDENTITY_KEY, JSON.stringify(self));
   }
-  await store.sweepTombstones();
-  return { e2ee, store, self, secrets };
+  const c: Ctx = { ...b, self };
+  await b.store.sweepTombstones();
+  await b.store.withLock(PREKEY_LOCK, () => expirePrekeys(b.store));
+  // Chats not connected to for a week: sessions, pin and participant id go.
+  const chats = await readChats(b.secrets);
+  const now = Date.now();
+  for (const [chat, seen] of Object.entries(chats)) {
+    if (now - seen < CHAT_IDLE_DELETE_MS) continue;
+    await forgetChatIn(c, chat, { dropPin: true });
+    await b.secrets.remove(participantKey(chat));
+    delete chats[chat];
+  }
+  await writeChats(b.secrets, chats);
+  return c;
 }
 
+/** Contexts switch one at a time, so a new identity never races work on the old one. */
 function ctx(deviceId: string): Promise<Ctx> {
-  if (!ctxPromise || ctxDeviceId !== deviceId) {
-    ctxDeviceId = deviceId;
-    ctxPromise = load(deviceId).catch((err: unknown) => {
-      ctxPromise = null;
-      throw err;
-    });
+  const prev = ctxPromise;
+  if (prev) {
+    const next = prev.then(
+      (c) => (c.self.deviceId === deviceId ? c : load(deviceId)),
+      () => load(deviceId),
+    );
+    ctxPromise = next;
+    return next;
   }
+  ctxPromise = load(deviceId).catch((err: unknown) => {
+    ctxPromise = null;
+    throw err;
+  });
   return ctxPromise;
+}
+
+/** Panic wipe: removes every E2EE key, session, pin and participant id on this device. */
+export async function wipeAllE2ee(): Promise<void> {
+  const prev = ctxPromise;
+  ctxPromise = null;
+  await prev?.catch(() => undefined);
+  await wipeLocal(await base());
+}
+
+/** Records that the user connected to this chat now (stale-chat cleanup, M4). */
+export async function touchChat(deviceId: string, chatId: ChatId): Promise<void> {
+  const c = await ctx(deviceId);
+  const chats = await readChats(c.secrets);
+  chats[chatId] = Date.now();
+  await writeChats(c.secrets, chats);
+}
+
+/** The per-chat participant id, kept so the device can rejoin the same chat. */
+export async function getOrCreateChatParticipantId(deviceId: string, chatId: ChatId): Promise<ParticipantId> {
+  const c = await ctx(deviceId);
+  const existing = await c.secrets.get(participantKey(chatId));
+  if (existing) return existing;
+  const id = Array.from(rng(16), (x) => x.toString(16).padStart(2, "0")).join("");
+  await touchChat(deviceId, chatId);
+  await c.secrets.set(participantKey(chatId), id);
+  return id;
 }
 
 /** Test hook. */
 export function resetForTests(): void {
+  basePromise = null;
   ctxPromise = null;
-  ctxDeviceId = null;
   bundles.clear();
   pins.clear();
 }
@@ -138,15 +223,15 @@ async function getPin(c: Ctx, chatId: ChatId): Promise<ChatPin | null> {
 
 async function setPin(c: Ctx, chatId: ChatId, pin: ChatPin | null): Promise<void> {
   pins.set(chatId, pin);
-  const index = new Set(JSON.parse((await c.secrets.get(PIN_INDEX_KEY)) ?? "[]") as string[]);
   if (pin) {
-    index.add(chatId);
-    await c.secrets.set(PIN_INDEX_KEY, JSON.stringify([...index]));
+    const chats = await readChats(c.secrets);
+    if (chats[chatId] === undefined) {
+      chats[chatId] = Date.now();
+      await writeChats(c.secrets, chats);
+    }
     await c.secrets.set(pinKey(chatId), JSON.stringify(pin));
   } else {
     await c.secrets.remove(pinKey(chatId));
-    index.delete(chatId);
-    await c.secrets.set(PIN_INDEX_KEY, JSON.stringify([...index]));
   }
 }
 
@@ -161,12 +246,21 @@ export async function prekeyPublishPayloads(
   otps: OneTimePrekeysPublishPayloadV2 | null;
 }> {
   const c = await ctx(deviceId);
-  const { spk, unpublishedOtps } = await c.store.withLock(PREKEY_LOCK, () => refreshPrekeys(c.e2ee, c.self, c.store));
+  const { spk, unpublishedOtps } = await c.store.withLock(PREKEY_LOCK, () =>
+    refreshPrekeys(c.e2ee, c.self, c.store, chatId),
+  );
   const batch = unpublishedOtps; // already marked uploaded inside the lock
   return {
     bundle: { v: 2, chatId, participantId, bundle: c.e2ee.buildDeviceBundle({ device: c.self, spk }) },
     otps: batch.length === 0 ? null : { v: 2, chatId, participantId, otps: batch.map((o) => ({ otpId: o.otpId, pk: o.pk })) },
   };
+}
+
+/** The bundle for the hello: rotates the SPK if due, never touches OTPs. */
+export async function helloBundle(deviceId: string): Promise<PrekeyBundlePublishPayloadV2["bundle"]> {
+  const c = await ctx(deviceId);
+  const spk = await c.store.withLock(PREKEY_LOCK, () => currentSpk(c.e2ee, c.self, c.store));
+  return c.e2ee.buildDeviceBundle({ device: c.self, spk });
 }
 
 // ── Peer bundles and pins ────────────────────────────────────────────────────
@@ -188,12 +282,16 @@ export async function observePeerBundle(
     if (isE2eeError(err)) return { verified: false };
     throw err;
   }
-  const existing = await getPin(c, chatId);
-  const { pin, keyChanged } = nextChatPin(existing, participantId, bundle);
-  if (keyChanged && existing) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
-  if (JSON.stringify(pin) !== JSON.stringify(existing)) await setPin(c, chatId, pin);
+  // Serialised per chat, so two quick responses cannot both pin as "ok".
+  const blocked = await c.store.withLock(`~pin:${chatId}`, async () => {
+    const existing = await getPin(c, chatId);
+    const { pin, keyChanged } = nextChatPin(existing, participantId, bundle);
+    if (keyChanged && existing) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
+    if (JSON.stringify(pin) !== JSON.stringify(existing)) await setPin(c, chatId, pin);
+    return pin.status === "blocked";
+  });
   bundles.set(chatId, { bundle, at: Date.now() });
-  return { verified: true, blocked: pin.status === "blocked" };
+  return { verified: true, blocked };
 }
 
 export async function peerPin(deviceId: string, chatId: ChatId): Promise<ChatPin | null> {
@@ -202,8 +300,10 @@ export async function peerPin(deviceId: string, chatId: ChatId): Promise<ChatPin
 
 export async function acknowledgePeerIdentityChange(deviceId: string, chatId: ChatId): Promise<void> {
   const c = await ctx(deviceId);
-  const pin = await getPin(c, chatId);
-  if (pin && pin.status === "blocked") await setPin(c, chatId, { ...pin, status: "ok" });
+  await c.store.withLock(`~pin:${chatId}`, async () => {
+    const pin = await getPin(c, chatId);
+    if (pin && pin.status === "blocked") await setPin(c, chatId, { ...pin, status: "ok" });
+  });
 }
 
 function takeBundle(chatId: ChatId): () => DeviceBundleV2 | null {
@@ -299,13 +399,19 @@ export async function safetyNumber(deviceId: string, chatId: ChatId): Promise<st
 
 // ── Delete paths (SPEC §8.5) ─────────────────────────────────────────────────
 
-/** Panic wipe and chat wipe: delete every session of the chat, then its pin. */
-export async function forgetChat(deviceId: string, chatId: ChatId): Promise<void> {
-  const c = await ctx(deviceId);
+async function forgetChatIn(c: Ctx, chatId: ChatId, opts: { dropPin: boolean }): Promise<void> {
   for (const { peer, conv } of await c.store.listSessions())
     if (conv === chatId) await deleteConversationSession(c.e2ee, c.store, peer, conv);
   bundles.delete(chatId);
-  await setPin(c, chatId, null);
+  if (opts.dropPin) await setPin(c, chatId, null);
+}
+
+/**
+ * Deletes every session of the chat. `dropPin` only for user actions (block): a server-sent
+ * wipe or freeze keeps the pin, so a server cannot reset TOFU by faking one.
+ */
+export async function forgetChat(deviceId: string, chatId: ChatId, opts: { dropPin: boolean }): Promise<void> {
+  await forgetChatIn(await ctx(deviceId), chatId, opts);
 }
 
 /** Deletes the session with the pinned peer when the peer is no longer in the roster. */

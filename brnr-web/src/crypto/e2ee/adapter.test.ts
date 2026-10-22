@@ -9,6 +9,7 @@ import {
   forgetChat,
   getDeviceId,
   hasPeerPin,
+  helloBundle,
   isPeerBlocked,
   observePeerBundle,
   prekeyPublishPayloads,
@@ -111,6 +112,24 @@ describe("web adapter", () => {
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "text", text: "new keys" });
   });
 
+  it("M2: a server-sent wipe deletes sessions but keeps the pin", async () => {
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    await forgetChat(CHAT, { dropPin: false });
+    expect(await hasPeerPin(CHAT)).toBe(true);
+    expect(await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle)).toEqual({ verified: true, blocked: true });
+  });
+
+  it("H1: the hello bundle never consumes OTPs; the post-hello publish carries them", async () => {
+    await helloBundle();
+    const p = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
+    expect(p.otps?.otps.length).toBe(20);
+    const again = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
+    expect(again.otps).toBeNull();
+    // Another chat has its own pool, so it gets its own batch (M1).
+    expect((await prekeyPublishPayloads("zzzzzzzzzzzz", "bobParticipant0001")).otps?.otps.length).toBe(20);
+  });
+
   it("a second identity served for another participant blocks the chat (1:1 TOFU)", async () => {
     const alice = peer();
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
@@ -130,7 +149,7 @@ describe("web adapter", () => {
     await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle); // key change → blocked
     await resetForTests(); // "another tab" with fresh memory
     await observePeerBundle("zzzzzzzzzzzz", "otherPeer00000001", peer("other-dev").bundle);
-    await forgetChat("zzzzzzzzzzzz");
+    await forgetChat("zzzzzzzzzzzz", { dropPin: true });
     await resetForTests();
     expect(await isPeerBlocked(CHAT)).toBe(true);
     expect(await hasPeerPin(CHAT)).toBe(true);
@@ -156,7 +175,7 @@ describe("web adapter", () => {
     await observePeerBundle(CHAT, ALICE_PID, { ...alice.bundle, otp: { otpId: otp!.otpId, pk: otp!.pk } });
     const first = JSON.parse((await encryptOutgoing(CHAT, "one"))!) as MessageV2;
     expect(first.handshake!.otpId).toBe(7);
-    await forgetChat(CHAT);
+    await forgetChat(CHAT, { dropPin: true });
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
     const second = JSON.parse((await encryptOutgoing(CHAT, "two"))!) as MessageV2;
     expect(second.handshake!.otpId).toBeUndefined();

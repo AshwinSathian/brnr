@@ -14,6 +14,7 @@
 import {
   BUNDLE_MAX_AGE_MS,
   brnrSafetyNumber,
+  currentSpk,
   deleteConversationSession,
   maintainSession,
   nextChatPin,
@@ -137,7 +138,7 @@ export async function prekeyPublishPayloads(
 }> {
   const c = await ctx();
   const { spk, unpublishedOtps } = await c.store.withLock(PREKEY_LOCK, () =>
-    refreshPrekeys(c.e2ee, c.self, c.store),
+    refreshPrekeys(c.e2ee, c.self, c.store, chatId),
   );
   const batch = unpublishedOtps;
   return {
@@ -147,6 +148,13 @@ export async function prekeyPublishPayloads(
         ? null
         : { v: 2, chatId, participantId, otps: batch.map((o) => ({ otpId: o.otpId, pk: o.pk })) },
   };
+}
+
+/** The bundle for the hello: rotates the SPK if due, never touches OTPs. */
+export async function helloBundle(): Promise<PrekeyBundlePublishPayloadV2["bundle"]> {
+  const c = await ctx();
+  const spk = await c.store.withLock(PREKEY_LOCK, () => currentSpk(c.e2ee, c.self, c.store));
+  return c.e2ee.buildDeviceBundle({ device: c.self, spk });
 }
 
 // ── Peer bundles and pins ────────────────────────────────────────────────────
@@ -322,13 +330,16 @@ export async function ownSafetyGroups(): Promise<string[]> {
 
 // ── Delete paths (SPEC §8.5) ─────────────────────────────────────────────────
 
-/** Panic wipe, chat wiped, block: delete every session of the chat, then its pins. */
-export async function forgetChat(chatId: ChatId): Promise<void> {
+/**
+ * Deletes every session of the chat. `dropPin` only for user actions (panic wipe, block): a
+ * server-sent wipe or freeze keeps the pin, so a server cannot reset TOFU by faking one.
+ */
+export async function forgetChat(chatId: ChatId, opts: { dropPin: boolean }): Promise<void> {
   const c = await ctx();
   for (const { peer, conv } of await c.store.listSessions())
     if (conv === chatId) await deleteConversationSession(c.e2ee, c.store, peer, conv);
   bundles.delete(chatId);
-  await c.store.withLock(pinKey(chatId), () => c.store.deleteValue(pinKey(chatId)));
+  if (opts.dropPin) await c.store.withLock(pinKey(chatId), () => c.store.deleteValue(pinKey(chatId)));
 }
 
 /** Deletes sessions with pinned peers of this chat who are not in its roster. */

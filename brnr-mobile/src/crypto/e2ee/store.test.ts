@@ -56,7 +56,7 @@ async function device(name: string, clock = { t: Date.parse("2026-10-22T10:00:00
     clock,
     pin: { deviceId: self.deviceId, signPk: self.signPk, boxPk: self.boxPk, status: "ok" },
     async bundle() {
-      const { spk, unpublishedOtps } = await refreshPrekeys(e2ee, self, store, clock.t);
+      const { spk, unpublishedOtps } = await refreshPrekeys(e2ee, self, store, CONV, clock.t);
       pool.push(...unpublishedOtps);
       const otp = pool.shift()!;
       return { ...e2ee.buildDeviceBundle({ device: self, spk }), otp: { otpId: otp.otpId, pk: otp.pk } };
@@ -169,6 +169,23 @@ describe("two-slot files and the tombstone sweep (plan §8.3, R4-5, R5-5)", () =
       await b.store.sweepTombstones();
       expect(await b.store.getOtp(m.handshake!.otpId!)).toBeUndefined();
     }
+  });
+
+  it("L3: an old deletion marker does not excuse a newer missing slot", async () => {
+    const [a, b] = [await device("alice"), await device("bob")];
+    // An earlier session, deleted on purpose: its marker stays.
+    await recv(b, a, (await send(a, b, "old", await b.bundle()))!);
+    await b.store.withLock(CONV, () => b.store.deleteSession(a.self.deviceId, CONV));
+    b.clock.t += 1000;
+    // A new founding message; the slot write is then lost to power loss.
+    const a2 = await device("alice2", b.clock);
+    const fresh: Dev = { ...a2, self: a.self, pin: a.pin };
+    const m = (await send({ ...fresh, store: a2.store }, b, "new", await b.bundle()))!;
+    b.store.crashAt = "deleteOtp:before";
+    await recv(b, a, m).catch(() => undefined);
+    for (const f of [...b.mem.files.keys()]) if (f.startsWith("s-")) b.mem.files.delete(f);
+    await b.store.sweepTombstones();
+    expect(await b.store.getOtp(m.handshake!.otpId!)).toBeDefined();
   });
 
   it("the delete path flushes pending lists, removes the session, tracker and index entry", async () => {

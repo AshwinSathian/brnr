@@ -14,10 +14,17 @@ import * as Crypto from "expo-crypto";
 import type { Rng } from "@brnr/e2ee";
 
 const MAX_GET_RANDOM_VALUES = 65536;
+/** expo-crypto's getRandomBytes accepts at most 1,024 bytes per call. */
+const EXPO_CHUNK = 1024;
 
 export const rng: Rng = (n) => {
-  const out = Crypto.getRandomBytes(n);
-  if (!(out instanceof Uint8Array) || out.length !== n) throw new Error("NO_SECURE_RANDOM_SOURCE");
+  const out = new Uint8Array(n);
+  for (let o = 0; o < n; o += EXPO_CHUNK) {
+    const len = Math.min(EXPO_CHUNK, n - o);
+    const chunk = Crypto.getRandomBytes(len);
+    if (!(chunk instanceof Uint8Array) || chunk.length !== len) throw new Error("NO_SECURE_RANDOM_SOURCE");
+    out.set(chunk, o);
+  }
   return out;
 };
 
