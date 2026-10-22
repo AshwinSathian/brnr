@@ -121,7 +121,7 @@ export function PrivacyPage(): React.ReactElement {
                 Warrant canary
               </p>
               <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.7 }}>
-                As of <strong style={{ color: "var(--text-primary)" }}>June 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, and the metadata listed above.
+                As of <strong style={{ color: "var(--text-primary)" }}>October 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, and the metadata listed above.
               </p>
             </div>
 
