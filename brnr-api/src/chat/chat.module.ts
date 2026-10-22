@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { PresenceModule } from 'src/presence/presence.module';
-import { PushModule } from 'src/push/push.module';
+import { PresenceModule } from '../presence/presence.module';
+import { PushModule } from '../push/push.module';
 import { DevicesModule } from '../devices/devices.module';
 import { MessagesModule } from '../messages/messages.module';
 import { RedisModule } from '../redis/redis.module';

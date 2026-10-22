@@ -25,7 +25,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "typescript": "5.7.3"
+    "typescript": "6.0.3"
   },
   "dependencies": {
     "@brnr/e2ee": "file:../vendor/brnr-e2ee/brnr-e2ee-1.0.0.tgz",
