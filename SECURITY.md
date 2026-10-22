@@ -30,11 +30,21 @@ update within 7 days. We aim to resolve critical issues within 30 days.
 
 1. Email your findings to ashwinsathyan19@gmail.com with subject `[BRNR Security]`
 2. Include: description, reproduction steps, potential impact, and any proof-of-concept
-3. Do **not** open a public GitHub issue for security vulnerabilities
+3. Do **not** post details publicly (issues, forums, social media) before a fix ships
 4. We will coordinate a disclosure timeline with you before any public release
+
+The same contact is published at `https://brnr.ashwinsathian.com/.well-known/security.txt`
+(RFC 9116).
 
 We do not currently offer a bug bounty programme, but we will credit you in the release
 notes (with your permission).
+
+### Source availability
+
+BRNR is proprietary and its repository is private. Its security does not depend on the code
+being secret: the web and mobile clients ship their code to every user and can be inspected.
+BRNR has not had an independent security audit. Copies of the repository published before the
+switch to a proprietary licence remain under the AGPL-3.0 terms they were released under.
 
 ---
 
