@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/node';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -7,15 +6,6 @@ import { AppModule } from './app.module';
 import { AppLogger } from './common/logger/logger.service';
 
 async function bootstrap() {
-  // GlitchTip error tracking — DSN is optional; omit to disable.
-  // Privacy: stack frame locals are never attached (sendDefaultPii = false).
-  if (process.env.GLITCHTIP_DSN) {
-    Sentry.init({
-      dsn: process.env.GLITCHTIP_DSN,
-      sendDefaultPii: false,
-      environment: process.env.NODE_ENV ?? 'development',
-    });
-  }
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
     bodyParser: false,

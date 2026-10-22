@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Removed
+- **Error tracking.** brnr-api no longer includes `@sentry/node`, and the self-hosted
+  GlitchTip services are gone from `docker-compose.yml`. `GLITCHTIP_DSN` is ignored.
+
 ### Security
 - **E2EE protocol v2: BRNR now encrypts with `@brnr/e2ee` 1.0.0** (X3DH, Double Ratchet,
   Sesame-style sessions; XChaCha20-Poly1305). Single cutover: v1 clients are refused with an

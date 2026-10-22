@@ -171,7 +171,7 @@ These are hard constraints, not guidelines:
   content, or cryptographic key material.
 - **Never store PII**: no names, emails, phone numbers anywhere on the server.
 - **Never send data** to third-party analytics or crash reporting services without explicit
-  approval. Self-hosted GlitchTip is approved; Sentry cloud is not.
+  approval. BRNR ships no error-tracking SDK (Sentry and GlitchTip were removed).
 - All new Redis keys **must** have an explicit TTL (`EX` option). Never store without expiry.
 - `vendor/brnr-e2ee/`, `scripts/e2ee-verify.mjs`, `brnr-contracts/src/e2ee/` and each
   client's adapter and KeyStore (`brnr-mobile/src/crypto/`, `brnr-web/src/crypto/`) are the
