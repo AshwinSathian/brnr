@@ -1,0 +1,49 @@
+# BRNR voice
+
+BRNR is a burner chat: two people, one code, messages that burn out within a day. The copy
+should sound like a friend who is good with locks, not a bank and not a meme account.
+
+## How it sounds
+
+- **Short and plain.** Second person, contractions, sentence case. Use the common word ("use",
+  "send", "gone"), not the formal one.
+- **Dry, a little irreverent.** One small joke or turn of phrase per screen at most, and only
+  where nothing is at stake. Fire words (burn, ember, ash, spark, smoke) are the brand's
+  vocabulary: use one when it fits, never stack them, never in two lines in a row.
+- **Specific.** "Messages are gone after 24 hours" beats "messages are temporary". Numbers,
+  times and what happens next are better than adjectives.
+- **Calm when something is wrong.** Say what happened, then what the person can do. No blame,
+  no "Oops!", no stacked exclamation marks (one per screen at most).
+- **Buttons start with a verb** and stay at one to three words: "Start a chat", "Try again",
+  "Copy code".
+
+## Where jokes stop
+
+Security and safety copy is plain first: identity-change warnings, safety numbers, reporting,
+blocking, panic wipe, encryption status, privacy and legal text. A dry closing line is fine
+after the facts; a pun is not.
+
+## Never claim more than is true
+
+- Say "end-to-end encrypted". Do not say unhackable, military-grade, 100% secure, or that nobody
+  can ever read anything.
+- BRNR's encryption has **not been independently audited**. Do not imply that it has.
+- The server keeps encrypted messages for at most 24 hours (sooner for shorter chat timers) and
+  never sees plaintext. It does see metadata such as when you connect.
+- Nothing is kept on the device "for later" unless it really is.
+
+## Words
+
+| Use | Avoid |
+| --- | --- |
+| chat, code, message | conversation room, session token |
+| gone, burned, expired | deleted permanently, purged |
+| safety number | fingerprint, hash |
+| your contact / the other person | user, peer, participant |
+| "Couldn't…" plus what to do | "An error occurred" |
+| offline, can't reach BRNR | network error, ECONNREFUSED |
+
+## Before shipping copy
+
+Read it aloud. If a line only restates the one before it, cut it. If it would fit any app,
+make it about BRNR or cut it. If it promises something the code does not do, fix the copy.
