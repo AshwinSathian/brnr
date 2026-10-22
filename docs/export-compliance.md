@@ -1,54 +1,55 @@
-# BRNR — Export Compliance
+# BRNR export compliance
+
+This is the owner's working record, not legal advice. The basis below was accepted by the owner on 2026-10-21 (plan decision O4).
 
 ## Summary
 
-BRNR uses end-to-end encryption (TweetNaCl: X25519 + XSalsa20-Poly1305).  
-`ITSAppUsesNonExemptEncryption` is set to `true` in Info.plist and app.json.
+BRNR uses end-to-end encryption implemented in third-party JavaScript libraries, not in the operating system. `ITSAppUsesNonExemptEncryption` is `true` in `brnr-mobile/ios/BRNR/Info.plist` and in `brnr-mobile/app.json` (`expo.ios.infoPlist`), so the export-compliance questions in App Store Connect must be answered before review.
 
-This means you must answer the encryption export compliance questions in App Store Connect **before** the app can be reviewed.
+## Cryptography in the app
 
----
+| Purpose | Primitive | Key size |
+| --- | --- | --- |
+| Key agreement | X25519 (RFC 7748) | 256-bit |
+| Signatures on device keys | Ed25519 (RFC 8032) | 256-bit |
+| Message encryption | XSalsa20-Poly1305 (`secretbox`) | 256-bit |
+| Key derivation | HKDF-SHA256 (RFC 5869) | 256-bit |
+| Safety numbers | PBKDF2-HMAC-SHA256 | n/a |
 
-## App Store Connect — Encryption Answers
+All of it protects the content of messages between the two people in a chat. Nothing else in the app uses encryption beyond the TLS provided by the operating system.
 
-When prompted under **App Information > Export Compliance**, answer:
+## App Store Connect answers
 
-1. **Does your app use encryption?** → **Yes**
-2. **Is your app exempt from export compliance?** → **No**
-3. **Does your app implement any encryption algorithms that are not in the iOS or macOS operating system?** → **Yes** (TweetNaCl implements its own X25519/XSalsa20 — it does not rely solely on Apple's CryptoKit/CommonCrypto)
-4. **Does your app implement standard encryption algorithms instead of, or in addition to, using or accessing the encryption within Apple's operating system?** → **Yes**
-5. **Is your app a mass market product with encryption that does not exceed 64-bit key length?** → **No** (uses 256-bit keys)
+Under **App Information > Export Compliance**:
 
-### Qualifying for License Exception ENC (740.17(b)(1))
+1. **Does your app use encryption?** Yes.
+2. **Is your app exempt from export compliance?** No.
+3. **Does your app implement any encryption algorithms that are not in the iOS or macOS operating system?** Yes. The algorithms above are implemented in bundled libraries, not Apple's CryptoKit or CommonCrypto.
+4. **Does your app implement standard encryption algorithms instead of, or in addition to, using or accessing the encryption within Apple's operating system?** Yes. Every algorithm above is a published standard; none is proprietary.
+5. **Is your app a mass market product with encryption that does not exceed 64-bit key length?** No (256-bit keys).
 
-BRNR qualifies as "mass market" encryption software under **EAR License Exception ENC 740.17(b)(1)** because:
-- Encryption is used solely to protect private communications between end users
-- It is not a "network infrastructure" product
-- The encryption algorithms are publicly available (TweetNaCl is open-source / public domain)
-- The app is not for use by government end-users in restricted countries
+## Basis: mass-market encryption, License Exception ENC 740.17(b)(1)
 
-**You do not need a formal CCATS filing to ship under this exception**, but you must:
-1. Send an annual self-classification report to the US Bureau of Industry and Security (BIS) and NSA
-2. Answer the compliance questions honestly in App Store Connect
+BRNR is distributed as mass-market encryption software:
 
-### Annual Self-Classification Report
+- it is sold or given away to the general public through app stores and the web, without restriction;
+- the user cannot change the cryptographic functionality;
+- encryption protects only the content of the users' own communications;
+- it is not network infrastructure and is not designed for government end users.
 
-File once per year at: https://bis.doc.gov/index.php/licensing/simplified-network-application-re-export-tool-snap-r
+The algorithms are published standards. The fact that BRNR's source code is no longer public does not change this basis, which never depended on the source being open.
 
-**Report details:**
-- Product: BRNR — iOS/Android messaging app
-- Encryption used: X25519 (key exchange), XSalsa20-Poly1305 (authenticated symmetric encryption) via TweetNaCl
-- Key length: 256-bit (Curve25519 / XSalsa20)
-- Purpose: End-to-end encryption of user messages
-- ECCN: 5D992 (mass market encryption software, License Exception ENC)
-- Recipient: US public, no country restrictions intended
+A formal CCATS filing is not needed under this exception. Two obligations remain:
 
----
+1. Send the annual self-classification report to BIS and the NSA ENC Encryption Request Coordinator.
+2. Answer the App Store Connect questions above accurately.
 
-## Info.plist Status
+## Annual self-classification report
 
-`ITSAppUsesNonExemptEncryption = true` is already set in:
-- `brnr-mobile/ios/BRNR/Info.plist`
-- `brnr-mobile/app.json` under `expo.ios.infoPlist`
+Filed once a year (by 1 February, covering the previous calendar year) by email to `crypt-supp8@bis.doc.gov` and `enc@nsa.gov`, in the CSV format of Supplement No. 8 to Part 742.
 
-No code changes needed.
+- Product: BRNR, iOS, Android and web messaging app
+- Authorization type: MMKT
+- ECCN: 5D992.c
+- Encryption: as in the table above
+- Purpose: end-to-end encryption of user messages
