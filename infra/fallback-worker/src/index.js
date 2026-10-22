@@ -10,8 +10,9 @@
 //     came from cloudflared or Cloudflare, not from BRNR.
 //
 // Then a browser gets a page that checks /__brnr/status and lets the person back in as soon as
-// BRNR answers again; the API, its WebSocket and fetch() callers get a JSON 503 the apps
-// recognise (`code: "SERVER_DOWN"`).
+// BRNR answers again; the API and its WebSocket get a JSON 503 with `code: "SERVER_DOWN"`, which
+// the mobile app reads. A browser fetch() that needs a CORS preflight sees only a network error,
+// because the preflight itself gets the 503.
 //
 // Request bodies are never read and a request is never sent twice, so a POST is not replayed.
 //
@@ -124,7 +125,7 @@ h1{font-size:clamp(26px,6vw,34px);font-weight:800;letter-spacing:-.02em;line-hei
 p{color:var(--muted);font-size:16px}
 .lede{color:var(--fg);opacity:.86;margin-bottom:22px}
 .status{display:inline-block;margin:6px 0 24px;padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid #2A221F;font-size:14px;color:var(--fg);min-height:38px}
-button{display:block;margin:0 auto 28px;padding:14px 28px;min-height:48px;border:0;border-radius:14px;background:var(--ember);color:#fff;font:700 15px/1 inherit;cursor:pointer}
+button{display:block;margin:0 auto 28px;padding:14px 28px;min-height:48px;border:0;border-radius:14px;background:var(--ember);color:#fff;font:700 15px/1 "Plus Jakarta Sans",system-ui,sans-serif;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible{outline:3px solid #FFB199;outline-offset:3px}
 .note{font-size:14px}
@@ -253,14 +254,16 @@ async function status(request, url, env, closed, now) {
   }
   const probePath = url.hostname === API_HOST ? "/v1/health" : "/";
   const probe = new URL(probePath, env.ORIGIN ?? url.origin);
-  let up = false;
+  let reason = "server-down";
   try {
     const r = await fetch(probe, { method: url.hostname === API_HOST ? "GET" : "HEAD", signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), redirect: "manual" });
-    up = !originIsDown(r) && r.status < 500;
+    // A 5xx that carries BRNR's CSP is BRNR answering that it is unwell (e.g. Redis is down).
+    if (!originIsDown(r)) reason = r.status < 500 ? null : "degraded";
   } catch {
-    up = false;
+    // Keep "server-down".
   }
-  return new Response(JSON.stringify({ up, ...(up ? {} : { reason: "server-down" }), checkedAt: new Date(now).toISOString() }), { headers });
+  const up = reason === null;
+  return new Response(JSON.stringify({ up, ...(up ? {} : { reason }), checkedAt: new Date(now).toISOString() }), { headers });
 }
 
 // ── Worker ───────────────────────────────────────────────────────────────────

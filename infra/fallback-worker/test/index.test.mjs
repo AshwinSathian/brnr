@@ -121,6 +121,14 @@ test("page text is escaped and the counter rule matches Booklet's", () => {
   assert.deepEqual(tally({ day: "old", total: 99_999 }, "d", 1), { day: "d", total: 1, over: false });
 });
 
+test("/__brnr/status says 'degraded' when BRNR answers with its own 5xx", async () => {
+  origin(() => new Response('{"status":"degraded"}', { status: 503, headers: csp }));
+  const res = await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/__brnr/status"), env(), ctx());
+  const body = await res.json();
+  assert.equal(body.up, false);
+  assert.equal(body.reason, "degraded");
+});
+
 // Last: it leaves this isolate's count marked as over for the day.
 test("over the shared daily limit, nothing reaches the origin", async () => {
   const calls = origin(() => new Response("should not be called"));
