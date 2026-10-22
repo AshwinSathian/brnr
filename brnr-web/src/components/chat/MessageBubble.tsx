@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
+import { Check, CheckCheck, Ellipsis, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
 import { MessageBodyType } from "@brnr/contracts";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
 
@@ -98,7 +98,7 @@ export function MessageBubble({
   senderNickname = null,
 }: Props): React.ReactElement | null {
   const shouldShowTime = showTime ?? isLast;
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState(false);
   const [reactionPickerVisible, setReactionPickerVisible] = useState(false);
   const [burned, setBurned] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function MessageBubble({
   // Close context menu on outside click
   useEffect(() => {
     if (!contextMenu) return;
-    const handler = () => setContextMenu(null);
+    const handler = () => setContextMenu(false);
     document.addEventListener("click", handler);
     return () => document.removeEventListener("click", handler);
   }, [contextMenu]);
@@ -173,7 +173,7 @@ export function MessageBubble({
     if (onReact) {
       setReactionPickerVisible(true);
     } else {
-      setContextMenu({ x: e.clientX, y: e.clientY });
+      setContextMenu(true);
     }
   };
 
@@ -183,11 +183,7 @@ export function MessageBubble({
         if (onReact) {
           setReactionPickerVisible(true);
         } else {
-          const el = bubbleRef.current;
-          if (el) {
-            const rect = el.getBoundingClientRect();
-            setContextMenu({ x: rect.left + rect.width / 2, y: rect.top });
-          }
+          setContextMenu(true);
         }
       }, 500);
     },
@@ -400,6 +396,28 @@ export function MessageBubble({
               {emoji}
             </button>
           ))}
+          {(displayText || (mine && onDelete)) && (
+            // Right-click and long-press open this picker, so the copy/delete menu hangs off it.
+            <button
+              aria-label="More actions"
+              onClick={() => {
+                setReactionPickerVisible(false);
+                setContextMenu(true);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: "2px 4px",
+                borderRadius: "var(--r-sm)",
+                color: "var(--text-muted)",
+              }}
+            >
+              <Ellipsis size={20} />
+            </button>
+          )}
         </div>
       )}
 
@@ -429,13 +447,14 @@ export function MessageBubble({
         </div>
       )}
 
-      {/* Context menu */}
+      {/* Context menu — anchored to the bubble like the reaction picker. position: fixed would
+          resolve against a transformed ancestor and land outside the chat column. */}
       {contextMenu && (
         <div
           style={{
-            position: "fixed",
-            left: Math.min(contextMenu.x, window.innerWidth - 172),
-            top: Math.min(contextMenu.y, window.innerHeight - 130),
+            position: "absolute",
+            top: "calc(100% + 4px)",
+            ...(mine ? { right: 0 } : { left: 0 }),
             zIndex: 500,
             background: "var(--panel2)",
             border: "1px solid var(--border)",
@@ -453,7 +472,7 @@ export function MessageBubble({
             <button
               onClick={() => {
                 void navigator.clipboard.writeText(displayText);
-                setContextMenu(null);
+                setContextMenu(false);
               }}
               style={{
                 display: "flex",
@@ -480,7 +499,7 @@ export function MessageBubble({
             <button
               onClick={() => {
                 onDelete(msg.messageId);
-                setContextMenu(null);
+                setContextMenu(false);
               }}
               style={{
                 display: "flex",
