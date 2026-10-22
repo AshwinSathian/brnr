@@ -5,7 +5,7 @@
     "email": "ashwinsathyan19@gmail.com"
   },
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "UNLICENSED",
   "packageManager": "npm@10.8.2",
   "workspaces": [
     "brnr-api",

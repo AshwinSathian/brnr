@@ -6,7 +6,7 @@
   },
   "description": "Real-time burner chat backend for BRNR: NestJS REST auth/devices, Socket.IO chat gateway, Redis-only storage.",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

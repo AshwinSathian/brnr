@@ -6,7 +6,7 @@
     "email": "ashwinsathyan19@gmail.com"
   },
   "description": "Shared E2EE double-ratchet + KDF protocol logic for BRNR (web + mobile).",
-  "license": "AGPL-3.0-only",
+  "license": "UNLICENSED",
   "main": "./dist/index.js",
   "exports": {
     ".": {
@@ -34,5 +34,6 @@
     "@noble/hashes": "^1.8.0",
     "tweetnacl": "^1.0.3",
     "tweetnacl-util": "^0.15.1"
-  }
+  },
+  "private": true
 }
