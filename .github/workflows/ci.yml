@@ -1,15 +1,23 @@
 name: CI
 
+# Manual only: checks run locally (owner decision L7, 2026-10-22).
+# Re-enable push/pull_request triggers when wanted.
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ci:
     name: Build, lint, typecheck, test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       NODE_ENV: test
       JWT_ACCESS_SECRET: ci-access-secret-placeholder-aaaaaaaaaaaaa
@@ -17,15 +25,19 @@ jobs:
       REDIS_URL: redis://localhost:6379
       PUSH_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: ".nvmrc"
-          cache: "npm"
-          cache-dependency-path: package-lock.json
 
-      - run: npm ci
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Build shared packages
+        run: npm run build:contracts && npm run build:crypto
 
       - name: Build, lint, typecheck, test (Turborepo)
         run: npx turbo run build lint typecheck test
