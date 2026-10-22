@@ -1,7 +1,5 @@
 # BRNR
 
-[![CI](https://github.com/AshwinSathian/brnr/actions/workflows/ci.yml/badge.svg)](https://github.com/AshwinSathian/brnr/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 
 **Burner chats. No accounts. No history.**
@@ -90,15 +88,13 @@ flowchart TD
 - **Zero PII**: no email, phone, or real identity ever collected or stored.
 - **Server-blind E2EE**: after the X3DH handshake, the server stores ciphertext only.
 - **Max 2 participants per chat**: simplifies E2EE audit surface.
-- **AGPLv3**: modifications to server-side code must remain open.
 
 ---
 
 ## Quick start (Docker)
 
 ```bash
-git clone https://github.com/AshwinSathian/brnr.git
-cd brnr
+# from a checkout of the private repository
 docker compose up          # starts Redis + API with hot reload on :3000
 ```
 
@@ -157,9 +153,9 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 npx turbo run build lint typecheck test
 ```
 
-This is exactly what GitHub Actions runs on every push to `main` and on all pull requests: build, lint, typecheck, and test across all five workspaces (contracts, crypto, api, mobile, web).
+Checks run locally: build, lint, typecheck, and test across all five workspaces (contracts, crypto, api, mobile, web). GitHub Actions is manual-only (`workflow_dispatch`).
 
-`npm run verify` runs a narrower, pre-`brnr-web` subset (contracts, crypto, api, mobile) and remains useful for a quick local check, but the `turbo` command above is the one that mirrors CI.
+`npm run verify` runs a narrower subset (contracts, crypto, api, mobile).
 
 ---
 
@@ -179,10 +175,15 @@ These are enforced in code, not just policy:
 
 - [DEVELOPMENT.md](DEVELOPMENT.md): local setup, Docker, physical devices
 - [SECURITY.md](SECURITY.md): responsible disclosure + E2EE internals + threat model
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): community standards
+- [CONTRIBUTING.md](CONTRIBUTING.md): development workflow and checks
 - [brnr-crypto/README.md](brnr-crypto/README.md): shared E2EE implementation reference
 - [brnr-api/README.md](brnr-api/README.md): API reference, env vars, self-hosting
 - [brnr-mobile/README.md](brnr-mobile/README.md): mobile setup, builds
 - [brnr-web/README.md](brnr-web/README.md): web client setup, builds
 - [brnr-contracts/README.md](brnr-contracts/README.md): contracts reference
+
+---
+
+## Licence
+
+Proprietary. Copyright (c) 2026 Ashwin Sathian. All rights reserved. See [LICENSE](LICENSE).

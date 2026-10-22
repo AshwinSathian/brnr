@@ -112,7 +112,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
               </p>
 
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 48 }}>
-                Open source · Zero PII · End-to-end encrypted
+                Zero PII · End-to-end encrypted · not independently audited
               </p>
 
               <Button

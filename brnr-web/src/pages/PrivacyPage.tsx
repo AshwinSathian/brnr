@@ -87,31 +87,15 @@ export function PrivacyPage(): React.ReactElement {
               </p>
             </Section>
 
-            {/* T3 — Open source */}
-            <Section title="Open source">
-              <p style={{ fontSize: 15, color: "var(--text-muted)", lineHeight: 1.7, marginBottom: 12 }}>
-                BRNR's full source code is publicly available. Anyone can read it, audit it, and verify our claims.
+            {/* T3 — Security contact */}
+            <Section title="Security">
+              <p style={{ fontSize: 15, color: "var(--text-muted)", lineHeight: 1.7 }}>
+                BRNR's encryption has not been independently audited. To report a vulnerability, email{" "}
+                <a href="mailto:ashwinsathyan19@gmail.com" style={{ color: "var(--fg)" }}>
+                  ashwinsathyan19@gmail.com
+                </a>{" "}
+                with the subject <code>[BRNR Security]</code>. Please do not post details publicly.
               </p>
-              <a
-                href="#"
-                onClick={(e) => e.preventDefault()}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  color: "var(--fg)",
-                  fontWeight: 600,
-                  fontSize: 14,
-                  border: "1.5px solid rgba(255,92,58,0.3)",
-                  borderRadius: "var(--r-md)",
-                  padding: "10px 18px",
-                  background: "rgba(255,92,58,0.06)",
-                  textDecoration: "none",
-                  minHeight: 44,
-                }}
-              >
-                View on GitHub →
-              </a>
             </Section>
 
             {/* T2 — Warrant Canary */}

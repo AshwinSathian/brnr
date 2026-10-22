@@ -3,11 +3,16 @@
 All notable changes to BRNR are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-<!-- Future releases are automated by release-please GitHub Action. -->
-
 ---
 
 ## [Unreleased]
+
+### Changed
+- **BRNR is now proprietary.** `LICENSE` is "All rights reserved", every `package.json` is
+  `"license": "UNLICENSED"` and `"private": true`, and the app no longer claims to be open
+  source. Commits published before this change remain available under AGPL-3.0; later work is
+  not. The security contact is published at `/.well-known/security.txt`. GitHub Actions is
+  manual-only and Dependabot is off; all checks run locally.
 
 ### Removed
 - **Random Chat has been removed.** BRNR is now focused exclusively on ephemeral, secure

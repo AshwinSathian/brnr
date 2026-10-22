@@ -51,8 +51,7 @@ BRNR retains no user data after a session ends. There are no accounts, no messag
 
 BRNR does not integrate with any third-party analytics, advertising, or tracking SDKs.
 
-The app uses the following open-source libraries for cryptography:
-- **TweetNaCl** (public domain) — on-device encryption only
+The app performs all message encryption on the device, using third-party cryptography libraries. No private key ever leaves the device.
 
 ---
 

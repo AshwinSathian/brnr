@@ -411,7 +411,7 @@ export function SettingsDrawer({
           )}
 
           <p style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", lineHeight: 1.5 }}>
-            Zero PII · AGPLv3 · End-to-end encrypted
+            Zero PII · End-to-end encrypted · not independently audited
           </p>
         </div>
       </div>

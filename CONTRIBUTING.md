@@ -1,7 +1,8 @@
-# Contributing to BRNR
+# Developing BRNR
 
-Thank you for your interest in contributing! This document explains how to set up a local
-development environment, how the monorepo is structured, and what every PR must satisfy.
+BRNR is proprietary and its repository is private. The owner is the only author; outside
+contributions are not accepted. This document records how to set up a local development
+environment, how the monorepo is structured, and the checks every change must pass.
 
 ---
 
@@ -111,9 +112,9 @@ if the message doesn't match the pattern.
 
 ---
 
-## Pull Request Requirements
+## Checks before every commit
 
-Before opening a PR, confirm all of the following:
+GitHub Actions is manual-only and Dependabot is off, so these run locally. Confirm all of the following:
 
 - [ ] `npm -w @brnr/contracts run build` exits 0
 - [ ] `npm -w @brnr/crypto run build` exits 0
@@ -182,7 +183,6 @@ These are hard constraints, not guidelines:
 
 ---
 
-## Getting Help
+## Security issues
 
-Open a GitHub Discussion if you have questions about the architecture or want to propose a
-feature before writing code. For security issues, see [SECURITY.md](SECURITY.md).
+See [SECURITY.md](SECURITY.md).
