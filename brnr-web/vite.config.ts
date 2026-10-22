@@ -63,7 +63,7 @@ export default defineConfig({
           react: ["react", "react-dom"],
           router: ["react-router-dom"],
           icons: ["lucide-react"],
-          crypto: ["tweetnacl", "tweetnacl-util"],
+          crypto: ["@brnr/e2ee"],
           socketio: ["socket.io-client"],
         },
       },

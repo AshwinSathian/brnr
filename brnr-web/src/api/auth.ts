@@ -1,7 +1,7 @@
 import type { BrnrBurnerResponseDto, BrnrDeviceRegisterResponseDto } from "@brnr/contracts";
 import { DevicePlatform } from "@brnr/contracts";
 import { apiRequest, loadPersistedTokens, setTokens } from "./client";
-import { getOrCreateIdentity } from "../crypto/webE2ee";
+import { getDeviceId } from "../crypto/e2ee";
 
 const DEVICE_REGISTERED_KEY = "brnr.web.device.registered";
 
@@ -21,13 +21,13 @@ function markDeviceRegistered(): void {
 
 async function registerDevice(): Promise<void> {
   if (isDeviceRegistered()) return;
-  const identity = await getOrCreateIdentity();
+  const deviceId = await getDeviceId();
   await apiRequest<BrnrDeviceRegisterResponseDto>({
     method: "POST",
     path: "devices/register",
     auth: true,
     body: {
-      deviceId: identity.deviceId,
+      deviceId,
       platform: DevicePlatform.Web,
       deviceName: `BRNR Web (${navigator.userAgent.slice(0, 50)})`,
     },

@@ -1,49 +1,33 @@
+import { createE2ee } from '@brnr/e2ee';
+import { brnrSafetyNumber } from '@brnr/contracts';
 import { describe, it, expect } from 'vitest';
-import { deriveSafetyCode, formatSafetyCode, formatSafetyEmojis, SAFETY_EMOJI_SET } from './safetyCode';
+import { formatSafetyCode, formatSafetyEmojis, SAFETY_EMOJI_SET, safetyCodeFromGroups } from './safetyCode';
 
-const PK_A = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
-const PK_B = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';
+const e2ee = createE2ee();
+const a = e2ee.generateDeviceIdentity('dev-a');
+const b = e2ee.generateDeviceIdentity('dev-b');
+const groups = (x: typeof a, y: typeof a) => brnrSafetyNumber(e2ee, x, y).groups;
 
-describe('deriveSafetyCode', () => {
-  it('is symmetric — deriveSafetyCode(pkA, pkB) equals deriveSafetyCode(pkB, pkA)', () => {
-    const codeAB = deriveSafetyCode(PK_A, PK_B);
-    const codeBA = deriveSafetyCode(PK_B, PK_A);
-    expect(codeAB).toEqual(codeBA);
+describe('safety code (SPEC §12, plan §8 step 6a)', () => {
+  it('both sides see the same 12 groups', () => {
+    expect(groups(a, b)).toEqual(groups(b, a));
+    expect(groups(a, b)).toHaveLength(12);
+    for (const g of groups(a, b)) expect(g).toMatch(/^\d{5}$/);
   });
 
-  it('returns 12 canonical digit groups and 6 decorative emojis', () => {
-    const code = deriveSafetyCode(PK_A, PK_B);
-    expect(code.digitGroups).toHaveLength(12);
+  it('a different peer key gives a different code', () => {
+    const c = e2ee.generateDeviceIdentity('dev-b');
+    expect(groups(a, c)).not.toEqual(groups(a, b));
+  });
+
+  it('emojis are decoration derived from the first six groups', () => {
+    const code = safetyCodeFromGroups(groups(a, b));
     expect(code.emojis).toHaveLength(6);
+    expect(code.emojis).toEqual(code.digitGroups.slice(0, 6).map((g) => SAFETY_EMOJI_SET[Number(g) % SAFETY_EMOJI_SET.length]));
   });
 
-  it('each emoji is from SAFETY_EMOJI_SET and derived from the digit groups', () => {
-    const code = deriveSafetyCode(PK_A, PK_B);
-    for (const emoji of code.emojis) {
-      expect(SAFETY_EMOJI_SET).toContain(emoji);
-    }
-    const expectedEmojis = code.digitGroups
-      .slice(0, 6)
-      .map((group) => SAFETY_EMOJI_SET[Number(group) % SAFETY_EMOJI_SET.length]);
-    expect(code.emojis).toEqual(expectedEmojis);
-  });
-
-  it('different key pairs produce different codes', () => {
-    const PK_C = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=';
-    const code1 = deriveSafetyCode(PK_A, PK_B);
-    const code2 = deriveSafetyCode(PK_A, PK_C);
-    expect(code1).not.toEqual(code2);
-  });
-});
-
-describe('formatSafetyCode / formatSafetyEmojis', () => {
-  it('formatSafetyCode renders the canonical digit groups as 3 rows of 4', () => {
-    const code = deriveSafetyCode(PK_A, PK_B);
-    const rows = formatSafetyCode(code).split('\n');
-    expect(rows).toHaveLength(3);
-  });
-
-  it('formatSafetyEmojis joins emojis with spaces', () => {
+  it('formats 3 rows of 4 groups and joins emojis with spaces', () => {
+    expect(formatSafetyCode(safetyCodeFromGroups(groups(a, b))).split('\n')).toHaveLength(3);
     expect(formatSafetyEmojis(['🔥', '❄️', '🌊'])).toBe('🔥 ❄️ 🌊');
   });
 });

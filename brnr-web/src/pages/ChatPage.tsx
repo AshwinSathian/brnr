@@ -465,8 +465,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onShowSafety={() => setSafetyOpen(true)}
             onReport={handleReport}
             onBlock={handleBlock}
-            myIdentitySignPkB64={state.identity?.bundle.identitySignPkB64 ?? null}
-            peerIdentitySignPkB64={state.peerIdentitySignPkB64}
+            safetyGroups={state.peerSafetyGroups}
             expiresAt={state.expiresAt}
             peerActiveRecently={state.peerActiveRecently}
             peerNickname={state.peerNickname}

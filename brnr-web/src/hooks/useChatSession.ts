@@ -4,13 +4,13 @@ import type {
   ChatTtlOption,
   ClientHelloPayload,
   DeleteMessagePayload,
-  DeviceKeyBundleV1,
   MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
   ParticipantId,
   PrekeyBundleRequestPayload,
-  PrekeyBundleResponsePayload,
+  PrekeyBundleResponsePayloadV2,
+  PublishedDeviceBundle,
   ReportBundleRequestDto,
   ReportBundleResponseDto,
   ReportCategory,
@@ -25,13 +25,15 @@ import type {
 import {
   ChatEvents,
   DevicePlatform,
+  E2EE_PROTOCOL,
+  getLenBucket,
   MessageBodyType,
   NICKNAME_MAX_LEN,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
   REPORT_WINDOW_MS,
+  utf8Encode,
 } from "@brnr/contracts";
-import { plaintextByteLenBucket } from "@brnr/crypto";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
@@ -39,20 +41,26 @@ import { getAccessToken } from "../api/client";
 import { blockChatCodeLocally } from "../state/blockedChats";
 import {
   acknowledgePeerIdentityChange as acknowledgePeerIdentityChangeInStore,
-  buildPrekeyPublishPayload,
-  cachePeerOtp,
-  ensureOtpPoolReplenished,
+  decryptIncoming,
+  dropPeersNotInRoster,
+  dropSessionsOfClosedChats,
+  encryptOutgoing,
+  forgetChat,
+  getDeviceId,
   getIdentityConfidence,
-  getOrCreateIdentity,
-  initOtpStore,
-  initWebSession,
+  holdChat,
   isPeerBlocked,
+  maintain,
   observePeerBundle,
-  tryDecryptIncoming,
-  tryEncryptOutgoing,
+  peerSafetyGroups,
+  prekeyPublishPayloads,
   type IdentityConfidence,
-  type WebIdentity,
-} from "../crypto/webE2ee";
+} from "../crypto/e2ee";
+
+/** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
+const MAINTAIN_INTERVAL_MS = 60_000;
+
+type WebIdentity = Readonly<{ deviceId: string }>;
 
 const WS_BASE =
   import.meta.env.VITE_WS_BASE_URL ??
@@ -61,9 +69,8 @@ const WS_BASE =
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
-// Chat-scoped nickname, persisted in sessionStorage — same storage tier the
-// double-ratchet session state already uses (see webE2ee.ts's module doc
-// comment): must not outlive the chat's own ephemeral, per-tab lifetime.
+// Chat-scoped nickname, persisted in sessionStorage: it must not outlive the
+// chat's own ephemeral, per-tab lifetime.
 function nicknameStorageKey(chatId: ChatId): string {
   return `brnr.web.nickname.${chatId}`;
 }
@@ -107,7 +114,8 @@ export type ChatSessionState = {
    * "CHAT_FROZEN"), or a reconnect attempt hit an already-frozen chat.
    */
   chatFrozen: boolean;
-  peerIdentitySignPkB64: string | null;
+  /** Safety number groups for the pinned peer (12 × 5 digits), when known. */
+  peerSafetyGroups: string[] | null;
   reactions: Map<string, string[]>;
   /** P5: ISO expiry time for this chat; null = session-only */
   expiresAt: string | null;
@@ -151,7 +159,7 @@ export function useChatSession(
     participantJoinedAt: null,
     chatWiped: false,
     chatFrozen: false,
-    peerIdentitySignPkB64: null,
+    peerSafetyGroups: null,
     reactions: new Map(),
     expiresAt: null,
     lastPeerActivity: 0,
@@ -164,27 +172,21 @@ export function useChatSession(
   });
 
   const socketRef = useRef<Socket | null>(null);
-  const peerBundleRef = useRef<DeviceKeyBundleV1 | null>(null);
   const peerParticipantIdRef = useRef<ParticipantId | null>(null);
   const identityRef = useRef<WebIdentity | null>(null);
   const participantIdRef = useRef<ParticipantId | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isTypingRef = useRef(false);
-
-  const decryptEnvelope = useCallback(
-    (envelope: MessageEnvelope): DecryptedMessage => {
-      if (!identityRef.current || !chatId)
-        return { ...envelope, plaintext: null };
-      const plaintext = tryDecryptIncoming(
-        chatId,
-        envelope,
-        identityRef.current,
-        peerParticipantIdRef.current,
-      );
-      return { ...envelope, plaintext };
-    },
-    [chatId],
-  );
+  /** Decrypted plaintext by messageId, in memory only, so a re-sync never re-decrypts. */
+  const plaintextRef = useRef<Map<string, string>>(new Map());
+  /** E2EE envelopes waiting for a verified, unblocked pin of their sender. */
+  const pendingRef = useRef<Map<string, MessageEnvelope>>(new Map());
+  /** Incoming envelopes are decrypted one at a time, in arrival order. */
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const maintainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const skipTooLargeRef = useRef(0);
+  /** clientMessageIds of our own control messages, so their echo is never shown. */
+  const controlIdsRef = useRef<Set<string>>(new Set());
 
   const requestPeerBundle = useCallback(
     (targetParticipantId: string) => {
@@ -202,27 +204,186 @@ export function useChatSession(
     [chatId],
   );
 
+  /** Rotates/tops up prekeys as needed and publishes the bundle and any new OTPs. */
+  const publishPrekeys = useCallback(async (): Promise<void> => {
+    const socket = socketRef.current;
+    const participantId = participantIdRef.current;
+    if (!socket?.connected || !chatId || !participantId) return;
+    const p = await prekeyPublishPayloads(chatId, participantId);
+    socket.emit(ChatEvents.PrekeyBundlePublish, p.bundle);
+    if (p.otps) {
+      socket.emit(ChatEvents.OneTimePrekeysPublish, p.otps);
+      await p.onPublished();
+    }
+  }, [chatId]);
+
+  /** Sends a session-refresh control message: burned on receipt, never shown (SPEC §8.4). */
+  const emitControl = useCallback(
+    (body: string) => {
+      const socket = socketRef.current;
+      if (!socket?.connected || !chatId) return;
+      const clientMessageId = crypto.randomUUID() as UUID;
+      controlIdsRef.current.add(clientMessageId);
+      const payload: SendMessagePayload = {
+        chatId,
+        clientMessageId,
+        createdAt: new Date().toISOString(),
+        bodyType: MessageBodyType.E2EE,
+        body,
+        burnAfterReading: true,
+      };
+      socket.emit(ChatEvents.SendMessage, payload);
+    },
+    [chatId],
+  );
+
+  /** Recovery and refresh for the current peer, one run at a time. */
+  const runMaintain = useCallback((): Promise<unknown> => {
+    const next = maintainRef.current.then(async () => {
+      const peer = peerParticipantIdRef.current;
+      if (!chatId || !peer || !socketRef.current?.connected) return;
+      const r = await maintain(chatId, peer, true, skipTooLargeRef.current > 1);
+      if (r.needBundle) requestPeerBundle(peer);
+      if (r.control) {
+        skipTooLargeRef.current = 0;
+        emitControl(r.control);
+      }
+    });
+    maintainRef.current = next.catch(() => undefined);
+    return next;
+  }, [chatId, emitControl, requestPeerBundle]);
+
+  /**
+   * Turns an envelope into what the UI shows, or null when nothing is shown (control
+   * messages). Own messages are never decrypted: their plaintext is the optimistic copy.
+   */
+  const decryptEnvelope = useCallback(
+    async (envelope: MessageEnvelope): Promise<DecryptedMessage | null> => {
+      const identity = identityRef.current;
+      if (!identity || !chatId) return { ...envelope, plaintext: null };
+      if (envelope.bodyType === MessageBodyType.Plaintext) return { ...envelope, plaintext: envelope.body };
+      if (envelope.bodyType !== MessageBodyType.E2EE) return { ...envelope, plaintext: null };
+      if (envelope.senderDeviceId === identity.deviceId) {
+        if (envelope.clientMessageId && controlIdsRef.current.has(envelope.clientMessageId)) return null;
+        return { ...envelope, plaintext: plaintextRef.current.get(envelope.messageId) ?? null };
+      }
+      const cached = plaintextRef.current.get(envelope.messageId);
+      if (cached !== undefined) return { ...envelope, plaintext: cached };
+
+      const outcome = await decryptIncoming(
+        chatId,
+        envelope.senderDeviceId,
+        envelope.body,
+        (pid) => pid === peerParticipantIdRef.current,
+      );
+      if (outcome.kind === "control") {
+        // Burn it so neither side keeps a history row for it.
+        if (envelope.burnAfterReading)
+          socketRef.current?.emit(ChatEvents.MessageBurn, { chatId, messageId: envelope.messageId });
+        return null;
+      }
+      if (outcome.kind === "text") {
+        pendingRef.current.delete(envelope.messageId);
+        plaintextRef.current.set(envelope.messageId, outcome.text);
+        return { ...envelope, plaintext: outcome.text };
+      }
+      if (outcome.kind === "pending") {
+        pendingRef.current.set(envelope.messageId, envelope);
+        if (peerParticipantIdRef.current) requestPeerBundle(peerParticipantIdRef.current);
+        return { ...envelope, plaintext: null };
+      }
+      if (outcome.skipTooLarge) skipTooLargeRef.current += 1;
+      if (outcome.recovery || outcome.skipTooLarge) void runMaintain();
+      return { ...envelope, plaintext: null };
+    },
+    [chatId, requestPeerBundle, runMaintain],
+  );
+
+  /** Shows a decrypted message: reactions update the reaction map, everything else the list. */
+  const applyMessage = useCallback((envelope: MessageEnvelope, dm: DecryptedMessage | null) => {
+    if (dm === null) {
+      setState((s) => ({ ...s, messages: s.messages.filter((m) => m.messageId !== envelope.messageId) }));
+      return;
+    }
+    if (dm.plaintext !== null) {
+      const reaction = parseBrnrReactionBody(dm.plaintext);
+      if (reaction !== null) {
+        const { emoji, targetMessageId } = reaction._brnrReaction;
+        setState((s) => {
+          const next = new Map(s.reactions);
+          next.set(targetMessageId, [...(next.get(targetMessageId) ?? []), emoji]);
+          return { ...s, reactions: next, messages: s.messages.filter((m) => m.messageId !== dm.messageId) };
+        });
+        return;
+      }
+    }
+    setState((s) => {
+      const own = identityRef.current?.deviceId;
+      // Replace our optimistic copy when the server echoes it back.
+      const idx = s.messages.findIndex(
+        (m) =>
+          m.messageId === dm.messageId ||
+          (m.clientMessageId && m.clientMessageId === dm.clientMessageId && m.senderDeviceId === own),
+      );
+      if (idx >= 0) {
+        const prev = s.messages[idx];
+        const next = [...s.messages];
+        next[idx] = { ...dm, plaintext: dm.plaintext ?? prev.plaintext, pending: false };
+        if (dm.plaintext === null && prev.plaintext !== null && dm.senderDeviceId === own)
+          plaintextRef.current.set(dm.messageId, prev.plaintext);
+        return { ...s, messages: next };
+      }
+      return { ...s, messages: [...s.messages, dm] };
+    });
+  }, []);
+
+  /** Queues an envelope for decryption, preserving arrival order. */
+  const processEnvelope = useCallback(
+    (envelope: MessageEnvelope): Promise<void> => {
+      const next = queueRef.current.then(async () => applyMessage(envelope, await decryptEnvelope(envelope)));
+      queueRef.current = next.catch(() => undefined);
+      return next;
+    },
+    [applyMessage, decryptEnvelope],
+  );
+
+  const retryPending = useCallback(() => {
+    const waiting = [...pendingRef.current.values()];
+    pendingRef.current.clear();
+    for (const env of waiting) void processEnvelope(env);
+  }, [processEnvelope]);
+
   useEffect(() => {
     if (!chatId) return;
     let cancelled = false;
+    const releaseChat = holdChat(chatId);
+    plaintextRef.current = new Map();
+    pendingRef.current = new Map();
+    controlIdsRef.current = new Set();
+    skipTooLargeRef.current = 0;
 
     void (async () => {
-      const identity = await getOrCreateIdentity();
+      const deviceId = await getDeviceId();
       if (cancelled) return;
-      await initOtpStore();
+      const confidence = await getIdentityConfidence();
+      // Startup ephemerality (plan §8.4): sessions of chats no open tab holds are deleted.
+      await dropSessionsOfClosedChats(chatId);
       if (cancelled) return;
 
+      const identity: WebIdentity = { deviceId };
       identityRef.current = identity;
-      const participantId = identity.deviceId as ParticipantId;
+      const participantId = deviceId as ParticipantId;
       participantIdRef.current = participantId;
-      initWebSession(identity, participantId);
+      const hello = await prekeyPublishPayloads(chatId, participantId);
+      if (cancelled) return;
+      const helloBundle: PublishedDeviceBundle = hello.bundle.bundle;
 
       setState((s) => ({
         ...s,
         identity,
         participantId,
         status: "connecting",
-        identityConfidence: getIdentityConfidence(),
+        identityConfidence: confidence,
         myNickname: readStoredNickname(chatId),
       }));
 
@@ -242,51 +403,49 @@ export function useChatSession(
       }
       socketRef.current = socket;
 
-      socket.on("connect", () => {
-        const hello: ClientHelloPayload = {
-          accessToken: token ?? "",
-          deviceId: identity.deviceId,
+      const sendHello = (accessToken: string, withTtl: boolean) => {
+        const payload: ClientHelloPayload = {
+          accessToken,
+          deviceId,
           chatId,
           participantId,
-          e2eeDeviceBundle: identity.bundle,
-          ...(opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
+          e2eeProtocol: E2EE_PROTOCOL,
+          e2eeDeviceBundle: helloBundle,
+          ...(withTtl && opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
         };
-        socket.emit(ChatEvents.ClientHello, hello);
-      });
+        socket.emit(ChatEvents.ClientHello, payload);
+      };
+
+      socket.on("connect", () => sendHello(token ?? "", true));
 
       socket.on(ChatEvents.ServerHello, (payload: ServerHelloPayload) => {
         setState((s) => ({ ...s, status: "connected" }));
+        void publishPrekeys();
 
-        socket.emit(
-          ChatEvents.PrekeyBundlePublish,
-          buildPrekeyPublishPayload(chatId),
-        );
-        // Bootstrap the one-time-prekey pool for the 4-DH X3DH upgrade
-        // (Phase 3). Best-effort: if the pool is already healthy this is a
-        // no-op; if it isn't, a fresh batch is generated and published.
-        void ensureOtpPoolReplenished(chatId, participantId, (event, p) =>
-          socket.emit(event, p),
-        );
-
-        const peer = payload.roster.find(
-          (p) => p.participantId !== participantId,
-        );
-        // Server-attested roster is the trusted source for the peer's
-        // participantId — used to validate incoming messages' associated
-        // data (see tryDecryptIncoming), never the message body's own claim.
+        const peer = payload.roster.find((p) => p.participantId !== participantId);
+        // The server-attested roster names the peer; the message body never does.
         peerParticipantIdRef.current = peer?.participantId ?? null;
-        if (peer) {
-          requestPeerBundle(peer.participantId);
-        }
+        setState((s) => ({ ...s, peerNickname: peer?.nickname ?? null }));
 
-        const decrypted = (payload.sync as SyncPayload).messages.map(
-          decryptEnvelope,
-        );
-        setState((s) => ({
-          ...s,
-          messages: decrypted,
-          peerNickname: peer?.nickname ?? null,
-        }));
+        const sync = payload.sync as SyncPayload;
+        void (async () => {
+          // Sessions with peers who left the roster are deleted (plan §8.4).
+          await dropPeersNotInRoster(
+            chatId,
+            payload.roster.map((p) => p.participantId),
+          );
+          if (cancelled) return;
+          if (peer) requestPeerBundle(peer.participantId);
+          setState((s) => ({
+            ...s,
+            messages: sync.messages.map((m) => ({
+              ...m,
+              plaintext:
+                m.bodyType === MessageBodyType.Plaintext ? m.body : (plaintextRef.current.get(m.messageId) ?? null),
+            })),
+          }));
+          for (const m of sync.messages) void processEnvelope(m);
+        })();
 
         // A rejoin's fresh roster entry never carries a nickname the server
         // doesn't already know about locally — re-emitting here is what
@@ -303,99 +462,36 @@ export function useChatSession(
         }
       });
 
-      socket.on(
-        ChatEvents.PrekeyBundleResponse,
-        (payload: PrekeyBundleResponsePayload) => {
-          if (!payload.found || !payload.bundle) return;
-          const targetParticipantId = payload.targetParticipantId;
-          const bundle = payload.bundle;
-
-          void observePeerBundle(chatId, targetParticipantId, bundle).then(
-            (result) => {
-              if (cancelled) return;
-              if (!result.verified) {
-                // Tampered / invalid signature — never trust this bundle,
-                // and never fold an OTP paired with it into a session.
-                return;
-              }
-              peerBundleRef.current = bundle;
-              peerParticipantIdRef.current = targetParticipantId;
-              // Cache the peer's one-time prekey (if the server had one) so
-              // the next fresh v3 session with this device folds it into a
-              // 4-DH handshake instead of falling back to 3-DH.
-              cachePeerOtp(
-                bundle.deviceId,
-                payload.otpPubKeyB64 && payload.otpKeyId
-                  ? { otpKeyId: payload.otpKeyId, otpPubKeyB64: payload.otpPubKeyB64 }
-                  : null,
-              );
-              setState((s) => ({
-                ...s,
-                peerIdentitySignPkB64: bundle.identitySignPkB64,
-                peerIdentityBlocked: result.blocked,
-              }));
-            },
-          );
-        },
-      );
+      socket.on(ChatEvents.PrekeyBundleResponse, (payload: PrekeyBundleResponsePayloadV2) => {
+        if (payload.v !== 2 || !payload.found || !payload.bundle) return;
+        const targetParticipantId = payload.targetParticipantId;
+        void (async () => {
+          const result = await observePeerBundle(chatId, targetParticipantId, payload.bundle);
+          // A tampered or invalid bundle is never pinned or used.
+          if (cancelled || !result.verified) return;
+          peerParticipantIdRef.current = targetParticipantId;
+          const groups = await peerSafetyGroups(chatId, targetParticipantId);
+          setState((s) => ({ ...s, peerSafetyGroups: groups, peerIdentityBlocked: result.blocked }));
+          if (!result.blocked) {
+            retryPending();
+            void runMaintain();
+          }
+        })();
+      });
 
       socket.on(ChatEvents.MessageCreated, (envelope: MessageEnvelope) => {
-        const isPeerMsg = envelope.senderDeviceId !== identity.deviceId;
-
-        if (!peerBundleRef.current && isPeerMsg) {
-          requestPeerBundle(envelope.senderDeviceId);
-        }
-
-        // D4: track peer activity
-        if (isPeerMsg) {
+        if (envelope.senderDeviceId !== deviceId) {
           const now = Date.now();
           setState((s) => ({ ...s, lastPeerActivity: now, peerActiveRecently: true }));
         }
-
-        const decrypted = decryptEnvelope(envelope);
-
-        // Check if this is an emoji reaction tunnelled through E2EE
-        if (decrypted.plaintext !== null) {
-          const reaction = parseBrnrReactionBody(decrypted.plaintext);
-          if (reaction !== null) {
-            const { emoji, targetMessageId } = reaction._brnrReaction;
-            setState((s) => {
-              const next = new Map(s.reactions);
-              const existing = next.get(targetMessageId) ?? [];
-              next.set(targetMessageId, [...existing, emoji]);
-              return { ...s, reactions: next };
-            });
-            return;
-          }
-        }
-
-        setState((s) => {
-          // Replace optimistic if clientMessageId matches
-          const idx = s.messages.findIndex(
-            (m) =>
-              m.clientMessageId &&
-              m.clientMessageId === envelope.clientMessageId &&
-              m.senderDeviceId === identity.deviceId,
-          );
-          if (idx >= 0) {
-            const optimistic = s.messages[idx];
-            const next = [...s.messages];
-            // Preserve the plaintext we already have — own messages sent as E2EE
-            // cannot be self-decrypted from the server copy.
-            next[idx] = {
-              ...decrypted,
-              plaintext: decrypted.plaintext ?? optimistic.plaintext,
-              pending: false,
-            };
-            return { ...s, messages: next };
-          }
-          return { ...s, messages: [...s.messages, decrypted] };
-        });
+        void processEnvelope(envelope);
       });
 
       socket.on(
         ChatEvents.MessageDeleted,
         ({ messageId }: { messageId: UUID }) => {
+          pendingRef.current.delete(messageId);
+          plaintextRef.current.delete(messageId);
           setState((s) => ({
             ...s,
             messages: s.messages.filter((m) => m.messageId !== messageId),
@@ -404,22 +500,17 @@ export function useChatSession(
       );
 
       socket.on(ChatEvents.ChatWiped, () => {
+        plaintextRef.current.clear();
+        pendingRef.current.clear();
+        void forgetChat(chatId);
         setState((s) => ({ ...s, messages: [], chatWiped: true }));
       });
 
       socket.on(ChatEvents.ParticipantJoined, (payload) => {
         const joinedAt = payload?.participant?.joinedAt ?? Date.now();
         setState((s) => ({ ...s, participantJoinedAt: joinedAt }));
-        // Re-publish our bundle so the new joiner can find us
-        socket.emit(
-          ChatEvents.PrekeyBundlePublish,
-          buildPrekeyPublishPayload(chatId),
-        );
-        // A new peer joining is also a natural point to top up the OTP pool
-        // (best-effort — only actually publishes when below the watermark).
-        void ensureOtpPoolReplenished(chatId, participantId, (event, p) =>
-          socket.emit(event, p),
-        );
+        // Re-publish our bundle (and top up OTPs) so the new joiner can find us.
+        void publishPrekeys();
         if (payload?.participant?.participantId) {
           peerParticipantIdRef.current = payload.participant.participantId;
           requestPeerBundle(payload.participant.participantId);
@@ -463,6 +554,7 @@ export function useChatSession(
           // that was already frozen — same terminal state either way, no
           // abrupt navigation-away, mirrors chatWiped's "state flag → UI"
           // pattern rather than the generic connection-error path.
+          void forgetChat(chatId);
           setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
           return;
         }
@@ -481,25 +573,20 @@ export function useChatSession(
         setState((s) => ({ ...s, status: "error" }));
       });
 
-      socket.on("reconnect", () => {
-        const hello: ClientHelloPayload = {
-          accessToken: getAccessToken() ?? "",
-          deviceId: identity.deviceId,
-          chatId,
-          participantId,
-          e2eeDeviceBundle: identity.bundle,
-        };
-        socket.emit(ChatEvents.ClientHello, hello);
-      });
+      socket.on("reconnect", () => sendHello(getAccessToken() ?? "", false));
     })();
+
+    const maintainTimer = setInterval(() => void runMaintain(), MAINTAIN_INTERVAL_MS);
 
     return () => {
       cancelled = true;
+      clearInterval(maintainTimer);
+      releaseChat();
       socketRef.current?.disconnect();
       socketRef.current = null;
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     };
-  }, [chatId, decryptEnvelope, requestPeerBundle, opts?.chatTtl]);
+  }, [chatId, processEnvelope, publishPrekeys, requestPeerBundle, retryPending, runMaintain, opts?.chatTtl]);
 
   // D4: Recalculate peerActiveRecently on a 5s tick
   useEffect(() => {
@@ -512,6 +599,34 @@ export function useChatSession(
     return () => clearInterval(timer);
   }, []);
 
+  /**
+   * Encrypts for the peer when there is one. With a peer present, a message that cannot be
+   * encrypted is not sent (never a silent plaintext downgrade). Before any peer has joined
+   * it goes out as plaintext, as before.
+   */
+  const encodeBody = useCallback(
+    async (
+      text: string,
+    ): Promise<{ bodyType: MessageBodyType; body: string; plaintextLenBucket?: SendMessagePayload["plaintextLenBucket"] } | null> => {
+      const peer = peerParticipantIdRef.current;
+      if (!chatId || !peer) {
+        return {
+          bodyType: MessageBodyType.Plaintext,
+          body: text,
+          plaintextLenBucket: getLenBucket(utf8Encode(text).length),
+        };
+      }
+      const body = await encryptOutgoing(chatId, peer, text);
+      if (body === null) {
+        requestPeerBundle(peer);
+        return null;
+      }
+      // E2EE bodies carry no length bucket: the padded ciphertext already fixes it.
+      return { bodyType: MessageBodyType.E2EE, body };
+    },
+    [chatId, requestPeerBundle],
+  );
+
   const sendMessage = useCallback(
     (
       text: string,
@@ -519,59 +634,56 @@ export function useChatSession(
     ): void => {
       const socket = socketRef.current;
       if (!socket?.connected || !chatId || !identityRef.current) return;
-
-      const peerParticipantId = peerParticipantIdRef.current;
-      if (peerParticipantId && isPeerBlocked(chatId, peerParticipantId)) {
-        // OQ4: peer identity changed and hasn't been re-verified — refuse to
-        // send entirely rather than falling back to a plaintext message.
-        setState((s) => ({ ...s, peerIdentityBlocked: true }));
-        return;
-      }
-
-      const clientMessageId = crypto.randomUUID() as UUID;
       const identity = identityRef.current;
-
-      const encrypted = tryEncryptOutgoing(
-        chatId,
-        text,
-        peerBundleRef.current,
-        peerParticipantId,
-        clientMessageId,
-      );
-
-      const deleteToken = crypto.randomUUID();
-
-      const payload: SendMessagePayload = {
-        chatId,
-        clientMessageId,
-        createdAt: new Date().toISOString(),
-        plaintextLenBucket: plaintextByteLenBucket(text),
-        bodyType: encrypted ? encrypted.bodyType : MessageBodyType.Plaintext,
-        body: encrypted ? encrypted.body : text,
-        burnAfterReading: opts?.burnAfterReading,
-        deleteTokenHash: undefined,
-      };
-
-      socket.emit(ChatEvents.SendMessage, payload);
+      const clientMessageId = crypto.randomUUID() as UUID;
+      const createdAt = new Date().toISOString();
 
       // Optimistic append
       const optimistic: DecryptedMessage = {
         messageId: clientMessageId,
         chatId,
         senderDeviceId: identity.deviceId,
-        createdAt: payload.createdAt,
+        createdAt,
         ttlSec: 86400,
-        bodyType: payload.bodyType ?? MessageBodyType.Plaintext,
-        body: payload.body,
+        bodyType: MessageBodyType.E2EE,
+        body: "",
         clientMessageId,
         plaintext: text,
         pending: true,
         burnAfterReading: opts?.burnAfterReading,
       };
       setState((s) => ({ ...s, messages: [...s.messages, optimistic] }));
-      void deleteToken;
+
+      void (async () => {
+        const peerParticipantId = peerParticipantIdRef.current;
+        if (peerParticipantId && (await isPeerBlocked(chatId, peerParticipantId))) {
+          // OQ4: peer identity changed and hasn't been re-verified — refuse to send.
+          setState((s) => ({
+            ...s,
+            peerIdentityBlocked: true,
+            messages: s.messages.map((m) => (m.messageId === clientMessageId ? { ...m, pending: false, sendFailed: true } : m)),
+          }));
+          return;
+        }
+        const encoded = await encodeBody(text);
+        if (encoded === null) {
+          setState((s) => ({
+            ...s,
+            messages: s.messages.map((m) => (m.messageId === clientMessageId ? { ...m, pending: false, sendFailed: true } : m)),
+          }));
+          return;
+        }
+        const payload: SendMessagePayload = {
+          chatId,
+          clientMessageId,
+          createdAt,
+          ...encoded,
+          burnAfterReading: opts?.burnAfterReading,
+        };
+        socket.emit(ChatEvents.SendMessage, payload);
+      })();
     },
-    [chatId],
+    [chatId, encodeBody],
   );
 
   const sendReaction = useCallback(
@@ -579,43 +691,35 @@ export function useChatSession(
       const socket = socketRef.current;
       if (!socket?.connected || !chatId || !identityRef.current) return;
 
-      const peerParticipantId = peerParticipantIdRef.current;
-      if (peerParticipantId && isPeerBlocked(chatId, peerParticipantId)) {
-        setState((s) => ({ ...s, peerIdentityBlocked: true }));
-        return;
-      }
+      void (async () => {
+        const peerParticipantId = peerParticipantIdRef.current;
+        if (peerParticipantId && (await isPeerBlocked(chatId, peerParticipantId))) {
+          setState((s) => ({ ...s, peerIdentityBlocked: true }));
+          return;
+        }
+        const body = JSON.stringify({ _brnrReaction: { emoji, targetMessageId } });
+        const encoded = await encodeBody(body);
+        if (encoded === null) return;
+        const clientMessageId = crypto.randomUUID() as UUID;
+        controlIdsRef.current.add(clientMessageId); // our own reaction echo is not a message
+        const payload: SendMessagePayload = {
+          chatId,
+          clientMessageId,
+          createdAt: new Date().toISOString(),
+          ...encoded,
+        };
+        socket.emit(ChatEvents.SendMessage, payload);
 
-      const body = JSON.stringify({ _brnrReaction: { emoji, targetMessageId } });
-      const clientMessageId = crypto.randomUUID() as UUID;
-
-      const encrypted = tryEncryptOutgoing(
-        chatId,
-        body,
-        peerBundleRef.current,
-        peerParticipantId,
-        clientMessageId,
-      );
-
-      const payload: SendMessagePayload = {
-        chatId,
-        clientMessageId,
-        createdAt: new Date().toISOString(),
-        plaintextLenBucket: plaintextByteLenBucket(body),
-        bodyType: encrypted ? encrypted.bodyType : MessageBodyType.Plaintext,
-        body: encrypted ? encrypted.body : body,
-      };
-
-      socket.emit(ChatEvents.SendMessage, payload);
-
-      // Optimistically add our own reaction to state
-      setState((s) => {
-        const next = new Map(s.reactions);
-        const existing = next.get(targetMessageId) ?? [];
-        next.set(targetMessageId, [...existing, emoji]);
-        return { ...s, reactions: next };
-      });
+        // Optimistically add our own reaction to state
+        setState((s) => {
+          const next = new Map(s.reactions);
+          const existing = next.get(targetMessageId) ?? [];
+          next.set(targetMessageId, [...existing, emoji]);
+          return { ...s, reactions: next };
+        });
+      })();
     },
-    [chatId],
+    [chatId, encodeBody],
   );
 
   const deleteMessage = useCallback(
@@ -637,6 +741,9 @@ export function useChatSession(
     if (!socket?.connected || !chatId) return;
     const nonce = crypto.randomUUID();
     socket.emit(ChatEvents.PanicWipe, { chatId, nonce });
+    plaintextRef.current.clear();
+    pendingRef.current.clear();
+    void forgetChat(chatId);
     setState((s) => ({ ...s, messages: [], chatWiped: true }));
   }, [chatId]);
 
@@ -702,6 +809,7 @@ export function useChatSession(
     };
     await blockChatApi(chatId, dto);
     await blockChatCodeLocally(chatId);
+    await forgetChat(chatId);
     socketRef.current?.disconnect();
     setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
   }, [chatId]);
@@ -806,8 +914,10 @@ export function useChatSession(
     if (!chatId || !peerParticipantId) return;
     void acknowledgePeerIdentityChangeInStore(chatId, peerParticipantId).then(() => {
       setState((s) => ({ ...s, peerIdentityBlocked: false }));
+      retryPending();
+      void runMaintain();
     });
-  }, [chatId]);
+  }, [chatId, retryPending, runMaintain]);
 
   return {
     state,

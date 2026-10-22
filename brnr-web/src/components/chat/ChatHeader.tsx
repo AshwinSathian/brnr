@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
 import { formatChatCode } from "../../chatUtils";
-import { deriveSafetyCode, formatSafetyCode, type SafetyCode } from "../../crypto/safetyCode";
+import { formatSafetyCode, safetyCodeFromGroups, type SafetyCode } from "../../crypto/safetyCode";
 import { Modal } from "../ui/Modal";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
@@ -62,8 +62,8 @@ type Props = {
   onShowSafety?: () => void;
   onReport?: () => void;
   onBlock?: () => void;
-  myIdentitySignPkB64?: string | null;
-  peerIdentitySignPkB64?: string | null;
+  /** Safety number groups (12 × 5 digits) for the pinned peer. */
+  safetyGroups?: ReadonlyArray<string> | null;
   /** P5: ISO string when this chat expires; null = session-only */
   expiresAt?: string | null;
   /** D4: true when peer sent an event in the last 30s */
@@ -149,8 +149,7 @@ export function ChatHeader({
   onShowSafety,
   onReport,
   onBlock,
-  myIdentitySignPkB64,
-  peerIdentitySignPkB64,
+  safetyGroups,
   expiresAt = null,
   peerActiveRecently = false,
   peerNickname = null,
@@ -171,12 +170,8 @@ export function ChatHeader({
       : "var(--text-muted)";
 
   useEffect(() => {
-    if (!myIdentitySignPkB64 || !peerIdentitySignPkB64) {
-      setSafetyCode(null);
-      return;
-    }
-    setSafetyCode(deriveSafetyCode(myIdentitySignPkB64, peerIdentitySignPkB64));
-  }, [myIdentitySignPkB64, peerIdentitySignPkB64]);
+    setSafetyCode(safetyGroups ? safetyCodeFromGroups(safetyGroups) : null);
+  }, [safetyGroups]);
 
   const { dot, label, pulse } = STATUS[status];
 

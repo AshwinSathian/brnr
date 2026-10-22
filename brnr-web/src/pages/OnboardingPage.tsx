@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { AmbientBackground } from "../components/layout/AmbientBackground";
-import { getOrCreateIdentity } from "../crypto/webE2ee";
-import { deriveSafetyCode } from "../crypto/safetyCode";
+import { ownSafetyGroups } from "../crypto/e2ee";
+import { safetyCodeFromGroups } from "../crypto/safetyCode";
 
 type Props = {
   onContinue: () => void;
@@ -26,11 +26,8 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
 
   // Derive fingerprint from user's own identity key on mount
   useEffect(() => {
-    void getOrCreateIdentity().then((identity) => {
-      const code = deriveSafetyCode(
-        identity.bundle.identitySignPkB64,
-        identity.bundle.identitySignPkB64,
-      );
+    void ownSafetyGroups().then((groups) => {
+      const code = safetyCodeFromGroups(groups);
       // Show first 4 emojis for onboarding preview
       setFingerprintEmojis(code.emojis.slice(0, 4));
     });
