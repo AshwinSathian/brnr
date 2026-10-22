@@ -181,10 +181,15 @@ step "6/13  npm workspace install"
 
 cd "$REPO_ROOT"
 info "Verifying the vendored @brnr/e2ee release (plan §2.2)..."
-"$NPM" run e2ee:verify || die "e2ee:verify failed — refusing to install. See scripts/e2ee-verify.mjs."
+# Deploy hosts run the root-owned copy of the verifier, not the one in the checkout.
+PINNED_VERIFY="/etc/brnr-e2ee/e2ee-verify.mjs"
+[[ -f "$PINNED_VERIFY" ]] || die "$PINNED_VERIFY missing. Owner: sudo install -o root -g wheel -m 0644 scripts/e2ee-verify.mjs $PINNED_VERIFY (after reviewing it)."
+E2EE_VERIFY_ROOT="$REPO_ROOT" "$NODE" "$PINNED_VERIFY" || die "e2ee:verify failed — refusing to install."
 info "Running npm ci --ignore-scripts (workspace-aware from repo root)..."
 "$NPM" ci --ignore-scripts
 "$NPM" run build:contracts
+# .npmrc disables lifecycle scripts, so husky's prepare never runs: install the hooks here.
+"$NPM" exec husky
 success "Dependencies installed."
 
 # ── Step 7: .env file ─────────────────────────────────────────────────────────
@@ -410,7 +415,9 @@ export PATH="\$NODE_BIN:\$PATH"
 log "Verifying the vendored @brnr/e2ee release..."
 # Anti-downgrade also compares against the version this host last deployed.
 DEPLOYED_E2EE="\$HOME/.brnr/e2ee-deployed-version"
-E2EE_MIN_VERSION="\$(cat "\$DEPLOYED_E2EE" 2>/dev/null || true)" "\$NPM" run e2ee:verify
+# The root-owned verifier, never the checkout's copy (a push could edit that one).
+E2EE_VERIFY_ROOT="\$REPO_ROOT" E2EE_MIN_VERSION="\$(cat "\$DEPLOYED_E2EE" 2>/dev/null || true)" \\
+  "\$NODE_BIN/node" /etc/brnr-e2ee/e2ee-verify.mjs
 log "Installing (no lifecycle scripts)..."
 "\$NPM" ci --ignore-scripts
 "\$NPM" run build:contracts

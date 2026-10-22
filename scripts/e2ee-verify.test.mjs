@@ -88,3 +88,24 @@ check("rejects a dependency path for another version", (d) =>
   {}, /brnr-web dependencies/);
 check("rejects a verify-time before the signers are valid", (d) =>
   writeFileSync(join(d, "vendor/brnr-e2ee/verify-time"), "20200101000000\n"), {}, /signature/);
+
+test("a copy outside the checkout verifies it through E2EE_VERIFY_ROOT", () => {
+  const dir = sandbox();
+  const outside = mkdtempSync(join(tmpdir(), "e2ee-verify-pinned-"));
+  try {
+    cpSync(join(ROOT, "scripts", "e2ee-verify.mjs"), join(outside, "e2ee-verify.mjs"));
+    const run = (extra) =>
+      spawnSync(process.execPath, [join(outside, "e2ee-verify.mjs")], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, E2EE_SIGNER_FPS: PINS, E2EE_MIN_VERSION: "1.0.0", E2EE_VERIFY_ROOT: dir, ...extra },
+      });
+    assert.equal(run({}).status, 0);
+    const b = readFileSync(join(dir, tgz));
+    b[0] ^= 1;
+    writeFileSync(join(dir, tgz), b);
+    assert.notEqual(run({}).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});

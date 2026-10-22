@@ -21,6 +21,14 @@ class InMemoryRedisService {
   private readonly lists = new Map<string, string[]>();
   private readonly ttlSec = new Map<string, number>();
 
+  private readonly flags = new Set<string>();
+
+  setNx(key: string, _value: string, _ttlSec: number): Promise<boolean> {
+    if (this.flags.has(key)) return Promise.resolve(false);
+    this.flags.add(key);
+    return Promise.resolve(true);
+  }
+
   rPush(key: string, value: string): Promise<number> {
     const list = this.lists.get(key) ?? [];
     list.push(value);
@@ -99,12 +107,12 @@ describe('OneTimePrekeyRepo', () => {
     expect(await repo.count(chatId, participantId)).toBe(2);
   });
 
-  it('publish() refreshes the pool TTL to PREKEY_TTL_SEC', async () => {
+  it('publish() refreshes the pool TTL to 24 h (OTP_POOL_MAX_AGE_MS)', async () => {
     await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }]);
     const ttl = await redis.ttl(
       `${REDIS_PREFIX}otp:${chatId}:${participantId}`,
     );
-    expect(ttl).toBe(30 * 60);
+    expect(ttl).toBe(24 * 60 * 60);
   });
 
   it('popOne() returns null for an empty pool and never throws', async () => {
@@ -197,5 +205,14 @@ describe('OneTimePrekeyRepo', () => {
     );
     await repo.publish(chatId, participantId, [{ otpId: 7, pk: pk(7) }]);
     expect((await repo.popOne(chatId, participantId))?.otpId).toBe(7);
+  });
+
+  it('publish() never pools the same otpId twice', async () => {
+    await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }]);
+    await repo.publish(chatId, participantId, [
+      { otpId: 1, pk: pk(1) },
+      { otpId: 2, pk: pk(2) },
+    ]);
+    expect(await repo.count(chatId, participantId)).toBe(2);
   });
 });

@@ -531,9 +531,11 @@ describe('ChatGateway participant privacy', () => {
       }
     });
 
-    it('keeps the plaintext cap at MAX_MESSAGE_BODY_LEN', async () => {
-      expect((await send('x'.repeat(2049), 'plaintext')).stored).toBe(false);
-      expect((await send('x'.repeat(2048), 'plaintext')).stored).toBe(true);
+    it('refuses plaintext bodies: v2 is E2EE only', async () => {
+      expect((await send('hello', 'plaintext')).stored).toBe(false);
+      expect((await send('hello', undefined as unknown as string)).stored).toBe(
+        false,
+      );
     });
   });
 
@@ -818,7 +820,8 @@ describe('ChatGateway participant privacy', () => {
       {
         chatId: 'a1b2c3d4e5f6',
         createdAt: new Date().toISOString(),
-        body: 'hello',
+        bodyType: 'e2ee',
+        body: makeE2eeBody(),
       },
       ack,
     );

@@ -13,12 +13,10 @@ import {
   type ReportAckPayload,
   DevicePlatform,
   E2EE_PROTOCOL,
-  MAX_MESSAGE_BODY_LEN,
   type OneTimePrekeyPublic,
   type PrekeyBundleResponsePayloadV2,
   MESSAGE_TTL_SEC,
   MessageBodyType,
-  getLenBucket,
 } from '@brnr/contracts';
 import {
   ArgumentMetadata,
@@ -794,45 +792,26 @@ export class ChatGateway {
       const messageId = randomUUID();
 
       const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
-      const body =
-        bodyType === MessageBodyType.E2EE ? dto.body : dto.body.trim();
-      if (
-        bodyType === MessageBodyType.Plaintext &&
-        body.length > MAX_MESSAGE_BODY_LEN
-      ) {
+      const body = dto.body;
+      // E2EE protocol v2 only: a plaintext body cannot be authenticated by the receiver, and
+      // accepting one would let a server or client downgrade a chat (plan §8.7).
+      if (bodyType !== MessageBodyType.E2EE) {
         this.emitBadPayload(client, ack);
         return;
       }
-      if (
-        bodyType === MessageBodyType.E2EE &&
-        !isAcceptableE2eeBody(body, dto.chatId, client.data.deviceId)
-      ) {
+      if (!isAcceptableE2eeBody(body, dto.chatId, client.data.deviceId)) {
         this.logger.warn('ws_send_bad_payload', {
           sid: client.id,
           nsp: client.nsp.name,
           error: 'e2ee_body_not_canonical_v2',
-        });
-        this.emitBadPayload(client, ack);
-        return;
-      }
-      if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
-        this.logger.warn('ws_send_bad_payload', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          error: 'empty_plaintext_after_trim',
           payloadKeys: this.summarizePayloadKeys(raw),
         });
         this.emitBadPayload(client, ack);
         return;
       }
 
-      const validatedPlaintextLenBucket =
+      const announcedPlaintextLenBucket =
         dto.plaintextLenBucket as MessageEnvelope['plaintextLenBucket'];
-      const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
-        validatedPlaintextLenBucket ??
-        (bodyType === MessageBodyType.Plaintext
-          ? getLenBucket(body.length)
-          : undefined);
 
       const env: MessageEnvelope = {
         messageId,

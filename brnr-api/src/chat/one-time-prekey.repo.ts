@@ -7,7 +7,6 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { PREKEY_TTL_SEC } from './prekey-bundle.repo';
 
 /** One pool entry: the OTP's public part plus when it was published. */
 export type OneTimePrekeyEntry = OneTimePrekeyPublic & { at: number };
@@ -48,7 +47,12 @@ export class OneTimePrekeyRepo {
     return this.config.get('REDIS_KEY_PREFIX', { infer: true });
   }
 
-  /** Appends a batch and refreshes the pool TTL. Additive, so it never races a pop. */
+  /**
+   * Appends a batch and refreshes the pool TTL (OTP_POOL_MAX_AGE_MS, so a quiet chat's pool
+   * outlives the 30-minute bundle TTL). Additive, so it never races a pop. An otpId already
+   * published to this pool in the last 24 h is skipped (SETNX marker), so a duplicate publish
+   * can never put one OTP in the pool twice.
+   */
   async publish(
     chatId: string,
     participantId: ParticipantId,
@@ -57,7 +61,14 @@ export class OneTimePrekeyRepo {
   ): Promise<void> {
     if (otps.length === 0) return;
     const key = otpPoolKey(this.prefix(), chatId, participantId);
+    const ttlSec = OTP_POOL_MAX_AGE_MS / 1000;
     for (const otp of otps) {
+      const fresh = await this.redis.setNx(
+        `${key}:id:${otp.otpId}`,
+        '1',
+        ttlSec,
+      );
+      if (!fresh) continue;
       const entry: OneTimePrekeyEntry = {
         otpId: otp.otpId,
         pk: otp.pk,
@@ -65,7 +76,7 @@ export class OneTimePrekeyRepo {
       };
       await this.redis.rPush(key, JSON.stringify(entry));
     }
-    await this.redis.expire(key, PREKEY_TTL_SEC);
+    await this.redis.expire(key, ttlSec);
   }
 
   /** Atomically pops the oldest entry that is still fresh, or null if none is left. */

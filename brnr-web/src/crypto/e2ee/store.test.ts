@@ -35,15 +35,17 @@ async function device(name: string, c = clock()): Promise<Dev> {
   const e2ee = createE2ee({ now: () => c.now() });
   const store = new WebKeyStore(await openE2eeDb(`test-${name}-${++dbSeq}`));
   const self = e2ee.generateDeviceIdentity(`${name}-dev`);
+  const pool: Array<{ otpId: number; pk: string }> = [];
   return {
     e2ee,
     store,
     self,
     pin: { deviceId: self.deviceId, signPk: self.signPk, boxPk: self.boxPk, status: "ok" },
     async bundle() {
+      // What the server serves: one OTP popped from what was published.
       const { spk, unpublishedOtps } = await refreshPrekeys(e2ee, self, store, c.t);
-      const otp = unpublishedOtps[0]!;
-      await store.markOtpsUploaded([otp.otpId], c.t);
+      pool.push(...unpublishedOtps);
+      const otp = pool.shift()!;
       return { ...e2ee.buildDeviceBundle({ device: self, spk }), otp: { otpId: otp.otpId, pk: otp.pk } };
     },
   };

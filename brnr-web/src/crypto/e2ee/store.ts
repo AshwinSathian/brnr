@@ -263,6 +263,12 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     this.db.close();
   }
 
+  async deleteValue(key: string): Promise<void> {
+    const tx = this.tx([S.kv], "readwrite");
+    tx.objectStore(S.kv).delete(key);
+    await done(tx);
+  }
+
   /** Removes every key, session and prekey (identity change). */
   async clearAll(): Promise<void> {
     const tx = this.tx(Object.values(S), "readwrite");

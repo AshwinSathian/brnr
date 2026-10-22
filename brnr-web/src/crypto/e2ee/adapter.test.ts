@@ -1,7 +1,7 @@
 // The web adapter (index.ts) as Bob, against Alice built directly on @brnr/e2ee.
 import "fake-indexeddb/auto";
 import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "@brnr/e2ee";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acknowledgePeerIdentityChange,
   decryptIncoming,
@@ -51,7 +51,6 @@ function peer(deviceId = "alice-dev") {
 let pool: Array<{ otpId: number; pk: string }> = [];
 async function bobBundle(): Promise<DeviceBundleV2> {
   const p = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
-  await p.onPublished();
   pool.push(...(p.otps?.otps ?? []));
   const otp = pool.shift()!;
   return { ...p.bundle.bundle, otp: { otpId: otp.otpId, pk: otp.pk } };
@@ -123,6 +122,32 @@ describe("web adapter", () => {
     // Messages from the old device are not accepted either: the pin moved.
     const old = alice.send(await bobBundle(), "old");
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(old), live)).toEqual({ kind: "pending", reason: "no-pin" });
+  });
+
+  it("H2: pins live per chat in IndexedDB, so another tab's writes never erase them", async () => {
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle); // key change → blocked
+    await resetForTests(); // "another tab" with fresh memory
+    await observePeerBundle("zzzzzzzzzzzz", "otherPeer00000001", peer("other-dev").bundle);
+    await forgetChat("zzzzzzzzzzzz");
+    await resetForTests();
+    expect(await isPeerBlocked(CHAT)).toBe(true);
+    expect(await hasPeerPin(CHAT)).toBe(true);
+  });
+
+  it("L3: a cached bundle older than 25 minutes is not used to initiate", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-10-22T10:00:00.000Z"), toFake: ["Date"] });
+    try {
+      const alice = peer();
+      await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+      vi.setSystemTime(Date.parse("2026-10-22T10:26:00.000Z"));
+      expect(await encryptOutgoing(CHAT, "late")).toBeNull();
+      await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+      expect(await encryptOutgoing(CHAT, "fresh")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("hands a served OTP to exactly one initiation", async () => {

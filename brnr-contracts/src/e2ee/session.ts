@@ -28,6 +28,9 @@ export const SPK_RETENTION_MS = 48 * 60 * 60 * 1000;
 export const SPK_ROTATION_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** A cached peer bundle older than this is not used to initiate: its SPK may be retired. */
+export const BUNDLE_MAX_AGE_MS = 25 * 60 * 1000;
+
 /** Control message sent after every re-initiation (SPEC §8.4). Never shown, never stored. */
 export const CONTROL_SESSION_REFRESH = '{"_brnrControl":"session-refresh"}';
 
@@ -214,7 +217,7 @@ async function deleteIfUnreadable(
 ): Promise<boolean> {
   if (!(err instanceof E2eeError)) return false;
   if (err.code !== "E2EE_INVALID_STATE" && err.code !== "E2EE_UNSUPPORTED_VERSION") return false;
-  return ctx.store.withLock(conversationId, async () => {
+  const unreadable = await ctx.store.withLock(conversationId, async () => {
     const cur = await ctx.store.getSession(peerDeviceId, conversationId);
     if (!cur) return false;
     try {
@@ -222,10 +225,12 @@ async function deleteIfUnreadable(
       if (cur.tracker !== null) ctx.e2ee.parseTracker(cur.tracker);
       return false;
     } catch {
-      await ctx.store.deleteSession(peerDeviceId, conversationId);
       return true;
     }
   });
+  // The delete path flushes whatever pending lists are still readable (SPEC §19.6).
+  if (unreadable) await deleteConversationSession(ctx.e2ee, ctx.store, peerDeviceId, conversationId);
+  return unreadable;
 }
 
 // ── Send ─────────────────────────────────────────────────────────────────────

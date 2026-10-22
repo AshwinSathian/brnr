@@ -26,13 +26,11 @@ import {
   ChatEvents,
   DevicePlatform,
   E2EE_PROTOCOL,
-  getLenBucket,
   MessageBodyType,
   NICKNAME_MAX_LEN,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
   REPORT_WINDOW_MS,
-  utf8Encode,
 } from "@brnr/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
@@ -48,7 +46,6 @@ import {
   forgetChat,
   getDeviceId,
   getIdentityConfidence,
-  hasPeerPin,
   holdChat,
   isPeerBlocked,
   maintain,
@@ -60,6 +57,10 @@ import {
 
 /** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
 const MAINTAIN_INTERVAL_MS = 60_000;
+/** The server keeps a published bundle 30 min; republish well inside that. */
+const REPUBLISH_INTERVAL_MS = 20 * 60_000;
+/** Each bundle request pops one of the peer's OTPs, so requests are spaced out. */
+const BUNDLE_REQUEST_MIN_GAP_MS = 15_000;
 
 type WebIdentity = Readonly<{ deviceId: string }>;
 
@@ -193,12 +194,16 @@ export function useChatSession(
   const skipTooLargeRef = useRef(0);
   /** clientMessageIds of our own control messages, so their echo is never shown. */
   const controlIdsRef = useRef<Set<string>>(new Set());
+  const lastBundleRequestRef = useRef<Map<string, number>>(new Map());
 
   const requestPeerBundle = useCallback(
     (targetParticipantId: string) => {
       const socket = socketRef.current;
       const participantId = participantIdRef.current;
       if (!socket?.connected || !chatId || !participantId) return;
+      const now = Date.now();
+      if (now - (lastBundleRequestRef.current.get(targetParticipantId) ?? 0) < BUNDLE_REQUEST_MIN_GAP_MS) return;
+      lastBundleRequestRef.current.set(targetParticipantId, now);
       const req: PrekeyBundleRequestPayload = {
         v: 1,
         chatId,
@@ -217,13 +222,13 @@ export function useChatSession(
     if (!socket?.connected || !chatId || !participantId) return;
     const p = await prekeyPublishPayloads(chatId, participantId);
     socket.emit(ChatEvents.PrekeyBundlePublish, p.bundle);
-    if (p.otps) {
-      socket.emit(ChatEvents.OneTimePrekeysPublish, p.otps);
-      await p.onPublished();
-    }
+    if (p.otps) socket.emit(ChatEvents.OneTimePrekeysPublish, p.otps);
   }, [chatId]);
 
-  /** Sends a session-refresh control message: burned on receipt, never shown (SPEC §8.4). */
+  /**
+   * Sends a session-refresh control message (SPEC §8.4). It looks like any short message to the
+   * server (no burn flag); the receiver drops it and our own echo is never shown.
+   */
   const emitControl = useCallback(
     (body: string) => {
       const socket = socketRef.current;
@@ -236,7 +241,6 @@ export function useChatSession(
         createdAt: new Date().toISOString(),
         bodyType: MessageBodyType.E2EE,
         body,
-        burnAfterReading: true,
       };
       socket.emit(ChatEvents.SendMessage, payload);
     },
@@ -267,7 +271,8 @@ export function useChatSession(
     async (envelope: MessageEnvelope): Promise<DecryptedMessage | null> => {
       const identity = identityRef.current;
       if (!identity || !chatId) return { ...envelope, plaintext: null };
-      if (envelope.bodyType === MessageBodyType.Plaintext) return { ...envelope, plaintext: envelope.body };
+      // BRNR v2 is E2EE only: a plaintext envelope cannot be authenticated, so it is not shown.
+      if (envelope.bodyType === MessageBodyType.Plaintext) return null;
       if (envelope.bodyType !== MessageBodyType.E2EE) return { ...envelope, plaintext: null };
       if (envelope.senderDeviceId === identity.deviceId) {
         if (envelope.clientMessageId && controlIdsRef.current.has(envelope.clientMessageId)) return null;
@@ -282,12 +287,7 @@ export function useChatSession(
         envelope.body,
         (pid) => pid === peerParticipantIdRef.current,
       );
-      if (outcome.kind === "control") {
-        // Burn it so neither side keeps a history row for it.
-        if (envelope.burnAfterReading)
-          socketRef.current?.emit(ChatEvents.MessageBurn, { chatId, messageId: envelope.messageId });
-        return null;
-      }
+      if (outcome.kind === "control") return null;
       if (outcome.kind === "text") {
         pendingRef.current.delete(envelope.messageId);
         plaintextRef.current.set(cacheKey(envelope), outcome.text);
@@ -446,9 +446,8 @@ export function useChatSession(
             ...s,
             messages: sync.messages.map((m) => ({
               ...m,
-              plaintext:
-                m.bodyType === MessageBodyType.Plaintext ? m.body : (plaintextRef.current.get(cacheKey(m)) ?? null),
-            })),
+              plaintext: plaintextRef.current.get(cacheKey(m)) ?? null,
+            })).filter((m) => m.bodyType === MessageBodyType.E2EE),
           }));
           for (const m of sync.messages) void processEnvelope(m);
         })();
@@ -484,6 +483,11 @@ export function useChatSession(
             void runMaintain();
           }
         })();
+      });
+
+      // The server relays a bundle request when it holds no bundle for us: publish one.
+      socket.on(ChatEvents.PrekeyBundleRequest, (req: PrekeyBundleRequestPayload) => {
+        if (req.chatId === chatId && req.targetParticipantId === participantId) void publishPrekeys();
       });
 
       socket.on(ChatEvents.MessageCreated, (envelope: MessageEnvelope) => {
@@ -583,10 +587,12 @@ export function useChatSession(
     })();
 
     const maintainTimer = setInterval(() => void runMaintain(), MAINTAIN_INTERVAL_MS);
+    const republishTimer = setInterval(() => void publishPrekeys(), REPUBLISH_INTERVAL_MS);
 
     return () => {
       cancelled = true;
       clearInterval(maintainTimer);
+      clearInterval(republishTimer);
       releaseChat();
       socketRef.current?.disconnect();
       socketRef.current = null;
@@ -606,27 +612,18 @@ export function useChatSession(
   }, []);
 
   /**
-   * Encrypts for the peer. Once the chat has a pinned peer, a message that cannot be
-   * encrypted is not sent, whatever the roster says (a server hiding the peer must not cause
-   * a plaintext downgrade). Only before any peer was ever pinned does it go out as plaintext,
-   * as before.
+   * Encrypts for the chat's pinned peer. There is no plaintext path: until a peer has joined
+   * and its bundle is verified, nothing is sent (a server must not be able to force a
+   * downgrade by hiding the peer).
    */
   const encodeBody = useCallback(
-    async (
-      text: string,
-    ): Promise<{ bodyType: MessageBodyType; body: string; plaintextLenBucket?: SendMessagePayload["plaintextLenBucket"] } | null> => {
-      const peer = peerParticipantIdRef.current;
+    async (text: string): Promise<{ bodyType: MessageBodyType; body: string } | null> => {
       if (!chatId) return null;
-      if (!peer && !(await hasPeerPin(chatId))) {
-        return {
-          bodyType: MessageBodyType.Plaintext,
-          body: text,
-          plaintextLenBucket: getLenBucket(utf8Encode(text).length),
-        };
-      }
       const body = await encryptOutgoing(chatId, text);
       if (body === null) {
+        const peer = peerParticipantIdRef.current;
         if (peer) requestPeerBundle(peer);
+        setState((s) => ({ ...s, lastErrorCode: "E2EE_NOT_READY" }));
         return null;
       }
       // E2EE bodies carry no length bucket: the padded ciphertext already fixes it.

@@ -107,6 +107,7 @@ const ERROR_TOASTS: Record<string, string> = {
   UNAUTHENTICATED: "Session expired — please reload",
   DEVICE_NOT_REGISTERED: "Device not recognized — please reload",
   NONCE_REUSED: "Action already performed",
+  E2EE_NOT_READY: "Not sent: waiting for an encrypted connection with your contact",
 };
 
 type Props = {

@@ -15,7 +15,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const ROOT = resolve(import.meta.dirname, "..");
+// E2EE_VERIFY_ROOT lets a root-owned copy of this script (/etc/brnr-e2ee/e2ee-verify.mjs)
+// check a checkout it is not part of, so a push that edits the repo copy cannot weaken it.
+const ROOT = resolve(process.env.E2EE_VERIFY_ROOT ?? resolve(import.meta.dirname, ".."));
 const VENDOR = join(ROOT, "vendor", "brnr-e2ee");
 const NAMESPACE = "brnr-e2ee/release";
 const PRINCIPAL = "owner";
