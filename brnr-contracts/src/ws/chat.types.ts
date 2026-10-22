@@ -1,3 +1,4 @@
+import type { DeviceBundleV2 } from "@brnr/e2ee";
 import type { ChatTtlOption } from "../limits";
 import type { ChatId } from "../chat-id";
 
@@ -159,7 +160,9 @@ export type ClientHelloPayload = Readonly<{
   chatId: ChatId;
   participantId: ParticipantId;
   since?: ISODate;
-  e2eeDeviceBundle?: DeviceKeyBundleV1;
+  e2eeDeviceBundle?: DeviceKeyBundleV1 | PublishedDeviceBundle;
+  /** E2EE protocol spoken by this client; must be E2EE_PROTOCOL. */
+  e2eeProtocol?: typeof E2EE_PROTOCOL;
   /** Set by the chat creator on first join. Ignored for subsequent joins. */
   chatTtl?: ChatTtlOption;
 }>;
@@ -379,3 +382,42 @@ export function parseBrnrReactionBody(plaintext: string): BrnrReactionPayload | 
   }
   return null;
 }
+
+// ── E2EE protocol v2 (@brnr/e2ee, plan §8.7) ─────────────────────────────────
+
+/** Sent in ClientHello. The server refuses a hello without it (single cutover). */
+export const E2EE_PROTOCOL = 2 as const;
+
+/** A device bundle as published: signed fields only, never an OTP. */
+export type PublishedDeviceBundle = Omit<DeviceBundleV2, "otp">;
+
+export type PrekeyBundlePublishPayloadV2 = Readonly<{
+  v: 2;
+  chatId: ChatId;
+  participantId: ParticipantId;
+  bundle: PublishedDeviceBundle;
+}>;
+
+/**
+ * `bundle.otp` is the one-time prekey the server popped for this response, if
+ * the pool had one; it is not signed (SPEC §5.4). `remainingOtpCount` is the
+ * pool size after the pop.
+ */
+export type PrekeyBundleResponsePayloadV2 = Readonly<{
+  v: 2;
+  chatId: ChatId;
+  requesterParticipantId: ParticipantId;
+  targetParticipantId: ParticipantId;
+  found: boolean;
+  bundle?: DeviceBundleV2;
+  remainingOtpCount: number;
+}>;
+
+export type OneTimePrekeyPublic = Readonly<{ otpId: number; pk: string }>;
+
+export type OneTimePrekeysPublishPayloadV2 = Readonly<{
+  v: 2;
+  chatId: ChatId;
+  participantId: ParticipantId;
+  otps: ReadonlyArray<OneTimePrekeyPublic>;
+}>;
