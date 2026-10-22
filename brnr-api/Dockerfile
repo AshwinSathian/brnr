@@ -16,7 +16,6 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY brnr-api/package.json brnr-api/package.json
 COPY brnr-contracts/package.json brnr-contracts/package.json
-COPY brnr-crypto/package.json brnr-crypto/package.json
 COPY brnr-mobile/package.json brnr-mobile/package.json
 COPY brnr-web/package.json brnr-web/package.json
 COPY vendor/ vendor/

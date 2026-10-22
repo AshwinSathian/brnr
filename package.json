@@ -11,7 +11,6 @@
     "brnr-api",
     "brnr-mobile",
     "brnr-contracts",
-    "brnr-crypto",
     "brnr-web"
   ],
   "devDependencies": {
@@ -23,11 +22,10 @@
   },
   "scripts": {
     "build:contracts": "npm -w @brnr/contracts run build",
-    "build:crypto": "npm -w @brnr/crypto run build",
-    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w @brnr/crypto run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck",
-    "lint": "npm -w brnr-api run lint && npm -w brnr-mobile run lint",
-    "test": "npm -w @brnr/crypto run test && npm -w brnr-api run test && npm -w brnr-mobile run test",
-    "verify": "npm run build:contracts && npm run build:crypto && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build && npm -w @brnr/crypto run test",
+    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck && npm -w brnr-web run typecheck",
+    "lint": "npm -w brnr-api run lint && npm -w brnr-mobile run lint && npm -w brnr-web run lint",
+    "test": "npm -w brnr-api run test && npm -w brnr-mobile run test && npm -w brnr-web run test",
+    "verify": "npm run build:contracts && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build",
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
     "check:all": "npm run e2ee:verify && npm run test:scripts && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",

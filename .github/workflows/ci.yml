@@ -42,7 +42,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build shared packages
-        run: npm run build:contracts && npm run build:crypto
+        run: npm run build:contracts
 
       - name: Build, lint, typecheck, test (Turborepo)
         run: npx turbo run build lint typecheck test
