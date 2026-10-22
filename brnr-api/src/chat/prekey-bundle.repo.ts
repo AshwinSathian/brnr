@@ -1,4 +1,4 @@
-import type { DeviceKeyBundleV1, ParticipantId } from '@brnr/contracts';
+import type { ParticipantId, PublishedDeviceBundle } from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
@@ -7,7 +7,7 @@ import { RedisService } from '../redis/redis.service';
 export const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
 
 type StoredPrekey = {
-  bundle: DeviceKeyBundleV1;
+  bundle: PublishedDeviceBundle;
   createdAtMs: number;
 };
 
@@ -33,7 +33,7 @@ export class PrekeyBundleRepo {
   async upsert(
     chatId: string,
     participantId: ParticipantId,
-    bundle: DeviceKeyBundleV1,
+    bundle: PublishedDeviceBundle,
   ): Promise<void> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
     const stored: StoredPrekey = { bundle, createdAtMs: Date.now() };
@@ -43,7 +43,7 @@ export class PrekeyBundleRepo {
   async get(
     chatId: string,
     participantId: ParticipantId,
-  ): Promise<{ bundle: DeviceKeyBundleV1; createdAtMs: number } | null> {
+  ): Promise<{ bundle: PublishedDeviceBundle; createdAtMs: number } | null> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
     return this.redis.getJson<StoredPrekey>(key);
   }

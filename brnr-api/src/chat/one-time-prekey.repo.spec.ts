@@ -3,10 +3,10 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import {
-  OneTimePrekeyRepo,
-  type OneTimePrekeyEntry,
-} from './one-time-prekey.repo';
+import type { OneTimePrekeyPublic } from '@brnr/contracts';
+import { OneTimePrekeyRepo } from './one-time-prekey.repo';
+
+const pk = (i: number): string => Buffer.alloc(32, i).toString('base64url');
 
 /**
  * Minimal in-memory Redis fake covering only the list/TTL primitives
@@ -85,28 +85,22 @@ describe('OneTimePrekeyRepo', () => {
     expect(await repo.count(chatId, participantId)).toBe(0);
 
     await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
-      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
+      { otpId: 1, pk: pk(1) },
+      { otpId: 2, pk: pk(2) },
     ]);
 
     expect(await repo.count(chatId, participantId)).toBe(2);
   });
 
   it('publish() is additive across calls (tops up rather than replacing)', async () => {
-    await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
-    ]);
-    await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
-    ]);
+    await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }]);
+    await repo.publish(chatId, participantId, [{ otpId: 2, pk: pk(2) }]);
 
     expect(await repo.count(chatId, participantId)).toBe(2);
   });
 
   it('publish() refreshes the pool TTL to PREKEY_TTL_SEC', async () => {
-    await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
-    ]);
+    await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }]);
     const ttl = await redis.ttl(
       `${REDIS_PREFIX}otp:${chatId}:${participantId}`,
     );
@@ -119,14 +113,14 @@ describe('OneTimePrekeyRepo', () => {
 
   it('popOne() returns entries in FIFO order and drains the pool exactly once each', async () => {
     await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
-      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
-      { otpKeyId: 'k3', otpPubKeyB64: 'C'.repeat(32) },
+      { otpId: 1, pk: pk(1) },
+      { otpId: 2, pk: pk(2) },
+      { otpId: 3, pk: pk(3) },
     ]);
 
-    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k1');
-    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k2');
-    expect((await repo.popOne(chatId, participantId))?.otpKeyId).toBe('k3');
+    expect((await repo.popOne(chatId, participantId))?.otpId).toBe(1);
+    expect((await repo.popOne(chatId, participantId))?.otpId).toBe(2);
+    expect((await repo.popOne(chatId, participantId))?.otpId).toBe(3);
     expect(await repo.popOne(chatId, participantId)).toBeNull();
   });
 
@@ -135,18 +129,15 @@ describe('OneTimePrekeyRepo', () => {
    * calls against a pool of exactly 20 distinct entries. Under a correct
    * atomic pop (LPOP in real Redis; a synchronous mutation with no await gap
    * in this in-memory fake, faithfully modeling LPOP's single-command
-   * atomicity), every call must return a distinct otpKeyId, none may error,
+   * atomicity), every call must return a distinct otpId, none may error,
    * and none may return null (pool exactly matches call count) or a
    * duplicate. A read-then-delete race would manifest here as duplicate
    * otpKeyIds and/or unexpected nulls.
    */
-  it('20 concurrent popOne() calls against a pool of 20 return 20 distinct otpKeyIds, no duplicates, no errors', async () => {
-    const entries: OneTimePrekeyEntry[] = Array.from(
+  it('20 concurrent popOne() calls against a pool of 20 return 20 distinct otpIds, no duplicates, no errors', async () => {
+    const entries: OneTimePrekeyPublic[] = Array.from(
       { length: 20 },
-      (_, i) => ({
-        otpKeyId: `otp-${i}`,
-        otpPubKeyB64: `${String(i).padStart(2, '0')}${'X'.repeat(30)}`,
-      }),
+      (_, i) => ({ otpId: i + 1, pk: pk(i + 1) }),
     );
     await repo.publish(chatId, participantId, entries);
     expect(await repo.count(chatId, participantId)).toBe(20);
@@ -156,7 +147,7 @@ describe('OneTimePrekeyRepo', () => {
     );
 
     expect(results.every((r) => r !== null)).toBe(true);
-    const ids = results.map((r) => r?.otpKeyId);
+    const ids = results.map((r) => r?.otpId);
     expect(new Set(ids).size).toBe(20);
     expect(await repo.count(chatId, participantId)).toBe(0);
 
@@ -166,12 +157,10 @@ describe('OneTimePrekeyRepo', () => {
   });
 
   it('pools for different (chatId, participantId) pairs are isolated', async () => {
-    await repo.publish(chatId, participantId, [
-      { otpKeyId: 'k1', otpPubKeyB64: 'A'.repeat(32) },
-    ]);
+    await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }]);
     await repo.publish(chatId, 'otherParticipant1', [
-      { otpKeyId: 'k2', otpPubKeyB64: 'B'.repeat(32) },
-      { otpKeyId: 'k3', otpPubKeyB64: 'C'.repeat(32) },
+      { otpId: 2, pk: pk(2) },
+      { otpId: 3, pk: pk(3) },
     ]);
 
     expect(await repo.count(chatId, participantId)).toBe(1);
@@ -181,5 +170,32 @@ describe('OneTimePrekeyRepo', () => {
   it('publish() with an empty batch is a no-op', async () => {
     await repo.publish(chatId, participantId, []);
     expect(await repo.count(chatId, participantId)).toBe(0);
+  });
+
+  it('popOne() returns only { otpId, pk } and skips entries older than 24 h', async () => {
+    const t0 = 1_000_000;
+    await repo.publish(chatId, participantId, [{ otpId: 1, pk: pk(1) }], t0);
+    await repo.publish(
+      chatId,
+      participantId,
+      [{ otpId: 2, pk: pk(2) }],
+      t0 + 60 * 60 * 1000,
+    );
+    const later = t0 + 24 * 60 * 60 * 1000 + 1;
+    expect(await repo.popOne(chatId, participantId, later)).toEqual({
+      otpId: 2,
+      pk: pk(2),
+    });
+    expect(await repo.popOne(chatId, participantId, later)).toBeNull();
+  });
+
+  it('popOne() skips malformed entries', async () => {
+    await redis.rPush(`${REDIS_PREFIX}otp:${chatId}:${participantId}`, '{bad');
+    await redis.rPush(
+      `${REDIS_PREFIX}otp:${chatId}:${participantId}`,
+      JSON.stringify({ otpKeyId: 'v1', otpPubKeyB64: 'x' }),
+    );
+    await repo.publish(chatId, participantId, [{ otpId: 7, pk: pk(7) }]);
+    expect((await repo.popOne(chatId, participantId))?.otpId).toBe(7);
   });
 });

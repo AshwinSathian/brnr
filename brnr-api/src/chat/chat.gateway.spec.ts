@@ -1,39 +1,42 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
 import {
   ChatEvents,
   DevicePlatform,
-  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
+  MAX_E2EE_BODY_BYTES,
 } from '@brnr/contracts';
-import type { DeviceKeyBundleV1 } from '@brnr/contracts';
-import { signDeviceBundlePayload } from '@brnr/crypto';
-import nacl from 'tweetnacl';
-import * as naclUtil from 'tweetnacl-util';
+import { createE2ee, LIMITS, SUITES } from '@brnr/e2ee';
 import { InMemoryDeviceRepo } from '../devices/repos/device.repo';
 import { ChatFrozenError } from '../messages/message-store.service';
 import type { ChatRosterEntry } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { ChatGateway } from './chat.gateway';
 
-function b64(bytes: Uint8Array): string {
-  return naclUtil.encodeBase64(bytes);
+const lib = createE2ee();
+const CHAT = 'a1b2c3d4e5f6';
+const DEV_A = '00000000-0000-4000-8000-000000000001';
+const DEV_B = '00000000-0000-4000-8000-000000000002';
+
+function makeDevice(deviceId: string) {
+  const device = lib.generateDeviceIdentity(deviceId);
+  const spk = lib.generateSignedPrekey(device, 1);
+  return { device, spk, bundle: lib.buildDeviceBundle({ device, spk }) };
 }
 
-function makeSignedBundle(deviceId: string): DeviceKeyBundleV1 {
-  const signKp = nacl.sign.keyPair();
-  const fields = {
-    v: 1 as const,
-    deviceId,
-    identitySignPkB64: b64(signKp.publicKey),
-    identityBoxPkB64: b64(nacl.box.keyPair().publicKey),
-    signedPrekeyBoxPkB64: b64(nacl.box.keyPair().publicKey),
-    createdAt: new Date().toISOString(),
-  };
-  const sig = signDeviceBundlePayload(fields, b64(signKp.secretKey));
-  return {
-    ...fields,
-    bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
-    signedPrekeySigB64: sig,
-  };
+/** A canonical v2 message from DEV_A to DEV_B in CHAT, as the client sends it. */
+function makeE2eeBody(senderDeviceId = DEV_A): string {
+  const a = lib.generateDeviceIdentity(senderDeviceId);
+  const b = makeDevice(DEV_B);
+  const state = lib.initiateSession({
+    conversationId: CHAT,
+    self: a,
+    peerBundle: b.bundle,
+  });
+  const { message } = lib.encrypt({
+    state,
+    plaintext: new TextEncoder().encode('hi'),
+    ad: { conversationId: CHAT, senderDeviceId, suite: SUITES[0], v: 2 },
+  });
+  return lib.canonicalJson(message);
 }
 
 type Mocked<T> = {
@@ -127,10 +130,7 @@ function createMockPrekeyRepo() {
 
 /** Minimal in-memory OTP repo that satisfies the async OneTimePrekeyRepo interface. */
 function createMockOtpRepo() {
-  const store = new Map<
-    string,
-    Array<{ otpKeyId: string; otpPubKeyB64: string }>
-  >();
+  const store = new Map<string, Array<{ otpId: number; pk: string }>>();
   return {
     publish: jest
       .fn()
@@ -138,7 +138,7 @@ function createMockOtpRepo() {
         async (
           chatId: string,
           participantId: string,
-          otps: Array<{ otpKeyId: string; otpPubKeyB64: string }>,
+          otps: Array<{ otpId: number; pk: string }>,
         ) => {
           const key = `${chatId}:${participantId}`;
           store.set(key, [...(store.get(key) ?? []), ...otps]);
@@ -256,6 +256,7 @@ describe('ChatGateway participant privacy', () => {
 
     await gateway.onClientHello(client, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000001',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -282,81 +283,258 @@ describe('ChatGateway participant privacy', () => {
     expect(roster[0]).not.toHaveProperty('e2eeDeviceBundle');
   });
 
-  it('responds to prekey bundle requests from Redis-backed relay cache', async () => {
-    const { gateway } = buildGateway();
-    const publisher = createFakeSocket({
+  const publisherSocket = () =>
+    createFakeSocket({
       data: {
-        chatId: 'a1b2c3d4e5f6',
+        chatId: CHAT,
         participantId: 'publisherParticipant1',
+        deviceId: DEV_A,
       },
     });
-    const requester = createFakeSocket({
+  const requesterSocket = () =>
+    createFakeSocket({
       id: 'sock-2',
       data: {
-        chatId: 'a1b2c3d4e5f6',
+        chatId: CHAT,
         participantId: 'requesterParticipant1',
+        deviceId: DEV_B,
       },
     });
+  const lastEmit = (sock: any, event: string) =>
+    (sock.emit as jest.Mock).mock.calls
+      .filter((c) => c[0] === event)
+      .at(-1)?.[1];
+
+  it('responds to prekey bundle requests with the verified v2 bundle and a popped OTP', async () => {
+    const { gateway } = buildGateway();
+    const publisher = publisherSocket();
+    const requester = requesterSocket();
+    const { bundle } = makeDevice(DEV_A);
+    const [otp] = lib.generateOneTimePrekeys(1, 1);
 
     await gateway.onPrekeyBundlePublish(publisher, {
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
+      v: 2,
+      chatId: CHAT,
       participantId: 'publisherParticipant1',
-      bundle: makeSignedBundle('00000000-0000-4000-8000-000000000001'),
+      bundle,
     });
-
+    await gateway.onOneTimePrekeysPublish(publisher, {
+      v: 2,
+      chatId: CHAT,
+      participantId: 'publisherParticipant1',
+      otps: [{ otpId: otp.otpId, pk: otp.pk }],
+    });
     await gateway.onPrekeyBundleRequest(requester, {
       v: 1,
-      chatId: 'a1b2c3d4e5f6',
+      chatId: CHAT,
       requesterParticipantId: 'requesterParticipant1',
       targetParticipantId: 'publisherParticipant1',
     });
 
-    const responseCall = (requester.emit as jest.Mock).mock.calls.find(
-      (call) => call[0] === ChatEvents.PrekeyBundleResponse,
-    );
-    expect(responseCall).toBeDefined();
-    expect(responseCall?.[1]).toMatchObject({
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
+    expect(lastEmit(requester, ChatEvents.PrekeyBundleResponse)).toEqual({
+      v: 2,
+      chatId: CHAT,
       requesterParticipantId: 'requesterParticipant1',
       targetParticipantId: 'publisherParticipant1',
       found: true,
+      bundle: { ...bundle, otp: { otpId: otp.otpId, pk: otp.pk } },
+      remainingOtpCount: 0,
     });
+    // The served bundle still verifies; the OTP is unsigned by design (SPEC §5.4).
+    const served = lastEmit(requester, ChatEvents.PrekeyBundleResponse).bundle;
+    expect(() => lib.verifyDeviceBundle(lib.parseBundle(served))).not.toThrow();
   });
 
-  it('M-1: rejects a prekey bundle with an invalid signature before it ever reaches PrekeyBundleRepo.upsert', async () => {
+  it('M-1: rejects a bundle with an invalid signature before it reaches PrekeyBundleRepo.upsert', async () => {
     const { gateway, prekeyRepo } = buildGateway();
-    const publisher = createFakeSocket({
-      data: {
-        chatId: 'a1b2c3d4e5f6',
-        participantId: 'publisherParticipant1',
-      },
-    });
-
-    const validBundle = makeSignedBundle(
-      '00000000-0000-4000-8000-000000000002',
-    );
-    const tamperedBundle: DeviceKeyBundleV1 = {
-      ...validBundle,
-      // Swap in a different signed-prekey after the signature was computed
-      // — the signature no longer matches the bundle's own fields.
-      signedPrekeyBoxPkB64: b64(nacl.box.keyPair().publicKey),
-    };
+    const publisher = publisherSocket();
+    const { bundle } = makeDevice(DEV_A);
+    const other = makeDevice(DEV_A).bundle;
 
     await gateway.onPrekeyBundlePublish(publisher, {
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
+      v: 2,
+      chatId: CHAT,
       participantId: 'publisherParticipant1',
-      bundle: tamperedBundle,
+      bundle: { ...bundle, spkPk: other.spkPk },
     });
 
     expect(prekeyRepo.upsert).not.toHaveBeenCalled();
-    const errorCall = (publisher.emit as jest.Mock).mock.calls.find(
-      (call) => call[0] === ChatEvents.Error,
+    expect(lastEmit(publisher, ChatEvents.Error)).toMatchObject({
+      code: 'BAD_PAYLOAD',
+    });
+  });
+
+  it('rejects a published bundle for another device, with an OTP attached, or in v1 shape', async () => {
+    const { gateway, prekeyRepo } = buildGateway();
+    const publisher = publisherSocket();
+    const foreign = makeDevice(DEV_B).bundle;
+    const own = makeDevice(DEV_A).bundle;
+    const [otp] = lib.generateOneTimePrekeys(1, 1);
+    for (const [v, bundle] of [
+      [2, foreign],
+      [2, { ...own, otp: { otpId: 1, pk: otp.pk } }],
+      [1, own],
+      [2, { ...own, extra: 1 }],
+    ] as const) {
+      await gateway.onPrekeyBundlePublish(publisher, {
+        v,
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        bundle,
+      });
+    }
+    expect(prekeyRepo.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects OTP batches with bad keys, out-of-range or duplicate ids, or v1 shape', async () => {
+    const { gateway, otpRepo } = buildGateway();
+    const publisher = publisherSocket();
+    const [a, b] = lib.generateOneTimePrekeys(1, 2);
+    const bad = [
+      {
+        v: 2,
+        otps: [
+          { otpId: 1, pk: a.pk },
+          { otpId: 1, pk: b.pk },
+        ],
+      },
+      { v: 2, otps: [{ otpId: 0, pk: a.pk }] },
+      { v: 2, otps: [{ otpId: 2 ** 31, pk: a.pk }] },
+      { v: 2, otps: [{ otpId: 1, pk: `${a.pk.slice(0, 42)}B` }] },
+      { v: 2, otps: [{ otpId: 1, pk: 'A'.repeat(44) }] },
+      { v: 1, otpPubKeysB64: [a.pk] },
+    ];
+    for (const p of bad)
+      await gateway.onOneTimePrekeysPublish(publisher, {
+        chatId: CHAT,
+        participantId: 'publisherParticipant1',
+        ...p,
+      });
+    expect(otpRepo.publish).not.toHaveBeenCalled();
+
+    await gateway.onOneTimePrekeysPublish(publisher, {
+      v: 2,
+      chatId: CHAT,
+      participantId: 'publisherParticipant1',
+      otps: [
+        { otpId: 1, pk: a.pk },
+        { otpId: 2, pk: b.pk },
+      ],
+    });
+    expect(otpRepo.publish).toHaveBeenCalledWith(
+      CHAT,
+      'publisherParticipant1',
+      [
+        { otpId: 1, pk: a.pk },
+        { otpId: 2, pk: b.pk },
+      ],
     );
-    expect(errorCall).toBeDefined();
-    expect(errorCall?.[1]).toMatchObject({ code: 'BAD_PAYLOAD' });
+  });
+
+  it('refuses a v1 hello with an error string the v1 clients render, and disconnects', async () => {
+    const { gateway } = buildGateway();
+    const client = createFakeSocket();
+    await gateway.onClientHello(client, {
+      accessToken: 'token',
+      deviceId: DEV_A,
+      chatId: CHAT,
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+    expect(lastEmit(client, ChatEvents.Error)).toEqual({
+      code: 'DEVICE_NOT_REGISTERED',
+      message:
+        'This version of BRNR is no longer supported. Please update the app.',
+    });
+    expect(client.disconnect).toHaveBeenCalled();
+    expect(lastEmit(client, ChatEvents.ServerHello)).toBeUndefined();
+  });
+
+  it('refuses a hello whose bundle is invalid or names another device', async () => {
+    for (const bundle of [makeDevice(DEV_B).bundle, { v: 2 }]) {
+      const { gateway } = buildGateway();
+      const client = createFakeSocket();
+      await gateway.onClientHello(client, {
+        accessToken: 'token',
+        e2eeProtocol: 2,
+        deviceId: DEV_A,
+        chatId: CHAT,
+        participantId: 'pAbCdEfGhIjKlMn1',
+        e2eeDeviceBundle: bundle,
+      });
+      expect(lastEmit(client, ChatEvents.Error)).toMatchObject({
+        code: 'BAD_PAYLOAD',
+      });
+      expect(lastEmit(client, ChatEvents.ServerHello)).toBeUndefined();
+    }
+  });
+
+  it('accepts a hello with a valid own bundle', async () => {
+    const { gateway } = buildGateway();
+    const client = createFakeSocket();
+    await gateway.onClientHello(client, {
+      accessToken: 'token',
+      e2eeProtocol: 2,
+      deviceId: DEV_A,
+      chatId: CHAT,
+      participantId: 'pAbCdEfGhIjKlMn1',
+      e2eeDeviceBundle: makeDevice(DEV_A).bundle,
+    });
+    expect(lastEmit(client, ChatEvents.ServerHello)).toMatchObject({
+      self: { e2eeBundleAvailable: true },
+    });
+  });
+
+  describe('E2EE message bodies (SPEC §19.9)', () => {
+    const sender = () =>
+      createFakeSocket({
+        data: {
+          userId: 'user-1',
+          deviceId: DEV_A,
+          participantId: 'pAbCdEfGhIjKlMn1',
+          chatId: CHAT,
+        },
+      });
+    const send = async (body: string, bodyType = 'e2ee') => {
+      const { gateway, store } = buildGateway();
+      const ack = jest.fn();
+      await gateway.onSendMessage(
+        sender(),
+        { chatId: CHAT, createdAt: new Date().toISOString(), bodyType, body },
+        ack,
+      );
+      return {
+        stored: store.putMessage.mock.calls.length > 0,
+        ack: ack.mock.calls[0]?.[0],
+      };
+    };
+
+    it('the cap equals the library MAX_WIRE_BYTES', () => {
+      expect(MAX_E2EE_BODY_BYTES).toBe(LIMITS.MAX_WIRE_BYTES);
+    });
+
+    it('accepts the canonical JSON of a v2 message from the sending device', async () => {
+      expect((await send(makeE2eeBody())).stored).toBe(true);
+    });
+
+    it('rejects non-canonical JSON, another sender, v1 bodies and oversize bodies', async () => {
+      const ok = makeE2eeBody();
+      for (const body of [
+        JSON.stringify(JSON.parse(ok), null, 1),
+        makeE2eeBody(DEV_B),
+        JSON.stringify({ v: 1, suite: 'double_ratchet', sessionId: 'x' }),
+        ok + ' '.repeat(MAX_E2EE_BODY_BYTES),
+        'not json',
+      ]) {
+        const r = await send(body);
+        expect(r.stored).toBe(false);
+        expect(r.ack).toMatchObject({ code: 'BAD_PAYLOAD' });
+      }
+    });
+
+    it('keeps the plaintext cap at MAX_MESSAGE_BODY_LEN', async () => {
+      expect((await send('x'.repeat(2049), 'plaintext')).stored).toBe(false);
+      expect((await send('x'.repeat(2048), 'plaintext')).stored).toBe(true);
+    });
   });
 
   it('L-1: a revoked device is rejected with DEVICE_NOT_REGISTERED even though it was previously registered', async () => {
@@ -377,6 +555,7 @@ describe('ChatGateway participant privacy', () => {
     const clientBefore = createFakeSocket();
     await gatewayBefore.onClientHello(clientBefore, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000001',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -393,6 +572,7 @@ describe('ChatGateway participant privacy', () => {
     const client = createFakeSocket();
     await gateway.onClientHello(client, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000001',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -410,6 +590,7 @@ describe('ChatGateway participant privacy', () => {
     const clientOther = createFakeSocket({ id: 'sock-other' });
     await gatewayOther.onClientHello(clientOther, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000002',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn2',
@@ -441,6 +622,7 @@ describe('ChatGateway participant privacy', () => {
     const firstClient = createFakeSocket({ id: 'sock-first' });
     await firstSession.onClientHello(firstClient, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -459,6 +641,7 @@ describe('ChatGateway participant privacy', () => {
     const secondClient = createFakeSocket({ id: 'sock-second' });
     await secondSession.onClientHello(secondClient, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -491,6 +674,7 @@ describe('ChatGateway participant privacy', () => {
     const firstClient = createFakeSocket({ id: 'sock-first' });
     await firstSession.onClientHello(firstClient, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000001',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -504,6 +688,7 @@ describe('ChatGateway participant privacy', () => {
     const secondClient = createFakeSocket({ id: 'sock-second' });
     await secondSession.onClientHello(secondClient, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000002',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',
@@ -595,6 +780,7 @@ describe('ChatGateway participant privacy', () => {
 
     await gateway.onClientHello(client, {
       accessToken: 'token',
+      e2eeProtocol: 2,
       deviceId: '00000000-0000-4000-8000-000000000001',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pAbCdEfGhIjKlMn1',

@@ -1,8 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import {
   PARTICIPANT_ID_REGEX,
-  MAX_MESSAGE_BODY_LEN,
-  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
+  MAX_E2EE_BODY_BYTES,
   MessageBodyType,
   getLenBucket,
 } from '@brnr/contracts';
@@ -85,10 +84,12 @@ describe('SendMessageDto validation', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  // The DTO caps every body at the E2EE cap; the gateway applies the
+  // tighter plaintext cap per bodyType (chat.gateway.spec.ts).
   it('rejects payloads that exceed the maximum length', async () => {
     const longPayload = {
       ...basePayload,
-      body: 'a'.repeat(MAX_MESSAGE_BODY_LEN + 1),
+      body: 'a'.repeat(MAX_E2EE_BODY_BYTES + 1),
     };
 
     await expect(
@@ -128,6 +129,7 @@ describe('Participant id validation', () => {
       deviceId: '00000000-0000-4000-8000-000000000000',
       chatId: 'a1b2c3d4e5f6',
       participantId: 'pA1_b2C3d4E5f6G7',
+      e2eeProtocol: 2,
     };
     expect(PARTICIPANT_ID_REGEX.test(payload.participantId)).toBe(true);
 
@@ -139,79 +141,41 @@ describe('Participant id validation', () => {
     expect(result.participantId).toBe(payload.participantId);
   });
 
-  it('validates prekey publish payloads', async () => {
+  it('requires e2eeProtocol 2 in client hello', async () => {
+    for (const e2eeProtocol of [undefined, 1, '2']) {
+      await expect(
+        pipe.transform(
+          {
+            accessToken: 'token',
+            deviceId: '00000000-0000-4000-8000-000000000000',
+            chatId: 'a1b2c3d4e5f6',
+            participantId: 'pA1_b2C3d4E5f6G7',
+            ...(e2eeProtocol === undefined ? {} : { e2eeProtocol }),
+          },
+          { type: 'body', metatype: ClientHelloDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    }
+  });
+
+  // Bundle contents are checked by @brnr/e2ee in the gateway, not by class-validator.
+  it('accepts a v2 prekey publish envelope and rejects v1', async () => {
     const payload = {
-      v: 1,
+      v: 2,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'from_AbCdEfGhIjKlMn',
-      bundle: {
-        v: 1,
-        deviceId: '00000000-0000-4000-8000-000000000001',
-        identitySignPkB64: 'A'.repeat(32),
-        identityBoxPkB64: 'B'.repeat(32),
-        signedPrekeyBoxPkB64: 'C'.repeat(32),
-        signedPrekeySigB64: 'D'.repeat(32),
-        createdAt: new Date().toISOString(),
-        bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
-      },
+      bundle: { v: 2 },
     };
-
     const result = (await pipe.transform(payload, {
       type: 'body',
       metatype: PrekeyBundlePublishDto,
     })) as PrekeyBundlePublishDto;
-
     expect(result.participantId).toBe(payload.participantId);
-    expect(result.bundle.bundleSigPayloadV).toBe(DEVICE_BUNDLE_SIG_PAYLOAD_TAG);
-  });
-
-  it('rejects a device key bundle missing bundleSigPayloadV', async () => {
-    const payload = {
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
-      participantId: 'from_AbCdEfGhIjKlMn',
-      bundle: {
-        v: 1,
-        deviceId: '00000000-0000-4000-8000-000000000001',
-        identitySignPkB64: 'A'.repeat(32),
-        identityBoxPkB64: 'B'.repeat(32),
-        signedPrekeyBoxPkB64: 'C'.repeat(32),
-        signedPrekeySigB64: 'D'.repeat(32),
-        createdAt: new Date().toISOString(),
-        // bundleSigPayloadV intentionally omitted — must be rejected, it's required.
-      },
-    };
-
     await expect(
-      pipe.transform(payload, {
-        type: 'body',
-        metatype: PrekeyBundlePublishDto,
-      }),
-    ).rejects.toThrow(BadRequestException);
-  });
-
-  it('rejects a device key bundle signed under an unrecognized payload tag', async () => {
-    const payload = {
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
-      participantId: 'from_AbCdEfGhIjKlMn',
-      bundle: {
-        v: 1,
-        deviceId: '00000000-0000-4000-8000-000000000001',
-        identitySignPkB64: 'A'.repeat(32),
-        identityBoxPkB64: 'B'.repeat(32),
-        signedPrekeyBoxPkB64: 'C'.repeat(32),
-        signedPrekeySigB64: 'D'.repeat(32),
-        createdAt: new Date().toISOString(),
-        bundleSigPayloadV: 'device_bundle_unknown',
-      },
-    };
-
-    await expect(
-      pipe.transform(payload, {
-        type: 'body',
-        metatype: PrekeyBundlePublishDto,
-      }),
+      pipe.transform(
+        { ...payload, v: 1 },
+        { type: 'body', metatype: PrekeyBundlePublishDto },
+      ),
     ).rejects.toThrow(BadRequestException);
   });
 

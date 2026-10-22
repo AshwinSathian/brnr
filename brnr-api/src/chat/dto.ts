@@ -4,7 +4,8 @@ import {
   DELETE_TOKEN_MAX_LEN,
   DELETE_TOKEN_MIN_LEN,
   DELETE_TOKEN_SHA256_HEX_LEN,
-  DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
+  E2EE_PROTOCOL,
+  MAX_E2EE_BODY_BYTES,
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MAX_MESSAGE_BODY_LEN,
   MessageBodyType,
@@ -20,10 +21,13 @@ import {
   IsEnum,
   IsISO8601,
   IsIn,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
+  Min,
   MinLength,
   MaxLength,
   Matches,
@@ -35,55 +39,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
   `^[a-f0-9]{${DELETE_TOKEN_SHA256_HEX_LEN}}$`,
 );
-
-class DeviceKeyBundleDto {
-  @ApiProperty({ description: 'Bundle schema version.', enum: [1] })
-  @IsIn([1])
-  v!: 1;
-
-  @ApiProperty({ description: 'Stable device UUID.' })
-  @IsUUID()
-  deviceId!: string;
-
-  @ApiProperty({ description: 'Ed25519 identity signing public key (base64).' })
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  identitySignPkB64!: string;
-
-  @ApiProperty({ description: 'X25519 identity boxing public key (base64).' })
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  identityBoxPkB64!: string;
-
-  @ApiProperty({
-    description: 'X25519 signed pre-key boxing public key (base64).',
-  })
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  signedPrekeyBoxPkB64!: string;
-
-  @ApiProperty({ description: 'Signature over the signed pre-key (base64).' })
-  @IsString()
-  @MinLength(32)
-  @MaxLength(128)
-  signedPrekeySigB64!: string;
-
-  @ApiProperty({
-    description: 'ISO-8601 creation timestamp for this key bundle.',
-  })
-  @IsISO8601()
-  createdAt!: string;
-
-  @ApiProperty({
-    description: 'Signature payload tag used when signing this bundle.',
-    enum: [DEVICE_BUNDLE_SIG_PAYLOAD_TAG],
-  })
-  @IsIn([DEVICE_BUNDLE_SIG_PAYLOAD_TAG])
-  bundleSigPayloadV!: typeof DEVICE_BUNDLE_SIG_PAYLOAD_TAG;
-}
 
 export class ClientHelloDto {
   @ApiProperty({ description: 'JWT access token issued by the auth endpoint.' })
@@ -112,12 +67,21 @@ export class ClientHelloDto {
   @IsISO8601()
   since?: string;
 
-  @ApiPropertyOptional({ type: DeviceKeyBundleDto })
+  @ApiProperty({
+    description: 'E2EE protocol spoken by the client. Only 2 is accepted.',
+    enum: [E2EE_PROTOCOL],
+  })
+  @IsIn([E2EE_PROTOCOL])
+  e2eeProtocol!: typeof E2EE_PROTOCOL;
+
+  @ApiPropertyOptional({
+    description:
+      '@brnr/e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
+    type: Object,
+  })
   @IsOptional()
   @IsObject()
-  @ValidateNested()
-  @Type(() => DeviceKeyBundleDto)
-  e2eeDeviceBundle?: DeviceKeyBundleDto;
+  e2eeDeviceBundle?: Record<string, unknown>;
 
   @ApiPropertyOptional({
     description:
@@ -176,16 +140,17 @@ export class SendMessageDto {
 
   @ApiProperty({
     description:
-      'Message body. Plaintext or encrypted ciphertext depending on bodyType.',
+      `Message body. Plaintext (at most ${MAX_MESSAGE_BODY_LEN} characters) or, for bodyType e2ee, ` +
+      `the canonical JSON of one @brnr/e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes).`,
     minLength: 1,
-    maxLength: MAX_MESSAGE_BODY_LEN,
+    maxLength: MAX_E2EE_BODY_BYTES,
   })
   @IsString()
   @MinLength(1)
   @Matches(/\S/, {
     message: 'body must contain at least one non-whitespace character',
   })
-  @MaxLength(MAX_MESSAGE_BODY_LEN)
+  @MaxLength(MAX_E2EE_BODY_BYTES)
   body!: string;
 
   @ApiPropertyOptional({
@@ -235,9 +200,9 @@ export class MessageBurnDto {
 }
 
 class PrekeyBundlePayloadDto {
-  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
-  @IsIn([1])
-  v!: 1;
+  @ApiProperty({ description: 'Envelope schema version.', enum: [2] })
+  @IsIn([2])
+  v!: 2;
 
   @ApiProperty({ description: 'Chat room identifier.' })
   @IsString()
@@ -251,11 +216,13 @@ class PrekeyBundlePayloadDto {
   @Matches(PARTICIPANT_ID_REGEX)
   participantId!: string;
 
-  @ApiProperty({ type: DeviceKeyBundleDto })
+  @ApiProperty({
+    description:
+      '@brnr/e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
+    type: Object,
+  })
   @IsObject()
-  @ValidateNested()
-  @Type(() => DeviceKeyBundleDto)
-  bundle!: DeviceKeyBundleDto;
+  bundle!: Record<string, unknown>;
 }
 
 export class PrekeyBundlePublishDto extends PrekeyBundlePayloadDto {}
@@ -285,10 +252,25 @@ export class PrekeyBundleRequestDto {
   targetParticipantId!: string;
 }
 
+class OneTimePrekeyPublicDto {
+  @ApiProperty({ description: 'One-time prekey id from the device counter.' })
+  @IsInt()
+  @Min(1)
+  @Max(2 ** 31 - 1)
+  otpId!: number;
+
+  @ApiProperty({
+    description: 'X25519 public key, canonical base64url (32 bytes).',
+  })
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  pk!: string;
+}
+
 export class OneTimePrekeysPublishDto {
-  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
-  @IsIn([1])
-  v!: 1;
+  @ApiProperty({ description: 'Envelope schema version.', enum: [2] })
+  @IsIn([2])
+  v!: 2;
 
   @ApiProperty({ description: 'Chat room identifier.' })
   @IsString()
@@ -305,17 +287,16 @@ export class OneTimePrekeysPublishDto {
 
   @ApiProperty({
     description:
-      'Batch of one-time X25519 prekey public keys (base64), bounded to prevent an unbounded pool dump.',
+      'Batch of one-time prekeys, bounded to prevent an unbounded pool dump.',
     minItems: ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
     maxItems: ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
-    type: [String],
+    type: [OneTimePrekeyPublicDto],
   })
   @ArrayMinSize(ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT)
   @ArrayMaxSize(ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT)
-  @IsString({ each: true })
-  @MinLength(32, { each: true })
-  @MaxLength(128, { each: true })
-  otpPubKeysB64!: string[];
+  @ValidateNested({ each: true })
+  @Type(() => OneTimePrekeyPublicDto)
+  otps!: OneTimePrekeyPublicDto[];
 }
 
 export class TypingDto {

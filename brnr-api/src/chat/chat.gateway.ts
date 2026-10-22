@@ -12,7 +12,10 @@ import {
   DeleteCapabilityErrorCode,
   type ReportAckPayload,
   DevicePlatform,
-  type PrekeyBundleResponsePayload,
+  E2EE_PROTOCOL,
+  MAX_MESSAGE_BODY_LEN,
+  type OneTimePrekeyPublic,
+  type PrekeyBundleResponsePayloadV2,
   MESSAGE_TTL_SEC,
   MessageBodyType,
   getLenBucket,
@@ -37,7 +40,6 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
-import { verifyDeviceBundle } from '@brnr/crypto';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
   ChatFrozenError,
@@ -51,7 +53,12 @@ import { MetricsService } from '../metrics/metrics.service';
 import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { PushService } from '../push/push.service';
-import { OneTimePrekeyRepo, otpKeyIdFor } from './one-time-prekey.repo';
+import {
+  isAcceptableE2eeBody,
+  isValidOtpPublic,
+  verifiedPublishedBundle,
+} from './e2ee';
+import { OneTimePrekeyRepo } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import {
   ClientHelloDto,
@@ -426,6 +433,24 @@ export class ChatGateway {
       return;
     }
 
+    // Single cutover (plan §8.7): a client that does not speak E2EE protocol 2 is an old
+    // build. DEVICE_NOT_REGISTERED is the code whose text both v1 clients already render
+    // (web maps it to "please reload"; mobile shows the message), so it is reused here.
+    if (!isObject(raw) || raw.e2eeProtocol !== E2EE_PROTOCOL) {
+      this.logger.warn('ws_hello_protocol_outdated', {
+        sid: client.id,
+        nsp: client.nsp.name,
+      });
+      const payload: ErrorPayload = {
+        code: 'DEVICE_NOT_REGISTERED',
+        message:
+          'This version of BRNR is no longer supported. Please update the app.',
+      };
+      client.emit(ChatEvents.Error, payload);
+      this.disconnectWithReason(client, 'hello_protocol_outdated');
+      return;
+    }
+
     let dto: ClientHelloDto;
     try {
       dto = await this.validateDto(raw, ClientHelloDto);
@@ -437,6 +462,21 @@ export class ChatGateway {
         error: v.error,
         details: v.details,
         payloadKeys: this.summarizePayloadKeys(raw),
+      });
+      this.emitBadPayload(client);
+      this.disconnectWithReason(client, 'hello_bad_payload');
+      return;
+    }
+
+    // SPEC §5.4 on upload: strict parse, both signatures, bound to the hello's device.
+    if (
+      dto.e2eeDeviceBundle !== undefined &&
+      verifiedPublishedBundle(dto.e2eeDeviceBundle, dto.deviceId) === null
+    ) {
+      this.logger.warn('ws_hello_bad_payload', {
+        sid: client.id,
+        nsp: client.nsp.name,
+        error: 'e2ee_bundle_invalid',
       });
       this.emitBadPayload(client);
       this.disconnectWithReason(client, 'hello_bad_payload');
@@ -756,6 +796,25 @@ export class ChatGateway {
       const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
       const body =
         bodyType === MessageBodyType.E2EE ? dto.body : dto.body.trim();
+      if (
+        bodyType === MessageBodyType.Plaintext &&
+        body.length > MAX_MESSAGE_BODY_LEN
+      ) {
+        this.emitBadPayload(client, ack);
+        return;
+      }
+      if (
+        bodyType === MessageBodyType.E2EE &&
+        !isAcceptableE2eeBody(body, dto.chatId, client.data.deviceId)
+      ) {
+        this.logger.warn('ws_send_bad_payload', {
+          sid: client.id,
+          nsp: client.nsp.name,
+          error: 'e2ee_body_not_canonical_v2',
+        });
+        this.emitBadPayload(client, ack);
+        return;
+      }
       if (bodyType === MessageBodyType.Plaintext && body.length === 0) {
         this.logger.warn('ws_send_bad_payload', {
           sid: client.id,
@@ -1066,12 +1125,13 @@ export class ChatGateway {
       return;
     }
 
-    // M-1: reject (not silently drop) a bundle whose signedPrekeySigB64
-    // doesn't verify against identitySignPkB64, before it ever reaches
-    // PrekeyBundleRepo.upsert / Redis. Uses the same implementation
-    // (@brnr/crypto) both clients use, so a bundle that a peer will accept
-    // is exactly the same bundle the server accepts.
-    if (!verifyDeviceBundle(dto.bundle).ok) {
+    // M-1: reject (not silently drop) a bundle that fails @brnr/e2ee's strict parse or
+    // either signature, carries an OTP, or names another device, before it ever reaches
+    // PrekeyBundleRepo.upsert / Redis (SPEC §5.4).
+    const bundle = client.data.deviceId
+      ? verifiedPublishedBundle(dto.bundle, client.data.deviceId)
+      : null;
+    if (bundle === null) {
       this.logger.warn('ws_prekey_bundle_invalid_signature', {
         sid: client.id,
         nsp: client.nsp.name,
@@ -1082,7 +1142,7 @@ export class ChatGateway {
       return;
     }
 
-    await this.prekeyRepo.upsert(dto.chatId, dto.participantId, dto.bundle);
+    await this.prekeyRepo.upsert(dto.chatId, dto.participantId, bundle);
   }
 
   @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)
@@ -1120,14 +1180,19 @@ export class ChatGateway {
       return;
     }
 
-    await this.otpRepo.publish(
-      dto.chatId,
-      dto.participantId,
-      dto.otpPubKeysB64.map((otpPubKeyB64) => ({
-        otpKeyId: otpKeyIdFor(otpPubKeyB64),
-        otpPubKeyB64,
-      })),
-    );
+    const otps: OneTimePrekeyPublic[] = dto.otps.map((o) => ({
+      otpId: o.otpId,
+      pk: o.pk,
+    }));
+    if (
+      !otps.every(isValidOtpPublic) ||
+      new Set(otps.map((o) => o.otpId)).size !== otps.length
+    ) {
+      this.emitBadPayload(client);
+      return;
+    }
+
+    await this.otpRepo.publish(dto.chatId, dto.participantId, otps);
   }
 
   @SubscribeMessage(ChatEvents.PrekeyBundleRequest)
@@ -1188,15 +1253,20 @@ export class ChatGateway {
       this.metrics.e2eeOpkMissingTotal.inc();
     }
 
-    const response: PrekeyBundleResponsePayload = {
-      v: 1,
+    // The popped OTP rides in the bundle's unsigned `otp` field (SPEC §5.4).
+    const response: PrekeyBundleResponsePayloadV2 = {
+      v: 2,
       chatId: dto.chatId,
       requesterParticipantId: dto.requesterParticipantId,
       targetParticipantId: dto.targetParticipantId,
       found: Boolean(stored),
-      ...(stored ? { bundle: stored.bundle } : {}),
-      ...(otp
-        ? { otpPubKeyB64: otp.otpPubKeyB64, otpKeyId: otp.otpKeyId }
+      ...(stored
+        ? {
+            bundle: {
+              ...stored.bundle,
+              ...(otp ? { otp: { otpId: otp.otpId, pk: otp.pk } } : {}),
+            },
+          }
         : {}),
       remainingOtpCount,
     };

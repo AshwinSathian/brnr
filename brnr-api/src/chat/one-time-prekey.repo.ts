@@ -1,14 +1,16 @@
-import type { ParticipantId } from '@brnr/contracts';
+import {
+  OTP_POOL_MAX_AGE_MS,
+  type OneTimePrekeyPublic,
+  type ParticipantId,
+} from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import { PREKEY_TTL_SEC } from './prekey-bundle.repo';
 
-export type OneTimePrekeyEntry = {
-  otpKeyId: string;
-  otpPubKeyB64: string;
-};
+/** One pool entry: the OTP's public part plus when it was published. */
+export type OneTimePrekeyEntry = OneTimePrekeyPublic & { at: number };
 
 function otpPoolKey(
   prefix: string,
@@ -18,13 +20,22 @@ function otpPoolKey(
   return `${prefix}otp:${chatId}:${participantId}`;
 }
 
+function isEntry(v: unknown): v is OneTimePrekeyEntry {
+  if (typeof v !== 'object' || v === null) return false;
+  const e = v as Record<string, unknown>;
+  return (
+    typeof e.otpId === 'number' &&
+    typeof e.pk === 'string' &&
+    typeof e.at === 'number'
+  );
+}
+
 /**
- * Redis-backed one-time-prekey pool per (chatId, participantId), used to
- * upgrade the v3 handshake from 3-DH to true one-time-prekey-backed 4-DH
- * X3DH. Backed by a Redis list: each element is one JSON-encoded
- * `OneTimePrekeyEntry`. LPOP is a single atomic Redis command, so popOne()
- * can never hand the same entry to two concurrent callers — no read-then-
- * delete race, no Lua script needed.
+ * Redis-backed one-time-prekey pool per (chatId, participantId). Each list element is one
+ * JSON `{ otpId, pk, at }`. LPOP is atomic, so popOne() never hands the same entry to two
+ * callers. Entries older than OTP_POOL_MAX_AGE_MS are skipped and dropped: the publishing
+ * device deletes the private key OTP_EXPIRY_MS after upload, and an OTP handed out after
+ * that would make the handshake fail with E2EE_OTP_UNKNOWN.
  */
 @Injectable()
 export class OneTimePrekeyRepo {
@@ -37,42 +48,44 @@ export class OneTimePrekeyRepo {
     return this.config.get('REDIS_KEY_PREFIX', { infer: true });
   }
 
-  /**
-   * Appends a fresh batch of one-time prekeys to the participant's pool and
-   * refreshes the pool's TTL. Publishing is additive (not replace-in-place)
-   * so a client topping up its pool never races with, or clobbers, entries
-   * an in-flight handshake is about to pop.
-   */
+  /** Appends a batch and refreshes the pool TTL. Additive, so it never races a pop. */
   async publish(
     chatId: string,
     participantId: ParticipantId,
-    otps: ReadonlyArray<OneTimePrekeyEntry>,
+    otps: ReadonlyArray<OneTimePrekeyPublic>,
+    now = Date.now(),
   ): Promise<void> {
     if (otps.length === 0) return;
     const key = otpPoolKey(this.prefix(), chatId, participantId);
     for (const otp of otps) {
-      await this.redis.rPush(key, JSON.stringify(otp));
+      const entry: OneTimePrekeyEntry = {
+        otpId: otp.otpId,
+        pk: otp.pk,
+        at: now,
+      };
+      await this.redis.rPush(key, JSON.stringify(entry));
     }
     await this.redis.expire(key, PREKEY_TTL_SEC);
   }
 
-  /**
-   * Atomically pops and returns one entry from the pool, or null if empty.
-   * Backed by LPOP, which is atomic in Redis — under N concurrent popOne()
-   * calls against a pool of N distinct entries, each call is guaranteed to
-   * return a distinct entry (or null once exhausted), never a duplicate.
-   */
+  /** Atomically pops the oldest entry that is still fresh, or null if none is left. */
   async popOne(
     chatId: string,
     participantId: ParticipantId,
-  ): Promise<OneTimePrekeyEntry | null> {
+    now = Date.now(),
+  ): Promise<OneTimePrekeyPublic | null> {
     const key = otpPoolKey(this.prefix(), chatId, participantId);
-    const raw = await this.redis.lPop(key);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as OneTimePrekeyEntry;
-    } catch {
-      return null;
+    for (;;) {
+      const raw = await this.redis.lPop(key);
+      if (!raw) return null;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (!isEntry(parsed) || now - parsed.at > OTP_POOL_MAX_AGE_MS) continue;
+      return { otpId: parsed.otpId, pk: parsed.pk };
     }
   }
 
@@ -80,22 +93,4 @@ export class OneTimePrekeyRepo {
     const key = otpPoolKey(this.prefix(), chatId, participantId);
     return this.redis.lLen(key);
   }
-}
-
-/**
- * Derives the id used to reference a one-time prekey (in both the
- * PrekeyBundleResponse and the v3 handshake's `recipientOtpKeyId`).
- *
- * Deliberately the public key itself, not a server-minted random id: the
- * publish wire shape (OneTimePrekeysPublishPayload) only carries
- * `otpPubKeysB64`, with no server->client acknowledgement of assigned ids,
- * so the responding client has no channel to learn a server-generated id
- * for its own locally-stored key. Using the pubkey as the id needs no
- * coordination — both the server (here) and each client (when generating
- * and storing its own OTP keypairs) derive the identical value
- * independently, so a responder can always resolve `recipientOtpKeyId`
- * back to the matching local private key.
- */
-export function otpKeyIdFor(otpPubKeyB64: string): string {
-  return otpPubKeyB64;
 }
