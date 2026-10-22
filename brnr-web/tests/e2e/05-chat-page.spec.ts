@@ -95,7 +95,7 @@ test.describe("Chat Page", () => {
     const status = page
       .locator("text=Connecting").or(
         page.locator("text=Connected").or(
-          page.locator("text=Offline").or(
+          page.locator("text=Disconnected").or(
             page.locator("[style*='status']")
           )
         )

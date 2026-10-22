@@ -29,17 +29,17 @@ test.describe("Start Page", () => {
 
   test("TTL 1 hour shows correct description on click", async ({ page }) => {
     await page.locator("button", { hasText: "1 hour" }).click();
-    await expect(page.locator("text=Each message burns 1 hour after it's sent")).toBeVisible();
+    await expect(page.locator("text=Our server burns each message 1 hour after it's sent")).toBeVisible();
   });
 
   test("TTL 4 hours shows correct description on click", async ({ page }) => {
     await page.getByRole("button", { name: "4 hours", exact: true }).click();
-    await expect(page.locator("text=Each message burns 4 hours after it's sent")).toBeVisible();
+    await expect(page.locator("text=Our server burns each message 4 hours after it's sent")).toBeVisible();
   });
 
   test("TTL 24 hours shows correct description on click", async ({ page }) => {
     await page.locator("button", { hasText: "24 hours" }).click();
-    await expect(page.locator("text=Each message burns 24 hours after it's sent")).toBeVisible();
+    await expect(page.locator("text=Our server burns each message 24 hours after it's sent")).toBeVisible();
   });
 
   test("TTL This session shows correct description on click", async ({ page }) => {

@@ -75,7 +75,7 @@ type Props = {
 const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
   connecting:   { dot: "#D97706",           label: "Connecting…",      pulse: true  },
   connected:    { dot: "var(--success)",    label: "Encrypted",        pulse: false },
-  disconnected: { dot: "var(--text-muted)", label: "Offline",          pulse: false },
+  disconnected: { dot: "var(--text-muted)", label: "Disconnected",     pulse: false },
   error:        { dot: "var(--danger)",     label: "Can't reach BRNR", pulse: false },
 };
 

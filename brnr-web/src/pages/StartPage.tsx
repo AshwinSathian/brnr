@@ -185,9 +185,9 @@ const TTL_LABELS: Record<ChatTtlOption, string> = {
 };
 
 const TTL_DESC: Record<ChatTtlOption, string> = {
-  "1h":      "Each message burns 1 hour after it's sent",
-  "4h":      "Each message burns 4 hours after it's sent",
-  "24h":     "Each message burns 24 hours after it's sent",
+  "1h":      "Our server burns each message 1 hour after it's sent",
+  "4h":      "Our server burns each message 4 hours after it's sent",
+  "24h":     "Our server burns each message 24 hours after it's sent",
   "session": "Gone when you both leave, or after 24 hours",
 };
 

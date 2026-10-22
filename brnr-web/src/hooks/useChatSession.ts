@@ -611,7 +611,9 @@ export function useChatSession(
           setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
           return;
         }
-        setState((s) => ({ ...s, status: "error", lastErrorCode: code }));
+        // A per-request error (rate limit, nonce reuse…) on a live socket is not a lost connection.
+        const live = socket.connected;
+        setState((s) => ({ ...s, status: live ? s.status : "error", lastErrorCode: code }));
       });
 
       socket.on("disconnect", () => {
@@ -867,7 +869,7 @@ export function useChatSession(
 
   const retryConnection = useCallback((): void => {
     const socket = socketRef.current;
-    if (!socket) return;
+    if (!socket || socket.connected) return;
     socket.connect();
     setState((s) => ({ ...s, status: "connecting" }));
   }, []);

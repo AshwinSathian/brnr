@@ -151,7 +151,7 @@ export function Composer({
           }}
         >
           <Flame size={12} style={{ flexShrink: 0 }} />
-          <span style={{ flex: 1 }}>Burn after reading: your next message burns 2s after it shows on their screen</span>
+          <span style={{ flex: 1 }}>Burn after reading: your next message burns soon after it reaches them</span>
           <button
             onClick={() => setBurnMode(false)}
             aria-label="Cancel burn mode"
