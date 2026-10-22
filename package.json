@@ -29,6 +29,8 @@
     "lint": "npm -w brnr-api run lint && npm -w brnr-mobile run lint",
     "test": "npm -w @brnr/crypto run test && npm -w brnr-api run test && npm -w brnr-mobile run test",
     "verify": "npm run build:contracts && npm run build:crypto && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build && npm -w @brnr/crypto run test",
-    "prepare": "husky"
+    "prepare": "husky",
+    "check:licenses": "node scripts/license-audit.mjs",
+    "check:all": "npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses"
   }
 }
