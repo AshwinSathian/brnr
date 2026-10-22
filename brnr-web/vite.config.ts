@@ -7,9 +7,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // injectRegister: null — we handle registration ourselves in main.tsx
+      // injectRegister: false — we handle registration ourselves in main.tsx
       // so we can show an update prompt
-      injectRegister: null,
+      injectRegister: false,
       registerType: "prompt",
       // Strategy: generateSW (Workbox generates the SW during build)
       strategies: "generateSW",
@@ -57,14 +57,16 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          react: ["react", "react-dom"],
-          router: ["react-router-dom"],
-          icons: ["lucide-react"],
-          crypto: ["@brnr/e2ee"],
-          socketio: ["socket.io-client"],
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "router", test: /[\\/]node_modules[\\/](react-router|react-router-dom)[\\/]/ },
+            { name: "icons", test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            { name: "crypto", test: /[\\/]node_modules[\\/](@brnr[\\/]e2ee|@noble)[\\/]/ },
+            { name: "socketio", test: /[\\/]node_modules[\\/](socket\.io-client|engine\.io-client|socket\.io-parser|engine\.io-parser)[\\/]/ },
+          ],
         },
       },
     },
