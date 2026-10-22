@@ -152,7 +152,8 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
       for (const f of await files.list()) await files.remove(f);
       raw = hex(random(32));
       await secrets.set(K.wrap, raw);
-      await files.write(SENTINEL, new Uint8Array([1]));
+      // The sentinel is written by markContainerReady(), only after the caller has discarded the
+      // old keychain state: a crash before that leaves the container fresh on the next launch.
     }
     const key = unhex(raw!);
     if (key.length !== 32) throw new Error("E2EE_STORE_KEY_INVALID");
@@ -493,6 +494,12 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
       await this.setSecret(K.counter(kind), String(first + count));
       return first;
     });
+  }
+
+  /** Marks the container as set up. Call after discarding the keychain state of a fresh one. */
+  async markContainerReady(): Promise<void> {
+    await this.files.write(SENTINEL, new Uint8Array([1]));
+    this.fresh = false;
   }
 
   /** Removes every file and the keys this store owns (identity change, panic wipe of keys). */

@@ -149,7 +149,7 @@ async function load(deviceId: string): Promise<Ctx> {
   // keychain items depend on: start over rather than keep keys without their guards.
   if (b.store.fresh) {
     await wipeLocal(b);
-    b.store.fresh = false;
+    await b.store.markContainerReady();
   }
   const raw = await b.secrets.get(IDENTITY_KEY);
   let self = raw ? (JSON.parse(raw) as DeviceIdentityKeyPair) : null;
