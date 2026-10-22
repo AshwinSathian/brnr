@@ -457,6 +457,14 @@ describe('MessageStoreService (Epic 2 storage primitives)', () => {
     ).resolves.toMatchObject({ messageId: env.messageId });
   });
 
+  it('reports the timer chosen at creation, and 24h when none was set', async () => {
+    for (const ttl of ['1h', '4h', '24h', 'session'] as const) {
+      await store.setChatTtl(`c-ttl-${ttl}`, ttl);
+      await expect(store.getChatTtlOption(`c-ttl-${ttl}`)).resolves.toBe(ttl);
+    }
+    await expect(store.getChatTtlOption('c-ttl-none')).resolves.toBe('24h');
+  });
+
   describe('freezeChat / block', () => {
     it('is not frozen by default', async () => {
       await expect(store.isChatFrozen('c-fresh')).resolves.toBe(false);

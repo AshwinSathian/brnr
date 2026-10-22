@@ -137,6 +137,17 @@ export class MessageStoreService {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : MESSAGE_TTL_SEC;
   }
 
+  /** The chat's timer option, as shown to clients. Chats without one burn at 24 h. */
+  async getChatTtlOption(chatId: string): Promise<ChatTtlOption> {
+    const raw = (await this.chatRecord.get(chatId))?.ttlOption;
+    if (raw === 'session') return 'session';
+    const sec = Number(raw);
+    const match = (
+      Object.entries(CHAT_TTL_SEC) as Array<[ChatTtlOption, number]>
+    ).find(([, s]) => s === sec);
+    return match?.[0] ?? '24h';
+  }
+
   async isChatSessionTtl(chatId: string): Promise<boolean> {
     const record = await this.chatRecord.get(chatId);
     return record?.ttlOption === 'session';

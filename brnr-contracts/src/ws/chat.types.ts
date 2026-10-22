@@ -121,6 +121,9 @@ export type ServerHelloPayload = Readonly<{
   self: ChatParticipantPayload;
   roster: ChatParticipantPayload[];
   sync: SyncPayload;
+  /** How long each message lives on the server (the timer picked at creation). Optional
+   *  so older servers and clients still interoperate. */
+  chatTtl?: ChatTtlOption;
 }>;
 
 export type ParticipantJoinedPayload = Readonly<{

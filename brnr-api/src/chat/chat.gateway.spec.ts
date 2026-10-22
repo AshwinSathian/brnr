@@ -190,6 +190,7 @@ describe('ChatGateway participant privacy', () => {
       isChatFrozen: jest.fn().mockResolvedValue(false),
       sync: jest.fn().mockResolvedValue({ messages: [], tombstones: [] }),
       putMessage: jest.fn().mockResolvedValue({ ttlSec: 3600 }),
+      getChatTtlOption: jest.fn().mockResolvedValue('1h'),
     } as unknown as Mocked<{
       ensureChatNotWiped: (chatId: string) => Promise<void>;
       isChatFrozen: (chatId: string) => Promise<boolean>;

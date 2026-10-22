@@ -488,7 +488,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onReport={handleReport}
             onBlock={handleBlock}
             safetyGroups={state.peerSafetyGroups}
-            expiresAt={state.expiresAt}
+            chatTtl={state.chatTtl}
             peerActiveRecently={state.peerActiveRecently}
             peerNickname={state.peerNickname}
           />

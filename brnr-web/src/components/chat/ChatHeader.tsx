@@ -1,56 +1,20 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
+import type { ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../chatUtils";
 import { formatSafetyCode, safetyCodeFromGroups, type SafetyCode } from "../../crypto/safetyCode";
 import { Modal } from "../ui/Modal";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
-// ── P5 Burn Clock hook ────────────────────────────────────────────────────────
-type BurnUrgency = "normal" | "warning" | "critical";
-
-export function useBurnClock(expiresAt: string | null): { label: string; urgency: BurnUrgency } {
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    if (!expiresAt) return;
-    const msRemaining = new Date(expiresAt).getTime() - Date.now();
-    const underFiveMin = msRemaining < 5 * 60 * 1000;
-    const interval = setInterval(
-      () => setNow(Date.now()),
-      underFiveMin ? 1000 : 60_000,
-    );
-    return () => clearInterval(interval);
-  }, [expiresAt, now]);
-
-  if (!expiresAt) return { label: "Session", urgency: "normal" };
-
-  const diffMs = new Date(expiresAt).getTime() - now;
-  if (diffMs <= 0) return { label: "Burned", urgency: "critical" };
-
-  const totalSec = Math.floor(diffMs / 1000);
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-
-  let label: string;
-  let urgency: BurnUrgency;
-
-  if (diffMs > 60 * 60 * 1000) {
-    label = `${hrs}h ${mins}m`;
-    urgency = "normal";
-  } else if (diffMs > 15 * 60 * 1000) {
-    label = `${mins}m`;
-    urgency = "warning";
-  } else {
-    label = `${mins}m ${secs}s`;
-    urgency = "critical";
-  }
-
-  return { label, urgency };
-}
-// ─────────────────────────────────────────────────────────────────────────────
+// The chat's timer: how long each message lives on the server after it is sent.
+const TTL_LABEL: Record<ChatTtlOption, { short: string; title: string }> = {
+  "1h": { short: "1h", title: "Each message burns 1 hour after it's sent" },
+  "4h": { short: "4h", title: "Each message burns 4 hours after it's sent" },
+  "24h": { short: "24h", title: "Each message burns 24 hours after it's sent" },
+  session: { short: "Session", title: "Gone when you both leave, or after 24 hours" },
+};
 
 type Props = {
   chatId: string;
@@ -64,8 +28,8 @@ type Props = {
   onBlock?: () => void;
   /** Safety number groups (12 × 5 digits) for the pinned peer. */
   safetyGroups?: ReadonlyArray<string> | null;
-  /** P5: ISO string when this chat expires; null = session-only */
-  expiresAt?: string | null;
+  /** The chat's message timer, once the server has said; null until then. */
+  chatTtl?: ChatTtlOption | null;
   /** D4: true when peer sent an event in the last 30s */
   peerActiveRecently?: boolean;
   /** Chat-scoped nickname the peer set for themselves, if any */
@@ -150,7 +114,7 @@ export function ChatHeader({
   onReport,
   onBlock,
   safetyGroups,
-  expiresAt = null,
+  chatTtl = null,
   peerActiveRecently = false,
   peerNickname = null,
 }: Props): React.ReactElement {
@@ -160,14 +124,7 @@ export function ChatHeader({
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [burnExplainerOpen, setBurnExplainerOpen] = useState(false);
 
-  // P5 — burn clock
-  const { label: burnLabel, urgency: burnUrgency } = useBurnClock(expiresAt);
-  const burnColor =
-    burnUrgency === "critical"
-      ? "var(--danger)"
-      : burnUrgency === "warning"
-      ? "#D97706"
-      : "var(--text-muted)";
+  const ttl = chatTtl ? TTL_LABEL[chatTtl] : null;
 
   useEffect(() => {
     setSafetyCode(safetyGroups ? safetyCodeFromGroups(safetyGroups) : null);
@@ -318,27 +275,23 @@ export function ChatHeader({
             />
           )}
 
-          {/* P5 — Burn clock */}
-          <span
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 3,
-              marginLeft: 4,
-              fontSize: 11,
-              color: burnColor,
-              fontWeight: burnUrgency !== "normal" ? 600 : 400,
-              animation:
-                burnUrgency === "critical"
-                  ? "pulse 1.2s ease-in-out infinite"
-                  : burnUrgency === "warning"
-                  ? "pulse 2s ease-in-out infinite"
-                  : "none",
-            }}
-          >
-            <span style={{ fontSize: 11 }}>🔥</span>
-            {burnLabel}
-          </span>
+          {/* Message timer */}
+          {ttl && (
+            <span
+              title={ttl.title}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 3,
+                marginLeft: 4,
+                fontSize: 11,
+                color: "var(--text-muted)",
+              }}
+            >
+              <span style={{ fontSize: 11 }}>🔥</span>
+              {ttl.short}
+            </span>
+          )}
           {/* Safety code emoji chips */}
           {safetyCode && (
             <button

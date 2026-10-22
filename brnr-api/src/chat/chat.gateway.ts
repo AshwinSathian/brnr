@@ -693,6 +693,7 @@ export class ChatGateway {
       },
       roster: await this.roster.listPublic(dto.chatId),
       sync,
+      chatTtl: await this.store.getChatTtlOption(dto.chatId),
     });
 
     this.logger.log('ws_hello_ok', {

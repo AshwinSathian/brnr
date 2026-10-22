@@ -138,8 +138,8 @@ export type ChatSessionState = {
   /** Safety number groups for the pinned peer (12 × 5 digits), when known. */
   peerSafetyGroups: string[] | null;
   reactions: Map<string, string[]>;
-  /** P5: ISO expiry time for this chat; null = session-only */
-  expiresAt: string | null;
+  /** The chat's message timer, from the server hello (or our own pick, as creator). */
+  chatTtl: ChatTtlOption | null;
   /** D4: timestamp of last event from peer */
   lastPeerActivity: number;
   /** D4: true when peer was active in the last 30s */
@@ -182,7 +182,7 @@ export function useChatSession(
     chatFrozen: false,
     peerSafetyGroups: null,
     reactions: new Map(),
-    expiresAt: null,
+    chatTtl: opts?.chatTtl ?? null,
     lastPeerActivity: 0,
     peerActiveRecently: false,
     lastErrorCode: null,
@@ -467,7 +467,7 @@ export function useChatSession(
       socket.on("connect", () => sendHello(token ?? "", true));
 
       socket.on(ChatEvents.ServerHello, (payload: ServerHelloPayload) => {
-        setState((s) => ({ ...s, status: "connected" }));
+        setState((s) => ({ ...s, status: "connected", chatTtl: payload.chatTtl ?? s.chatTtl }));
         void publishPrekeys();
 
         const peer = payload.roster.find((p) => p.participantId !== participantId);
