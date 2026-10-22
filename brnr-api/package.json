@@ -26,6 +26,7 @@
   "dependencies": {
     "@brnr/contracts": "1.0.0",
     "@brnr/crypto": "1.0.0",
+    "@brnr/e2ee": "file:../vendor/brnr-e2ee/brnr-e2ee-1.0.0.tgz",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.1",

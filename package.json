@@ -22,7 +22,6 @@
     "typescript": "5.7.3"
   },
   "scripts": {
-    "postinstall": "npm run build:contracts && npm run build:crypto",
     "build:contracts": "npm -w @brnr/contracts run build",
     "build:crypto": "npm -w @brnr/crypto run build",
     "typecheck": "npm -w @brnr/contracts run typecheck && npm -w @brnr/crypto run typecheck && npm -w brnr-api run build && npm -w brnr-mobile run typecheck",
@@ -31,7 +30,10 @@
     "verify": "npm run build:contracts && npm run build:crypto && npm -w brnr-mobile run typecheck && npm -w brnr-mobile run lint && npm -w brnr-mobile run test && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build && npm -w @brnr/crypto run test",
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
-    "check:all": "npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses"
+    "check:all": "npm run e2ee:verify && npm run test:scripts && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",
+    "e2ee:verify": "node scripts/e2ee-verify.mjs",
+    "e2ee:update": "node scripts/e2ee-update.mjs",
+    "test:scripts": "node --test scripts/e2ee-verify.test.mjs"
   },
   "engines": {
     "node": "24.19.0"

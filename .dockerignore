@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/.turbo
+.git
+brnr-mobile/ios
+brnr-mobile/android
+**/.env
+**/.env.*

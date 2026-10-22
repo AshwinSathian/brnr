@@ -180,8 +180,11 @@ fi
 step "6/13  npm workspace install"
 
 cd "$REPO_ROOT"
-info "Running npm ci (workspace-aware from repo root)..."
-"$NPM" ci
+info "Verifying the vendored @brnr/e2ee release (plan §2.2)..."
+"$NPM" run e2ee:verify || die "e2ee:verify failed — refusing to install. See scripts/e2ee-verify.mjs."
+info "Running npm ci --ignore-scripts (workspace-aware from repo root)..."
+"$NPM" ci --ignore-scripts
+"$NPM" run build:contracts
 success "Dependencies installed."
 
 # ── Step 7: .env file ─────────────────────────────────────────────────────────
@@ -402,8 +405,14 @@ NO_RESTART=false
 for arg in "\$@"; do [[ "\$arg" == "--no-restart" ]] && NO_RESTART=true; done
 
 log() { echo "[\$(date '+%H:%M:%S')] \$*"; }
-log "Building brnr-api..."
 cd "\$REPO_ROOT"
+export PATH="\$NODE_BIN:\$PATH"
+log "Verifying the vendored @brnr/e2ee release..."
+"\$NPM" run e2ee:verify
+log "Installing (no lifecycle scripts)..."
+"\$NPM" ci --ignore-scripts
+"\$NPM" run build:contracts
+log "Building brnr-api..."
 "\$NPM" -w brnr-api run build
 log "Build complete."
 

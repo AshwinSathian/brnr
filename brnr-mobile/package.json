@@ -17,11 +17,14 @@
     "lint": "eslint .",
     "check:copy": "node scripts/check-copy.mjs",
     "check:ui": "node scripts/check-ui-tokens.mjs",
-    "test": "jest --passWithNoTests"
+    "test": "jest --passWithNoTests",
+    "eas-build-pre-install": "node ../scripts/e2ee-verify.mjs",
+    "eas-build-post-install": "npm --prefix .. run build:contracts"
   },
   "dependencies": {
     "@brnr/contracts": "1.0.0",
     "@brnr/crypto": "1.0.0",
+    "@brnr/e2ee": "file:../vendor/brnr-e2ee/brnr-e2ee-1.0.0.tgz",
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "^2.2.0",
