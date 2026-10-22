@@ -228,7 +228,7 @@
     "disconnectedTapRetry": "Disconnected. Tap Try again to reconnect.",
     "connectionFailedGeneric": "Couldn’t connect: {{reason}}",
     "connectionFailedFallback": "Couldn’t connect. Try again.",
-    "chatWipedCannotRejoin": "This chat was wiped and can’t be rejoined.",
+    "chatWipedCannotRejoin": "This chat was wiped. It’s gone for both of you.",
     "chatFull": "This chat is full. BRNR chats are for two people.",
     "panicWipeCompleted": "Chat wiped. This phone’s keys are gone too.",
     "e2eeEncryptFailed": "Couldn’t encrypt the message, so it wasn’t sent. Reconnect and try again.",
@@ -237,10 +237,10 @@
   },
   "block": {
     "confirmTitle": "Block this chat?",
-    "confirmBody": "This ends the chat for both of you. You’re both disconnected, neither of you can rejoin, and this phone won’t open the code again.",
+    "confirmBody": "This closes the chat and disconnects you both. Messages already sent burn on their usual timer, and this phone won’t open the code again.",
     "confirmAction": "Block chat",
     "completedBanner": "Chat blocked.",
-    "chatFrozenBanner": "This chat was blocked and can’t be used anymore.",
+    "chatFrozenBanner": "This chat was blocked. It’s closed for both of you.",
     "blockedCannotRejoin": "You blocked this chat."
   },
   "offline": {

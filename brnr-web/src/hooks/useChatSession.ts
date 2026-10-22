@@ -36,7 +36,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
 import { getAccessToken } from "../api/client";
-import { blockChatCodeLocally } from "../state/blockedChats";
+import { blockChatCodeLocally, isChatCodeBlocked } from "../state/blockedChats";
 import {
   acknowledgePeerIdentityChange as acknowledgePeerIdentityChangeInStore,
   decryptIncoming,
@@ -406,6 +406,11 @@ export function useChatSession(
     skipTooLargeRef.current = 0;
 
     void (async () => {
+      // A code this browser blocked stays closed, even when opened from a link.
+      if (await isChatCodeBlocked(chatId)) {
+        if (!cancelled) setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
+        return;
+      }
       const deviceId = await getDeviceId();
       if (cancelled) return;
       const confidence = await getIdentityConfidence();

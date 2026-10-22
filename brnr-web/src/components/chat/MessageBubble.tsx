@@ -502,7 +502,7 @@ export function MessageBubble({
               onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
             >
               <Trash2 size={13} />
-              Delete for me
+              Delete for both
             </button>
           )}
         </div>

@@ -429,7 +429,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               marginBottom: 40,
             }}
           >
-            No one can rejoin this code, on any device.
+            It's closed for both of you, and this browser won't open the code again.
           </p>
           <button
             onClick={() => navigate("/")}
@@ -803,8 +803,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             marginBottom: 8,
           }}
         >
-          You'll both be disconnected, and no one can use this code again, on
-          any device.
+          This closes the chat and disconnects you both. Messages already sent
+          burn on their usual timer, and this browser won't open the code
+          again.
         </p>
         <p
           style={{

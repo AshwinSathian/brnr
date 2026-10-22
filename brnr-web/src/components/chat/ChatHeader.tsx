@@ -173,7 +173,9 @@ export function ChatHeader({
     setSafetyCode(safetyGroups ? safetyCodeFromGroups(safetyGroups) : null);
   }, [safetyGroups]);
 
-  const { dot, label, pulse } = STATUS[status];
+  const { dot, pulse } = STATUS[status];
+  // Connected is not encrypted yet: there is nothing to encrypt to until the contact's keys arrive.
+  const label = status === "connected" && !safetyGroups ? "Connected" : STATUS[status].label;
 
   async function handleShare() {
     const url = `${window.location.origin}/?c=${chatId}`;
