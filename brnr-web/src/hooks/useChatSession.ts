@@ -800,27 +800,35 @@ export function useChatSession(
   // already-decrypted local history". Reads only from local `messages`
   // state — never re-derives anything from ciphertext, and skips any
   // message this device never managed to decrypt.
-  const getReportableMessages = useCallback((): ReportedMessageDto[] => {
+  /**
+   * The recent decrypted messages a report may include. With `upToMessageId` (reporting one
+   * message), the bundle ends at that message, so it is the last one the reviewer reads.
+   */
+  const getReportableMessages = useCallback((upToMessageId?: string): ReportedMessageDto[] => {
     const myDeviceId = identityRef.current?.deviceId ?? null;
     const peerParticipantId = peerParticipantIdRef.current;
     const cutoff = Date.now() - REPORT_WINDOW_MS;
 
-    const eligible: ReportedMessageDto[] = [];
-    for (const m of state.messages) {
-      if (!m.plaintext) continue;
+    const toDto = (m: DecryptedMessage): ReportedMessageDto | null => {
+      if (!m.plaintext) return null;
       const sentAtMs = new Date(m.createdAt).getTime();
-      if (!Number.isFinite(sentAtMs) || sentAtMs < cutoff) continue;
+      if (!Number.isFinite(sentAtMs) || sentAtMs < cutoff) return null;
       const senderParticipantId =
         myDeviceId && m.senderDeviceId === myDeviceId
           ? (myDeviceId as ParticipantId)
           : peerParticipantId;
-      if (!senderParticipantId) continue;
-      eligible.push({
-        senderParticipantId,
-        plaintext: m.plaintext,
-        sentAt: new Date(sentAtMs).toISOString(),
-      });
+      if (!senderParticipantId) return null;
+      return { senderParticipantId, plaintext: m.plaintext, sentAt: new Date(sentAtMs).toISOString() };
+    };
+
+    let candidates = state.messages;
+    if (upToMessageId) {
+      const end = state.messages.findIndex((m) => m.messageId === upToMessageId);
+      // The reported message must itself be reportable, or the preview would mark another one.
+      if (end < 0 || !toDto(state.messages[end])) return [];
+      candidates = state.messages.slice(0, end + 1);
     }
+    const eligible = candidates.map(toDto).filter((d): d is ReportedMessageDto => d !== null);
     return eligible.slice(-REPORT_MAX_MESSAGES);
   }, [state.messages]);
 

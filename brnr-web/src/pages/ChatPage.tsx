@@ -162,6 +162,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [wipeStep, setWipeStep] = useState(0);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  /** Set when reporting one message; null when reporting the chat. */
+  const [reportMessageId, setReportMessageId] = useState<string | null>(null);
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blockStep, setBlockStep] = useState(0);
   const [blocking, setBlocking] = useState(false);
@@ -270,6 +272,12 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   }, [wipeStep, panicWipe, showToast]);
 
   const handleReport = useCallback(() => {
+    setReportMessageId(null);
+    setReportModalOpen(true);
+  }, []);
+
+  const handleReportMessage = useCallback((messageId: string) => {
+    setReportMessageId(messageId);
     setReportModalOpen(true);
   }, []);
 
@@ -630,6 +638,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                       showReadReceipts={prefs.showReadReceipts}
                       reactions={state.reactions.get(msg.messageId) ?? []}
                       onReact={(emoji) => sendReaction(emoji, msg.messageId)}
+                      onReport={handleReportMessage}
                       senderNickname={mine ? null : state.peerNickname}
                     />
                   </React.Fragment>
@@ -784,9 +793,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       <ReportModal
         open={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
-        getReportableMessages={getReportableMessages}
+        getReportableMessages={() => getReportableMessages(reportMessageId ?? undefined)}
         onSubmit={handleReportSubmit}
         myParticipantId={state.participantId}
+        singleMessage={reportMessageId !== null}
       />
 
       {/* Block confirmation */}

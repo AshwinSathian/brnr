@@ -28,6 +28,8 @@ type Props = {
   ) => Promise<{ reportId: string }>;
   /** This device's own participantId, for labeling "You" vs "Them" in the preview. */
   myParticipantId: string | null;
+  /** Reporting one message: it is the last one in the bundle, marked in the preview. */
+  singleMessage?: boolean;
 };
 
 function formatSentAt(iso: string): string {
@@ -45,6 +47,7 @@ export function ReportModal({
   getReportableMessages,
   onSubmit,
   myParticipantId,
+  singleMessage = false,
 }: Props): React.ReactElement {
   const [category, setCategory] = useState<ReportCategory>("SPAM");
   const [note, setNote] = useState("");
@@ -79,7 +82,7 @@ export function ReportModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Report this chat" maxWidth={460}>
+    <Modal open={open} onClose={onClose} title={singleMessage ? "Report this message" : "Report this chat"} maxWidth={460}>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div
           style={{
@@ -226,7 +229,7 @@ export function ReportModal({
                     padding: "8px 10px",
                     background: "var(--panel)",
                     borderRadius: "var(--r-md)",
-                    border: "1px solid var(--border)",
+                    border: `1px solid ${singleMessage && i === previewMessages.length - 1 ? "var(--fg)" : "var(--border)"}`,
                   }}
                 >
                   <div
@@ -239,6 +242,7 @@ export function ReportModal({
                   >
                     <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-primary)" }}>
                       {m.senderParticipantId === myParticipantId ? "You" : "Them"}
+                      {singleMessage && i === previewMessages.length - 1 ? " · reported" : ""}
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                       {formatSentAt(m.sentAt)}

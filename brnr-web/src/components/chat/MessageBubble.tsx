@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Ellipsis, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
+import { Check, CheckCheck, Ellipsis, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
 import { MessageBodyType } from "@brnr/contracts";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
 
@@ -13,6 +13,8 @@ type Props = {
   showTime?: boolean; // explicit override — defaults to isLast
   peerSeenMessageId: string | null;
   onDelete?: (messageId: string) => void;
+  /** Report this (received) message. */
+  onReport?: (messageId: string) => void;
   onBurn?: (messageId: string) => void;
   onReadReceipt?: (messageId: string) => void;
   showReadReceipts: boolean;
@@ -90,6 +92,7 @@ export function MessageBubble({
   showTime,
   peerSeenMessageId,
   onDelete,
+  onReport,
   onBurn,
   onReadReceipt,
   showReadReceipts,
@@ -396,7 +399,7 @@ export function MessageBubble({
               {emoji}
             </button>
           ))}
-          {(displayText || (mine && onDelete)) && (
+          {(displayText || (mine && onDelete) || (!mine && onReport)) && (
             // Right-click and long-press open this picker, so the copy/delete menu hangs off it.
             <button
               aria-label="More actions"
@@ -522,6 +525,35 @@ export function MessageBubble({
             >
               <Trash2 size={13} />
               Delete for both
+            </button>
+          )}
+          {!mine && onReport && (
+            <button
+              onClick={() => {
+                onReport(msg.messageId);
+                setContextMenu(false);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                width: "100%",
+                padding: "12px 16px",
+                textAlign: "left",
+                fontSize: 14,
+                color: "var(--danger)",
+                cursor: "pointer",
+                background: "none",
+                border: "none",
+                borderTop: displayText ? "1px solid var(--border)" : "none",
+                transition: "background 100ms",
+                fontFamily: "var(--font-sans)",
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
+            >
+              <Flag size={13} />
+              Report
             </button>
           )}
         </div>
