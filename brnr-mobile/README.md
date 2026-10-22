@@ -250,3 +250,13 @@ Rebuild contracts before starting the app:
 npm -w @brnr/contracts run build
 npm -w brnr-mobile start -- --clear
 ```
+
+## E2EE build requirements
+
+- EAS runs `eas-build-pre-install` → `scripts/e2ee-verify.mjs`, which needs `ssh-keygen` and two
+  EAS environment variables: `E2EE_SIGNER_FPS` (the pinned signer fingerprints) and
+  `E2EE_MIN_VERSION` (the `@brnr/e2ee` version currently shipped; EAS has no git history for the
+  downgrade check). `eas-build-post-install` builds `@brnr/contracts`.
+- v2 needs native code (backup-exclusion module, Android data-extraction rules), so it ships as a
+  binary with `runtimeVersion` 2.0.0, never as an update to an older binary.
+

@@ -125,8 +125,11 @@ the `@brnr/e2ee` library it uses. The library's own SPEC.md, THREATMODEL.md and 
   tabs. Sessions are deleted on panic wipe, chat wipe and block, for peers that left the
   roster, and at startup for every chat no open tab holds.
 - **Mobile** keeps sessions in two-slot files encrypted with XChaCha20-Poly1305 under a
-  wrapping key in SecureStore. Every SecureStore item uses `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so
-  it never moves to another device. Session files are excluded from iOS backups (a local Expo
+  wrapping key in SecureStore. Every SecureStore item holding E2EE keys, pins or participant ids
+  uses `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so it never moves to another device. Because keychain
+  items survive app deletion and same-device restores while files do not, a sentinel file marks
+  the session container: keychain state without it (reinstall, restore) is discarded and a new
+  identity is made. Chats not opened for 7 days lose their sessions, pin and participant id. Session files are excluded from iOS backups (a local Expo
   module) and Android backup is disabled (`allowBackup: false`). OTP deletions follow the
   session write and are tracked by version-aware tombstones, so an OTP is never deleted before
   the session that used it is durable. Mobile passes the platform CSPRNG to the library and

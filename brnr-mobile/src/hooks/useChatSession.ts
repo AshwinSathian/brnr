@@ -185,6 +185,7 @@ export function useChatSession({
     async () => undefined,
   );
   const retryPendingRef = useRef<(chatId: ChatId, participantId: ParticipantId) => void>(() => undefined);
+  const requestBundleRef = useRef<(chatId: ChatId, self: ParticipantId, peer: ParticipantId) => void>(() => undefined);
   const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
   const peerParticipantIdRef = useRef<ParticipantId | null>(null);
   const messageQueueRef = useRef<Map<string, MessageEnvelope>>(new Map());
@@ -583,6 +584,7 @@ export function useChatSession({
       return next;
     }
     runMaintainRef.current = runMaintain;
+    requestBundleRef.current = requestPeerBundle;
     publishPrekeysRef.current = publishPrekeys;
 
     function processIncomingE2EE(chatId: ChatId, ownParticipantId: ParticipantId, env: MessageEnvelope): void {
@@ -1040,14 +1042,9 @@ export function useChatSession({
       const peerParticipantId = peerParticipantIdRef.current;
       const body = await encryptOutgoing(latest.deviceId, latest.chatId, trimmed);
       if (body === null) {
-        if (selfParticipantId && peerParticipantId) {
-          socket.prekeyBundleRequest({
-            v: 1,
-            chatId: latest.chatId,
-            requesterParticipantId: selfParticipantId,
-            targetParticipantId: peerParticipantId,
-          });
-        }
+        // Same 15 s spacing as every other request: each one pops one of the peer's OTPs.
+        if (selfParticipantId && peerParticipantId)
+          requestBundleRef.current(latest.chatId, selfParticipantId, peerParticipantId);
         const pin = await peerPin(latest.deviceId, latest.chatId);
         setBanner({
           kind: "warn",

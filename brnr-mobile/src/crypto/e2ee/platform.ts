@@ -4,6 +4,7 @@
  * keychain backup or migration cannot carry it to another device (plan §8.3, F-14).
  */
 import { Directory, File, Paths } from "expo-file-system";
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { excludeFromBackup } from "../../../modules/backup-exclusion";
 import type { FileApi, SecretApi } from "./store";
@@ -18,8 +19,13 @@ export let backupExcluded = false;
 export function expoFiles(): FileApi {
   const dir = new Directory(Paths.document, "brnr-e2ee");
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-  backupExcluded = excludeFromBackup(dir.uri);
-  if (!backupExcluded && __DEV__) console.warn("[e2ee] session directory is not excluded from backups");
+  backupExcluded = Platform.OS !== "ios" || excludeFromBackup(dir.uri);
+  // SPEC §19.8: session state must never come back from a backup. A release iOS build that
+  // cannot set the flag refuses to store sessions at all (dev builds and Expo Go only warn).
+  if (!backupExcluded) {
+    if (!__DEV__) throw new Error("E2EE_BACKUP_EXCLUSION_FAILED");
+    console.warn("[e2ee] session directory is not excluded from backups");
+  }
   return {
     async read(name) {
       const f = new File(dir, name);

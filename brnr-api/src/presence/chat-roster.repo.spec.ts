@@ -23,6 +23,10 @@ class InMemoryRedisService {
     return Promise.resolve();
   }
 
+  expire(_key: string, _ttlSec: number): Promise<void> {
+    return Promise.resolve();
+  }
+
   get(key: string): Promise<string | null> {
     return Promise.resolve(this.kv.get(key) ?? null);
   }

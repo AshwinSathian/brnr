@@ -135,7 +135,7 @@ it("H2: wipeAllE2ee leaves no identity, key, pin, participant id or file", async
   await prekeyPublishPayloads(BOB, CHAT, "p");
   await wipeAllE2ee();
   expect([...secrets.keys()].filter((k) => !k.includes("counter") && k !== "brnr.e2ee.v2.wrap")).toEqual([]);
-  expect(files.size).toBe(0);
+  expect([...files.keys()]).toEqual(["container"]); // only the sentinel
 });
 
 it("M2: a server-sent wipe keeps the pin; only a user action drops it", async () => {
@@ -162,4 +162,14 @@ it("M4: chats idle for a week lose sessions, pin and participant id at startup",
   } finally {
     Date.now = realNow;
   }
+});
+
+it("M1: after a reinstall (files gone, keychain kept) every old key and pin is discarded", async () => {
+  const before = await helloBundle(BOB);
+  await observePeerBundle(BOB, CHAT, "aliceParticipant1", peer().bundle);
+  files.clear();
+  resetForTests();
+  const after = await helloBundle(BOB);
+  expect(after.deviceSignPk).not.toBe(before.deviceSignPk);
+  expect(await peerPin(BOB, CHAT)).toBeNull();
 });

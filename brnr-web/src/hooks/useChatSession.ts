@@ -86,6 +86,24 @@ function readStoredNickname(chatId: ChatId): string | null {
   }
 }
 
+const hiddenIdsKey = (chatId: ChatId) => `brnr.web.hidden.${chatId}`;
+
+function readHiddenIds(chatId: ChatId): Set<string> {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(hiddenIdsKey(chatId)) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeHiddenIds(chatId: ChatId, ids: Set<string>): void {
+  try {
+    sessionStorage.setItem(hiddenIdsKey(chatId), JSON.stringify([...ids].slice(-500)));
+  } catch {
+    // private browsing: the ids are only kept in memory
+  }
+}
+
 function writeStoredNickname(chatId: ChatId, nickname: string): void {
   try {
     if (nickname) sessionStorage.setItem(nicknameStorageKey(chatId), nickname);
@@ -195,8 +213,18 @@ export function useChatSession(
   const skipTooLargeRef = useRef(0);
   /** clientMessageIds of our own control messages, so their echo is never shown. */
   const controlIdsRef = useRef<Set<string>>(new Set());
-  /** Messages never shown (control messages, reactions): a re-sync must not bring them back. */
+  /**
+   * Messages never shown (control messages, reactions): a re-sync must not bring them back.
+   * Kept in sessionStorage per chat, so a reload of the tab keeps them hidden too.
+   */
   const hiddenIdsRef = useRef<Set<string>>(new Set());
+  const hide = useCallback(
+    (messageId: string) => {
+      hiddenIdsRef.current.add(messageId);
+      if (chatId) writeHiddenIds(chatId, hiddenIdsRef.current);
+    },
+    [chatId],
+  );
   const lastBundleRequestRef = useRef<Map<string, number>>(new Map());
 
   const requestPeerBundle = useCallback(
@@ -311,7 +339,7 @@ export function useChatSession(
   /** Shows a decrypted message: reactions update the reaction map, everything else the list. */
   const applyMessage = useCallback((envelope: MessageEnvelope, dm: DecryptedMessage | null) => {
     if (dm === null) {
-      hiddenIdsRef.current.add(envelope.messageId);
+      hide(envelope.messageId);
       setState((s) => ({ ...s, messages: s.messages.filter((m) => m.messageId !== envelope.messageId) }));
       return;
     }
@@ -322,7 +350,7 @@ export function useChatSession(
         setState((s) => {
           const next = new Map(s.reactions);
           next.set(targetMessageId, [...(next.get(targetMessageId) ?? []), emoji]);
-          hiddenIdsRef.current.add(dm.messageId);
+          hide(dm.messageId);
           return { ...s, reactions: next, messages: s.messages.filter((m) => m.messageId !== dm.messageId) };
         });
         return;
@@ -346,7 +374,7 @@ export function useChatSession(
       }
       return { ...s, messages: [...s.messages, dm] };
     });
-  }, []);
+  }, [hide]);
 
   /** Queues an envelope for decryption, preserving arrival order. */
   const processEnvelope = useCallback(
@@ -374,7 +402,7 @@ export function useChatSession(
     plaintextRef.current = new Map();
     pendingRef.current = new Map();
     controlIdsRef.current = new Set();
-    hiddenIdsRef.current = new Set();
+    hiddenIdsRef.current = readHiddenIds(chatId);
     skipTooLargeRef.current = 0;
 
     void (async () => {

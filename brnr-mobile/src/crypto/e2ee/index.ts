@@ -87,6 +87,8 @@ async function dropLegacyV1(secrets: SecretApi): Promise<void> {
       keys.push(`brnr.e2ee.pins.${chat}`);
       for (const p of peers) keys.push(`brnr.e2ee.session.${chat}.${p}`);
     }
+    const otpIndex = JSON.parse((await secrets.get("brnr.e2ee.otp.index")) ?? "{}") as { otpKeyIds?: string[] };
+    for (const id of otpIndex.otpKeyIds ?? []) keys.push(`brnr.e2ee.otp.entry.${id}`);
     keys.push("brnr.e2ee.prekeys.inventory", "brnr.e2ee.otp.index");
     for (const k of keys) await secrets.remove(k).catch(() => undefined);
   } catch {
@@ -114,9 +116,16 @@ async function readChats(secrets: SecretApi): Promise<Record<string, number>> {
 }
 
 async function writeChats(secrets: SecretApi, chats: Record<string, number>): Promise<void> {
-  // Keep the newest chats when the index would outgrow a SecureStore item.
+  // Keep the newest chats when the index would outgrow a SecureStore item. A dropped chat's
+  // pin and participant id are deleted with it, so nothing outlives its index entry.
   let entries = Object.entries(chats).sort((a, b) => b[1] - a[1]);
-  while (entries.length > 0 && JSON.stringify(Object.fromEntries(entries)).length > MAX_CHATS_BYTES) entries = entries.slice(0, -1);
+  while (entries.length > 0 && JSON.stringify(Object.fromEntries(entries)).length > MAX_CHATS_BYTES) {
+    const [dropped] = entries[entries.length - 1]!;
+    await secrets.remove(pinKey(dropped));
+    await secrets.remove(participantKey(dropped));
+    pins.delete(dropped);
+    entries = entries.slice(0, -1);
+  }
   await secrets.set(CHATS_KEY, JSON.stringify(Object.fromEntries(entries)));
 }
 
@@ -136,6 +145,12 @@ async function wipeLocal(b: Base): Promise<void> {
 
 async function load(deviceId: string): Promise<Ctx> {
   const b = await base();
+  // A fresh container (reinstall, backup restore) has lost the replay sets and OTP index the
+  // keychain items depend on: start over rather than keep keys without their guards.
+  if (b.store.fresh) {
+    await wipeLocal(b);
+    b.store.fresh = false;
+  }
   const raw = await b.secrets.get(IDENTITY_KEY);
   let self = raw ? (JSON.parse(raw) as DeviceIdentityKeyPair) : null;
   if (self === null || self.deviceId !== deviceId) {
@@ -216,7 +231,8 @@ export function resetForTests(): void {
 async function getPin(c: Ctx, chatId: ChatId): Promise<ChatPin | null> {
   if (!pins.has(chatId)) {
     const raw = await c.secrets.get(pinKey(chatId));
-    pins.set(chatId, raw ? (JSON.parse(raw) as ChatPin) : null);
+    // A setPin that finished during the read wins over this (possibly stale) value.
+    if (!pins.has(chatId)) pins.set(chatId, raw ? (JSON.parse(raw) as ChatPin) : null);
   }
   return pins.get(chatId) ?? null;
 }

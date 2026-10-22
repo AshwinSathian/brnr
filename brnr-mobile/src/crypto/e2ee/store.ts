@@ -119,8 +119,15 @@ class Mutex {
   }
 }
 
+/** Lives only in the session directory. Keychain items survive app deletion and can be restored
+ *  from a backup, files cannot: a keychain without this file is a reinstall or restore. */
+const SENTINEL = "container";
+
 export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
   crashAt: CrashPoint | null = null;
+  /** True when this store started a new container (first run, reinstall, restore, lost key):
+   *  every keychain item from before must be discarded by the caller. */
+  fresh = false;
   private readonly device = new Mutex();
   private readonly locks = new Map<string, Mutex>();
 
@@ -140,14 +147,18 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
     now: () => number = Date.now,
   ): Promise<MobileKeyStore> {
     let raw = await secrets.get(K.wrap);
-    if (raw === null) {
+    const fresh = raw === null || (await files.read(SENTINEL)) === null;
+    if (fresh) {
       for (const f of await files.list()) await files.remove(f);
       raw = hex(random(32));
       await secrets.set(K.wrap, raw);
+      await files.write(SENTINEL, new Uint8Array([1]));
     }
-    const key = unhex(raw);
+    const key = unhex(raw!);
     if (key.length !== 32) throw new Error("E2EE_STORE_KEY_INVALID");
-    return new MobileKeyStore(files, secrets, key, random, now);
+    const store = new MobileKeyStore(files, secrets, key, random, now);
+    store.fresh = fresh;
+    return store;
   }
 
   private crash(p: CrashPoint): void {
@@ -347,7 +358,11 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
         [],
       ),
     );
+    // Both slots are made undecryptable before either is removed, so a crash between the two
+    // removals can never bring the deleted session back.
     const base = this.sessionBase(peer, conv);
+    await this.files.write(`${base}.A`, new Uint8Array(1));
+    await this.files.write(`${base}.B`, new Uint8Array(1));
     await this.files.remove(`${base}.A`);
     await this.files.remove(`${base}.B`);
     await this.device.run(() =>
@@ -487,7 +502,7 @@ export class MobileKeyStore implements BrnrKeyStore, PrekeyStore {
     for (const id of spkIds) await this.secrets.remove(K.spk(id));
     for (const id of otpIds) await this.secrets.remove(K.otp(id));
     await this.secrets.remove(K.spkIds);
-    for (const f of await this.files.list()) await this.files.remove(f);
+    for (const f of await this.files.list()) if (f !== SENTINEL) await this.files.remove(f);
     // Counters are kept: ids are never reused on this device (SPEC §19.12).
   }
 }

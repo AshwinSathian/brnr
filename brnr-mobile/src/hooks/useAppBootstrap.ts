@@ -16,17 +16,17 @@ function isUuid(value: string): boolean {
   );
 }
 
+/**
+ * Read errors propagate: never invent an unsaved id. A different deviceId makes the E2EE layer
+ * discard every key (new registration); a read error (e.g. locked keychain) fails this
+ * bootstrap instead, and it is retried.
+ */
 async function getOrCreateDeviceId(): Promise<string> {
-  try {
-    const existing = await SecureStore.getItemAsync(SECURESTORE_KEYS.deviceId);
-    if (existing && isUuid(existing)) return existing;
-
-    const id = Crypto.randomUUID();
-    await SecureStore.setItemAsync(SECURESTORE_KEYS.deviceId, id);
-    return id;
-  } catch {
-    return Crypto.randomUUID();
-  }
+  const existing = await SecureStore.getItemAsync(SECURESTORE_KEYS.deviceId);
+  if (existing && isUuid(existing)) return existing;
+  const id = Crypto.randomUUID();
+  await SecureStore.setItemAsync(SECURESTORE_KEYS.deviceId, id);
+  return id;
 }
 
 function firstIssueMessage(issues: string[]): string {

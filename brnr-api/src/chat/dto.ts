@@ -7,7 +7,6 @@ import {
   E2EE_PROTOCOL,
   MAX_E2EE_BODY_BYTES,
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
-  MAX_MESSAGE_BODY_LEN,
   MessageBodyType,
   NICKNAME_MAX_LEN,
   ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
@@ -140,8 +139,8 @@ export class SendMessageDto {
 
   @ApiProperty({
     description:
-      `Message body. Plaintext (at most ${MAX_MESSAGE_BODY_LEN} characters) or, for bodyType e2ee, ` +
-      `the canonical JSON of one @brnr/e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes).`,
+      `Message body: the canonical JSON of one @brnr/e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes). ` +
+      'bodyType must be e2ee; plaintext bodies are refused.',
     minLength: 1,
     maxLength: MAX_E2EE_BODY_BYTES,
   })

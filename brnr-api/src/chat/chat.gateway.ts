@@ -810,8 +810,10 @@ export class ChatGateway {
         return;
       }
 
-      const announcedPlaintextLenBucket =
-        dto.plaintextLenBucket as MessageEnvelope['plaintextLenBucket'];
+      // E2EE bodies carry no length bucket: the padded ciphertext already fixes it, and a
+      // client-supplied value is never relayed.
+      const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
+        undefined;
 
       const env: MessageEnvelope = {
         messageId,

@@ -69,6 +69,10 @@ export class ChatRosterRepo {
       await this.redis.set(indexKey, JSON.stringify(index), {
         ex: MESSAGE_TTL_SEC,
       });
+    } else {
+      // Refresh on every (re)join: clients delete sessions with peers missing from the
+      // roster, so an index that expires under a long-lived chat would end its sessions.
+      await this.redis.expire(indexKey, MESSAGE_TTL_SEC);
     }
   }
 

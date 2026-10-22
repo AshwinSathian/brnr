@@ -207,7 +207,18 @@ describe("two-slot files and the tombstone sweep (plan §8.3, R4-5, R5-5)", () =
     b.mem.secrets.delete("brnr.e2ee.v2.wrap");
     const reopened = await MobileKeyStore.open(b.mem.fileApi, b.mem.secretApi, rand);
     expect(await reopened.getSession(a.self.deviceId, CONV)).toBeNull();
-    expect(b.mem.files.size).toBe(0);
+    expect([...b.mem.files.keys()]).toEqual(["container"]); // only the new sentinel
+  });
+
+  it("M1: a keychain without the container sentinel (reinstall, restore) starts a fresh container", async () => {
+    const [a, b] = [await device("alice"), await device("bob")];
+    await recv(b, a, (await send(a, b, "x", await b.bundle()))!);
+    expect(b.store.fresh).toBe(true); // first run
+    const again = await MobileKeyStore.open(b.mem.fileApi, b.mem.secretApi, rand);
+    expect(again.fresh).toBe(false);
+    for (const f of [...b.mem.files.keys()]) b.mem.files.delete(f); // files gone, keychain kept
+    const restored = await MobileKeyStore.open(b.mem.fileApi, b.mem.secretApi, rand);
+    expect(restored.fresh).toBe(true);
   });
 
   it("deleting an SPK drops its replay set", async () => {
