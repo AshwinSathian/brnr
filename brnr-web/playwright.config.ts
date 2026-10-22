@@ -9,17 +9,17 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    baseURL: "http://localhost:4174",
+    // 4174 is the live PM2 server; point E2E_BASE_URL at a local preview to test a branch.
+    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:4174",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "off",
-    // Grant clipboard permissions
-    permissions: ["clipboard-read", "clipboard-write"],
   },
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      // Clipboard permissions are Chromium-only; WebKit rejects them when the context opens.
+      use: { ...devices["Desktop Chrome"], permissions: ["clipboard-read", "clipboard-write"] },
     },
     {
       name: "webkit",
@@ -27,7 +27,7 @@ export default defineConfig({
     },
     {
       name: "mobile-chrome",
-      use: { ...devices["Pixel 5"] },
+      use: { ...devices["Pixel 5"], permissions: ["clipboard-read", "clipboard-write"] },
     },
     {
       name: "mobile-safari",

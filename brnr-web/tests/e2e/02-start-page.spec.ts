@@ -162,7 +162,8 @@ test.describe("Start Page", () => {
     await expect(page.getByRole("button", { name: "Join chat" })).toBeDisabled({ timeout: 3000 });
   });
 
-  test("Share link URL: /c/<chatId> routes correctly to /chat/<chatId>", async ({ page }) => {
+  test("Share link URL: /c/<chatId> routes correctly to /chat/<chatId>", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "reading the clipboard needs Chromium's clipboard permissions");
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
