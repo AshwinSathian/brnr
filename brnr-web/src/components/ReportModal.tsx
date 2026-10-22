@@ -72,7 +72,7 @@ export function ReportModal({
       await onSubmit(category, previewMessages, note.trim() || undefined);
       onClose();
     } catch {
-      setError("Couldn't submit report — please try again.");
+      setError("Couldn't send the report. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -93,9 +93,9 @@ export function ReportModal({
         >
           <AlertTriangle size={18} color="var(--fg)" style={{ flexShrink: 0, marginTop: 1 }} />
           <p style={{ fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.55 }}>
-            We never scan your messages automatically. Reporting is voluntary — it sends the
-            messages shown below, already decrypted on your device, directly to us. Nothing is
-            sent until you confirm.
+            BRNR can't read your messages, so it never scans them. A report sends us the messages
+            below as readable text, decrypted on your device. Nothing goes until you tap Send
+            report.
           </p>
         </div>
 
@@ -157,7 +157,7 @@ export function ReportModal({
             id="report-note"
             value={note}
             onChange={(e) => setNote(e.target.value.slice(0, REPORT_NOTE_MAX_LEN))}
-            placeholder="Anything else that would help us review this."
+            placeholder="Anything that helps us understand what happened"
             rows={3}
             style={{
               width: "100%",
@@ -203,7 +203,7 @@ export function ReportModal({
                 borderRadius: "var(--r-lg)",
               }}
             >
-              No recent messages available to include.
+              No recent messages to include, so there's nothing to report yet.
             </p>
           ) : (
             <div

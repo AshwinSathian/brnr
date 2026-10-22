@@ -40,7 +40,7 @@ export function PrivacyPage(): React.ReactElement {
                 marginBottom: 8,
               }}
             >
-              Privacy Policy
+              Privacy policy
             </h1>
             <p style={{ fontSize: 14, color: "var(--text-muted)" }}>
               Last updated: June 2026
@@ -50,40 +50,40 @@ export function PrivacyPage(): React.ReactElement {
           {/* Sections */}
           <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
 
-            <Section title="What we collect: Nothing about you.">
+            <Section title="What we collect: as little as we can.">
               <ul style={{ paddingLeft: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10 }}>
-                <BulletItem>No email, phone number, or name — ever.</BulletItem>
-                <BulletItem>A random anonymous token is generated fresh in your browser each session. It is discarded when you close the tab.</BulletItem>
+                <BulletItem>No email, phone number or name. Ever.</BulletItem>
+                <BulletItem>Your browser makes a random, anonymous token for each tab session. Closing the tab throws it away.</BulletItem>
+                <BulletItem>The server does see metadata: when you connect, which chat code you use, a device name taken from your browser, and the nickname you pick. Nicknames are not encrypted.</BulletItem>
               </ul>
             </Section>
 
             <Section title="What we store: Temporary ciphertext.">
               <ul style={{ paddingLeft: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10 }}>
-                <BulletItem>Your encrypted messages (we cannot read them — you hold the only keys).</BulletItem>
-                <BulletItem>Auto-deleted after 24 hours maximum, sooner when you leave.</BulletItem>
+                <BulletItem>Your messages, encrypted. We can't read them; only you and your contact hold the keys.</BulletItem>
+                <BulletItem>Deleted automatically after 24 hours at most. Sooner on a shorter chat timer, or when you both leave a chat set to end with the session.</BulletItem>
               </ul>
             </Section>
 
-            <Section title="What we share: Nothing. There's nothing to share.">
+            <Section title="What we share: nothing.">
               <p style={{ fontSize: 15, color: "var(--text-muted)", lineHeight: 1.7 }}>
-                We do not share, sell, or trade any data. There is no data about you to share.
+                We don't share, sell or trade any data.
               </p>
             </Section>
 
             <Section title="Where data lives">
               <ul style={{ paddingLeft: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10 }}>
-                <BulletItem>A private server. Not in any cloud provider.</BulletItem>
-                <BulletItem>We have no third-party analytics, no ad networks, no tracking pixels.</BulletItem>
+                <BulletItem>On one private machine, not a cloud server. Traffic reaches it through Cloudflare, which handles the connection but can't read your encrypted messages.</BulletItem>
+                <BulletItem>No third-party analytics, ad networks or tracking pixels.</BulletItem>
               </ul>
             </Section>
 
             <Section title="Legal contact">
               <p style={{ fontSize: 15, color: "var(--text-muted)", lineHeight: 1.7 }}>
-                For legal inquiries only:{" "}
+                Legal requests only, not support:{" "}
                 <a href="mailto:ashwinsathyan19@gmail.com" style={{ color: "var(--fg)" }}>
                   ashwinsathyan19@gmail.com
-                </a>{" "}
-                — not for support.
+                </a>
               </p>
             </Section>
 
@@ -94,7 +94,7 @@ export function PrivacyPage(): React.ReactElement {
                 <a href="mailto:ashwinsathyan19@gmail.com" style={{ color: "var(--fg)" }}>
                   ashwinsathyan19@gmail.com
                 </a>{" "}
-                with the subject <code>[BRNR Security]</code>. Please do not post details publicly.
+                with the subject <code>[BRNR Security]</code>. Please don't post details publicly.
               </p>
             </Section>
 
@@ -118,7 +118,7 @@ export function PrivacyPage(): React.ReactElement {
                   marginBottom: 10,
                 }}
               >
-                Warrant Canary
+                Warrant canary
               </p>
               <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.7 }}>
                 As of <strong style={{ color: "var(--text-primary)" }}>June 2026</strong>, BRNR has never received a legal demand for user data. We cannot receive meaningful demands because we hold none. This statement is updated monthly.

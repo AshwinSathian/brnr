@@ -11,11 +11,11 @@ test.describe("E2E Flows", () => {
     await page.getByRole("button", { name: /let's go/i }).click();
     await page.getByRole("button", { name: /got it/i }).click();
     await page.getByRole("button", { name: /start chatting/i }).click();
-    await expect(page.locator("text=Start new chat")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 5000 });
 
     // Create chat
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
     // Enter chat
     await page.locator("button", { hasText: /enter chat/i }).click();
@@ -53,7 +53,7 @@ test.describe("E2E Flows", () => {
 
     // Navigate somewhere and back
     await page.goto("/start");
-    await page.waitForSelector("text=Start new chat", { timeout: 10_000 });
+    await page.waitForSelector("text=Start a chat", { timeout: 10_000 });
     expect(await page.locator("html").getAttribute("data-theme")).toBe("light");
   });
 
@@ -83,8 +83,8 @@ test.describe("E2E Flows", () => {
 
   test("auto-enter timer: 'Auto-entering in 5 seconds' shows, manual Enter cancels it", async ({ page }) => {
     await goToStart(page);
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Auto-entering in 5 seconds")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Opening the chat in 5 seconds")).toBeVisible({ timeout: 5000 });
     // Click enter before timer fires
     await page.locator("button", { hasText: /enter chat/i }).click();
     await expect(page).toHaveURL(/\/chat\/[a-z0-9]{12}/, { timeout: 5000 });
@@ -120,9 +120,9 @@ test.describe("E2E Flows", () => {
         localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, onboardingCompleted: true }));
       }, PREFS_KEY);
       await p1.goto("/start");
-      await p1.waitForSelector("text=Start new chat", { timeout: 15_000 });
-      await p1.getByRole("button", { name: "Start new chat" }).click();
-      await expect(p1.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+      await p1.waitForSelector("text=Start a chat", { timeout: 15_000 });
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
       const codeText = await p1.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ }).textContent();
       const chatId = codeText?.replace(/ · /g, "").toLowerCase().slice(0, 12) ?? "";

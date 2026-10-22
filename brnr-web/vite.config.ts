@@ -41,7 +41,7 @@ export default defineConfig({
         ],
         // SPA routing: serve index.html for all navigations the SW intercepts
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/, /^\/offline\.html/],
+        navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/],
         // Clean old caches on activate
         cleanupOutdatedCaches: true,
         // Claim clients immediately after activation

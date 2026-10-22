@@ -185,10 +185,10 @@ const TTL_LABELS: Record<ChatTtlOption, string> = {
 };
 
 const TTL_DESC: Record<ChatTtlOption, string> = {
-  "1h":      "Messages expire in 1 hr",
-  "4h":      "Messages expire in 4 hrs",
-  "24h":     "Messages expire in 24 hrs",
-  "session": "Deleted when everyone leaves",
+  "1h":      "Each message burns 1 hour after it's sent",
+  "4h":      "Each message burns 4 hours after it's sent",
+  "24h":     "Each message burns 24 hours after it's sent",
+  "session": "Gone when you both leave, or after 24 hours",
 };
 
 type ChatStatus = "idle" | "open" | "waiting" | "full" | "error";
@@ -258,7 +258,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
       const avail = await checkChatAvailability(chatId as Parameters<typeof checkChatAvailability>[0]);
       if (avail.status === "full") {
         setChatStatus("full");
-        setCodeError("This chat is full (2/2 participants)");
+        setCodeError("This chat is full. It already has 2 people.");
       } else {
         setChatStatus(avail.status as "open" | "waiting");
         setCodeError("");
@@ -290,7 +290,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
 
   async function handleJoin() {
     if (!isValid) {
-      setCodeError("Must be a 12-character alphanumeric code.");
+      setCodeError("Codes are 12 characters, letters and numbers.");
       return;
     }
     if (chatStatus === "full") {
@@ -334,7 +334,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
     open:    { text: "Available", color: "var(--success)" },
     waiting: { text: "Someone's waiting", color: "var(--fg)" },
     full:    { text: "Chat full", color: "var(--danger)" },
-    error:   { text: "Couldn't check — try anyway", color: "var(--text-muted)" },
+    error:   { text: "Couldn't check. You can still try.", color: "var(--text-muted)" },
   }[chatStatus];
 
   return (
@@ -402,10 +402,10 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 marginBottom: 4,
               }}
             >
-              New private chat
+              Burner chats for two
             </p>
             <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
-              No accounts. No history. Encrypted end-to-end.
+              No accounts. End-to-end encrypted. Messages gone within 24 hours.
             </p>
           </div>
 
@@ -491,7 +491,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                   <span style={{ fontSize: 16 }}>✅</span>
-                  <p style={{ fontSize: 14, fontWeight: 700, color: "var(--success)" }}>Chat created!</p>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: "var(--success)" }}>Your chat is ready</p>
                 </div>
                 <p
                   style={{
@@ -530,7 +530,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                     }}
                   >
                     <Link size={14} />
-                    {linkCopied ? "Link copied!" : "🔗 Copy invite link"}
+                    {linkCopied ? "Link copied!" : "Copy invite link"}
                   </button>
                   <button
                     onClick={() => void copyCode(newChatId)}
@@ -583,7 +583,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                   Enter chat →
                 </button>
                 <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: 8 }}>
-                  Auto-entering in 5 seconds…
+                  Opening the chat in 5 seconds…
                 </p>
               </div>
             ) : (
@@ -595,7 +595,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 icon={<Plus size={18} />}
                 iconPosition="left"
               >
-                Start new chat
+                Start a chat
               </Button>
             )}
 
@@ -686,7 +686,7 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                     }}
                   >
                     <Link size={12} />
-                    {linkCopied ? "Link copied!" : "🔗 Copy invite link"}
+                    {linkCopied ? "Link copied!" : "Copy invite link"}
                   </button>
                 </div>
               )}

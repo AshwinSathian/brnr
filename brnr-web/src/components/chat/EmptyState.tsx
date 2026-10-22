@@ -52,7 +52,7 @@ export function EmptyState({ chatId }: Props): React.ReactElement {
           End-to-end encrypted
         </p>
         <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6 }}>
-          Share your chat code with someone to start. Messages disappear when you both leave.
+          Send this code to one person. Nothing can be sent until they join.
         </p>
       </div>
 
@@ -105,7 +105,7 @@ export function EmptyState({ chatId }: Props): React.ReactElement {
       </button>
 
       <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", lineHeight: 1.6 }}>
-        Zero accounts · No logs · Messages are ephemeral
+        No accounts · Messages gone within 24 hours
       </p>
     </div>
   );

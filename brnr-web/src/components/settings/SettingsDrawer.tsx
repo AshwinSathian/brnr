@@ -3,13 +3,8 @@ import { Link } from "react-router-dom";
 import { X, Moon, Sun, Monitor, Info, RotateCcw, AlertTriangle, ExternalLink, UserRound } from "lucide-react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { Toggle } from "../ui/Toggle";
-import { Modal } from "../ui/Modal";
-import { Button } from "../ui/Button";
 import type { ThemeMode } from "../../state/preferences";
-import { ChatEvents, NICKNAME_MAX_LEN } from "@brnr/contracts";
-import type { ReportConcernPayload } from "@brnr/contracts";
-
-type ReportCategory = ReportConcernPayload["category"];
+import { NICKNAME_MAX_LEN } from "@brnr/contracts";
 
 type Props = {
   open: boolean;
@@ -26,19 +21,14 @@ type Props = {
   /** Chat-scoped nickname UI (only when inside a chat) */
   myNickname?: string | null;
   onSetNickname?: (nickname: string) => void;
+  /** Opens the chat's report flow (ReportModal), which really sends a report. */
+  onReport?: () => void;
 };
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: React.ReactNode }[] = [
   { mode: "dark",   label: "Dark",   icon: <Moon size={15} />    },
   { mode: "light",  label: "Light",  icon: <Sun size={15} />     },
   { mode: "system", label: "System", icon: <Monitor size={15} /> },
-];
-
-const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
-  { value: "SPAM",          label: "Spam" },
-  { value: "THREATENING",   label: "Threatening content" },
-  { value: "INAPPROPRIATE", label: "Inappropriate content" },
-  { value: "OTHER",         label: "Other" },
 ];
 
 function Section({
@@ -108,10 +98,8 @@ export function SettingsDrawer({
   chatId,
   myNickname,
   onSetNickname,
+  onReport,
 }: Props): React.ReactElement | null {
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportCategory, setReportCategory] = useState<ReportCategory | null>(null);
-  const [reportSent, setReportSent] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState(myNickname ?? "");
 
   useEffect(() => {
@@ -119,7 +107,7 @@ export function SettingsDrawer({
   }, [myNickname, open]);
 
   const drawerRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(drawerRef, open && !reportOpen);
+  useFocusTrap(drawerRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -136,15 +124,6 @@ export function SettingsDrawer({
     };
   }, [open, onClose]);
 
-  function handleReport() {
-    if (!reportCategory || !chatId) return;
-    // Emit via a global socket reference isn't available here, so we use a
-    // CustomEvent that ChatPage can intercept, or we emit directly if a ref is
-    // passed. For now, dispatch a DOM custom event as the simplest approach.
-    const payload: ReportConcernPayload = { chatId: chatId as ReportConcernPayload["chatId"], category: reportCategory };
-    window.dispatchEvent(new CustomEvent(ChatEvents.ReportConcern, { detail: payload }));
-    setReportSent(true);
-  }
 
   if (!open) return null;
 
@@ -270,7 +249,7 @@ export function SettingsDrawer({
                 checked={soundEnabled}
                 onChange={onSoundChange}
                 label="Sound effects"
-                description="Play sounds for messages and events"
+                description="Sounds for new messages and chat events"
               />
             </Row>
           </Section>
@@ -282,7 +261,7 @@ export function SettingsDrawer({
                 checked={showReadReceipts}
                 onChange={onReadReceiptsChange}
                 label="Read receipts"
-                description="Show when you've seen messages"
+                description="Send yours and see when they read your messages"
               />
             </Row>
           </Section>
@@ -295,7 +274,7 @@ export function SettingsDrawer({
                 <div>
                   <p style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>BRNR</p>
                   <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 1 }}>
-                    Burner chats. No accounts. No history.
+                    Burner chats for two. No accounts.
                   </p>
                 </div>
               </div>
@@ -337,7 +316,7 @@ export function SettingsDrawer({
                 }}
               >
                 <ExternalLink size={15} />
-                Privacy Policy
+                Privacy policy
               </Link>
             </Row>
           </Section>
@@ -347,7 +326,7 @@ export function SettingsDrawer({
             <Section title="Nickname">
               <Row border={false}>
                 <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>
-                  Only visible in this chat. Not saved anywhere else.
+                  Shown only in this chat. It isn't end-to-end encrypted, so our server can see it.
                 </p>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <UserRound size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
@@ -386,7 +365,7 @@ export function SettingsDrawer({
             <Section title="Safety">
               <Row border={false}>
                 <button
-                  onClick={() => { setReportOpen(true); setReportSent(false); setReportCategory(null); }}
+                  onClick={() => { onClose(); onReport?.(); }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -411,97 +390,12 @@ export function SettingsDrawer({
           )}
 
           <p style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", lineHeight: 1.5 }}>
-            Zero PII · End-to-end encrypted · not independently audited
+            No accounts · End-to-end encrypted · Not independently audited
           </p>
         </div>
       </div>
     </div>
 
-    {/* P6 — Report concern modal */}
-    <Modal
-      open={reportOpen}
-      onClose={() => setReportOpen(false)}
-      title="Report a concern"
-    >
-      {reportSent ? (
-        <div style={{ textAlign: "center", padding: "20px 0" }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>✅</div>
-          <p style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>
-            Report received
-          </p>
-          <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
-            Thank you for helping keep BRNR safe.
-          </p>
-          <button
-            onClick={() => setReportOpen(false)}
-            style={{
-              marginTop: 24,
-              padding: "12px 32px",
-              minHeight: 44,
-              background: "var(--panel2)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--r-lg)",
-              color: "var(--text-primary)",
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: "pointer",
-              fontFamily: "var(--font-sans)",
-            }}
-          >
-            Done
-          </button>
-        </div>
-      ) : (
-        <>
-          <p style={{ fontSize: 14, color: "var(--text-muted)", marginBottom: 16, lineHeight: 1.5 }}>
-            Select the type of concern:
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
-            {REPORT_CATEGORIES.map(({ value, label }) => (
-              <button
-                key={value}
-                onClick={() => setReportCategory(value)}
-                style={{
-                  padding: "14px 16px",
-                  minHeight: 48,
-                  borderRadius: "var(--r-lg)",
-                  background: reportCategory === value ? "rgba(255,59,48,0.1)" : "var(--panel2)",
-                  border: `1.5px solid ${reportCategory === value ? "var(--danger)" : "var(--border)"}`,
-                  color: reportCategory === value ? "var(--danger)" : "var(--text-primary)",
-                  textAlign: "left",
-                  fontSize: 14,
-                  fontWeight: reportCategory === value ? 600 : 400,
-                  cursor: "pointer",
-                  transition: "all 150ms",
-                  fontFamily: "var(--font-sans)",
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              onClick={() => setReportOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              size="md"
-              fullWidth
-              disabled={!reportCategory}
-              onClick={handleReport}
-            >
-              Send report
-            </Button>
-          </div>
-        </>
-      )}
-    </Modal>
     </>
   );
 }

@@ -1,13 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Shield } from "lucide-react";
-import type { ChatId, ChatTtlOption, ReportCategory, ReportedMessageDto } from "@brnr/contracts";
+import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
+import type {
+  ChatId,
+  ChatTtlOption,
+  ReportCategory,
+  ReportedMessageDto,
+} from "@brnr/contracts";
 import type { DecryptedMessage } from "../hooks/useChatSession";
 import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
 import { EmptyState } from "../components/chat/EmptyState";
+import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
 import { ReportModal } from "../components/ReportModal";
 import { Modal } from "../components/ui/Modal";
 import { Button } from "../components/ui/Button";
@@ -102,12 +109,14 @@ function DateSeparator({ label }: { label: string }): React.ReactElement {
 
 // Error code → toast message map (P6)
 const ERROR_TOASTS: Record<string, string> = {
-  CHAT_FULL: "This room is full — max 2 participants",
-  RATE_LIMITED: "Slow down — you're sending too fast",
-  UNAUTHENTICATED: "Session expired — please reload",
-  DEVICE_NOT_REGISTERED: "Device not recognized — please reload",
-  NONCE_REUSED: "Action already performed",
-  E2EE_NOT_READY: "Not sent: waiting for an encrypted connection with your contact",
+  CHAT_FULL: "This chat already has 2 people. Start a new one.",
+  RATE_LIMITED: "You're sending too fast. Wait a moment, then try again.",
+  UNAUTHENTICATED: "Your session timed out. Reload the page to keep going.",
+  DEVICE_NOT_REGISTERED:
+    "BRNR doesn't recognize this browser. Reload the page.",
+  NONCE_REUSED: "That already went through.",
+  E2EE_NOT_READY:
+    "Not sent. Waiting for your contact's keys so it can be encrypted.",
 };
 
 type Props = {
@@ -183,7 +192,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   // Participant joined toast
   useEffect(() => {
     if (!state.participantJoinedAt) return;
-    showToast({ message: "Someone joined the chat", kind: "success" });
+    showToast({ message: "Your contact joined", kind: "success" });
   }, [state.participantJoinedAt, showToast]);
 
   // P6: Error code toasts
@@ -192,32 +201,34 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     const msg = ERROR_TOASTS[state.lastErrorCode];
     if (msg) showToast({ message: msg, kind: "error", duration: 5000 });
     else if (state.status === "error") {
-      showToast({ message: "Connection lost. Tap to retry.", kind: "error", duration: 6000 });
+      showToast({
+        message: "Can't reach BRNR. Check your connection, then tap Try again.",
+        kind: "error",
+        duration: 6000,
+      });
     }
   }, [state.lastErrorCode, state.status, showToast]);
 
   // Wipe notification (only show toast when not already showing the full-screen wipe state)
   useEffect(() => {
     if (!state.chatWiped) return;
-    showToast({ message: "Chat wiped", kind: "info", duration: 4000 });
+    showToast({
+      message: "Chat wiped for both of you",
+      kind: "info",
+      duration: 4000,
+    });
   }, [state.chatWiped, showToast]);
 
   // OQ4: peer's security identity changed — sending is blocked until re-verified.
   useEffect(() => {
     if (!state.peerIdentityBlocked) return;
     showToast({
-      message: "This contact's security code changed. Verify to keep chatting.",
+      message:
+        "Your contact's safety number changed. Check it before you send anything else.",
       kind: "error",
       duration: 6000,
     });
   }, [state.peerIdentityBlocked, showToast]);
-
-  // Connection error retry notification (fallback if no error code)
-  useEffect(() => {
-    if (state.status === "error" && !state.lastErrorCode) {
-      showToast({ message: "Connection lost. Tap to retry.", kind: "error", duration: 6000 });
-    }
-  }, [state.status, state.lastErrorCode, showToast]);
 
   // D8: Visual viewport resize handler for mobile keyboard cover fix
   useEffect(() => {
@@ -246,7 +257,10 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
   const confirmWipe = useCallback(() => {
     if (wipeStep === 0) {
-      showToast({ message: "Tap Wipe again to confirm", kind: "info" });
+      showToast({
+        message: "Tap again to wipe it for both of you",
+        kind: "info",
+      });
       setWipeStep(1);
       return;
     }
@@ -262,7 +276,11 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const handleReportSubmit = useCallback(
     async (category: ReportCategory, messages: ReportedMessageDto[], note?: string) => {
       const res = await sendReport(category, messages, note);
-      showToast({ message: "Report submitted — thank you.", kind: "success", duration: 4000 });
+      showToast({
+        message: "Report sent. Thanks for flagging it.",
+        kind: "success",
+        duration: 4000,
+      });
       return res;
     },
     [sendReport, showToast],
@@ -275,14 +293,17 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
   const confirmBlock = useCallback(() => {
     if (blockStep === 0) {
-      showToast({ message: "Tap Block again to confirm", kind: "info" });
+      showToast({ message: "Tap again to block this chat", kind: "info" });
       setBlockStep(1);
       return;
     }
     setBlocking(true);
     blockCurrentChat()
       .catch(() => {
-        showToast({ message: "Couldn't block chat — please try again", kind: "error" });
+        showToast({
+          message: "Couldn't block this chat. Try again.",
+          kind: "error",
+        });
       })
       .finally(() => {
         setBlocking(false);
@@ -331,7 +352,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               marginBottom: 12,
             }}
           >
-            This conversation is gone.
+            This chat is gone.
           </h1>
           <p
             style={{
@@ -342,7 +363,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               marginBottom: 40,
             }}
           >
-            All messages have been permanently deleted.
+            Every message was wiped, for both of you and from our server.
           </p>
           <button
             onClick={() => navigate("/")}
@@ -359,7 +380,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               fontFamily: "var(--font-sans)",
             }}
           >
-            Start a new chat →
+            Start a new chat
           </button>
         </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -408,7 +429,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               marginBottom: 40,
             }}
           >
-            This code can never be rejoined, on any device.
+            No one can rejoin this code, on any device.
           </p>
           <button
             onClick={() => navigate("/")}
@@ -425,7 +446,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
               fontFamily: "var(--font-sans)",
             }}
           >
-            Start a new chat →
+            Start a new chat
           </button>
         </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -472,41 +493,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             peerNickname={state.peerNickname}
           />
 
-          {/* Error retry bar */}
-          {state.status === "error" && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 10,
-                padding: "7px 16px",
-                background: "rgba(255,59,48,0.07)",
-                borderBottom: "1px solid rgba(255,59,48,0.18)",
-                fontSize: 13,
-                color: "var(--danger)",
-                flexShrink: 0,
-              }}
-            >
-              Connection lost.
-              <button
-                onClick={retryConnection}
-                style={{
-                  color: "var(--text-primary)",
-                  fontWeight: 600,
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  padding: "0 4px",
-                  textDecoration: "underline",
-                  textUnderlineOffset: 2,
-                }}
-              >
-                Retry
-              </button>
-            </div>
-          )}
+          <ConnectivityBanner suspect={state.status === "error"} onRetry={retryConnection} />
 
           {/* New/unavailable device identity — surfaces what used to be a
               silent re-mint (or IndexedDB unavailability) instead of letting
@@ -532,8 +519,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                 }}
               >
                 {state.identityConfidence === "unavailable"
-                  ? "This browser can't persist your device identity — it won't be remembered next visit."
-                  : "New device identity created for this browser."}
+                  ? "This browser can't store your keys, so you'll get new ones next visit."
+                  : "Made new keys for this browser."}
                 <button
                   onClick={() => setIdentityNoticeDismissed(true)}
                   style={{
@@ -571,7 +558,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                 textAlign: "center",
               }}
             >
-              This contact's security code changed. Sending is paused.
+              Your contact's safety number changed. Sending is paused.
               <button
                 onClick={() => {
                   setSafetyOpen(true);
@@ -604,7 +591,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                   textUnderlineOffset: 2,
                 }}
               >
-                I've verified — resume
+                I've checked, resume
               </button>
             </div>
           )}
@@ -688,7 +675,11 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onTypingStart={typingStart}
             onTypingStop={typingStop}
             disabled={state.status !== "connected" || state.peerIdentityBlocked}
-            placeholder={state.peerIdentityBlocked ? "Sending paused — verify to continue" : undefined}
+            placeholder={
+              state.peerIdentityBlocked
+                ? "Paused until you check the safety number"
+                : undefined
+            }
           />
         </div>
       </div>
@@ -710,6 +701,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         chatId={chatId}
         myNickname={state.myNickname}
         onSetNickname={setNickname}
+        onReport={handleReport}
       />
 
       {/* Leave confirmation */}
@@ -718,8 +710,16 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         onClose={() => setLeaveConfirmOpen(false)}
         title="Leave this chat?"
       >
-        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 20 }}>
-          You'll leave on this device. Rejoin anytime with the same code.
+        <p
+          style={{
+            fontSize: 14,
+            color: "var(--text-muted)",
+            lineHeight: 1.6,
+            marginBottom: 20,
+          }}
+        >
+          You can come back with the same code, unless the chat gets wiped or
+          blocked.
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           <Button
@@ -739,18 +739,35 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       {/* Wipe confirmation */}
       <Modal
         open={wipeConfirmOpen}
-        onClose={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
-        title="Wipe chat for everyone?"
+        onClose={() => {
+          setWipeConfirmOpen(false);
+          setWipeStep(0);
+        }}
+        title="Wipe this chat for both of you?"
       >
-        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 8 }}>
-          This clears the entire chat for everyone in it.
+        <p
+          style={{
+            fontSize: 14,
+            color: "var(--text-muted)",
+            lineHeight: 1.6,
+            marginBottom: 8,
+          }}
+        >
+          Every message is deleted from both devices and from our server.
         </p>
-        <p style={{ fontSize: 14, color: "var(--danger)", lineHeight: 1.6, marginBottom: 20 }}>
-          This cannot be undone. All messages will be gone for everyone.
+        <p
+          style={{
+            fontSize: 14,
+            color: "var(--danger)",
+            lineHeight: 1.6,
+            marginBottom: 20,
+          }}
+        >
+          You can't undo this.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Button variant="danger" size="md" fullWidth onClick={confirmWipe}>
-            {wipeStep === 0 ? "Wipe chat" : "Confirm — wipe for everyone"}
+            {wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
           </Button>
           <Button
             variant="secondary"
@@ -778,16 +795,36 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         onClose={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
         title="Block this chat?"
       >
-        <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 8 }}>
-          This chat will be frozen — you and the other participant will both be disconnected, and
-          this code can never be rejoined.
+        <p
+          style={{
+            fontSize: 14,
+            color: "var(--text-muted)",
+            lineHeight: 1.6,
+            marginBottom: 8,
+          }}
+        >
+          You'll both be disconnected, and no one can use this code again, on
+          any device.
         </p>
-        <p style={{ fontSize: 14, color: "var(--danger)", lineHeight: 1.6, marginBottom: 20 }}>
-          This cannot be undone.
+        <p
+          style={{
+            fontSize: 14,
+            color: "var(--danger)",
+            lineHeight: 1.6,
+            marginBottom: 20,
+          }}
+        >
+          You can't undo this.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Button variant="danger" size="md" fullWidth loading={blocking} onClick={confirmBlock}>
-            {blockStep === 0 ? "Block chat" : "Confirm — block chat"}
+          <Button
+            variant="danger"
+            size="md"
+            fullWidth
+            loading={blocking}
+            onClick={confirmBlock}
+          >
+            {blockStep === 0 ? "Block chat" : "Yes, block it"}
           </Button>
           <Button
             variant="secondary"
@@ -822,30 +859,44 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
               End-to-end encrypted
             </p>
-            <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-              Your messages can only be read by people in this chat.
+            <p
+              style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}
+            >
+              Only you and your contact can read these messages.
             </p>
           </div>
         </div>
-        <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
-          Compare your chat code with your contact over a separate channel. If it matches, your conversation is secure.
-        </p>
-        <div
+        <p
           style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: 18,
-            fontWeight: 700,
-            letterSpacing: "0.12em",
-            color: "var(--fg)",
-            textAlign: "center",
-            padding: "16px",
-            background: "var(--panel2)",
-            borderRadius: "var(--r-lg)",
-            border: "1px solid var(--border)",
+            fontSize: 13,
+            color: "var(--text-muted)",
+            lineHeight: 1.6,
+            marginBottom: 16,
           }}
         >
-          {chatId?.toUpperCase()}
-        </div>
+          {state.peerSafetyGroups
+            ? "Compare these digits with your contact over a call or in person. If they match, nobody is sitting in the middle."
+            : "Your safety number appears once your contact joins and your keys are exchanged."}
+        </p>
+        {state.peerSafetyGroups && (
+          <div
+            style={{
+              whiteSpace: "pre",
+              fontFamily: "var(--font-mono)",
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: "0.12em",
+              color: "var(--fg)",
+              textAlign: "center",
+              padding: "16px",
+              background: "var(--panel2)",
+              borderRadius: "var(--r-lg)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            {formatSafetyCode(safetyCodeFromGroups(state.peerSafetyGroups))}
+          </div>
+        )}
       </Modal>
     </>
   );

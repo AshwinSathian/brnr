@@ -102,7 +102,7 @@ function AppRoutes(): React.ReactElement {
         }}
       >
         <p style={{ color: "var(--danger)", fontSize: 15, fontWeight: 600 }}>
-          Couldn't connect to server.
+          Can't reach BRNR.
         </p>
         <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
           Check your connection and try again.
@@ -203,7 +203,7 @@ function UpdateBanner(): React.ReactElement | null {
         maxWidth: "calc(100vw - 32px)",
       }}
     >
-      <span>New version available</span>
+      <span>New version ready</span>
       <button
         onClick={() => {
           // Tell the waiting SW to take over, then reload
@@ -224,7 +224,7 @@ function UpdateBanner(): React.ReactElement | null {
           fontFamily: "var(--font-sans)",
         }}
       >
-        Refresh
+        Reload
       </button>
       <button
         onClick={() => setVisible(false)}

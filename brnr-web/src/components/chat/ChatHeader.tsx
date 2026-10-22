@@ -75,8 +75,8 @@ type Props = {
 const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
   connecting:   { dot: "#D97706",           label: "Connecting…",      pulse: true  },
   connected:    { dot: "var(--success)",    label: "Encrypted",        pulse: false },
-  disconnected: { dot: "var(--text-muted)", label: "Disconnected",     pulse: false },
-  error:        { dot: "var(--danger)",     label: "Connection error", pulse: false },
+  disconnected: { dot: "var(--text-muted)", label: "Offline",          pulse: false },
+  error:        { dot: "var(--danger)",     label: "Can't reach BRNR", pulse: false },
 };
 
 
@@ -341,7 +341,7 @@ export function ChatHeader({
           {safetyCode && (
             <button
               onClick={() => setSafetyModalOpen(true)}
-              title="Verify safety code"
+              title="Check safety number"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -493,7 +493,7 @@ export function ChatHeader({
     <Modal
       open={safetyModalOpen}
       onClose={() => setSafetyModalOpen(false)}
-      title="Verify safety code"
+      title="Check safety number"
     >
       <div
         style={{
@@ -512,14 +512,14 @@ export function ChatHeader({
             End-to-end encrypted
           </p>
           <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-            Both peers derive the same fingerprint from your public keys.
+            You and your contact get the same safety number from your two keys.
           </p>
         </div>
       </div>
       <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
-        Verify with your peer — read these 12 numbers out loud (over a call, or in person). If every
-        digit matches, your connection is secure. The numbers are the value to compare; the emojis
-        below are just a quick visual shorthand for the same numbers.
+        Read these 12 groups of digits to your contact over a call or in person. If every digit
+        matches, no one has swapped in their own keys. Compare the digits; the emoji below are a
+        quick shorthand for the same number.
       </p>
       {safetyCode && (
         <div
@@ -566,7 +566,7 @@ export function ChatHeader({
               Messages
             </p>
             <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Deleted from our server. Automatically.
+              Gone from our server when the timer runs out. Never more than 24 hours.
             </p>
           </div>
         </div>
@@ -578,7 +578,7 @@ export function ChatHeader({
               Your encryption keys
             </p>
             <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              They live only in this browser session — not stored on server or device storage. Gone when you close this tab.
+              Your private keys stay in this browser and never reach our server. Clearing site data removes them.
             </p>
           </div>
         </div>
@@ -590,7 +590,7 @@ export function ChatHeader({
               After the burn
             </p>
             <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Even you cannot recover this conversation. Neither can we.
+              No one can get the messages back, including us.
             </p>
           </div>
         </div>
@@ -608,7 +608,7 @@ export function ChatHeader({
             to="/privacy"
             style={{ fontSize: 13, color: "var(--fg)", fontWeight: 500 }}
           >
-            Read our full privacy policy →
+            Read the privacy policy →
           </Link>
         </div>
       </div>

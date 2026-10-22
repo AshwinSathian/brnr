@@ -91,9 +91,9 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                   marginBottom: 16,
                 }}
               >
-                Your words.
+                Two people. One code.
                 <br />
-                Nowhere else.
+                Gone within a day.
               </h1>
 
               <p
@@ -105,11 +105,11 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                   marginBottom: 8,
                 }}
               >
-                No account. No logs. No servers that know what you said.
+                No account. Our server only ever holds your messages encrypted.
               </p>
 
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 48 }}>
-                Zero PII · End-to-end encrypted · not independently audited
+                End-to-end encrypted · Not independently audited
               </p>
 
               <Button
@@ -144,25 +144,25 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                 How it works
               </h1>
               <p style={{ fontSize: 14, color: "var(--text-muted)", textAlign: "center", marginBottom: 32 }}>
-                Simple by design. Private by default.
+                The short version.
               </p>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 40 }}>
                 {[
                   {
                     emoji: "🔥",
-                    title: "Ephemeral",
-                    body: "Messages expire. Conversations don't last forever.",
+                    title: "Burns out",
+                    body: "Messages are gone from our server within 24 hours. Pick 1, 4 or 24 hours, or until you both leave.",
                   },
                   {
                     emoji: "🔒",
                     title: "Encrypted",
-                    body: "Only you and your peer can read messages. Not even us.",
+                    body: "Only you and your contact can read your messages. We can't.",
                   },
                   {
                     emoji: "👤",
-                    title: "Anonymous",
-                    body: "No email, phone, or name. Ever.",
+                    title: "No account",
+                    body: "No email, phone number or name. Just a code.",
                   },
                 ].map((row) => (
                   <div
@@ -243,7 +243,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                 Your identity
               </h1>
               <p style={{ fontSize: 14, color: "var(--text-muted)", marginBottom: 28 }}>
-                Anonymous. Yours alone.
+                Made in this browser, for this browser.
               </p>
 
               {/* Fingerprint emoji display */}
@@ -287,11 +287,11 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                   marginBottom: 12,
                 }}
               >
-                This is your cryptographic fingerprint. When you connect with someone, match these emojis to confirm you're not being intercepted.
+                These emoji come from this browser's identity key. In a chat, you and your contact compare a safety number built from both your keys, to check no one is in the middle.
               </p>
 
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 32, lineHeight: 1.5 }}>
-                Lives only in this browser — gone if you clear site data.
+                The key lives in this browser only. Clear site data and it's gone.
               </p>
 
               <Button
@@ -311,7 +311,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
                   to="/privacy"
                   style={{ fontSize: 12, color: "var(--text-muted)", textDecoration: "underline" }}
                 >
-                  Privacy Policy
+                  Privacy policy
                 </Link>
               </div>
             </div>
@@ -350,7 +350,7 @@ export function OnboardingPage({ onContinue }: Props): React.ReactElement {
         </div>
 
         <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 16, textAlign: "center" }}>
-          End-to-end encrypted · Zero PII stored
+          No accounts · Messages gone within 24 hours
         </p>
       </div>
     </AmbientBackground>

@@ -96,7 +96,7 @@ export async function goToStart(page: Page): Promise<void> {
   }, PREFS_KEY);
 
   await page.goto("/start");
-  await page.waitForSelector("text=Start new chat", { timeout: 15_000 });
+  await page.waitForSelector("text=Start a chat", { timeout: 15_000 });
 }
 
 /**

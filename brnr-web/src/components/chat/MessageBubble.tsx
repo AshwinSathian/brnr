@@ -297,7 +297,7 @@ export function MessageBubble({
             }}
           >
             <Lock size={13} />
-            Encrypted (waiting for keys…)
+            Can't read this yet. Waiting for keys…
           </span>
         )}
 

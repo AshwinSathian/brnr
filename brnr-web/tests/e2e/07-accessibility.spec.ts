@@ -51,7 +51,7 @@ test.describe("Accessibility & Responsiveness", () => {
 
   test("start new chat button is at least 44px tall", async ({ page }) => {
     await goToStart(page);
-    const box = await page.getByRole("button", { name: "Start new chat" }).boundingBox();
+    const box = await page.getByRole("button", { name: "Start a chat" }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 
@@ -87,7 +87,7 @@ test.describe("Accessibility & Responsiveness", () => {
     await page.setViewportSize({ width: 393, height: 851 });
     await goToStart(page);
     await expect(page.locator(".gradient-text").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Start new chat" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start a chat" })).toBeVisible();
     // No horizontal overflow on mobile
     const bodyWidth = await page.evaluate(() => document.body.scrollWidth);
     expect(bodyWidth).toBeLessThanOrEqual(393 + 2);

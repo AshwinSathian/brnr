@@ -8,7 +8,7 @@ test.describe("Onboarding", () => {
     await page.goto("/");
     await page.waitForSelector("text=Let's go", { timeout: 10_000 });
     // Start page button should NOT be visible
-    await expect(page.locator("text=Start new chat")).not.toBeVisible({ timeout: 3000 });
+    await expect(page.locator("text=Start a chat")).not.toBeVisible({ timeout: 3000 });
   });
 
   test("first screen shows 'Let's go →' button", async ({ page }) => {
@@ -53,7 +53,7 @@ test.describe("Onboarding", () => {
     await page.getByRole("button", { name: /let's go/i }).click();
     await page.getByRole("button", { name: /got it/i }).click();
     await page.getByRole("button", { name: /start chatting/i }).click();
-    await expect(page.locator("text=Start new chat")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 5000 });
   });
 
   test("onboarding progress dots: 3 dots visible", async ({ page }) => {
@@ -72,7 +72,7 @@ test.describe("Onboarding", () => {
     await page.getByRole("button", { name: /let's go/i }).click();
     await page.getByRole("button", { name: /got it/i }).click();
     await page.getByRole("button", { name: /start chatting/i }).click();
-    await expect(page.locator("text=Start new chat")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 5000 });
 
     // Verify localStorage has onboardingCompleted: true
     const prefs = await page.evaluate((key) => {

@@ -11,7 +11,7 @@ test.describe("Start Page", () => {
   });
 
   test("renders tagline", async ({ page }) => {
-    await expect(page.locator("text=No accounts. No history. Encrypted end-to-end.")).toBeVisible();
+    await expect(page.locator("text=No accounts. End-to-end encrypted. Messages gone within 24 hours.")).toBeVisible();
   });
 
   test("settings button opens settings drawer", async ({ page }) => {
@@ -29,77 +29,77 @@ test.describe("Start Page", () => {
 
   test("TTL 1 hour shows correct description on click", async ({ page }) => {
     await page.locator("button", { hasText: "1 hour" }).click();
-    await expect(page.locator("text=Messages expire in 1 hr")).toBeVisible();
+    await expect(page.locator("text=Each message burns 1 hour after it's sent")).toBeVisible();
   });
 
   test("TTL 4 hours shows correct description on click", async ({ page }) => {
     await page.getByRole("button", { name: "4 hours", exact: true }).click();
-    await expect(page.locator("text=Messages expire in 4 hrs")).toBeVisible();
+    await expect(page.locator("text=Each message burns 4 hours after it's sent")).toBeVisible();
   });
 
   test("TTL 24 hours shows correct description on click", async ({ page }) => {
     await page.locator("button", { hasText: "24 hours" }).click();
-    await expect(page.locator("text=Messages expire in 24 hrs")).toBeVisible();
+    await expect(page.locator("text=Each message burns 24 hours after it's sent")).toBeVisible();
   });
 
   test("TTL This session shows correct description on click", async ({ page }) => {
     await page.locator("button", { hasText: "This session" }).click();
-    await expect(page.locator("text=Deleted when everyone leaves")).toBeVisible();
+    await expect(page.locator("text=Gone when you both leave, or after 24 hours")).toBeVisible();
   });
 
   test("Start new chat shows chat created card", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
   });
 
   test("Chat created card shows uppercase code with · separators", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     // Look for the code display (format: XXXX · XXXX · XXXX)
     const code = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ });
     await expect(code).toBeVisible({ timeout: 3000 });
   });
 
   test("Chat created card shows copy link button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await expect(page.locator("button", { hasText: /copy invite link/i })).toBeVisible();
   });
 
   test("Chat created card shows copy code button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await expect(page.locator("button", { hasText: /^copy code$/i })).toBeVisible();
   });
 
   test("Chat created card shows enter chat button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await expect(page.locator("button", { hasText: /enter chat/i })).toBeVisible();
   });
 
   test("Enter chat button navigates to /chat/:chatId", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await page.locator("button", { hasText: /enter chat/i }).click();
     await expect(page).toHaveURL(/\/chat\/[a-z0-9]{12}/, { timeout: 5000 });
   });
 
   test("Auto-enter countdown text 'Auto-entering in 5 seconds…' shown", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Auto-entering in 5 seconds")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Opening the chat in 5 seconds")).toBeVisible({ timeout: 5000 });
   });
 
   test("Copy code button shows 'Copied!' feedback", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await page.locator("button", { hasText: /^copy code$/i }).click();
     await expect(page.locator("button", { hasText: /^copied!$/i })).toBeVisible({ timeout: 3000 });
   });
 
   test("Copy invite link button shows 'Link copied!' feedback", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     await page.locator("button", { hasText: /copy invite link/i }).click();
     await expect(page.locator("button", { hasText: /link copied!/i })).toBeVisible({ timeout: 3000 });
   });
@@ -163,8 +163,8 @@ test.describe("Start Page", () => {
   });
 
   test("Share link URL: /c/<chatId> routes correctly to /chat/<chatId>", async ({ page }) => {
-    await page.getByRole("button", { name: "Start new chat" }).click();
-    await expect(page.locator("text=Chat created!")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
     // Capture the chat ID from display
     const codeEl = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ });

@@ -20,7 +20,7 @@ export function TypingIndicator({ visible }: Props): React.ReactElement | null {
         width: "fit-content",
         animation: "bubbleIn 200ms var(--ease-out) both",
       }}
-      aria-label="Someone is typing"
+      aria-label="Your contact is typing"
     >
       {[0, 1, 2].map((i) => (
         <span
