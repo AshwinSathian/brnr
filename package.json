@@ -6,7 +6,7 @@
   },
   "private": true,
   "license": "UNLICENSED",
-  "packageManager": "npm@10.8.2",
+  "packageManager": "npm@11.17.0",
   "workspaces": [
     "brnr-api",
     "brnr-mobile",
@@ -32,5 +32,8 @@
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
     "check:all": "npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses"
+  },
+  "engines": {
+    "node": "24.19.0"
   }
 }

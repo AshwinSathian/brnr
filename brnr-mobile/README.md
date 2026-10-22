@@ -21,7 +21,7 @@ Privacy guardrails:
 
 ## Prerequisites
 
-- **Node.js** v20 LTS
+- **Node.js** 24.19.0 (see the root `.nvmrc`)
 - **npm** (workspace-aware)
 - **Expo Go** on a physical device, and/or iOS Simulator / Android Emulator
 - A running BRNR API instance (see [brnr-api/README.md](../brnr-api/README.md))

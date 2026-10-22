@@ -31,7 +31,7 @@ Privacy guardrails:
 
 ## Prerequisites
 
-- **Node.js** v20 LTS
+- **Node.js** 24.19.0 (see the root `.nvmrc`)
 - **npm** (workspace-aware)
 - A running [BRNR API](../brnr-api/README.md) instance
 

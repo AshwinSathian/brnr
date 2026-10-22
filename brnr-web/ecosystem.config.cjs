@@ -1,6 +1,7 @@
 const path = require("path");
 const HOME = process.env.HOME || require("os").homedir();
-const NODE_BIN = `${HOME}/.nvm/versions/node/v20.19.5/bin`;
+const NODE_VERSION = require("fs").readFileSync(path.resolve(__dirname, "../.nvmrc"), "utf8").trim();
+const NODE_BIN = `${HOME}/.nvm/versions/node/v${NODE_VERSION}/bin`;
 
 module.exports = {
   apps: [

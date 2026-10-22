@@ -10,8 +10,8 @@ environment, how the monorepo is structured, and the checks every change must pa
 
 ### Prerequisites
 
-- Node.js 20.x (see `.nvmrc`; run `nvm use` if you have nvm)
-- npm 10.x (bundled with Node 20)
+- Node.js 24.19.0 exactly (see `.nvmrc`; run `nvm use` if you have nvm)
+- npm 11.x (bundled with Node 24)
 - Redis 7.x running locally **or** Docker (see Docker Compose quickstart below)
 - Expo CLI: `npm install -g expo-cli` (for mobile development)
 

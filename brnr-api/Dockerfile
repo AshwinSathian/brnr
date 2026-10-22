@@ -1,5 +1,5 @@
 # ---- Base image ----
-FROM node:20-bookworm-slim AS base
+FROM node:24-bookworm-slim AS base
 
 RUN apt-get update && apt-get install -y \
   ca-certificates \
@@ -33,7 +33,7 @@ COPY brnr-contracts ./brnr-contracts
 RUN npm run build -w brnr-api
 
 # ---- Production runtime ----
-FROM node:20-bookworm-slim AS production
+FROM node:24-bookworm-slim AS production
 
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/brnr-api

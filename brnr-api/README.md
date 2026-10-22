@@ -42,7 +42,7 @@ This is a **monorepo workspace** — `brnr-api` depends on the shared `@brnr/con
 
 ## Prerequisites
 
-- **Node.js** v20 LTS
+- **Node.js** 24.19.0 (see the root `.nvmrc`)
 - **npm** (workspace-aware, no separate installs per package)
 - **Redis** 7+ (see options below)
 
@@ -259,7 +259,7 @@ docker run --rm -p 3000:3000 \
   brnr-api
 ```
 
-The image uses `node:20-bookworm-slim`, installs only production deps, compiles TypeScript, and runs `node dist/main.js`.
+The image uses `node:24-bookworm-slim`, installs only production deps, compiles TypeScript, and runs `node dist/main.js`.
 
 ---
 

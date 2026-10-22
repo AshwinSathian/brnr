@@ -9,7 +9,7 @@
 # What this script does:
 #   1.  Preflight — macOS version, architecture, required env
 #   2.  Homebrew — install if absent
-#   3.  NVM + Node.js v20 — install if absent, pin to .nvmrc version
+#   3.  NVM + Node.js (.nvmrc) — install if absent, pin to .nvmrc version
 #   4.  PM2 — install globally if absent
 #   5.  Redis — install via Homebrew, enable as a login service
 #   6.  npm workspace dependencies — npm ci from repo root

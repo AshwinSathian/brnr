@@ -120,7 +120,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for physical-device setup and Cloudflare Tu
 
 ### Prerequisites
 
-- **Node.js** v20 LTS + npm 10+
+- **Node.js** 24.19.0 (`.nvmrc`) + npm 11
 - **Redis** 7+ (local or via Docker)
 - **Expo Go** or a development build for the mobile app
 
