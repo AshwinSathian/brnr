@@ -408,13 +408,16 @@ log() { echo "[\$(date '+%H:%M:%S')] \$*"; }
 cd "\$REPO_ROOT"
 export PATH="\$NODE_BIN:\$PATH"
 log "Verifying the vendored @brnr/e2ee release..."
-"\$NPM" run e2ee:verify
+# Anti-downgrade also compares against the version this host last deployed.
+DEPLOYED_E2EE="\$HOME/.brnr/e2ee-deployed-version"
+E2EE_MIN_VERSION="\$(cat "\$DEPLOYED_E2EE" 2>/dev/null || true)" "\$NPM" run e2ee:verify
 log "Installing (no lifecycle scripts)..."
 "\$NPM" ci --ignore-scripts
 "\$NPM" run build:contracts
 log "Building brnr-api..."
 "\$NPM" -w brnr-api run build
 log "Build complete."
+"\$NODE_BIN/node" -p "require('\$REPO_ROOT/vendor/brnr-e2ee/manifest.json').version" > "\$DEPLOYED_E2EE"
 
 if \$NO_RESTART; then log "--no-restart: done."; exit 0; fi
 

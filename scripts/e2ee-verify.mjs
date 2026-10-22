@@ -6,8 +6,8 @@
 //   1. the manifest signature, with ssh-keygen -Y verify and -Overify-time from vendor/brnr-e2ee/verify-time;
 //   2. sha512(tarball) = manifest.sha512 = the lockfile integrity;
 //   3. manifest.version = the version in every package.json dependency path;
-//   4. anti-downgrade: manifest.version >= origin/main's vendored version
-//      (E2EE_MIN_VERSION where there is no git history, as in Docker and EAS);
+//   4. anti-downgrade: manifest.version >= the highest of origin/main's vendored version,
+//      E2EE_MIN_VERSION and /etc/brnr-e2ee/min-version (one is required without git);
 //   5. every key in allowed_signers matches a pinned fingerprint from E2EE_SIGNER_FPS,
 //      read locally from the root-owned /etc/brnr-e2ee/signer-fps.
 import { spawnSync } from "node:child_process";
@@ -22,12 +22,6 @@ const PRINCIPAL = "owner";
 const PIN_FILE = "/etc/brnr-e2ee/signer-fps";
 const WORKSPACES = ["", "brnr-api", "brnr-contracts", "brnr-mobile", "brnr-web"];
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const KEY_TYPES = new Set([
-  "ssh-ed25519",
-  "sk-ssh-ed25519@openssh.com",
-  "ecdsa-sha2-nistp256",
-  "sk-ecdsa-sha2-nistp256@openssh.com",
-]);
 
 function fail(msg) {
   console.error(`e2ee:verify FAILED: ${msg}`);
@@ -90,11 +84,19 @@ const signerLines = read(join(VENDOR, "allowed_signers"))
   .map((l) => l.trim())
   .filter((l) => l && !l.startsWith("#"));
 if (signerLines.length === 0) fail("allowed_signers has no keys");
+// Strict line format, so this parser and ssh-keygen cannot read different keys from one line
+// (a quoted option value could otherwise carry a second key type and blob).
+const SIGNER_LINE =
+  /^owner namespaces="brnr-e2ee\/release"(?:,valid-after="\d{8}(?:\d{6})?")?(?:,valid-before="\d{8}(?:\d{6})?")? (ssh-ed25519|sk-ssh-ed25519@openssh\.com) ([A-Za-z0-9+/]+={0,2})$/;
 for (const line of signerLines) {
-  const tokens = line.split(/\s+/);
-  const i = tokens.findIndex((t) => KEY_TYPES.has(t));
-  if (i < 1 || !tokens[i + 1]) fail(`cannot parse allowed_signers line: ${line}`);
-  const blob = Buffer.from(tokens[i + 1], "base64");
+  const m = SIGNER_LINE.exec(line);
+  if (!m) fail(`allowed_signers line does not match the strict format: ${line}`);
+  const blob = Buffer.from(m[2], "base64");
+  if (blob.toString("base64") !== m[2]) fail(`allowed_signers key is not canonical base64: ${line}`);
+  // The blob starts with its own key type (RFC 4253 string); it must agree with the line.
+  const typeLen = blob.length >= 4 ? blob.readUInt32BE(0) : -1;
+  if (typeLen < 0 || blob.subarray(4, 4 + typeLen).toString("latin1") !== m[1])
+    fail(`allowed_signers key blob does not match its type: ${line}`);
   const fp = `SHA256:${createHash("sha256").update(blob).digest("base64").replace(/=+$/, "")}`;
   if (!pins.has(fp)) fail(`allowed_signers key ${fp} is not a pinned signer`);
 }
@@ -152,30 +154,42 @@ if (deps === 0) fail("no package.json depends on @brnr/e2ee");
 ok(`version ${manifest.version} matches ${deps} dependency path(s)`);
 
 // ── 4. anti-downgrade ────────────────────────────────────────────────────────
-function baselineVersion() {
-  const git = spawnSync("git", ["rev-parse", "--verify", "--quiet", "origin/main"], {
+// The baseline is the highest of every source available: origin/main's vendored version,
+// E2EE_MIN_VERSION (deploy hosts pass the last deployed version; Docker and EAS have no git),
+// and the root-owned /etc/brnr-e2ee/min-version. At least one must exist.
+const MIN_FILE = "/etc/brnr-e2ee/min-version";
+const baselines = [];
+const git = spawnSync("git", ["rev-parse", "--verify", "--quiet", "origin/main"], {
+  cwd: ROOT,
+  encoding: "utf8",
+});
+let gitAvailable = false;
+if (!git.error && git.status === 0) {
+  gitAvailable = true;
+  const shown = spawnSync("git", ["show", "origin/main:vendor/brnr-e2ee/manifest.json"], {
     cwd: ROOT,
     encoding: "utf8",
   });
-  if (!git.error && git.status === 0) {
-    const shown = spawnSync("git", ["show", "origin/main:vendor/brnr-e2ee/manifest.json"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    });
-    if (shown.status !== 0) return { version: null, from: "origin/main (no vendored release yet)" };
-    return { version: JSON.parse(shown.stdout).version, from: "origin/main" };
-  }
-  const min = process.env.E2EE_MIN_VERSION;
-  if (min === undefined || min === "")
-    fail("no origin/main to compare against: set E2EE_MIN_VERSION to the deployed version");
-  return { version: min, from: "E2EE_MIN_VERSION" };
+  if (shown.status === 0) baselines.push({ version: JSON.parse(shown.stdout).version, from: "origin/main" });
 }
-const base = baselineVersion();
-if (base.version !== null) {
-  if (!SEMVER.test(base.version)) fail(`baseline version ${base.version} is not X.Y.Z`);
-  if (!semverGte(manifest.version, base.version))
-    fail(`downgrade: ${manifest.version} < ${base.version} (${base.from})`);
+if (process.env.E2EE_MIN_VERSION)
+  baselines.push({ version: process.env.E2EE_MIN_VERSION.trim(), from: "E2EE_MIN_VERSION" });
+if (existsSync(MIN_FILE)) {
+  const st = statSync(MIN_FILE);
+  if (st.uid !== 0 || st.mode & 0o022) fail(`${MIN_FILE} must be root-owned and not group/world-writable`);
+  baselines.push({ version: read(MIN_FILE).trim(), from: MIN_FILE });
 }
-ok(`no downgrade (baseline ${base.version ?? "none"} from ${base.from})`);
+if (!gitAvailable && baselines.length === 0)
+  fail("no origin/main to compare against: set E2EE_MIN_VERSION to the deployed version");
+for (const b of baselines) {
+  if (!SEMVER.test(b.version)) fail(`baseline version ${b.version} (${b.from}) is not X.Y.Z`);
+  if (!semverGte(manifest.version, b.version))
+    fail(`downgrade: ${manifest.version} < ${b.version} (${b.from})`);
+}
+ok(
+  baselines.length
+    ? `no downgrade (baselines: ${baselines.map((b) => `${b.version} from ${b.from}`).join(", ")})`
+    : "no downgrade (origin/main has no vendored release yet)",
+);
 
 console.log(`e2ee:verify passed for @brnr/e2ee ${manifest.version}`);

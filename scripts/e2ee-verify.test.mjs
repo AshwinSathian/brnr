@@ -61,6 +61,13 @@ check("rejects a modified tarball", (d) => {
 }, {}, /tarball .* != manifest/);
 check("rejects a modified manifest", (d) =>
   edit(d, "vendor/brnr-e2ee/manifest.json", (s) => s.replace('"commit":"f', '"commit":"e')), {}, /signature/);
+check("rejects a key smuggled inside a quoted option", (d) =>
+  edit(d, "vendor/brnr-e2ee/allowed_signers", (s) => {
+    const [first] = s.split("\n");
+    const pinned = first.split(" ").slice(-2).join(" ");
+    return `owner namespaces="brnr-e2ee/release ${pinned}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk5l0kGq7rC7mVxg6dE5c3s2Q0bq8r6t2uZ0v8Jx2yQ\n`;
+  }), {}, /strict format/);
+check("enforces E2EE_MIN_VERSION as a baseline", () => {}, { E2EE_MIN_VERSION: "2.0.0" }, /downgrade/);
 check("rejects an unpinned key in allowed_signers", (d) =>
   edit(d, "vendor/brnr-e2ee/allowed_signers", (s) =>
     `${s}owner namespaces="brnr-e2ee/release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk5l0kGq7rC7mVxg6dE5c3s2Q0bq8r6t2uZ0v8Jx2yQ\n`),
