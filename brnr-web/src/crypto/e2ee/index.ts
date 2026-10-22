@@ -2,7 +2,7 @@
  * Web adapter for @brnr/e2ee. Maps chatId → conversationId and runs every encrypt and
  * decrypt through the shared flows in @brnr/contracts (withSession underneath).
  *
- * Trust: a peer's keys are pinned per chat + participant from a bundle that passed
+ * Trust: each 1:1 chat pins one peer identity from a bundle that passed
  * verifyDeviceBundle (TOFU). A key change blocks sending and accepting new sessions until
  * the user re-verifies (OQ4). The pinned deviceBoxPk is the only expectedPeerBoxPk ever
  * used (SPEC §19.4). Error codes stay on this device (§19.10).
@@ -15,13 +15,14 @@ import {
   brnrSafetyNumber,
   deleteConversationSession,
   maintainSession,
+  nextChatPin,
   receiveMessage,
   refreshPrekeys,
   sendText,
   type ChatId,
+  type ChatPin,
   type OneTimePrekeysPublishPayloadV2,
   type ParticipantId,
-  type PinnedPeer,
   type PrekeyBundlePublishPayloadV2,
 } from "@brnr/contracts";
 import {
@@ -37,27 +38,25 @@ import { openE2eeDb, WebKeyStore } from "./store";
 const LEGACY_DB = "brnr-e2ee";
 const LEGACY_IDENTITY_KEY = "brnr.web.identity";
 const IDENTITY_KEY = "identity";
-const PINS_KEY = "pins";
+const PINS_KEY = "chat-pins";
 const CHAT_LOCK_PREFIX = "brnr-chat:";
 const PREKEY_LOCK = "~prekeys";
 const MAX_OTPS_PER_PUBLISH = 50;
 
 export type IdentityConfidence = "recognized" | "new" | "unavailable";
 
-type StoredPin = PinnedPeer & { participantId: ParticipantId };
 type Ctx = {
   e2ee: E2ee;
   store: WebKeyStore;
   self: DeviceIdentityKeyPair;
   confidence: IdentityConfidence;
-  pins: Record<string, StoredPin>;
+  /** One peer identity per 1:1 chat (TOFU). */
+  pins: Record<ChatId, ChatPin>;
 };
 
 let ctxPromise: Promise<Ctx> | null = null;
-/** Latest verified bundle per chat + participant; its OTP is handed out once. */
-const bundles = new Map<string, DeviceBundleV2>();
-
-const pinKey = (chatId: ChatId, participantId: ParticipantId) => `${chatId}::${participantId}`;
+/** Latest verified peer bundle per chat; its OTP is handed out once. */
+const bundles = new Map<ChatId, DeviceBundleV2>();
 
 /** Reads the deviceId of a v1 identity (kept so the device stays registered), then drops v1 data. */
 async function takeLegacyDeviceId(): Promise<string | null> {
@@ -100,7 +99,7 @@ async function load(): Promise<Ctx> {
     const back = await store.getValue<DeviceIdentityKeyPair>(IDENTITY_KEY);
     confidence = back?.signPk === self.signPk ? "new" : "unavailable";
   }
-  const pins = (await store.getValue<Record<string, StoredPin>>(PINS_KEY)) ?? {};
+  const pins = (await store.getValue<Record<ChatId, ChatPin>>(PINS_KEY)) ?? {};
   return { e2ee, store, self, confidence, pins };
 }
 
@@ -169,9 +168,10 @@ export type PeerBundleObservation =
   | Readonly<{ verified: true; blocked: boolean }>;
 
 /**
- * Verifies a fetched bundle (strict parse and both signatures) and pins its keys on first
- * sight. A later bundle with different keys re-pins them as blocked. An unverified bundle is
- * never pinned, cached or used.
+ * Verifies a fetched bundle (strict parse and both signatures) and pins its identity on
+ * first sight. BRNR chats are 1:1, so a chat has one pin: a later bundle with another device
+ * or other keys, for whichever participant, re-pins as blocked and ends the old sessions.
+ * An unverified bundle is never pinned, cached or used.
  */
 export async function observePeerBundle(
   chatId: ChatId,
@@ -187,60 +187,45 @@ export async function observePeerBundle(
     if (isE2eeError(err)) return { verified: false };
     throw err;
   }
-  const key = pinKey(chatId, participantId);
-  const existing = c.pins[key];
-  const same =
-    existing !== undefined &&
-    existing.deviceId === bundle.deviceId &&
-    existing.signPk === bundle.deviceSignPk &&
-    existing.boxPk === bundle.deviceBoxPk;
-  if (!same) {
-    // A key change ends every session with the old identity (sending and accepting stay
-    // blocked until the user re-verifies).
-    if (existing !== undefined) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
-    c.pins = {
-      ...c.pins,
-      [key]: {
-        participantId,
-        deviceId: bundle.deviceId,
-        signPk: bundle.deviceSignPk,
-        boxPk: bundle.deviceBoxPk,
-        status: existing === undefined ? "ok" : "blocked",
-      },
-    };
+  const existing = c.pins[chatId] ?? null;
+  const { pin, keyChanged } = nextChatPin(existing, participantId, bundle);
+  if (keyChanged && existing) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
+  if (JSON.stringify(pin) !== JSON.stringify(existing)) {
+    c.pins = { ...c.pins, [chatId]: pin };
     await c.store.setValue(PINS_KEY, c.pins);
   }
-  bundles.set(key, bundle);
-  return { verified: true, blocked: c.pins[key]!.status === "blocked" };
+  bundles.set(chatId, bundle);
+  return { verified: true, blocked: pin.status === "blocked" };
 }
 
-export async function isPeerBlocked(chatId: ChatId, participantId: ParticipantId): Promise<boolean> {
-  return (await ctx()).pins[pinKey(chatId, participantId)]?.status === "blocked";
+export async function isPeerBlocked(chatId: ChatId): Promise<boolean> {
+  return (await ctx()).pins[chatId]?.status === "blocked";
 }
 
-/** The user compared the new safety number out of band: unblock this chat + participant. */
-export async function acknowledgePeerIdentityChange(
-  chatId: ChatId,
-  participantId: ParticipantId,
-): Promise<void> {
+/** True once any peer identity has been pinned for this chat (no plaintext after that). */
+export async function hasPeerPin(chatId: ChatId): Promise<boolean> {
+  return (await ctx()).pins[chatId] !== undefined;
+}
+
+/** The user compared the new safety number out of band: unblock the chat. */
+export async function acknowledgePeerIdentityChange(chatId: ChatId): Promise<void> {
   const c = await ctx();
-  const key = pinKey(chatId, participantId);
-  const pin = c.pins[key];
+  const pin = c.pins[chatId];
   if (!pin || pin.status === "ok") return;
-  c.pins = { ...c.pins, [key]: { ...pin, status: "ok" } };
+  c.pins = { ...c.pins, [chatId]: { ...pin, status: "ok" } };
   await c.store.setValue(PINS_KEY, c.pins);
 }
 
-function takeBundle(key: string): () => DeviceBundleV2 | null {
+function takeBundle(chatId: ChatId): () => DeviceBundleV2 | null {
   return () => {
-    const b = bundles.get(key);
+    const b = bundles.get(chatId);
     if (!b) return null;
     // The OTP is single-use: later initiations from this cache get the bundle without it.
     // (The key is removed, not set to undefined: strict parsing rejects undefined values.)
     if (b.otp !== undefined) {
       const rest: DeviceBundleV2 = { ...b };
       delete rest.otp;
-      bundles.set(key, rest);
+      bundles.set(chatId, rest);
     }
     return b;
   };
@@ -249,17 +234,12 @@ function takeBundle(key: string): () => DeviceBundleV2 | null {
 // ── Messages ─────────────────────────────────────────────────────────────────
 
 /** Canonical JSON of the encrypted message, or null when there is no usable session yet. */
-export async function encryptOutgoing(
-  chatId: ChatId,
-  participantId: ParticipantId,
-  text: string,
-): Promise<string | null> {
+export async function encryptOutgoing(chatId: ChatId, text: string): Promise<string | null> {
   const c = await ctx();
-  const key = pinKey(chatId, participantId);
-  const pin = c.pins[key];
+  const pin = c.pins[chatId];
   if (!pin || pin.status !== "ok") return null;
   try {
-    const m = await sendText(c, chatId, pin, text, takeBundle(key));
+    const m = await sendText(c, chatId, pin, text, takeBundle(chatId));
     return m === null ? null : c.e2ee.canonicalJson(m);
   } catch (err) {
     if (isE2eeError(err)) return null;
@@ -294,10 +274,10 @@ export async function decryptIncoming(
     if (isE2eeError(err)) return { kind: "failed", recovery: false, skipTooLarge: false, code: err.code };
     throw err;
   }
-  const pin = Object.entries(c.pins).find(
-    ([k, p]) => k.startsWith(`${chatId}::`) && p.deviceId === senderDeviceId,
-  )?.[1];
-  if (!pin) return { kind: "pending", reason: "no-pin" };
+  const pin = c.pins[chatId];
+  // Only the chat's pinned device is accepted; another device means a bundle to fetch (and,
+  // being a different identity, a block until the user re-verifies).
+  if (!pin || pin.deviceId !== senderDeviceId) return { kind: "pending", reason: "no-pin" };
   if (pin.status !== "ok") return { kind: "pending", reason: "blocked" };
   const r = await receiveMessage(c, chatId, pin, message, isLive(pin.participantId));
   if (r.ok) return r.control ? { kind: "control" } : { kind: "text", text: r.text };
@@ -310,20 +290,18 @@ export async function decryptIncoming(
  */
 export async function maintain(
   chatId: ChatId,
-  participantId: ParticipantId,
   live: boolean,
   skipTooLargeRepeated: boolean,
 ): Promise<{ control: string | null; needBundle: boolean }> {
   const c = await ctx();
-  const key = pinKey(chatId, participantId);
-  const pin = c.pins[key];
+  const pin = c.pins[chatId];
   if (!pin || pin.status !== "ok") return { control: null, needBundle: false };
   try {
     const r = await maintainSession(c, chatId, pin, {
       live,
-      servedSpkId: bundles.get(key)?.spkId ?? null,
+      servedSpkId: bundles.get(chatId)?.spkId ?? null,
       skipTooLargeRepeated,
-      takeBundle: takeBundle(key),
+      takeBundle: takeBundle(chatId),
     });
     return { control: r.control ? c.e2ee.canonicalJson(r.control) : null, needBundle: r.needBundle };
   } catch (err) {
@@ -334,9 +312,9 @@ export async function maintain(
 
 // ── Safety numbers (plan §8 step 6a) ─────────────────────────────────────────
 
-export async function peerSafetyGroups(chatId: ChatId, participantId: ParticipantId): Promise<string[] | null> {
+export async function peerSafetyGroups(chatId: ChatId): Promise<string[] | null> {
   const c = await ctx();
-  const pin = c.pins[pinKey(chatId, participantId)];
+  const pin = c.pins[chatId];
   return pin ? brnrSafetyNumber(c.e2ee, c.self, pin).groups : null;
 }
 
@@ -352,19 +330,19 @@ export async function forgetChat(chatId: ChatId): Promise<void> {
   const c = await ctx();
   for (const { peer, conv } of await c.store.listSessions())
     if (conv === chatId) await deleteConversationSession(c.e2ee, c.store, peer, conv);
-  const pins = Object.fromEntries(Object.entries(c.pins).filter(([k]) => !k.startsWith(`${chatId}::`)));
-  for (const k of Object.keys(c.pins)) if (k.startsWith(`${chatId}::`)) bundles.delete(k);
-  c.pins = pins;
+  const { [chatId]: _gone, ...rest } = c.pins;
+  void _gone;
+  bundles.delete(chatId);
+  c.pins = rest;
   await c.store.setValue(PINS_KEY, c.pins);
 }
 
 /** Deletes sessions with pinned peers of this chat who are not in its roster. */
 export async function dropPeersNotInRoster(chatId: ChatId, roster: ReadonlyArray<ParticipantId>): Promise<void> {
   const c = await ctx();
-  const live = new Set(roster);
-  for (const [k, pin] of Object.entries(c.pins))
-    if (k.startsWith(`${chatId}::`) && !live.has(pin.participantId))
-      await deleteConversationSession(c.e2ee, c.store, pin.deviceId, chatId);
+  const pin = c.pins[chatId];
+  if (pin && !roster.includes(pin.participantId))
+    await deleteConversationSession(c.e2ee, c.store, pin.deviceId, chatId);
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   encryptOutgoing,
   forgetChat,
   getDeviceId,
+  hasPeerPin,
   isPeerBlocked,
   observePeerBundle,
   prekeyPublishPayloads,
@@ -102,31 +103,44 @@ describe("web adapter", () => {
     expect(await observePeerBundle(CHAT, ALICE_PID, alice.bundle)).toEqual({ verified: true, blocked: false });
     const rekeyed = peer(alice.self.deviceId);
     expect(await observePeerBundle(CHAT, ALICE_PID, rekeyed.bundle)).toEqual({ verified: true, blocked: true });
-    expect(await isPeerBlocked(CHAT, ALICE_PID)).toBe(true);
-    expect(await encryptOutgoing(CHAT, ALICE_PID, "x")).toBeNull();
+    expect(await isPeerBlocked(CHAT)).toBe(true);
+    expect(await encryptOutgoing(CHAT, "x")).toBeNull();
     const m = rekeyed.send(await bobBundle(), "new keys");
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "blocked" });
-    await acknowledgePeerIdentityChange(CHAT, ALICE_PID);
-    expect(await isPeerBlocked(CHAT, ALICE_PID)).toBe(false);
+    await acknowledgePeerIdentityChange(CHAT);
+    expect(await isPeerBlocked(CHAT)).toBe(false);
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "text", text: "new keys" });
+  });
+
+  it("a second identity served for another participant blocks the chat (1:1 TOFU)", async () => {
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    const intruder = peer("intruder-dev");
+    expect(await observePeerBundle(CHAT, "someoneElse000001", intruder.bundle)).toEqual({ verified: true, blocked: true });
+    expect(await hasPeerPin(CHAT)).toBe(true);
+    const m = intruder.send(await bobBundle(), "hi");
+    expect(await decryptIncoming(CHAT, "intruder-dev", lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "blocked" });
+    // Messages from the old device are not accepted either: the pin moved.
+    const old = alice.send(await bobBundle(), "old");
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(old), live)).toEqual({ kind: "pending", reason: "no-pin" });
   });
 
   it("hands a served OTP to exactly one initiation", async () => {
     const alice = peer();
     const [otp] = lib.generateOneTimePrekeys(7, 1);
     await observePeerBundle(CHAT, ALICE_PID, { ...alice.bundle, otp: { otpId: otp!.otpId, pk: otp!.pk } });
-    const first = JSON.parse((await encryptOutgoing(CHAT, ALICE_PID, "one"))!) as MessageV2;
+    const first = JSON.parse((await encryptOutgoing(CHAT, "one"))!) as MessageV2;
     expect(first.handshake!.otpId).toBe(7);
     await forgetChat(CHAT);
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    const second = JSON.parse((await encryptOutgoing(CHAT, ALICE_PID, "two"))!) as MessageV2;
+    const second = JSON.parse((await encryptOutgoing(CHAT, "two"))!) as MessageV2;
     expect(second.handshake!.otpId).toBeUndefined();
   });
 
   it("produces canonical bodies the server accepts, and hides control messages", async () => {
     const alice = peer();
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    const body = (await encryptOutgoing(CHAT, ALICE_PID, "hi"))!;
+    const body = (await encryptOutgoing(CHAT, "hi"))!;
     expect(lib.canonicalJson(lib.parseMessage(body))).toBe(body);
     const m = lib.parseMessage(body);
     expect(m.ad).toEqual({ conversationId: CHAT, senderDeviceId: await getDeviceId(), suite: SUITES[0], v: 2 });

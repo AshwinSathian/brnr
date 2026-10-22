@@ -49,6 +49,38 @@ export type PinnedPeer = Readonly<{
   status: "ok" | "blocked";
 }>;
 
+/** The one peer identity pinned for a 1:1 chat, with the participant it was served for. */
+export type ChatPin = PinnedPeer & Readonly<{ participantId: string }>;
+
+/**
+ * TOFU for a 1:1 chat: the first verified bundle is pinned. Any later bundle naming another
+ * device or other keys (whatever participant the server says it belongs to) replaces the pin
+ * as "blocked" until the user re-verifies. The bundle must already have passed
+ * verifyDeviceBundle.
+ */
+export function nextChatPin(
+  existing: ChatPin | null,
+  participantId: string,
+  bundle: Pick<DeviceBundleV2, "deviceId" | "deviceSignPk" | "deviceBoxPk">,
+): { pin: ChatPin; keyChanged: boolean } {
+  const same =
+    existing !== null &&
+    existing.deviceId === bundle.deviceId &&
+    existing.signPk === bundle.deviceSignPk &&
+    existing.boxPk === bundle.deviceBoxPk;
+  if (same) return { pin: { ...existing, participantId }, keyChanged: false };
+  return {
+    pin: {
+      participantId,
+      deviceId: bundle.deviceId,
+      signPk: bundle.deviceSignPk,
+      boxPk: bundle.deviceBoxPk,
+      status: existing === null ? "ok" : "blocked",
+    },
+    keyChanged: existing !== null,
+  };
+}
+
 export type BrnrE2ee = Readonly<{
   e2ee: E2ee;
   store: BrnrKeyStore;
