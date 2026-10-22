@@ -114,6 +114,7 @@ export const Copy = {
     get safetyNumberUnavailable() { return t('chat.safetyNumberUnavailable'); },
     get safetyNumberChanged() { return t('chat.safetyNumberChanged'); },
     get safetyNumberChangedBody() { return t('chat.safetyNumberChangedBody'); },
+    get safetyNumberAcknowledge() { return t('chat.safetyNumberAcknowledge'); },
     get chatActionsTitle() { return t('chat.chatActionsTitle'); },
     get chatActionsMessage() { return t('chat.chatActionsMessage'); },
     get disconnect() { return t('chat.disconnect'); },

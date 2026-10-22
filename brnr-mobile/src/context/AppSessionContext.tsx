@@ -33,6 +33,7 @@ export type AppSessionContextValue = Readonly<{
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
   getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
+  acknowledgeIdentityChange: () => Promise<void>;
   getReportPreview: () => ReportPreviewMessage[];
   submitReport: (input: {
     category: ReportCategory;

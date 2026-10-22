@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -23,6 +24,8 @@ type Props = Readonly<{
   visible: boolean;
   onClose: () => void;
   state: SafetyNumberState;
+  /** Shown when the number changed: the user compared it and resumes the chat (OQ4). */
+  onAcknowledge?: () => void;
 }>;
 
 export function SafetyNumberSheet(props: Props): React.ReactElement {
@@ -76,6 +79,15 @@ export function SafetyNumberSheet(props: Props): React.ReactElement {
               ))}
             </View>
             <Text style={styles.body}>{Copy.chat.safetyNumberBody}</Text>
+            {props.state.kind === "changed" && props.onAcknowledge && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={props.onAcknowledge}
+                style={styles.ackButton}
+              >
+                <Text style={styles.ackText}>{Copy.chat.safetyNumberAcknowledge}</Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>
@@ -94,6 +106,19 @@ function createStyles(C: MatrixColors): ReturnType<typeof StyleSheet.create> {
       fontSize: rf(20),
       color: C.text1,
       marginBottom: SR.S3,
+    },
+    ackButton: {
+      marginTop: SR.S3,
+      borderWidth: 1,
+      borderColor: C.warning,
+      borderRadius: rs(10),
+      paddingVertical: SR.S2,
+      alignItems: "center",
+    },
+    ackText: {
+      fontFamily: fonts.bold,
+      fontSize: rf(14),
+      color: C.warning,
     },
     warningBanner: {
       backgroundColor: C.warning + "22",

@@ -18,6 +18,7 @@ export default function ChatRoute(): React.ReactElement | null {
     typingStart,
     typingStop,
     getSafetyNumber,
+    acknowledgeIdentityChange,
     getReportPreview,
     submitReport,
     blockChat,
@@ -53,6 +54,7 @@ export default function ChatRoute(): React.ReactElement | null {
       }}
       onSendReadReceipt={showReadReceipts ? sendReadReceipt : undefined}
       onGetSafetyNumber={getSafetyNumber}
+      onAcknowledgeIdentityChange={acknowledgeIdentityChange}
       onGetReportPreview={getReportPreview}
       onSubmitReport={submitReport}
       onBlockChat={blockChat}

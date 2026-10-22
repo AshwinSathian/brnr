@@ -27,7 +27,8 @@
         "backgroundColor": "#080611"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "allowBackup": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -54,6 +55,7 @@
       "eas": {
         "projectId": "2434738f-4d68-4150-b63d-3167ab357b0b"
       }
-    }
+    },
+    "runtimeVersion": "2.0.0"
   }
 }

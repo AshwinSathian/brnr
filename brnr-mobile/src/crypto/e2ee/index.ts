@@ -1,350 +1,320 @@
-import type {
-  ChatId,
-  DeviceKeyBundleV1,
-  ParticipantId,
-} from "@brnr/contracts";
-import { DEVICE_BUNDLE_SIG_PAYLOAD_TAG } from "@brnr/contracts";
+/**
+ * Mobile adapter for @brnr/e2ee. Maps chatId → conversationId and runs every encrypt and
+ * decrypt through the shared flows in @brnr/contracts (withSession underneath).
+ *
+ * - Identity: one DeviceIdentityKeyPair bound to the registered deviceId. If the deviceId
+ *   changes (panic wipe re-registers), every key, session and pin is discarded and new keys
+ *   are made.
+ * - Trust: each 1:1 chat pins one peer identity from a verified bundle (TOFU). Any other
+ *   device or keys re-pin as blocked: nothing is sent or accepted until the user re-verifies
+ *   (OQ4). The pinned deviceBoxPk is the only expectedPeerBoxPk used (SPEC §19.4).
+ * - Randomness: `rng` from prng.ts; the WebCrypto polyfill is installed by index.js first.
+ * - Error codes stay on this device (SPEC §19.10).
+ */
 import {
-  computeSafetyNumber as computeSafetyNumberGroups,
-  formatSafetyNumber,
-  isValidBundle,
-  signDeviceBundlePayload,
-} from "@brnr/crypto";
-import * as Crypto from "expo-crypto";
-import * as SecureStore from "expo-secure-store";
-import nacl from "tweetnacl";
-import * as naclUtil from "tweetnacl-util";
-import { sessionStore } from "../../state/session";
-import { ensureNaclPrng } from "./prng";
+  BUNDLE_MAX_AGE_MS,
+  brnrSafetyNumber,
+  deleteConversationSession,
+  maintainSession,
+  nextChatPin,
+  receiveMessage,
+  refreshPrekeys,
+  sendText,
+  type ChatId,
+  type ChatPin,
+  type OneTimePrekeysPublishPayloadV2,
+  type ParticipantId,
+  type PrekeyBundlePublishPayloadV2,
+} from "@brnr/contracts";
+import {
+  createE2ee,
+  isE2eeError,
+  type DeviceBundleV2,
+  type DeviceIdentityKeyPair,
+  type E2ee,
+  type MessageV2,
+} from "@brnr/e2ee";
+import { rng } from "./prng";
+import { MobileKeyStore, type FileApi, type SecretApi } from "./store";
 
-export {
-  buildDeviceBundleSigningPayload,
-  isValidBundle,
-  verifyDeviceBundle,
-} from "@brnr/crypto";
+const IDENTITY_KEY = "brnr.e2ee.v2.identity";
+const pinKey = (chatId: ChatId) => `brnr.e2ee.v2.pin.${chatId}`;
+/** Chats that have a pin, so an identity reset can remove them all. */
+const PIN_INDEX_KEY = "brnr.e2ee.v2.pins";
+const PREKEY_LOCK = "~prekeys";
 
-ensureNaclPrng();
+type Ctx = { e2ee: E2ee; store: MobileKeyStore; self: DeviceIdentityKeyPair; secrets: SecretApi };
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+let ctxPromise: Promise<Ctx> | null = null;
+let ctxDeviceId: string | null = null;
+/** Latest verified peer bundle per chat and when it arrived; its OTP is handed out once. */
+const bundles = new Map<ChatId, { bundle: DeviceBundleV2; at: number }>();
+const pins = new Map<ChatId, ChatPin | null>();
 
-const SECURE_KEYS = {
-  identitySignPkB64: "brnr.e2ee.identity.signPk",
-  identitySignSkB64: "brnr.e2ee.identity.signSk",
-  identityBoxPkB64: "brnr.e2ee.identity.boxPk",
-  identityBoxSkB64: "brnr.e2ee.identity.boxSk",
-  signedPrekeyBoxPkB64: "brnr.e2ee.identity.signedPrekeyPk",
-  signedPrekeyBoxSkB64: "brnr.e2ee.identity.signedPrekeySk",
-  signedPrekeySigB64: "brnr.e2ee.identity.signedPrekeySig",
-  signedPrekeyCreatedAt: "brnr.e2ee.identity.signedPrekeyCreatedAt",
-} as const;
+let platform: (() => { files: FileApi; secrets: SecretApi }) | null = null;
 
-const CHAT_KEYS = {
-  participantId: (chatId: ChatId) => `brnr.chat.participant.${chatId}`,
-  pins: (chatId: ChatId) => `brnr.e2ee.pins.${chatId}`,
-} as const;
-
-const participantIdFallbackCache = new Map<ChatId, ParticipantId>();
-
-type DeviceIdentity = Readonly<{
-  deviceId: string;
-  identitySignPkB64: string;
-  identitySignSkB64: string;
-  identityBoxPkB64: string;
-  identityBoxSkB64: string;
-  signedPrekeyBoxPkB64: string;
-  signedPrekeyBoxSkB64: string;
-  signedPrekeySigB64: string;
-  signedPrekeyCreatedAt: string;
-}>;
-
-type PinEntry = Readonly<{
-  identitySignPkB64: string;
-  identityBoxPkB64: string;
-  status: "ok" | "identity_changed";
-}>;
-
-type PinsStore = Readonly<{
-  pins: Record<string, PinEntry>;
-}>;
-
-function readOwnDeviceId(): string {
-  const deviceId = sessionStore.getSnapshot().deviceId;
-  if (!deviceId) throw new Error("DEVICE_ID_UNAVAILABLE");
-  return deviceId;
+/** Storage backends; production code sets expo-file-system and SecureStore (see platform.ts). */
+export function configureE2eeStorage(p: () => { files: FileApi; secrets: SecretApi }): void {
+  platform = p;
 }
 
-function bytesToB64(v: Uint8Array): string {
-  return naclUtil.encodeBase64(v);
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-async function readJson<T>(key: string, fallback: T): Promise<T> {
-  const raw = await SecureStore.getItemAsync(key);
-  if (!raw) return fallback;
+/** Removes the v1 (tweetnacl) keys and sessions. They cannot be used with v2. */
+async function dropLegacyV1(secrets: SecretApi): Promise<void> {
+  const keys = [
+    "brnr.e2ee.identity.signPk",
+    "brnr.e2ee.identity.signSk",
+    "brnr.e2ee.identity.boxPk",
+    "brnr.e2ee.identity.boxSk",
+    "brnr.e2ee.identity.signedPrekeyPk",
+    "brnr.e2ee.identity.signedPrekeySk",
+    "brnr.e2ee.identity.signedPrekeySig",
+    "brnr.e2ee.identity.signedPrekeyCreatedAt",
+    "brnr.e2ee.prekeys.rotationAt",
+  ];
   try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-async function writeJson<T>(key: string, value: T): Promise<void> {
-  await SecureStore.setItemAsync(key, JSON.stringify(value));
-}
-
-export async function getOrCreateChatParticipantId(
-  chatId: ChatId,
-): Promise<ParticipantId> {
-  const key = CHAT_KEYS.participantId(chatId);
-  const cached = participantIdFallbackCache.get(chatId);
-  if (cached) return cached;
-
-  try {
-    const existing = await SecureStore.getItemAsync(key);
-    if (existing) {
-      participantIdFallbackCache.set(chatId, existing);
-      return existing;
+    const inventory = JSON.parse((await secrets.get("brnr.e2ee.prekeys.inventory")) ?? "{}") as {
+      sessionsByChat?: Record<string, string[]>;
+    };
+    for (const [chat, peers] of Object.entries(inventory.sessionsByChat ?? {})) {
+      keys.push(`brnr.e2ee.pins.${chat}`);
+      for (const p of peers) keys.push(`brnr.e2ee.session.${chat}.${p}`);
     }
+    keys.push("brnr.e2ee.prekeys.inventory", "brnr.e2ee.otp.index");
+    for (const k of keys) await secrets.remove(k).catch(() => undefined);
   } catch {
-    // Continue with generated fallback.
+    // Best effort: unreadable v1 data is simply left unused.
   }
-
-  // Avoid hard dependency on tweetnacl RNG availability for chat join.
-  const participantId = Crypto.randomUUID().replace(/-/g, "");
-  participantIdFallbackCache.set(chatId, participantId);
-
-  try {
-    await SecureStore.setItemAsync(key, participantId);
-  } catch {
-    // Non-fatal: keep in-memory id for this app session.
-  }
-
-  return participantId;
 }
 
-async function maybeRotateSignedPrekey(params: {
-  deviceId: string;
-  identitySignPkB64: string;
-  identityBoxPkB64: string;
-  identitySignSkB64: string;
-}): Promise<void> {
-  const createdAt = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt);
-  const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
-  const expired = !Number.isFinite(createdMs) || Date.now() - createdMs >= SEVEN_DAYS_MS;
-  if (!expired) return;
-
-  const signedPrekey = nacl.box.keyPair();
-  const created = nowIso();
-  const unsignedBundle: DeviceKeyBundleV1 = {
-    v: 1,
-    bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
-    deviceId: params.deviceId,
-    identitySignPkB64: params.identitySignPkB64,
-    identityBoxPkB64: params.identityBoxPkB64,
-    signedPrekeyBoxPkB64: bytesToB64(signedPrekey.publicKey),
-    signedPrekeySigB64: "",
-    createdAt: created,
-  };
-  const sig = signDeviceBundlePayload(unsignedBundle, params.identitySignSkB64);
-
-  await Promise.all([
-    SecureStore.setItemAsync(
-      SECURE_KEYS.signedPrekeyBoxPkB64,
-      bytesToB64(signedPrekey.publicKey),
-    ),
-    SecureStore.setItemAsync(
-      SECURE_KEYS.signedPrekeyBoxSkB64,
-      bytesToB64(signedPrekey.secretKey),
-    ),
-    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, sig),
-    SecureStore.setItemAsync(SECURE_KEYS.signedPrekeyCreatedAt, created),
-  ]);
+async function load(deviceId: string): Promise<Ctx> {
+  if (!platform) throw new Error("E2EE storage not configured");
+  const { files, secrets } = platform();
+  const e2ee = createE2ee({ rng });
+  const store = await MobileKeyStore.open(files, secrets, rng);
+  const raw = await secrets.get(IDENTITY_KEY);
+  let self = raw ? (JSON.parse(raw) as DeviceIdentityKeyPair) : null;
+  if (self === null || self.deviceId !== deviceId) {
+    // New device registration: nothing from the old identity may be reused.
+    await store.clearAll();
+    await dropLegacyV1(secrets);
+    for (const chat of JSON.parse((await secrets.get(PIN_INDEX_KEY)) ?? "[]") as string[])
+      await secrets.remove(pinKey(chat));
+    await secrets.remove(PIN_INDEX_KEY);
+    self = e2ee.generateDeviceIdentity(deviceId);
+    await secrets.set(IDENTITY_KEY, JSON.stringify(self));
+    pins.clear();
+    bundles.clear();
+  }
+  await store.sweepTombstones();
+  return { e2ee, store, self, secrets };
 }
 
-export async function initDeviceIdentity(): Promise<DeviceIdentity> {
-  const deviceId = readOwnDeviceId();
-
-  let identitySignPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identitySignPkB64);
-  let identitySignSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identitySignSkB64);
-  let identityBoxPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identityBoxPkB64);
-  let identityBoxSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.identityBoxSkB64);
-
-  if (!identitySignPkB64 || !identitySignSkB64) {
-    const kp = nacl.sign.keyPair();
-    identitySignPkB64 = bytesToB64(kp.publicKey);
-    identitySignSkB64 = bytesToB64(kp.secretKey);
-    await Promise.all([
-      SecureStore.setItemAsync(SECURE_KEYS.identitySignPkB64, identitySignPkB64),
-      SecureStore.setItemAsync(SECURE_KEYS.identitySignSkB64, identitySignSkB64),
-    ]);
-  }
-
-  if (!identityBoxPkB64 || !identityBoxSkB64) {
-    const kp = nacl.box.keyPair();
-    identityBoxPkB64 = bytesToB64(kp.publicKey);
-    identityBoxSkB64 = bytesToB64(kp.secretKey);
-    await Promise.all([
-      SecureStore.setItemAsync(SECURE_KEYS.identityBoxPkB64, identityBoxPkB64),
-      SecureStore.setItemAsync(SECURE_KEYS.identityBoxSkB64, identityBoxSkB64),
-    ]);
-  }
-
-  if (!identitySignPkB64 || !identitySignSkB64 || !identityBoxPkB64 || !identityBoxSkB64) {
-    throw new Error("DEVICE_IDENTITY_UNAVAILABLE");
-  }
-
-  await maybeRotateSignedPrekey({
-    deviceId,
-    identitySignPkB64,
-    identityBoxPkB64,
-    identitySignSkB64,
-  });
-
-  let signedPrekeyBoxPkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64);
-  let signedPrekeyBoxSkB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64);
-  let signedPrekeySigB64 = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeySigB64);
-  let signedPrekeyCreatedAt = await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt);
-
-  if (
-    !signedPrekeyBoxPkB64 ||
-    !signedPrekeyBoxSkB64 ||
-    !signedPrekeySigB64 ||
-    !signedPrekeyCreatedAt
-  ) {
-    await maybeRotateSignedPrekey({
-      deviceId,
-      identitySignPkB64,
-      identityBoxPkB64,
-      identitySignSkB64,
+function ctx(deviceId: string): Promise<Ctx> {
+  if (!ctxPromise || ctxDeviceId !== deviceId) {
+    ctxDeviceId = deviceId;
+    ctxPromise = load(deviceId).catch((err: unknown) => {
+      ctxPromise = null;
+      throw err;
     });
-    signedPrekeyBoxPkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxPkB64)) ?? "";
-    signedPrekeyBoxSkB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyBoxSkB64)) ?? "";
-    signedPrekeySigB64 = (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeySigB64)) ?? "";
-    signedPrekeyCreatedAt =
-      (await SecureStore.getItemAsync(SECURE_KEYS.signedPrekeyCreatedAt)) ?? nowIso();
   }
-
-  return {
-    deviceId,
-    identitySignPkB64,
-    identitySignSkB64,
-    identityBoxPkB64,
-    identityBoxSkB64,
-    signedPrekeyBoxPkB64,
-    signedPrekeyBoxSkB64,
-    signedPrekeySigB64,
-    signedPrekeyCreatedAt,
-  };
+  return ctxPromise;
 }
 
-export async function getDeviceBundle(): Promise<DeviceKeyBundleV1> {
-  const id = await initDeviceIdentity();
-  const bundleToSign: DeviceKeyBundleV1 = {
-    v: 1,
-    bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
-    deviceId: id.deviceId,
-    identitySignPkB64: id.identitySignPkB64,
-    identityBoxPkB64: id.identityBoxPkB64,
-    signedPrekeyBoxPkB64: id.signedPrekeyBoxPkB64,
-    signedPrekeySigB64: "",
-    createdAt: id.signedPrekeyCreatedAt,
-  };
-  const sig = signDeviceBundlePayload(bundleToSign, id.identitySignSkB64);
-  if (sig !== id.signedPrekeySigB64) {
-    await SecureStore.setItemAsync(SECURE_KEYS.signedPrekeySigB64, sig);
-  }
-  return {
-    v: 1,
-    bundleSigPayloadV: DEVICE_BUNDLE_SIG_PAYLOAD_TAG,
-    deviceId: id.deviceId,
-    identitySignPkB64: id.identitySignPkB64,
-    identityBoxPkB64: id.identityBoxPkB64,
-    signedPrekeyBoxPkB64: id.signedPrekeyBoxPkB64,
-    signedPrekeySigB64: sig,
-    createdAt: id.signedPrekeyCreatedAt,
-  };
+/** Test hook. */
+export function resetForTests(): void {
+  ctxPromise = null;
+  ctxDeviceId = null;
+  bundles.clear();
+  pins.clear();
 }
 
-export async function pinOrWarnDevice(
+async function getPin(c: Ctx, chatId: ChatId): Promise<ChatPin | null> {
+  if (!pins.has(chatId)) {
+    const raw = await c.secrets.get(pinKey(chatId));
+    pins.set(chatId, raw ? (JSON.parse(raw) as ChatPin) : null);
+  }
+  return pins.get(chatId) ?? null;
+}
+
+async function setPin(c: Ctx, chatId: ChatId, pin: ChatPin | null): Promise<void> {
+  pins.set(chatId, pin);
+  const index = new Set(JSON.parse((await c.secrets.get(PIN_INDEX_KEY)) ?? "[]") as string[]);
+  if (pin) {
+    index.add(chatId);
+    await c.secrets.set(PIN_INDEX_KEY, JSON.stringify([...index]));
+    await c.secrets.set(pinKey(chatId), JSON.stringify(pin));
+  } else {
+    await c.secrets.remove(pinKey(chatId));
+    index.delete(chatId);
+    await c.secrets.set(PIN_INDEX_KEY, JSON.stringify([...index]));
+  }
+}
+
+// ── Prekeys ──────────────────────────────────────────────────────────────────
+
+export async function prekeyPublishPayloads(
+  deviceId: string,
   chatId: ChatId,
   participantId: ParticipantId,
-  deviceBundle: DeviceKeyBundleV1,
-): Promise<{ ok: boolean; warning?: string }> {
-  if (!isValidBundle(deviceBundle)) {
-    return { ok: false, warning: `Invalid device key bundle for ${deviceBundle.deviceId}` };
-  }
-
-  const store = await readJson<PinsStore>(CHAT_KEYS.pins(chatId), { pins: {} });
-  const existing = store.pins[participantId];
-
-  if (!existing) {
-    const next: PinsStore = {
-      pins: {
-        ...store.pins,
-        [participantId]: {
-          identitySignPkB64: deviceBundle.identitySignPkB64,
-          identityBoxPkB64: deviceBundle.identityBoxPkB64,
-          status: "ok",
-        },
-      },
-    };
-    await writeJson(CHAT_KEYS.pins(chatId), next);
-    return { ok: true };
-  }
-
-  if (
-    existing.identitySignPkB64 !== deviceBundle.identitySignPkB64 ||
-    existing.identityBoxPkB64 !== deviceBundle.identityBoxPkB64
-  ) {
-    const next: PinsStore = {
-      pins: {
-        ...store.pins,
-        [participantId]: {
-          identitySignPkB64: deviceBundle.identitySignPkB64,
-          identityBoxPkB64: deviceBundle.identityBoxPkB64,
-          status: "identity_changed",
-        },
-      },
-    };
-    await writeJson(CHAT_KEYS.pins(chatId), next);
-    return {
-      ok: false,
-      warning: "A participant's security identity changed. Messages may be intercepted.",
-    };
-  }
-
-  return { ok: true };
+): Promise<{
+  bundle: PrekeyBundlePublishPayloadV2;
+  otps: OneTimePrekeysPublishPayloadV2 | null;
+}> {
+  const c = await ctx(deviceId);
+  const { spk, unpublishedOtps } = await c.store.withLock(PREKEY_LOCK, () => refreshPrekeys(c.e2ee, c.self, c.store));
+  const batch = unpublishedOtps; // already marked uploaded inside the lock
+  return {
+    bundle: { v: 2, chatId, participantId, bundle: c.e2ee.buildDeviceBundle({ device: c.self, spk }) },
+    otps: batch.length === 0 ? null : { v: 2, chatId, participantId, otps: batch.map((o) => ({ otpId: o.otpId, pk: o.pk })) },
+  };
 }
 
-export async function clearChatSecrets(chatId: ChatId): Promise<void> {
-  await Promise.all([
-    SecureStore.deleteItemAsync(CHAT_KEYS.participantId(chatId)),
-    SecureStore.deleteItemAsync(CHAT_KEYS.pins(chatId)),
-  ]);
+// ── Peer bundles and pins ────────────────────────────────────────────────────
+
+export type PeerBundleObservation = Readonly<{ verified: false }> | Readonly<{ verified: true; blocked: boolean }>;
+
+export async function observePeerBundle(
+  deviceId: string,
+  chatId: ChatId,
+  participantId: ParticipantId,
+  raw: unknown,
+): Promise<PeerBundleObservation> {
+  const c = await ctx(deviceId);
+  let bundle: DeviceBundleV2;
+  try {
+    bundle = c.e2ee.parseBundle(raw);
+    c.e2ee.verifyDeviceBundle(bundle);
+  } catch (err) {
+    if (isE2eeError(err)) return { verified: false };
+    throw err;
+  }
+  const existing = await getPin(c, chatId);
+  const { pin, keyChanged } = nextChatPin(existing, participantId, bundle);
+  if (keyChanged && existing) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
+  if (JSON.stringify(pin) !== JSON.stringify(existing)) await setPin(c, chatId, pin);
+  bundles.set(chatId, { bundle, at: Date.now() });
+  return { verified: true, blocked: pin.status === "blocked" };
 }
 
-/**
- * Derives a display-safe safety number from two base64 identity sign public
- * keys, via @brnr/crypto's shared cross-platform derivation (PBKDF2-SHA256,
- * 5000 iterations) — the same function web calls, so two devices comparing a
- * conversation always see byte-identical digit groups. Returns 12 groups of
- * 5 decimal digits (60 digits total), separated by spaces, in 3 rows of 4
- * groups each.
- */
-export async function computeSafetyNumber(
-  keyA: string,
-  keyB: string,
-): Promise<string> {
-  return formatSafetyNumber(computeSafetyNumberGroups(keyA, keyB));
+export async function peerPin(deviceId: string, chatId: ChatId): Promise<ChatPin | null> {
+  return getPin(await ctx(deviceId), chatId);
 }
 
-/**
- * Returns the device's own identity sign public key from SecureStore.
- * Returns null if the key is not yet initialized.
- */
-export async function getOwnIdentitySignPk(): Promise<string | null> {
-  return SecureStore.getItemAsync(SECURE_KEYS.identitySignPkB64);
+export async function acknowledgePeerIdentityChange(deviceId: string, chatId: ChatId): Promise<void> {
+  const c = await ctx(deviceId);
+  const pin = await getPin(c, chatId);
+  if (pin && pin.status === "blocked") await setPin(c, chatId, { ...pin, status: "ok" });
+}
+
+function takeBundle(chatId: ChatId): () => DeviceBundleV2 | null {
+  return () => {
+    const cached = bundles.get(chatId);
+    // A stale bundle may name a retired SPK; the caller fetches a fresh one instead.
+    if (!cached || Date.now() - cached.at > BUNDLE_MAX_AGE_MS) return null;
+    const b = cached.bundle;
+    // Single-use OTP; the key is removed, never set to undefined (strict parsing).
+    if (b.otp !== undefined) {
+      const rest: DeviceBundleV2 = { ...b };
+      delete rest.otp;
+      bundles.set(chatId, { bundle: rest, at: cached.at });
+    }
+    return b;
+  };
+}
+
+// ── Messages ─────────────────────────────────────────────────────────────────
+
+export async function encryptOutgoing(deviceId: string, chatId: ChatId, text: string): Promise<string | null> {
+  const c = await ctx(deviceId);
+  const pin = await getPin(c, chatId);
+  if (!pin || pin.status !== "ok") return null;
+  try {
+    const m = await sendText(c, chatId, pin, text, takeBundle(chatId));
+    return m === null ? null : c.e2ee.canonicalJson(m);
+  } catch (err) {
+    if (isE2eeError(err)) return null;
+    throw err;
+  }
+}
+
+export type DecryptOutcome =
+  | Readonly<{ kind: "text"; text: string }>
+  | Readonly<{ kind: "control" }>
+  | Readonly<{ kind: "pending"; reason: "no-pin" | "blocked" }>
+  /** `code` is for local decisions and tests only; never send it to the server. */
+  | Readonly<{ kind: "failed"; recovery: boolean; skipTooLarge: boolean; code: string }>;
+
+export async function decryptIncoming(
+  deviceId: string,
+  chatId: ChatId,
+  senderDeviceId: string,
+  body: string,
+  isLive: (participantId: ParticipantId) => boolean,
+): Promise<DecryptOutcome> {
+  const c = await ctx(deviceId);
+  let message: MessageV2;
+  try {
+    message = c.e2ee.parseMessage(body);
+  } catch (err) {
+    if (isE2eeError(err)) return { kind: "failed", recovery: false, skipTooLarge: false, code: err.code };
+    throw err;
+  }
+  const pin = await getPin(c, chatId);
+  if (!pin || pin.deviceId !== senderDeviceId) return { kind: "pending", reason: "no-pin" };
+  if (pin.status !== "ok") return { kind: "pending", reason: "blocked" };
+  const r = await receiveMessage(c, chatId, pin, message, isLive(pin.participantId));
+  if (r.ok) return r.control ? { kind: "control" } : { kind: "text", text: r.text };
+  return { kind: "failed", recovery: r.recovery, skipTooLarge: r.code === "E2EE_SKIP_TOO_LARGE", code: r.code };
+}
+
+export async function maintain(
+  deviceId: string,
+  chatId: ChatId,
+  live: boolean,
+  skipTooLargeRepeated: boolean,
+): Promise<{ control: string | null; needBundle: boolean }> {
+  const c = await ctx(deviceId);
+  const pin = await getPin(c, chatId);
+  if (!pin || pin.status !== "ok") return { control: null, needBundle: false };
+  try {
+    const r = await maintainSession(c, chatId, pin, {
+      live,
+      servedSpkId: bundles.get(chatId)?.bundle.spkId ?? null,
+      skipTooLargeRepeated,
+      takeBundle: takeBundle(chatId),
+    });
+    return { control: r.control ? c.e2ee.canonicalJson(r.control) : null, needBundle: r.needBundle };
+  } catch (err) {
+    if (isE2eeError(err)) return { control: null, needBundle: false };
+    throw err;
+  }
+}
+
+/** 12 groups of 5 digits, for the pinned peer (plan §8 step 6a). */
+export async function safetyNumber(deviceId: string, chatId: ChatId): Promise<string[] | null> {
+  const c = await ctx(deviceId);
+  const pin = await getPin(c, chatId);
+  return pin ? brnrSafetyNumber(c.e2ee, c.self, pin).groups : null;
+}
+
+// ── Delete paths (SPEC §8.5) ─────────────────────────────────────────────────
+
+/** Panic wipe and chat wipe: delete every session of the chat, then its pin. */
+export async function forgetChat(deviceId: string, chatId: ChatId): Promise<void> {
+  const c = await ctx(deviceId);
+  for (const { peer, conv } of await c.store.listSessions())
+    if (conv === chatId) await deleteConversationSession(c.e2ee, c.store, peer, conv);
+  bundles.delete(chatId);
+  await setPin(c, chatId, null);
+}
+
+/** Deletes the session with the pinned peer when the peer is no longer in the roster. */
+export async function dropPeerIfNotInRoster(
+  deviceId: string,
+  chatId: ChatId,
+  roster: ReadonlyArray<ParticipantId>,
+): Promise<void> {
+  const c = await ctx(deviceId);
+  const pin = await getPin(c, chatId);
+  if (pin && !roster.includes(pin.participantId)) await deleteConversationSession(c.e2ee, c.store, pin.deviceId, chatId);
 }

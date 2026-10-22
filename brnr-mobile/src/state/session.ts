@@ -1,9 +1,5 @@
 import type { ChatId, MessageEnvelope, UUID } from "@brnr/contracts";
-import {
-  DevicePlatform,
-  MESSAGE_TTL_SEC,
-  MessageBodyType,
-} from "@brnr/contracts";
+import { DevicePlatform, MESSAGE_TTL_SEC } from "@brnr/contracts";
 import { Platform } from "react-native";
 
 export type ConnectionStatus =
@@ -57,6 +53,9 @@ type Listener = () => void;
 type PlaintextCacheEntry = Readonly<{
   plaintext: string;
   createdAt: string;
+  /** Who the plaintext belongs to. A later envelope reusing the messageId for another
+   *  sender never inherits it (both ids come from the server). */
+  senderDeviceId: string | null;
 }>;
 
 type PendingPlaintextEntry = Readonly<{
@@ -151,27 +150,24 @@ class SessionStore {
     this.emit();
   }
 
+  /** v2 is E2EE only: plaintext envelopes are never cached or shown. Drops cached text that
+   *  belonged to another sender than this envelope's. */
   private cachePlaintextFromEnvelope(env: MessageEnvelope): void {
-    if (env.bodyType !== MessageBodyType.Plaintext) return;
-
-    const entry: PlaintextCacheEntry = {
-      plaintext: env.body,
-      createdAt: env.createdAt,
-    };
-
-    if (isExpired(entry.createdAt)) return;
-
-    this.plaintextByMessageId.set(env.messageId, entry);
+    const cached = this.plaintextByMessageId.get(env.messageId as UUID);
+    if (cached && cached.senderDeviceId !== null && cached.senderDeviceId !== env.senderDeviceId)
+      this.plaintextByMessageId.delete(env.messageId as UUID);
   }
 
   cacheDecryptedPlaintext(
     messageId: UUID,
     plaintext: string,
     createdAtIso: string,
+    senderDeviceId: string,
   ): void {
     const entry: PlaintextCacheEntry = {
       plaintext,
       createdAt: createdAtIso,
+      senderDeviceId,
     };
     if (isExpired(entry.createdAt)) return;
     this.plaintextByMessageId.set(messageId, entry);
@@ -467,6 +463,7 @@ class SessionStore {
     const entry: PlaintextCacheEntry = {
       plaintext: pending.plaintext,
       createdAt: serverCreatedAtIso,
+      senderDeviceId: this.state.deviceId,
     };
 
     if (!isExpired(entry.createdAt)) {

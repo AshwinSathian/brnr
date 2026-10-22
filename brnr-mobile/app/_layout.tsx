@@ -18,7 +18,8 @@ import {
   AppSessionProvider,
   type AppSessionContextValue,
 } from "../src/context/AppSessionContext";
-import { ensureNaclPrng } from "../src/crypto/e2ee/prng";
+import { configureE2eeStorage } from "../src/crypto/e2ee";
+import { expoFiles, expoSecrets } from "../src/crypto/e2ee/platform";
 import { useAppBootstrap } from "../src/hooks/useAppBootstrap";
 import { useCaptureProtection } from "../src/hooks/useCaptureProtection";
 import { useChatSession } from "../src/hooks/useChatSession";
@@ -45,7 +46,7 @@ import { Copy } from "../src/styles/microcopy";
 import { setFeedbackPrefs } from "../src/utils/feedback";
 import { setSoundPrefs, sound } from "../src/utils/sound";
 
-ensureNaclPrng();
+configureE2eeStorage(() => ({ files: expoFiles(), secrets: expoSecrets }));
 
 export default function RootLayout(): React.ReactElement {
   const [fontsLoaded] = useFonts({
@@ -95,6 +96,7 @@ export default function RootLayout(): React.ReactElement {
     typingStart,
     typingStop,
     getSafetyNumber,
+    acknowledgeIdentityChange,
     getReportPreview,
     submitReport,
     blockChat,
@@ -225,6 +227,7 @@ export default function RootLayout(): React.ReactElement {
     typingStart,
     typingStop,
     getSafetyNumber,
+    acknowledgeIdentityChange,
     getReportPreview,
     submitReport,
     blockChat,

@@ -41,6 +41,9 @@
 # Native folders (Expo prebuild / run)
 **/ios/
 **/android/
+# Local Expo module sources are code, not prebuild output.
+!brnr-mobile/modules/**/ios/
+!brnr-mobile/modules/**/android/
 
 # Misc
 **/.temp/

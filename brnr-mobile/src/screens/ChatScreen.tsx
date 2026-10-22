@@ -92,6 +92,7 @@ type Props = Readonly<{
   onSendReadReceipt?: (messageId: string) => void;
   /** Resolves to safety number data, or null if not yet available. */
   onGetSafetyNumber?: () => Promise<{ number: string; changed: boolean } | null>;
+  onAcknowledgeIdentityChange?: () => Promise<void>;
   /** Synchronous preview of the message bundle a report would include right now. */
   onGetReportPreview?: () => ReportPreviewMessage[];
   /** Submits exactly the given (previously previewed) message bundle. */
@@ -1134,6 +1135,13 @@ export function ChatScreen(props: Props): React.ReactElement {
         visible={safetyNumberOpen}
         onClose={() => setSafetyNumberOpen(false)}
         state={safetyNumberState}
+        onAcknowledge={
+          props.onAcknowledgeIdentityChange
+            ? () => {
+                void props.onAcknowledgeIdentityChange?.().then(() => setSafetyNumberOpen(false));
+              }
+            : undefined
+        }
       />
       <ChatActionsSheet
         visible={chatActionsOpen}

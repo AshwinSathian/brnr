@@ -2,7 +2,6 @@ import {
   type ChatId,
   type ChatTtlOption,
   type DeleteCapabilityErrorCode as DeleteCapabilityErrorCodeType,
-  type DeviceKeyBundleV1,
   type DeleteEnvelope,
   DeleteCapabilityErrorCode,
   DELETE_TOKEN_HASH_ALGO,
@@ -12,19 +11,23 @@ import {
   type ParticipantId,
   type ParticipantJoinedPayload,
   type PrekeyBundleRequestPayload,
-  type PrekeyBundleResponsePayload,
+  type PrekeyBundleResponsePayloadV2,
   type ReportCategory,
   type ReportBundleResponseDto,
   type SendMessagePayload,
   type ServerHelloPayload,
   type UUID,
 } from "@brnr/contracts";
-import { MAX_MESSAGE_LEN, MessageBodyType, REPORT_MAX_MESSAGES, REPORT_WINDOW_MS } from "@brnr/contracts";
-import { plaintextByteLenBucket } from "@brnr/crypto";
+import {
+  E2EE_PROTOCOL,
+  MAX_MESSAGE_LEN,
+  MessageBodyType,
+  REPORT_MAX_MESSAGES,
+  REPORT_WINDOW_MS,
+} from "@brnr/contracts";
 import * as Crypto from "expo-crypto";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
-import * as naclUtil from "tweetnacl-util";
 import type { BannerState } from "../app/types";
 import { ensureFreshAccessToken } from "../auth/tokenManager";
 import {
@@ -32,22 +35,18 @@ import {
   submitReport as submitReportRequest,
 } from "../api/chats";
 import {
-  computeSafetyNumber,
-  getDeviceBundle,
-  getOrCreateChatParticipantId,
-  getOwnIdentitySignPk,
-  initDeviceIdentity,
-  pinOrWarnDevice,
-} from "../crypto/e2ee";
-import {
-  buildPrekeyBundlePublishPayload,
-  buildPrekeyBundleRequestPayload,
+  acknowledgePeerIdentityChange,
+  decryptIncoming,
+  dropPeerIfNotInRoster,
   encryptOutgoing,
-  handlePrekeyBundleResponse,
-  maybeGetPeerBundleForChat,
-  tryDecryptIncoming,
-} from "../crypto/e2ee/session";
-import { cachePeerOtp, ensureOtpPoolReplenished } from "../crypto/e2ee/otp";
+  forgetChat,
+  maintain,
+  observePeerBundle,
+  peerPin,
+  prekeyPublishPayloads,
+  safetyNumber,
+} from "../crypto/e2ee";
+import { getOrCreateChatParticipantId } from "../crypto/e2ee/participant";
 import { usePanicWipe } from "../hooks/usePanicWipe";
 import type { SessionState } from "../state/session";
 import { Copy } from "../styles/microcopy";
@@ -64,12 +63,16 @@ type ConnectChatOptions = Readonly<{
   ttl?: ChatTtlOption;
 }>;
 
-type BundleByParticipant = Record<string, DeviceKeyBundleV1>;
 const MESSAGE_FLUSH_MS = 24;
-const DECRYPT_TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 12_000;
 const DELETE_TOKEN_BYTE_LEN = 32;
 const DELETE_ACTION_ERROR_FAILED = "DELETE_FAILED" as const;
+/** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
+const MAINTAIN_INTERVAL_MS = 60_000;
+/** The server keeps a published bundle 30 min; republish well inside that. */
+const REPUBLISH_INTERVAL_MS = 20 * 60_000;
+/** Each bundle request pops one of the peer's OTPs, so requests are spaced out. */
+const BUNDLE_REQUEST_MIN_GAP_MS = 15_000;
 
 type DeleteActionError = Readonly<{
   code: DeleteCapabilityErrorCodeType | typeof DELETE_ACTION_ERROR_FAILED;
@@ -116,6 +119,8 @@ type UseChatSessionResult = Readonly<{
   /** Compute the safety number for the current chat session.
    *  Returns null if own or peer identity key is not yet available. */
   getSafetyNumber: () => Promise<{ number: string; changed: boolean } | null>;
+  /** The user compared the changed safety number: resume the chat (OQ4). */
+  acknowledgeIdentityChange: () => Promise<void>;
   /** Synchronous preview of the message bundle a report would include right now. */
   getReportPreview: () => ReportPreviewMessage[];
   /** Submits exactly the given (previously previewed) message bundle. Returns null on failure. */
@@ -139,7 +144,7 @@ function createDeleteActionError(code: DeleteActionError["code"]): DeleteActionE
 }
 
 function createDeleteToken(): string {
-  return naclUtil.encodeBase64(Crypto.getRandomBytes(DELETE_TOKEN_BYTE_LEN));
+  return Array.from(Crypto.getRandomBytes(DELETE_TOKEN_BYTE_LEN), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function hashDeleteToken(token: string): Promise<string> {
@@ -149,20 +154,6 @@ async function hashDeleteToken(token: string): Promise<string> {
   return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, token, {
     encoding: Crypto.CryptoEncoding.HEX,
   });
-}
-
-function upsertBundle(
-  map: React.MutableRefObject<Record<string, BundleByParticipant>>,
-  chatId: ChatId,
-  participantId: ParticipantId,
-  bundle: DeviceKeyBundleV1 | undefined,
-): void {
-  if (!bundle) return;
-  const existing = map.current[chatId] ?? {};
-  map.current[chatId] = {
-    ...existing,
-    [participantId]: bundle,
-  };
 }
 
 export function useChatSession({
@@ -178,7 +169,20 @@ export function useChatSession({
   const hasEverConnectedForThisChatRef = useRef(false);
   const unauthRetryAttemptedRef = useRef(false);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-  const rosterBundlesRef = useRef<Record<string, BundleByParticipant>>({});
+  /** E2EE envelopes waiting for a verified, unblocked pin of their sender. */
+  const pendingKeysRef = useRef<Map<string, MessageEnvelope>>(new Map());
+  /** Incoming envelopes are decrypted one at a time, in arrival order. */
+  const decryptQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const maintainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const skipTooLargeRef = useRef(0);
+  /** clientMessageIds of our own control messages, so their echo is never shown. */
+  const controlIdsRef = useRef<Set<string>>(new Set());
+  const lastBundleRequestRef = useRef<Map<string, number>>(new Map());
+  const runMaintainRef = useRef<() => Promise<unknown>>(async () => undefined);
+  const publishPrekeysRef = useRef<(chatId: ChatId, participantId: ParticipantId) => Promise<void>>(
+    async () => undefined,
+  );
+  const retryPendingRef = useRef<(chatId: ChatId, participantId: ParticipantId) => void>(() => undefined);
   const pendingDecryptRef = useRef<Map<string, MessageEnvelope>>(new Map());
   const peerParticipantIdRef = useRef<ParticipantId | null>(null);
   const messageQueueRef = useRef<Map<string, MessageEnvelope>>(new Map());
@@ -266,6 +270,14 @@ export function useChatSession({
     messageFlushTimerRef.current = setTimeout(() => {
       flushMessageQueue();
     }, MESSAGE_FLUSH_MS);
+  }
+
+  /** Delete path for this chat's sessions and pin (SPEC §8.5): wipe, freeze, block. */
+  function forgetCurrentChat(): void {
+    const snapNow = sessionStore.getSnapshot();
+    if (snapNow.chatId && snapNow.deviceId)
+      void forgetChat(snapNow.deviceId, snapNow.chatId).catch(() => undefined);
+    pendingKeysRef.current.clear();
   }
 
   function enqueueIncomingMessage(env: MessageEnvelope): boolean {
@@ -363,12 +375,12 @@ export function useChatSession({
       }
       sessionStore.setChatParticipantId(participantId);
 
-      let e2eeDeviceBundle: DeviceKeyBundleV1 | undefined;
+      let e2eeDeviceBundle;
       try {
-        await initDeviceIdentity();
-        e2eeDeviceBundle = await getDeviceBundle();
+        e2eeDeviceBundle = (await prekeyPublishPayloads(snapAfterRefresh.deviceId, chatId, participantId)).bundle.bundle;
       } catch {
-        e2eeDeviceBundle = undefined;
+        handleFatalJoinFailure(Copy.errors.unableToInitChatIdentity);
+        return;
       }
 
       socket.clientHello({
@@ -377,6 +389,7 @@ export function useChatSession({
         chatId,
         participantId,
         since,
+        e2eeProtocol: E2EE_PROTOCOL,
         e2eeDeviceBundle,
         chatTtl: opts.ttl,
       });
@@ -508,47 +521,110 @@ export function useChatSession({
   });
 
   const handlers = useMemo(() => {
-    function processIncomingE2EE(
-      chatId: ChatId,
-      ownParticipantId: ParticipantId,
-      env: MessageEnvelope,
-    ): void {
-      if (env.bodyType === MessageBodyType.E2EE) {
-        pendingDecryptRef.current.set(env.messageId, env);
-
-        // After DECRYPT_TIMEOUT_MS, if still pending mark as permanently failed
-        // so the UI shows "Couldn't decrypt" instead of "setting up…" forever.
-        const decryptTimeoutId = setTimeout(() => {
-          if (pendingDecryptRef.current.has(env.messageId)) {
-            pendingDecryptRef.current.delete(env.messageId);
-            sessionStore.markDecryptionFailed(env.messageId);
-          }
-        }, DECRYPT_TIMEOUT_MS);
-
-        void (async () => {
-          const plaintext = await tryDecryptIncoming({
-            chatId,
-            ownParticipantId,
-            envelope: env,
-            expectedPeerParticipantId: peerParticipantIdRef.current,
-          });
-          clearTimeout(decryptTimeoutId);
-          if (plaintext !== null) {
-            sessionStore.cacheDecryptedPlaintext(env.messageId, plaintext, env.createdAt);
-            pendingDecryptRef.current.delete(env.messageId);
-          } else {
-            // Decryption returned null immediately (bad parse / wrong recipient key).
-            pendingDecryptRef.current.delete(env.messageId);
-            sessionStore.markDecryptionFailed(env.messageId);
-          }
-        })();
-        return;
-      }
+    function requestPeerBundle(chatId: ChatId, selfParticipantId: ParticipantId, peer: ParticipantId): void {
+      const now = Date.now();
+      if (now - (lastBundleRequestRef.current.get(peer) ?? 0) < BUNDLE_REQUEST_MIN_GAP_MS) return;
+      lastBundleRequestRef.current.set(peer, now);
+      socketRef.current?.prekeyBundleRequest({
+        v: 1,
+        chatId,
+        requesterParticipantId: selfParticipantId,
+        targetParticipantId: peer,
+      });
     }
+
+    /** Rotates/tops up prekeys as needed and publishes the bundle and any new OTPs. */
+    async function publishPrekeys(chatId: ChatId, participantId: ParticipantId): Promise<void> {
+      const deviceId = sessionStore.getSnapshot().deviceId;
+      const socket = socketRef.current;
+      if (!deviceId || !socket) return;
+      const p = await prekeyPublishPayloads(deviceId, chatId, participantId);
+      socket.prekeyBundlePublish(p.bundle);
+      if (p.otps) socket.oneTimePrekeysPublish(p.otps);
+    }
+
+    /** Recovery and refresh for the current peer (SPEC §8.4), one run at a time. */
+    function runMaintain(): Promise<unknown> {
+      const next = maintainRef.current.then(async () => {
+        const snapNow = sessionStore.getSnapshot();
+        const peer = peerParticipantIdRef.current;
+        if (!snapNow.chatId || !snapNow.deviceId || !snapNow.chatParticipantId || !peer) return;
+        if (snapNow.connectionStatus !== "connected") return;
+        const r = await maintain(snapNow.deviceId, snapNow.chatId, true, skipTooLargeRef.current > 1);
+        if (r.needBundle) requestPeerBundle(snapNow.chatId, snapNow.chatParticipantId, peer);
+        if (r.control) {
+          skipTooLargeRef.current = 0;
+          // The control message looks like any short message to the server; the peer drops it.
+          const clientMessageId = Crypto.randomUUID() as UUID;
+          controlIdsRef.current.add(clientMessageId);
+          await socketRef.current
+            ?.sendMessage({
+              chatId: snapNow.chatId,
+              clientMessageId,
+              createdAt: new Date().toISOString(),
+              bodyType: MessageBodyType.E2EE,
+              body: r.control,
+            })
+            .catch(() => undefined);
+        }
+      });
+      maintainRef.current = next.catch(() => undefined);
+      return next;
+    }
+    runMaintainRef.current = runMaintain;
+    publishPrekeysRef.current = publishPrekeys;
+
+    function processIncomingE2EE(chatId: ChatId, ownParticipantId: ParticipantId, env: MessageEnvelope): void {
+      if (env.bodyType !== MessageBodyType.E2EE) return;
+      const deviceId = sessionStore.getSnapshot().deviceId;
+      if (!deviceId || env.senderDeviceId === deviceId) return; // own messages show their pending copy
+      pendingDecryptRef.current.set(env.messageId, env);
+      const run = decryptQueueRef.current.then(async () => {
+        const outcome = await decryptIncoming(
+          deviceId,
+          chatId,
+          env.senderDeviceId,
+          env.body,
+          (pid) => pid === peerParticipantIdRef.current,
+        );
+        pendingDecryptRef.current.delete(env.messageId);
+        if (outcome.kind === "text") {
+          pendingKeysRef.current.delete(env.messageId);
+          sessionStore.cacheDecryptedPlaintext(env.messageId, outcome.text, env.createdAt, env.senderDeviceId);
+          return;
+        }
+        if (outcome.kind === "control") {
+          sessionStore.applyTombstone(env.messageId); // never shown
+          return;
+        }
+        if (outcome.kind === "pending") {
+          // Shown as "setting up…" until the sender's bundle is verified and pinned.
+          pendingKeysRef.current.set(env.messageId, env);
+          const peer = peerParticipantIdRef.current;
+          if (peer) requestPeerBundle(chatId, ownParticipantId, peer);
+          return;
+        }
+        sessionStore.markDecryptionFailed(env.messageId);
+        if (outcome.skipTooLarge) skipTooLargeRef.current += 1;
+        if (outcome.recovery || outcome.skipTooLarge) void runMaintain();
+      });
+      decryptQueueRef.current = run.catch(() => {
+        pendingDecryptRef.current.delete(env.messageId);
+        sessionStore.markDecryptionFailed(env.messageId);
+      });
+    }
+
+    function retryPending(chatId: ChatId, ownParticipantId: ParticipantId): void {
+      const waiting = [...pendingKeysRef.current.values()];
+      pendingKeysRef.current.clear();
+      for (const env of waiting) processIncomingE2EE(chatId, ownParticipantId, env);
+    }
+    retryPendingRef.current = retryPending;
 
     return {
       onServerHello: (payload: ServerHelloPayload) => {
-        const msgs = payload.sync.messages ?? [];
+        // v2 is E2EE only: plaintext envelopes cannot be authenticated and are never shown.
+        const msgs = (payload.sync.messages ?? []).filter((m) => m.bodyType === MessageBodyType.E2EE);
         const tombs = payload.sync.tombstones ?? [];
         clearQueuedMessages();
         seenMessageIdsRef.current = new Set(msgs.map((msg) => msg.messageId));
@@ -576,38 +652,19 @@ export function useChatSession({
         }
 
         const chatIdForDecrypt = currentChatId;
-        if (chatIdForDecrypt && currentParticipantId) {
+        const ownDeviceId = sessionStore.getSnapshot().deviceId;
+        if (chatIdForDecrypt && currentParticipantId && ownDeviceId) {
           void (async () => {
-            const ownBundle = await getDeviceBundle();
-            ensureSocket().prekeyBundlePublish(
-              buildPrekeyBundlePublishPayload(
-                chatIdForDecrypt,
-                currentParticipantId,
-                ownBundle,
-              ),
-            );
-            // Bootstrap the one-time-prekey pool for the 4-DH X3DH upgrade
-            // (Phase 3). Best-effort: a no-op when the pool is already
-            // healthy, otherwise publishes a fresh batch.
-            void ensureOtpPoolReplenished(
+            await publishPrekeys(chatIdForDecrypt, currentParticipantId).catch(() => undefined);
+            // Sessions with a peer who left the roster are deleted (plan §8.4).
+            await dropPeerIfNotInRoster(
+              ownDeviceId,
               chatIdForDecrypt,
-              currentParticipantId,
-              (_event, payload) => ensureSocket().oneTimePrekeysPublish(payload),
-            );
-            if (peerParticipantId) {
-              ensureSocket().prekeyBundleRequest(
-                buildPrekeyBundleRequestPayload(
-                  chatIdForDecrypt,
-                  currentParticipantId,
-                  peerParticipantId,
-                ),
-              );
-            }
+              payload.roster.map((p) => p.participantId),
+            ).catch(() => undefined);
+            if (peerParticipantId) requestPeerBundle(chatIdForDecrypt, currentParticipantId, peerParticipantId);
+            for (const msg of msgs) processIncomingE2EE(chatIdForDecrypt, currentParticipantId, msg);
           })();
-
-          for (const msg of msgs) {
-            processIncomingE2EE(chatIdForDecrypt, currentParticipantId, msg);
-          }
         }
         setBanner(null);
         pendingChatIdRef.current = null;
@@ -633,11 +690,13 @@ export function useChatSession({
         // (best-effort — only actually publishes when below the watermark).
         const snapNow = sessionStore.getSnapshot();
         if (snapNow.chatId && snapNow.chatParticipantId) {
-          void ensureOtpPoolReplenished(
-            snapNow.chatId,
-            snapNow.chatParticipantId,
-            (_event, payload) => ensureSocket().oneTimePrekeysPublish(payload),
-          );
+          // Republish (and top up OTPs) so the new joiner can find us, then fetch theirs.
+          void publishPrekeys(snapNow.chatId, snapNow.chatParticipantId).catch(() => undefined);
+          const joined = _payload?.participant?.participantId;
+          if (joined && joined !== snapNow.chatParticipantId) {
+            peerParticipantIdRef.current = joined;
+            requestPeerBundle(snapNow.chatId, snapNow.chatParticipantId, joined);
+          }
         }
       },
 
@@ -658,6 +717,7 @@ export function useChatSession({
         }
 
         if (payload.code === "CHAT_WIPED") {
+          forgetCurrentChat();
           pendingChatIdRef.current = null;
           clearConnectTimer();
           clearQueuedMessages();
@@ -673,6 +733,7 @@ export function useChatSession({
         }
 
         if (payload.code === "CHAT_FROZEN") {
+          forgetCurrentChat();
           pendingChatIdRef.current = null;
           clearConnectTimer();
           clearQueuedMessages();
@@ -725,6 +786,8 @@ export function useChatSession({
       },
 
       onMessageCreated: (env: MessageEnvelope) => {
+        if (env.bodyType !== MessageBodyType.E2EE) return; // v2 is E2EE only
+        if (env.clientMessageId && controlIdsRef.current.has(env.clientMessageId)) return; // our control echo
         const queued = enqueueIncomingMessage(env);
         if (!queued) return;
 
@@ -745,47 +808,30 @@ export function useChatSession({
         if (!currentChatId || payload.chatId !== currentChatId) return;
         if (!ownParticipantId || payload.targetParticipantId !== ownParticipantId) return;
 
-        void (async () => {
-          const bundle = await getDeviceBundle();
-          ensureSocket().prekeyBundlePublish(
-            buildPrekeyBundlePublishPayload(currentChatId, ownParticipantId, bundle),
-          );
-        })();
+        void publishPrekeys(currentChatId, ownParticipantId).catch(() => undefined);
       },
 
-      onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayload) => {
+      onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => {
         const snapNow = sessionStore.getSnapshot();
         const currentChatId = snapNow.chatId;
         const ownParticipantId = snapNow.chatParticipantId;
         if (!currentChatId || payload.chatId !== currentChatId) return;
         if (!ownParticipantId || payload.requesterParticipantId !== ownParticipantId) return;
 
+        const deviceId = snapNow.deviceId;
+        if (payload.v !== 2 || !payload.found || !payload.bundle || !deviceId) return;
+        const bundle = payload.bundle;
         void (async () => {
-          await handlePrekeyBundleResponse(payload);
-          if (!payload.found || !payload.bundle) return;
-          upsertBundle(
-            rosterBundlesRef,
-            currentChatId,
-            payload.targetParticipantId,
-            payload.bundle,
-          );
-          // Cache the peer's one-time prekey (if the server had one) so the
-          // next fresh v3 session with this device folds it into a 4-DH
-          // handshake instead of falling back to 3-DH.
-          cachePeerOtp(
-            payload.bundle.deviceId,
-            payload.otpPubKeyB64 && payload.otpKeyId
-              ? { otpKeyId: payload.otpKeyId, otpPubKeyB64: payload.otpPubKeyB64 }
-              : null,
-          );
-          const pinResult = await pinOrWarnDevice(
-            currentChatId,
-            payload.targetParticipantId,
-            payload.bundle,
-          );
-          if (!pinResult.ok && pinResult.warning) {
-            setBanner({ kind: "error", text: pinResult.warning });
+          const result = await observePeerBundle(deviceId, currentChatId, payload.targetParticipantId, bundle);
+          // A tampered or invalid bundle is never pinned or used.
+          if (!result.verified) return;
+          peerParticipantIdRef.current = payload.targetParticipantId;
+          if (result.blocked) {
+            setBanner({ kind: "error", text: Copy.chat.safetyNumberChangedBody });
+            return;
           }
+          retryPending(currentChatId, ownParticipantId);
+          void runMaintain();
         })();
       },
 
@@ -814,6 +860,7 @@ export function useChatSession({
       },
 
       onChatWiped: () => {
+        forgetCurrentChat();
         pendingChatIdRef.current = null;
         clearConnectTimer();
         clearQueuedMessages();
@@ -966,84 +1013,37 @@ export function useChatSession({
         deleteTokenHash = undefined;
       }
 
+      // E2EE only (plan §8.7): until the peer's bundle is verified and pinned, nothing is
+      // sent, so a server cannot force a plaintext downgrade by hiding the peer.
       const selfParticipantId = latest.chatParticipantId;
       const peerParticipantId = peerParticipantIdRef.current;
-      const peerBundle =
-        latest.chatId && peerParticipantId
-          ? await maybeGetPeerBundleForChat(latest.chatId, peerParticipantId)
-          : null;
-      if (!peerBundle && selfParticipantId && peerParticipantId) {
-        ensureSocket().prekeyBundleRequest(
-          buildPrekeyBundleRequestPayload(
-            latest.chatId,
-            selfParticipantId,
-            peerParticipantId,
-          ),
-        );
-      }
-
-      // encryptOutgoing reuses an already-established session when one
-      // exists, or bootstraps a fresh one from the peer bundle otherwise.
-      const canEncrypt = Boolean(selfParticipantId && peerParticipantId && peerBundle);
-      let outgoingBodyType: MessageBodyType = MessageBodyType.Plaintext;
-      let outgoingBody = trimmed;
-      let outgoingLenBucket = plaintextByteLenBucket(trimmed);
-
-      if (canEncrypt && selfParticipantId && peerParticipantId && peerBundle) {
-        try {
-          const encrypted = await encryptOutgoing({
+      const body = await encryptOutgoing(latest.deviceId, latest.chatId, trimmed);
+      if (body === null) {
+        if (selfParticipantId && peerParticipantId) {
+          lastBundleRequestRef.current.delete(peerParticipantId);
+          socket.prekeyBundleRequest({
+            v: 1,
             chatId: latest.chatId,
-            plaintext: trimmed,
-            selfParticipantId,
-            peerParticipantId,
-            peerBundle,
-            clientMessageId,
+            requesterParticipantId: selfParticipantId,
+            targetParticipantId: peerParticipantId,
           });
-          outgoingBodyType = encrypted.bodyType;
-          outgoingBody = encrypted.body;
-          outgoingLenBucket = encrypted.plaintextLenBucket;
-          if (__DEV__) {
-            console.debug(
-              "[chat-send] encrypted",
-              latest.chatId,
-              encrypted.bodyType,
-            );
-          }
-        } catch (encryptErr) {
-          if (__DEV__) {
-            const msg =
-              encryptErr instanceof Error ? encryptErr.message : String(encryptErr);
-            console.debug("[chat-send] e2ee_encrypt_failed", latest.chatId, msg);
-          }
-          // Encryption failed unexpectedly — block the send rather than
-          // transmitting plaintext in a session that should be encrypted.
-          setBanner({ kind: "warn", text: Copy.errors.e2eeEncryptFailed });
-          throw new Error("E2EE_ENCRYPT_FAILED");
         }
-      } else if (peerParticipantId) {
-        // Both participants are present but the encryption session is not yet
-        // established (peer bundle not yet exchanged). Block the send so we
-        // never silently downgrade to plaintext mid-session.
-        if (__DEV__) {
-          console.debug("[chat-send] e2ee_not_ready_blocked", latest.chatId);
-        }
-        setBanner({ kind: "warn", text: Copy.errors.e2eeNotReady });
+        const pin = await peerPin(latest.deviceId, latest.chatId);
+        setBanner({
+          kind: "warn",
+          text: pin?.status === "blocked" ? Copy.chat.safetyNumberChangedBody : Copy.errors.e2eeNotReady,
+        });
         throw new Error("E2EE_NOT_READY");
-      } else if (__DEV__) {
-        // No peer yet — first message before the other party has joined.
-        // Plaintext is acceptable here; the peer will decrypt from history once
-        // E2EE is established.
-        console.debug("[chat-send] no_peer_yet_plaintext_ok", latest.chatId);
       }
+      if (__DEV__) console.debug("[chat-send] encrypted", latest.chatId);
 
       const payload: SendMessagePayload = {
         chatId: latest.chatId,
         clientMessageId,
         createdAt,
         deleteTokenHash,
-        plaintextLenBucket: outgoingLenBucket,
-        bodyType: outgoingBodyType,
-        body: outgoingBody,
+        bodyType: MessageBodyType.E2EE,
+        body,
         ...(opts?.burnAfterReading ? { burnAfterReading: true } : {}),
       };
 
@@ -1098,35 +1098,38 @@ export function useChatSession({
 
   async function getSafetyNumber(): Promise<{ number: string; changed: boolean } | null> {
     const latest = sessionStore.getSnapshot();
-    const chatId = latest.chatId;
-    const peerParticipantId = peerParticipantIdRef.current;
-    if (!chatId || !peerParticipantId) return null;
-
-    const [ownKey, peerBundle] = await Promise.all([
-      getOwnIdentitySignPk(),
-      maybeGetPeerBundleForChat(chatId, peerParticipantId),
+    if (!latest.chatId || !latest.deviceId) return null;
+    const [groups, pin] = await Promise.all([
+      safetyNumber(latest.deviceId, latest.chatId),
+      peerPin(latest.deviceId, latest.chatId),
     ]);
-    if (!ownKey || !peerBundle?.identitySignPkB64) return null;
-
-    const number = await computeSafetyNumber(ownKey, peerBundle.identitySignPkB64);
-
-    // Check if the peer's identity changed since we first pinned it
-    const pinsRaw = await import("expo-secure-store").then((m) =>
-      m.getItemAsync(`brnr.e2ee.pins.${chatId}`),
-    );
-    let changed = false;
-    if (pinsRaw) {
-      try {
-        const pins = JSON.parse(pinsRaw) as { pins: Record<string, { status?: string }> };
-        const pin = pins.pins[peerParticipantId];
-        changed = pin?.status === "identity_changed";
-      } catch {
-        // ignore parse errors
-      }
-    }
-
-    return { number, changed };
+    if (!groups || !pin) return null;
+    const rows = [0, 4, 8].map((i) => groups.slice(i, i + 4).join(" "));
+    return { number: rows.join("\n"), changed: pin.status === "blocked" };
   }
+
+  async function acknowledgeIdentityChange(): Promise<void> {
+    const latest = sessionStore.getSnapshot();
+    if (!latest.chatId || !latest.deviceId) return;
+    await acknowledgePeerIdentityChange(latest.deviceId, latest.chatId);
+    setBanner(null);
+    if (latest.chatParticipantId) retryPendingRef.current(latest.chatId, latest.chatParticipantId);
+    void runMaintainRef.current();
+  }
+
+  // Recovery/refresh checks and bundle republishing while connected (SPEC §8.4, plan M3).
+  useEffect(() => {
+    const maintainTimer = setInterval(() => void runMaintainRef.current(), MAINTAIN_INTERVAL_MS);
+    const republishTimer = setInterval(() => {
+      const snapNow = sessionStore.getSnapshot();
+      if (snapNow.connectionStatus === "connected" && snapNow.chatId && snapNow.chatParticipantId)
+        void publishPrekeysRef.current(snapNow.chatId, snapNow.chatParticipantId).catch(() => undefined);
+    }, REPUBLISH_INTERVAL_MS);
+    return () => {
+      clearInterval(maintainTimer);
+      clearInterval(republishTimer);
+    };
+  }, []);
 
   /**
    * Assembles the same "last REPORT_MAX_MESSAGES messages within
@@ -1221,6 +1224,7 @@ export function useChatSession({
 
     if (chatId) {
       await blockChatLocally(chatId);
+      if (deviceId) await forgetChat(deviceId, chatId).catch(() => undefined);
     }
 
     intentionalDisconnectRef.current = true;
@@ -1263,6 +1267,7 @@ export function useChatSession({
     typingStop: (payload: import("@brnr/contracts").TypingPayload) =>
       socketRef.current?.typingStop(payload),
     getSafetyNumber,
+    acknowledgeIdentityChange,
     getReportPreview,
     submitReport,
     blockChat,

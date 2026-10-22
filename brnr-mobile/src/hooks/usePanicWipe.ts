@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { useCallback } from "react";
-import { clearChatSecrets } from "../crypto/e2ee/session";
+import { forgetChat } from "../crypto/e2ee";
+import { forgetChatParticipantId } from "../crypto/e2ee/participant";
 import { SECURESTORE_KEYS, sessionStore } from "../state/session";
 import type { ChatSocketClient } from "../ws/chat";
 
@@ -11,7 +12,7 @@ type Params = Readonly<{
 
 export function usePanicWipe(params: Params): () => void {
   return useCallback(() => {
-    const chatId = sessionStore.getSnapshot().chatId;
+    const { chatId, deviceId } = sessionStore.getSnapshot();
     sessionStore.resetEphemeral();
 
     void (async () => {
@@ -22,8 +23,10 @@ export function usePanicWipe(params: Params): () => void {
           // ignore
         }
 
+        // Delete path (SPEC §8.5): flush pending lists, then delete sessions, tracker and pin.
         try {
-          await clearChatSecrets(chatId);
+          if (deviceId) await forgetChat(deviceId, chatId);
+          await forgetChatParticipantId(chatId);
         } catch {
           // ignore
         }

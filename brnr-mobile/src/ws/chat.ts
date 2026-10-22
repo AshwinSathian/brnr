@@ -8,11 +8,11 @@ import type {
   MessageBurnPayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
-  OneTimePrekeysPublishPayload,
+  OneTimePrekeysPublishPayloadV2,
   ParticipantJoinedPayload,
-  PrekeyBundlePublishPayload,
+  PrekeyBundlePublishPayloadV2,
   PrekeyBundleRequestPayload,
-  PrekeyBundleResponsePayload,
+  PrekeyBundleResponsePayloadV2,
   SendMessageAck,
   SendMessagePayload,
   ServerHelloPayload,
@@ -31,7 +31,7 @@ type Handlers = Readonly<{
   onChatWiped: (payload: { chatId: ChatId }) => void;
   onParticipantJoined: (payload: ParticipantJoinedPayload) => void;
   onPrekeyBundleRequest: (payload: PrekeyBundleRequestPayload) => void;
-  onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayload) => void;
+  onPrekeyBundleResponse: (payload: PrekeyBundleResponsePayloadV2) => void;
   onTypingStart: (payload: TypingPayload) => void;
   onTypingStop: (payload: TypingPayload) => void;
   onMessageSeen: (payload: MessageSeenPayloadV1) => void;
@@ -132,9 +132,9 @@ export type ChatSocketClient = Readonly<{
   sendMessage: (payload: SendMessagePayload) => Promise<SendMessageAck>;
   deleteMessage: (payload: DeleteMessagePayload) => Promise<DeleteMessageAck>;
   panicWipe: (payload: { chatId: ChatId }) => Promise<void>;
-  prekeyBundlePublish: (payload: PrekeyBundlePublishPayload) => void;
+  prekeyBundlePublish: (payload: PrekeyBundlePublishPayloadV2) => void;
   prekeyBundleRequest: (payload: PrekeyBundleRequestPayload) => void;
-  oneTimePrekeysPublish: (payload: OneTimePrekeysPublishPayload) => void;
+  oneTimePrekeysPublish: (payload: OneTimePrekeysPublishPayloadV2) => void;
   typingStart: (payload: TypingPayload) => void;
   typingStop: (payload: TypingPayload) => void;
   messageSeen: (payload: MessageSeenPayloadV1) => void;
