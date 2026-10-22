@@ -585,12 +585,12 @@ export function useChatSession(
       );
 
       // Typing + D4 peer activity tracking
-      socket.on("chat:peer_typing_start", () => {
+      socket.on(ChatEvents.TypingStart, () => {
         const now = Date.now();
         setState((s) => ({ ...s, isPeerTyping: true, lastPeerActivity: now, peerActiveRecently: true }));
       });
 
-      socket.on("chat:peer_typing_stop", () => {
+      socket.on(ChatEvents.TypingStop, () => {
         setState((s) => ({ ...s, isPeerTyping: false }));
       });
 
