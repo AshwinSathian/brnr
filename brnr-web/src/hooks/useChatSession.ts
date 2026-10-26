@@ -167,6 +167,9 @@ export type ChatSessionState = {
 
 const TYPING_STOP_DEBOUNCE_MS = 1500;
 
+/** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
+const RETRY_AFTER_DROP_MS = 5_000;
+
 export function useChatSession(
   chatId: ChatId | null,
   opts?: { chatTtl?: ChatTtlOption },
@@ -473,9 +476,13 @@ export function useChatSession(
         // sends its own hello, so this one must not.
         const connectionId = socket.id;
         // If a slow token outlived this connection and the server dropped it
-        // (hello timeout), Socket.IO won't retry on its own.
+        // (hello timeout, rate limit), Socket.IO won't retry on its own. Wait
+        // first: retrying at once loops connect → refresh → drop as fast as
+        // the network allows when the server keeps refusing.
         const revive = () => {
-          if (!cancelled && !endedRef.current && !socket.active) socket.connect();
+          setTimeout(() => {
+            if (!cancelled && !endedRef.current && !socket.active) socket.connect();
+          }, RETRY_AFTER_DROP_MS);
         };
         getFreshAccessToken().then(
           (token) => {
@@ -493,7 +500,7 @@ export function useChatSession(
             setState((s) => ({ ...s, status: "error" }));
             setTimeout(() => {
               if (!cancelled && !endedRef.current && !socket.connected) socket.connect();
-            }, 5_000);
+            }, RETRY_AFTER_DROP_MS);
           },
         );
       });
