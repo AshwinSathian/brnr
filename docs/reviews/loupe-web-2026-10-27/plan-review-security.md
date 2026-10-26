@@ -1,0 +1,26 @@
+# Plan review round 2 — security/decisions (N2, N8, N9, N1 verified by main thread)
+N1 CRIT rate limits keyed on loopback (tunnel); report 3/day + block 10/h already global; WS limits per handshake.address (::1) / client.id evicted on disconnect. Fix: getTracker cf-connecting-ip (only when req.ip loopback), WS limits Redis INCR+EX by IP not evicted, per-IP socket limit.
+N2 HIGH reports fabricable: POST /chats/:id/reports stores client plaintext + senderParticipantId, no seat check, disclosure APIs unused; 30-day retention undisclosed. Fix: verified disclosure {envelopeId, message, messageKey, plaintext} via buildReportDisclosure/verifyReportDisclosureItem; keep messageKey in memory with plaintext; items verified|unverifiable; seat required.
+N3 HIGH participantId=deviceId stable across chats → linkable by contacts; device records 30d with UA. Fix: per-chat device identity (fresh deviceId+keys per chat) — or disclose. Stop sending deviceName.
+N4 MED client createdAt trusted → server stamps receivedAt/expiresAt; sort by server score.
+N5 MED logs keep chat codes/deviceIds forever (serve logs GET /c/<code>; API logs chatId) → HMAC(processKey, chatId) prefix; pm2-logrotate daily retain 2; disclose.
+N6 MED pins never deleted on chat end → sweep by local expiresAt.
+N7 MED burn-after-reading fires on mount even undecryptable (MessageBubble 111-119).
+N8 MED web origin no HSTS (verified) → add to serve.json. CSP strong (script-src self).
+N9 LOW-MED API *:3000 and web *:4174 on all interfaces (verified) → bind 127.0.0.1.
+N10 hello writes roster before wiped check. N11 HIGH seat hijack while waiting (any burner registers any deviceId; reuse creator participantId overwrites entry/bundle).
+N12 burn flag plaintext metadata (server can add/strip) — note.
+N13 SECURITY.md OQ5 (no confirmation for panic wipe) contradicted → supersede explicitly. OQ4 supersede.
+N14 chat lifetime: 24h hard cap from start must be explicit.
+Decisions:
+1 Seat token ACCEPT with: any hello naming existing participantId needs token; new seat only if exists, not ended, <2 seats ever issued; store {hash, deviceId, signPk}; rejoin bundle signPk must match; token in same IndexedDB kv as identity, cleared with clearAll; exclusive navigator.locks per chat; checks before writes. Copy: "This chat is tied to the browser you joined it in. Open it there."
+2 Codes: server 12-char Crockford base32 (60 bits) SET NX; display xxxx-xxxx-xxxx, normalise O→0 I/L→1. FRAGMENT links /c#<code>, read hash then replaceState; chatId in sessionStorage; availability POST body; JoinPage no network before tap; Referrer-Policy no-referrer; availability returns not_found|waiting|unavailable only (unless seated). Copy: "Anyone with this link can join until your contact does. Send it to one person." Test: no request URL contains code.
+3 Queue: flush only to FIRST pin ever for chat while ok; identity change → chat ends, queue discarded "Not sent"; cap 20; no view-once in queue. Copy placeholder "Write now. It sends to whoever joins with your link first." Joined row "Your contact is here. 3 messages sent. Compare safety numbers?"
+4 Verified: user's claim; chip "Not verified"/"Verified by you"; button "They match. Mark verified."; header "Encrypted · Not verified"; pins never deleted on server error codes. No QR (camera=() and display-only pointless).
+5 TOFU change → CUT resume; key change ends chat for this browser (seat bound to identity ⇒ genuine contact can't change keys). Copy: "Your contact's keys changed. In BRNR that only happens if someone swapped in their own keys, so this chat is closed. Start a new chat and compare safety numbers." Supersede OQ4.
+6 Wipe: refuse server wipe offline; local clear always; drop nonce, idempotent if wiped; emitWithAck 5s retry once. Copy online: "Deletes this chat from our server now, and from your contact's screen if their BRNR is open. Copies or screenshots they made stay. You can't undo this." Offline: "Cleared from this screen. Can't reach BRNR, so the server copy is still there until it burns at {time}. Try again when you're online." Block copy: "Closes this chat for both of you. No one can rejoin with this link. Messages still burn on their timer." Leave = spent seat.
+7 Burn-after-reading → rename "View once"; start only when plaintext!=null, ≥50% visible, !hidden; sender sees "Burned"/"Not opened yet"; copy "Their BRNR deletes it 2 seconds after it shows on their screen. They could still screenshot it."
+8 Reports verified (above). Copy: "This sends the messages below to BRNR as readable text. We check that your contact really sent them. Your contact isn't told. We keep reports for 30 days."
+9 Privacy copy: "No email or phone number. A nickname only if you set one." / "This browser keeps one BRNR identity across chats..." / "Server logs keep chat activity for 2 days." / "Reports are kept for 30 days." Grace: "Gone 5 minutes after you've both left, or 24 hours after the chat started, whichever comes first." 24h hard cap = seat/pin expiresAt. Web burner device/refresh TTL 24h.
+10 Return list: local expiresAt only, no network at launch; check on tap; startup sweep. Copy "This browser remembers chats you're still in until they end."
+11 Limits: POST /v1/chats 10/min/IP + 200/day; availability 30/min + not_found 20/h; hello 20/min/IP; NOT_SEATED per chat 10/h metric.

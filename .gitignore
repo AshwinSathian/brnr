@@ -57,3 +57,8 @@ INTERNAL_ROADMAP.md
 
 # Wrangler local state
 **/.wrangler/
+
+# loupe / Playwright MCP evidence, e2e preview build
+.playwright-mcp/
+brnr-web/dist-e2e/
+dist-e2e/
