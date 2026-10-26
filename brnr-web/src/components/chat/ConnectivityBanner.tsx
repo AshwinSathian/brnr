@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { WifiOff } from "lucide-react";
 import { useConnectivity, type Connectivity } from "../../hooks/useConnectivity";
 
 const COPY: Record<Exclude<Connectivity, null> | "unknown", string> = {
@@ -45,48 +46,16 @@ export function ConnectivityBanner({ suspect, onRetry }: { suspect: boolean; onR
   };
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="connectivity-banner"
-      data-state={state ?? "unknown"}
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: "4px 10px",
-        padding: "7px 16px",
-        background: "rgba(255,59,48,0.07)",
-        borderBottom: "1px solid rgba(255,59,48,0.18)",
-        fontSize: 13,
-        color: "var(--danger)",
-        textAlign: "center",
-        flexShrink: 0,
-      }}
-    >
+    <div role="status" aria-live="polite" data-testid="connectivity-banner" data-state={state ?? "unknown"} className="banner">
+      <WifiOff size={16} className="banner-icon" aria-hidden="true" />
       <span>{text}</span>
       {state !== "daily-limit" && state !== "offline" && (
-        <span style={{ color: "var(--text-muted)" }}>
+        <span className="helper num">
           {checking ? "Checking…" : secondsToNextCheck !== null ? `Trying again in ${secondsToNextCheck} s` : null}
         </span>
       )}
       {state !== "offline" && (
-        <button
-          onClick={retry}
-          disabled={checking}
-          style={{
-            color: "var(--text-primary)",
-            fontWeight: 600,
-            background: "none",
-            border: "none",
-            cursor: checking ? "default" : "pointer",
-            fontSize: 13,
-            padding: "0 4px",
-            textDecoration: "underline",
-            textUnderlineOffset: 2,
-          }}
-        >
+        <button type="button" className="link-btn" onClick={retry} disabled={checking}>
           Try again
         </button>
       )}

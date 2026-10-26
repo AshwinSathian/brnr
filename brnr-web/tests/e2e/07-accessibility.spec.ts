@@ -40,12 +40,13 @@ test.describe("Accessibility & Responsiveness", () => {
     expect((await page.title()).length).toBeGreaterThan(0);
   });
 
-  test("TTL buttons are at least 40px tall (touch target)", async ({ page }) => {
+  test("TTL options are at least 44px tall (touch target)", async ({ page }) => {
     await goToStart(page);
     const labels = ["1 hour", "4 hours", "24 hours", "This session"];
     for (const label of labels) {
-      const box = await page.getByRole("button", { name: label, exact: true }).boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+      const chip = page.locator("label.radio-chip").filter({ hasText: new RegExp(`^${label}$`) });
+      const box = await chip.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
   });
 
@@ -86,7 +87,7 @@ test.describe("Accessibility & Responsiveness", () => {
   test("mobile viewport: start page renders correctly (Pixel 5 width)", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 851 });
     await goToStart(page);
-    await expect(page.locator(".gradient-text").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "BRNR" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start a chat" })).toBeVisible();
     // No horizontal overflow on mobile
     const bodyWidth = await page.evaluate(() => document.body.scrollWidth);

@@ -1,28 +1,41 @@
 import React, { useEffect, useCallback, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router-dom";
+import { X } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
 import { CHAT_ID_REGEX } from "@brnr/contracts";
 import "./index.css";
+import "./ui.css";
 import { ensureAuth } from "./api/client";
-import { OnboardingPage } from "./pages/OnboardingPage";
 import { StartPage } from "./pages/StartPage";
 import { ChatPage } from "./pages/ChatPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
-import { usePreferences, useResolvedTheme } from "./hooks/usePreferences";
+import { Button } from "./components/ui/Button";
+import { usePreferences } from "./hooks/usePreferences";
 
-const THEME_COLORS: Record<"dark" | "light", string> = {
-  dark:  "#0D0B0A",
-  light: "#FAF5F2",
-};
-
+/**
+ * "System" (the default) leaves data-theme unset so CSS follows the OS, and the two
+ * theme-color metas in index.html keep their media queries. An explicit Light or Dark pins
+ * data-theme, and both metas take the computed page background (no colour lives in TSX).
+ */
 function ThemeApplier(): null {
-  const theme = useResolvedTheme();
+  const { prefs } = usePreferences();
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    // Keep the browser chrome (status bar on Android, address bar) in sync
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = THEME_COLORS[theme];
-  }, [theme]);
+    const root = document.documentElement;
+    const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    if (prefs.themeMode === "system") {
+      root.removeAttribute("data-theme");
+      metas.forEach((m) => {
+        if (m.dataset.base) m.content = m.dataset.base;
+      });
+      return;
+    }
+    root.setAttribute("data-theme", prefs.themeMode);
+    const bg = getComputedStyle(document.body).backgroundColor;
+    metas.forEach((m) => {
+      m.dataset.base ??= m.content;
+      m.content = bg;
+    });
+  }, [prefs.themeMode]);
   return null;
 }
 
@@ -31,17 +44,12 @@ type BootState = "loading" | "ready" | "error";
 function AppRoutes(): React.ReactElement {
   const [boot, setBoot] = useState<BootState>("loading");
   const navigate = useNavigate();
-  const { prefs, setOnboardingCompleted } = usePreferences();
 
   useEffect(() => {
     ensureAuth()
       .then(() => setBoot("ready"))
       .catch(() => setBoot("error"));
   }, []);
-
-  const handleOnboardingContinue = useCallback(() => {
-    setOnboardingCompleted(true);
-  }, [setOnboardingCompleted]);
 
   const handleJoin = useCallback(
     (chatId: string, ttl?: ChatTtlOption) => {
@@ -52,93 +60,26 @@ function AppRoutes(): React.ReactElement {
 
   if (boot === "loading") {
     return (
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 16,
-        }}
-      >
-        <div
-          className="gradient-text"
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: 36,
-            fontWeight: 900,
-            letterSpacing: "-0.04em",
-          }}
-        >
-          BRNR
-        </div>
-        <div
-          style={{
-            width: 20,
-            height: 20,
-            border: "2px solid var(--border)",
-            borderTopColor: "var(--fg)",
-            borderRadius: "50%",
-            animation: "spin 0.8s linear infinite",
-          }}
-        />
-      </div>
+      <main className="center-screen" aria-busy="true">
+        <h1 className="wordmark">BRNR</h1>
+        <span className="spinner boot-spinner" aria-hidden="true" />
+      </main>
     );
   }
 
   if (boot === "error") {
     return (
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 16,
-          padding: 24,
-          textAlign: "center",
-        }}
-      >
-        <p style={{ color: "var(--danger)", fontSize: 15, fontWeight: 600 }}>
-          Can't reach BRNR.
-        </p>
-        <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
-          Check your connection and try again.
-        </p>
-        <button
-          onClick={() => window.location.reload()}
-          style={{
-            background: "var(--fg)",
-            color: "#fff",
-            border: "none",
-            borderRadius: "var(--r-lg)",
-            padding: "10px 24px",
-            fontSize: 14,
-            fontWeight: 600,
-            cursor: "pointer",
-            marginTop: 8,
-          }}
-        >
-          Try again
-        </button>
-      </div>
+      <main className="center-screen">
+        <h1 className="dialog-title">Can't reach BRNR.</h1>
+        <p className="helper">Check your connection and try again.</p>
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+      </main>
     );
   }
 
   return (
     <Routes>
-      <Route
-        path="/"
-        element={
-          !prefs.onboardingCompleted ? (
-            <OnboardingPage onContinue={handleOnboardingContinue} />
-          ) : (
-            <StartPage onJoin={handleJoin} />
-          )
-        }
-      />
+      <Route path="/" element={<StartPage onJoin={handleJoin} />} />
       <Route path="/start" element={<StartPage onJoin={handleJoin} />} />
       <Route path="/chat/:chatId" element={<ChatPageWrapper />} />
       <Route path="/privacy" element={<PrivacyPage />} />
@@ -178,33 +119,9 @@ function UpdateBanner(): React.ReactElement | null {
   if (!visible) return null;
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        position: "fixed",
-        bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
-        left: "50%",
-        transform: "translateX(-50%)",
-        zIndex: 3000,
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "12px 16px",
-        background: "var(--panel2)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--r-lg)",
-        boxShadow: "var(--shadow-lg)",
-        fontSize: 13,
-        fontWeight: 500,
-        color: "var(--text-primary)",
-        whiteSpace: "nowrap",
-        animation: "fadeSlideUp 280ms var(--ease-out) both",
-        maxWidth: "calc(100vw - 32px)",
-      }}
-    >
+    <div role="status" className="update-banner">
       <span>New version ready</span>
-      <button
+      <Button
         onClick={() => {
           // Tell the waiting SW to take over, then reload
           navigator.serviceWorker.getRegistration().then((reg) => {
@@ -212,34 +129,11 @@ function UpdateBanner(): React.ReactElement | null {
           });
           window.location.reload();
         }}
-        style={{
-          padding: "6px 14px",
-          background: "var(--fg)",
-          border: "none",
-          borderRadius: "var(--r-md)",
-          color: "#fff",
-          fontSize: 13,
-          fontWeight: 700,
-          cursor: "pointer",
-          fontFamily: "var(--font-sans)",
-        }}
       >
         Reload
-      </button>
-      <button
-        onClick={() => setVisible(false)}
-        aria-label="Dismiss"
-        style={{
-          background: "none",
-          border: "none",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 16,
-          padding: "0 2px",
-          lineHeight: 1,
-        }}
-      >
-        ×
+      </Button>
+      <button type="button" className="toast-close" onClick={() => setVisible(false)} aria-label="Dismiss">
+        <X size={16} aria-hidden="true" />
       </button>
     </div>
   );

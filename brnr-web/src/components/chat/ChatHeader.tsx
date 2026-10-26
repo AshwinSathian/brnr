@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Loader2 } from "lucide-react";
+import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Info, Flame, MessageSquare, KeyRound } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../chatUtils";
 import { formatSafetyCode, safetyCodeFromGroups, type SafetyCode } from "../../crypto/safetyCode";
-import { Modal } from "../ui/Modal";
+import { Dialog } from "../ui/Dialog";
+import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
@@ -30,77 +31,17 @@ type Props = {
   safetyGroups?: ReadonlyArray<string> | null;
   /** The chat's message timer, once the server has said; null until then. */
   chatTtl?: ChatTtlOption | null;
-  /** D4: true when peer sent an event in the last 30s */
-  peerActiveRecently?: boolean;
   /** Chat-scoped nickname the peer set for themselves, if any */
   peerNickname?: string | null;
+  /** The ⋮ trigger; dialogs opened from the menu return focus here. */
+  menuTriggerRef: React.RefObject<HTMLButtonElement | null>;
 };
 
-const STATUS: Record<ConnectionStatus, { dot: string; label: string; pulse: boolean }> = {
-  connecting:   { dot: "#D97706",           label: "Connecting…",      pulse: true  },
-  connected:    { dot: "var(--success)",    label: "Encrypted",        pulse: false },
-  disconnected: { dot: "var(--text-muted)", label: "Disconnected",     pulse: false },
-  error:        { dot: "var(--danger)",     label: "Can't reach BRNR", pulse: false },
-};
-
-
-type MenuItemProps = {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-  hasBorder?: boolean;
-};
-
-function MenuItem({ icon, label, onClick, danger = false, hasBorder = true }: MenuItemProps) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        width: "100%",
-        padding: "12px 16px",
-        textAlign: "left",
-        fontSize: 14,
-        fontFamily: "var(--font-sans)",
-        fontWeight: 400,
-        color: danger ? "var(--danger)" : "var(--text-primary)",
-        background: "none",
-        border: "none",
-        borderTop: hasBorder ? "1px solid var(--border)" : "none",
-        cursor: "pointer",
-        transition: "background 100ms",
-      }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = danger
-          ? "rgba(255,59,48,0.08)"
-          : "var(--panel)";
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = "none";
-      }}
-    >
-      <span style={{ display: "flex", opacity: 0.75 }}>{icon}</span>
-      {label}
-    </button>
-  );
-}
-
-const iconBtnStyle: React.CSSProperties = {
-  width: 44,
-  height: 44,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: "var(--r-md)",
-  background: "none",
-  border: "none",
-  color: "var(--text-muted)",
-  cursor: "pointer",
-  flexShrink: 0,
-  transition: "color 150ms, background 150ms",
+const STATUS: Record<ConnectionStatus, { color: string; label: string }> = {
+  connecting:   { color: "var(--text-muted)",  label: "Connecting…" },
+  connected:    { color: "var(--success)",     label: "Encrypted" },
+  disconnected: { color: "var(--text-muted)",  label: "Disconnected" },
+  error:        { color: "var(--danger)",      label: "Can't reach BRNR" },
 };
 
 export function ChatHeader({
@@ -115,11 +56,12 @@ export function ChatHeader({
   onBlock,
   safetyGroups,
   chatTtl = null,
-  peerActiveRecently = false,
   peerNickname = null,
+  menuTriggerRef,
 }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
   const [safetyCode, setSafetyCode] = useState<SafetyCode | null>(null);
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [burnExplainerOpen, setBurnExplainerOpen] = useState(false);
@@ -130,7 +72,7 @@ export function ChatHeader({
     setSafetyCode(safetyGroups ? safetyCodeFromGroups(safetyGroups) : null);
   }, [safetyGroups]);
 
-  const { dot, pulse } = STATUS[status];
+  const { color } = STATUS[status];
   // Connected is not encrypted yet: there is nothing to encrypt to until the contact's keys arrive.
   const label = status === "connected" && !safetyGroups ? "Connected" : STATUS[status].label;
 
@@ -158,416 +100,155 @@ export function ChatHeader({
     setTimeout(() => setCopied(false), 2000);
   }
 
-  function closeMenu() { setMenuOpen(false); }
-
   return (
     <>
-    <header
-      style={{
-        display: "flex",
-        alignItems: "center",
-        padding: "0 8px 0 4px",
-        height: "var(--header-h)",
-        borderBottom: "1px solid var(--border)",
-        background: "var(--bg)",
-        backdropFilter: "blur(16px)",
-        WebkitBackdropFilter: "blur(16px)",
-        position: "sticky",
-        top: 0,
-        zIndex: 100,
-        gap: 2,
-      }}
-    >
-      {/* ← Leave */}
-      <button
-        onClick={onLeave}
-        aria-label="Leave chat"
-        style={iconBtnStyle}
-        onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)";
-          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
-        }}
-        onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)";
-          (e.currentTarget as HTMLButtonElement).style.background = "none";
-        }}
-      >
-        <ArrowLeft size={20} />
+    <header className="chat-header">
+      <button type="button" className="icon-btn" onClick={onLeave} aria-label="Leave chat">
+        <ArrowLeft size={20} className="icon-dir" aria-hidden="true" />
       </button>
 
-      {/* Identity */}
-      <div style={{ flex: 1, minWidth: 0, padding: "0 4px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <div
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontWeight: 700,
-              fontSize: 14,
-              color: "var(--text-primary)",
-              letterSpacing: "0.08em",
-              lineHeight: 1.15,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {formatChatCode(chatId)}
-          </div>
-
-          {/* D4 — Peer activity pulsing dot */}
-          {peerActiveRecently && (
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: "var(--fg)",
-                display: "inline-block",
-                flexShrink: 0,
-                animation: "statusPulse 1.8s ease-in-out infinite",
-              }}
-              title="Active recently"
-            />
-          )}
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: dot,
-              display: "block",
-              flexShrink: 0,
-              animation: pulse ? "statusPulse 1.4s ease-in-out infinite" : "none",
-            }}
-          />
-          <span
-            style={{
-              fontSize: 11,
-              color: status === "connected" ? "var(--text-muted)" : dot,
-              fontWeight: 500,
-              lineHeight: 1,
-            }}
-          >
-            {label}
-          </span>
-          {peerNickname && (
-            <span
-              style={{
-                fontSize: 11,
-                color: "var(--text-muted)",
-                fontWeight: 500,
-                lineHeight: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              · {peerNickname}
-            </span>
-          )}
-          {status === "connecting" && (
-            <Loader2
-              size={10}
-              style={{ animation: "spin 0.9s linear infinite", color: "#D97706", flexShrink: 0 }}
-            />
-          )}
-
-          {/* Message timer */}
+      <div className="chat-header-id">
+        <div className="mono chat-header-code truncate">{formatChatCode(chatId)}</div>
+        <div className="chat-header-status">
+          <span className="status-dot" style={{ background: color }} aria-hidden="true" />
+          <span style={{ color: status === "connected" ? undefined : color }}>{label}</span>
+          {peerNickname && <span className="truncate">· {peerNickname}</span>}
           {ttl && (
-            <span
-              title={ttl.title}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 3,
-                marginLeft: 4,
-                fontSize: 11,
-                color: "var(--text-muted)",
-              }}
-            >
-              <span style={{ fontSize: 11 }}>🔥</span>
+            <span title={ttl.title} className="chip">
+              <Flame size={12} aria-hidden="true" />
               {ttl.short}
             </span>
           )}
-          {/* Safety code emoji chips */}
           {safetyCode && (
             <button
+              type="button"
+              className="chip-btn"
               onClick={() => setSafetyModalOpen(true)}
+              aria-label="Check safety number"
               title="Check safety number"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 2,
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                padding: "1px 4px",
-                borderRadius: "var(--r-sm)",
-                marginLeft: 4,
-                opacity: 0.75,
-                transition: "opacity 150ms",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.75"; }}
             >
               {safetyCode.emojis.map((emoji, i) => (
-                <span key={i} style={{ fontSize: 11, lineHeight: 1 }}>{emoji}</span>
+                <span key={i} aria-hidden="true">{emoji}</span>
               ))}
             </button>
           )}
         </div>
       </div>
 
-      {/* T4 — Burn explainer button */}
       <button
+        type="button"
+        className="icon-btn"
         onClick={() => setBurnExplainerOpen(true)}
         aria-label="What happens when this chat burns?"
         title="What happens when this chat burns?"
-        style={{
-          ...iconBtnStyle,
-          fontSize: 15,
-        }}
-        onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)";
-          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
-        }}
-        onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)";
-          (e.currentTarget as HTMLButtonElement).style.background = "none";
-        }}
       >
-        ⓘ
+        <Info size={18} aria-hidden="true" />
       </button>
 
-      {/* Share */}
       <button
-        onClick={handleShare}
+        type="button"
+        className="icon-btn"
+        onClick={() => void handleShare()}
         aria-label="Share chat"
         title={copied ? "Link copied!" : "Share chat"}
-        style={{
-          ...iconBtnStyle,
-          color: copied ? "var(--success)" : "var(--text-muted)",
-        }}
-        onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = copied ? "var(--success)" : "var(--text-primary)";
-          (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)";
-        }}
-        onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = copied ? "var(--success)" : "var(--text-muted)";
-          (e.currentTarget as HTMLButtonElement).style.background = "none";
-        }}
       >
-        <Share2 size={17} />
+        <Share2 size={18} aria-hidden="true" />
       </button>
 
-      {/* ⋮ Overflow menu */}
-      <div style={{ position: "relative" }}>
-        <button
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-label="More options"
-          aria-expanded={menuOpen}
-          style={{
-            ...iconBtnStyle,
-            color: menuOpen ? "var(--text-primary)" : "var(--text-muted)",
-            background: menuOpen ? "var(--panel)" : "none",
-          }}
-        >
-          <MoreVertical size={18} />
-        </button>
-
-        {menuOpen && (
-          <>
-            <div style={{ position: "fixed", inset: 0, zIndex: 400 }} onClick={closeMenu} />
-            <div
-              style={{
-                position: "absolute",
-                right: 0,
-                top: "calc(100% + 4px)",
-                zIndex: 500,
-                background: "var(--panel2)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--r-lg)",
-                overflow: "hidden",
-                boxShadow: "var(--shadow-lg)",
-                minWidth: 200,
-                animation: "scaleIn 140ms var(--ease-out) both",
-                transformOrigin: "top right",
-              }}
-            >
-              <MenuItem
-                icon={<Copy size={14} />}
-                label={copied ? "Copied!" : "Copy code"}
-                onClick={() => { void handleCopy().then(closeMenu); }}
-                hasBorder={false}
-              />
-              {onShowSafety && (
-                <MenuItem
-                  icon={<Shield size={14} />}
-                  label="Safety number"
-                  onClick={() => { closeMenu(); onShowSafety!(); }}
-                />
-              )}
-              {onOpenSettings && (
-                <MenuItem
-                  icon={<Settings size={14} />}
-                  label="Settings"
-                  onClick={() => { closeMenu(); onOpenSettings!(); }}
-                />
-              )}
-              {onReport && (
-                <MenuItem
-                  icon={<Flag size={14} />}
-                  label="Report"
-                  onClick={() => { closeMenu(); onReport!(); }}
-                />
-              )}
-              {onBlock && (
-                <MenuItem
-                  icon={<Ban size={14} />}
-                  label="Block chat"
-                  onClick={() => { closeMenu(); onBlock!(); }}
-                  danger
-                />
-              )}
-              <MenuItem
-                icon={<span style={{ fontSize: 13 }}>🔥</span>}
-                label="Wipe chat"
-                onClick={() => { closeMenu(); onPanicWipe(); }}
-                danger
-              />
-            </div>
-          </>
+      <button
+        ref={menuTriggerRef}
+        type="button"
+        className="icon-btn"
+        popoverTarget={menuId}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={menuId}
+        aria-label="More options"
+      >
+        <MoreVertical size={18} aria-hidden="true" />
+      </button>
+      <Menu id={menuId} label="More options" open={menuOpen} onOpenChange={setMenuOpen} anchorRef={menuTriggerRef}>
+        <MenuItem icon={<Copy size={16} />} onSelect={() => void handleCopy()}>
+          {copied ? "Copied!" : "Copy code"}
+        </MenuItem>
+        {onShowSafety && (
+          <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
         )}
-      </div>
+        {onOpenSettings && (
+          <MenuItem icon={<Settings size={16} />} onSelect={onOpenSettings}>Settings</MenuItem>
+        )}
+        {onReport && <MenuItem icon={<Flag size={16} />} onSelect={onReport}>Report</MenuItem>}
+        <MenuSeparator />
+        {onBlock && (
+          <MenuItem icon={<Ban size={16} />} onSelect={onBlock} danger>Block chat</MenuItem>
+        )}
+        <MenuItem icon={<Flame size={16} />} onSelect={onPanicWipe} danger>Wipe chat</MenuItem>
+      </Menu>
     </header>
 
-    {/* Safety code verification modal */}
-    <Modal
+    <Dialog
       open={safetyModalOpen}
       onClose={() => setSafetyModalOpen(false)}
       title="Check safety number"
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "12px 16px",
-          background: "var(--panel2)",
-          borderRadius: "var(--r-lg)",
-          marginBottom: 16,
-        }}
-      >
-        <Shield size={20} color="var(--fg)" />
-        <div>
-          <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-            End-to-end encrypted
-          </p>
-          <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-            You and your contact get the same safety number from your two keys.
-          </p>
-        </div>
-      </div>
-      <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.6, marginBottom: 16 }}>
-        Read these 12 groups of digits to your contact over a call or in person. If every digit
-        matches, no one has swapped in their own keys. Compare the digits; the emoji below are a
-        quick shorthand for the same number.
-      </p>
-      {safetyCode && (
-        <div
-          style={{
-            padding: "16px",
-            background: "var(--panel2)",
-            borderRadius: "var(--r-lg)",
-            border: "1px solid var(--border)",
-            textAlign: "center",
-          }}
-        >
-          <p
-            style={{
-              fontFamily: "var(--font-mono, monospace)",
-              fontSize: 16,
-              letterSpacing: 1,
-              color: "var(--text-primary)",
-              whiteSpace: "pre-line",
-              margin: 0,
-            }}
-          >
-            {formatSafetyCode(safetyCode)}
-          </p>
-          <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 14, fontSize: 22 }}>
-            {safetyCode.emojis.map((emoji, i) => (
-              <span key={i} title={`Emoji ${i + 1}`}>{emoji}</span>
-            ))}
+      <div className="dialog-body">
+        <div className="info-block">
+          <Shield size={20} aria-hidden="true" />
+          <div>
+            <p className="toggle-label">End-to-end encrypted</p>
+            <p className="body-text">You and your contact get the same safety number from your two keys.</p>
           </div>
         </div>
-      )}
-    </Modal>
+        <p className="body-text">
+          Read these 12 groups of digits to your contact over a call or in person. If every digit
+          matches, no one has swapped in their own keys. Compare the digits; the emoji below are a
+          quick shorthand for the same number.
+        </p>
+        {safetyCode && (
+          <div className="info-block info-block-col">
+            <p className="mono safety-digits">{formatSafetyCode(safetyCode)}</p>
+            <p className="safety-emoji">
+              {safetyCode.emojis.map((emoji, i) => (
+                <span key={i} title={`Emoji ${i + 1}`}>{emoji}</span>
+              ))}
+            </p>
+          </div>
+        )}
+      </div>
+    </Dialog>
 
-    {/* T4 — Burn explainer modal */}
-    <Modal
+    <Dialog
       open={burnExplainerOpen}
       onClose={() => setBurnExplainerOpen(false)}
       title="What happens when this chat burns?"
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-          <span style={{ fontSize: 22, flexShrink: 0 }}>💬</span>
+      <div className="dialog-body">
+        <div className="explainer-row">
+          <MessageSquare size={20} aria-hidden="true" />
           <div>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
-              Messages
-            </p>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Gone from our server when the timer runs out. Never more than 24 hours.
-            </p>
+            <p className="toggle-label">Messages</p>
+            <p className="body-text">Gone from our server when the timer runs out. Never more than 24 hours.</p>
           </div>
         </div>
-
-        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-          <span style={{ fontSize: 22, flexShrink: 0 }}>🔑</span>
+        <div className="explainer-row">
+          <KeyRound size={20} aria-hidden="true" />
           <div>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
-              Your encryption keys
-            </p>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            <p className="toggle-label">Your encryption keys</p>
+            <p className="body-text">
               Your private keys stay in this browser and never reach our server. Clearing site data removes them.
             </p>
           </div>
         </div>
-
-        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-          <span style={{ fontSize: 22, flexShrink: 0 }}>🔥</span>
+        <div className="explainer-row">
+          <Flame size={20} aria-hidden="true" />
           <div>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 3 }}>
-              After the burn
-            </p>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              No one can get the messages back, including us.
-            </p>
+            <p className="toggle-label">After the burn</p>
+            <p className="body-text">No one can get the messages back, including us.</p>
           </div>
         </div>
-
-        <div
-          style={{
-            padding: "12px 16px",
-            background: "var(--panel2)",
-            borderRadius: "var(--r-lg)",
-            border: "1px solid var(--border)",
-            marginTop: 4,
-          }}
-        >
-          <Link
-            to="/privacy"
-            style={{ fontSize: 13, color: "var(--fg)", fontWeight: 500 }}
-          >
-            Read the privacy policy →
-          </Link>
-        </div>
+        <Link to="/privacy" className="settings-link">Read the privacy policy</Link>
       </div>
-    </Modal>
+    </Dialog>
     </>
   );
 }

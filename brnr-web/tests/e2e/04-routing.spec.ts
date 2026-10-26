@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockAuth, resetPrefs, randomChatId, PREFS_KEY } from "./helpers";
+import { goToStart, mockAuth, randomChatId } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
   test("/start always shows start page", async ({ page }) => {
@@ -7,17 +7,17 @@ test.describe("Routing & Deep Links", () => {
     await expect(page.locator("text=Start a chat")).toBeVisible();
   });
 
-  test("/ with onboardingCompleted shows start page", async ({ page }) => {
+  test("/ shows start page", async ({ page }) => {
     await goToStart(page);
     await page.goto("/");
     await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 10_000 });
   });
 
-  test("/ without prefs shows onboarding (not start page)", async ({ page }) => {
+  test("first visit (no prefs) lands on Start, with no onboarding", async ({ page }) => {
     await mockAuth(page);
     await page.goto("/");
-    await page.waitForSelector("text=Let's go", { timeout: 10_000 });
-    await expect(page.locator("text=Start a chat")).not.toBeVisible({ timeout: 2000 });
+    await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/let's go|how it works|your identity/i)).toHaveCount(0);
   });
 
   test("unknown route redirects to /", async ({ page }) => {

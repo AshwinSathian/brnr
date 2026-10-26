@@ -1,0 +1,219 @@
+import { test, expect, type Page } from "@playwright/test";
+import { goToChat, goToStart } from "./helpers";
+
+// Phase 1 (PLAN-web-loupe-remediation.md): tokens, type, primitives.
+
+async function focusedName(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return el?.getAttribute("aria-label") ?? el?.textContent?.trim() ?? null;
+  });
+}
+
+test.describe("Tokens and first paint", () => {
+  for (const [scheme, rgb] of [
+    ["light", "rgb(250, 245, 242)"],
+    ["dark", "rgb(13, 11, 10)"],
+  ] as const) {
+    test(`a fresh ${scheme} profile paints the ${scheme} page colour before the app loads`, async ({ browser }) => {
+      const ctx = await browser.newContext({ colorScheme: scheme });
+      const page = await ctx.newPage();
+      // No app JS at all: only index.html's inline style can paint.
+      await page.route(/\.(js|tsx?)(\?|$)/, (r) => r.abort());
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(rgb);
+      expect(await page.locator("#root").innerHTML()).toBe("");
+      await ctx.close();
+    });
+  }
+
+  test("an explicit Light theme wins over a dark OS", async ({ browser }) => {
+    const ctx = await browser.newContext({ colorScheme: "dark" });
+    const page = await ctx.newPage();
+    await goToStart(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: "Light" }).check();
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(250, 245, 242)");
+    const metas = await page.locator('meta[name="theme-color"]').evaluateAll((ms) =>
+      ms.map((m) => (m as HTMLMetaElement).content),
+    );
+    expect(metas).toEqual(["rgb(250, 245, 242)", "rgb(250, 245, 242)"]);
+    await page.getByRole("radio", { name: "System" }).check();
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(13, 11, 10)");
+    await ctx.close();
+  });
+
+  test("text scales with the root font size (rem type)", async ({ page }) => {
+    await goToChat(page);
+    await page.addStyleTag({ content: "html { font-size: 32px !important; }" });
+    const sizes = await page.evaluate(() => {
+      const px = (el: Element | null) => (el ? getComputedStyle(el).fontSize : null);
+      const bubble = document.createElement("div");
+      bubble.className = "bubble bubble-theirs";
+      bubble.textContent = "hi";
+      document.body.append(bubble);
+      const out = {
+        message: px(bubble),
+        input: px(document.querySelector('[aria-label="Message input"]')),
+        meta: px(document.querySelector(".meta")),
+      };
+      bubble.remove();
+      return out;
+    });
+    expect(sizes).toEqual({ message: "32px", input: "32px", meta: "24px" });
+  });
+
+  test("primary buttons meet 4.5:1 (the ready card's Enter chat)", async ({ page }) => {
+    await goToStart(page);
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    const enter = page.getByRole("button", { name: "Enter chat" });
+    await expect(enter).toBeFocused();
+    const ratio = await enter.evaluate((el) => {
+      const rgb = (s: string) => s.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+      const lum = (c: number[]) => {
+        const [r, g, b] = c.map((v) => {
+          const x = v / 255;
+          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const cs = getComputedStyle(el);
+      const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+test.describe("Primitives", () => {
+  test("Menu: arrows, Home/End, Escape returns focus to the trigger", async ({ page }) => {
+    await goToChat(page);
+    const trigger = page.getByRole("button", { name: "More options" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu", { name: "More options" });
+    await expect(menu).toBeVisible();
+    const items = menu.getByRole("menuitem");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.last()).toBeFocused();
+    await expect(items.last()).toHaveText("Wipe chat");
+    await page.keyboard.press("ArrowDown");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("Menu: destructive items come last, after a separator", async ({ page }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).click();
+    const menu = page.getByRole("menu", { name: "More options" });
+    await expect(menu).toBeVisible();
+    const roles = await menu.locator(":scope > *").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("role") + ":" + (e.textContent ?? "").trim()),
+    );
+    const sep = roles.findIndex((r) => r.startsWith("separator"));
+    expect(roles.slice(sep + 1)).toEqual(["menuitem:Block chat", "menuitem:Wipe chat"]);
+  });
+
+  test("Menu: a tap outside closes it without activating what is underneath", async ({ page }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).click();
+    const menu = page.getByRole("menu", { name: "More options" });
+    await expect(menu).toBeVisible();
+    await page.getByRole("button", { name: "Leave chat" }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Leave this chat?" })).toBeHidden();
+    // The next click works normally.
+    await page.getByRole("button", { name: "Leave chat" }).click();
+    await expect(page.getByRole("dialog", { name: "Leave this chat?" })).toBeVisible();
+  });
+
+  test("Menu: clicking the trigger again closes it", async ({ page }) => {
+    await goToChat(page);
+    const trigger = page.getByRole("button", { name: "More options" });
+    await trigger.click();
+    await expect(page.getByRole("menu", { name: "More options" })).toBeVisible();
+    await trigger.click();
+    await expect(page.getByRole("menu", { name: "More options" })).toBeHidden();
+  });
+
+  test("Dialog opened from a menu item returns focus to the menu trigger", async ({ page }) => {
+    await goToChat(page);
+    const trigger = page.getByRole("button", { name: "More options" });
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
+  test("Destructive dialog focuses Cancel, and the page behind is inert", async ({ page, browserName }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).click();
+    await page.getByRole("menuitem", { name: "Block chat" }).click();
+    await expect(page.getByRole("dialog", { name: "Block this chat?" })).toBeVisible();
+    expect(await focusedName(page)).toBe("Cancel");
+    // showModal() makes everything outside the dialog inert.
+    // WebKit lets Tab leave a modal for the browser chrome; Chromium cycles inside it.
+    if (browserName !== "chromium") return;
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest("dialog"))).toBe(true);
+  });
+
+  test("Backdrop click closes a dialog", async ({ page }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "Leave chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Leave this chat?" });
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(dialog).toBeHidden();
+  });
+
+  test("Toggle: exactly one switch per toggle, label and keyboard work", async ({ page }) => {
+    await goToStart(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    const sw = page.getByRole("switch");
+    await expect(sw).toHaveCount(1);
+    await expect(sw).toHaveAccessibleName("Read receipts");
+    await expect(sw).toBeChecked();
+    await sw.focus();
+    await page.keyboard.press("Space");
+    await expect(sw).not.toBeChecked();
+    // The hit area covers the track.
+    const box = await sw.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+  });
+
+  test("RadioGroup: native radios stay visible under forced colours", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await goToStart(page);
+    const radios = page.getByRole("radiogroup", { name: "Messages expire after" }).getByRole("radio");
+    await expect(radios).toHaveCount(4);
+    for (const r of await radios.all()) {
+      await expect(r).toBeVisible();
+      const box = await r.boundingBox();
+      expect(box!.width).toBeGreaterThan(10);
+    }
+    await page.getByRole("radio", { name: "1 hour" }).check();
+    await expect(page.getByText("Our server burns each message 1 hour after it's sent")).toBeVisible();
+  });
+
+  test("forced colours: focus ring uses a system colour", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await goToStart(page);
+    await page.keyboard.press("Tab");
+    const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
+    expect(outline).toBe("solid");
+  });
+});

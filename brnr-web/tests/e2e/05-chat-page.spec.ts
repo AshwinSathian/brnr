@@ -48,20 +48,14 @@ test.describe("Chat Page", () => {
   });
 
   test("Burn after reading toggle visible", async ({ page }) => {
-    await expect(page.getByRole("button", { name: "Toggle burn after reading" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Burn after reading" })).toBeVisible();
   });
 
-  test("Quick phrase chips visible when connected (D3 feature)", async ({ page }) => {
-    // Chips only render when composer is enabled (connected). Skip if no WebSocket in test env.
-    const input = page.locator('[aria-label="Message input"]');
-    const enabled = await input.isEnabled();
-    if (!enabled) {
-      test.skip();
-      return;
+  test("no quick-reply chips (D16)", async ({ page }) => {
+    await expect(page.locator('[aria-label="Message input"]')).toBeVisible();
+    for (const phrase of ["👋 Hey", "lol", "brb", "gotta go"]) {
+      await expect(page.getByRole("button", { name: phrase, exact: true })).toHaveCount(0);
     }
-    await expect(
-      page.locator("button", { hasText: "👋 Hey" }).or(page.locator("button", { hasText: "ok" })).first()
-    ).toBeVisible({ timeout: 5000 });
   });
 
   test("Leave button shows confirmation modal", async ({ page }) => {
@@ -115,7 +109,7 @@ test.describe("Chat Page", () => {
 
   test("More options button accessible", async ({ page }) => {
     await expect(
-      page.locator('[aria-label="More options"]')
+      page.getByRole("button", { name: "More options" })
     ).toBeVisible({ timeout: 5000 });
   });
 
@@ -126,7 +120,7 @@ test.describe("Chat Page", () => {
   });
 
   test("Cancel burn mode button visible after enabling burn mode", async ({ page }) => {
-    await page.getByRole("button", { name: "Toggle burn after reading" }).click();
-    await expect(page.getByRole("button", { name: "Cancel burn mode" })).toBeVisible({ timeout: 3000 });
+    await page.getByRole("button", { name: "Burn after reading" }).click();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible({ timeout: 3000 });
   });
 });

@@ -89,7 +89,6 @@ export async function goToStart(page: Page): Promise<void> {
         themeMode: "dark",
        
         showReadReceipts: true,
-        onboardingCompleted: true,
       };
       localStorage.setItem(key, JSON.stringify(prefs));
     }
@@ -112,7 +111,6 @@ export async function goToChat(page: Page, chatId?: string): Promise<string> {
         themeMode: "dark",
        
         showReadReceipts: true,
-        onboardingCompleted: true,
       };
       localStorage.setItem(key, JSON.stringify(prefs));
     }

@@ -3,15 +3,13 @@ export type ThemeMode = "dark" | "light" | "system";
 export type Preferences = {
   themeMode: ThemeMode;
   showReadReceipts: boolean;
-  onboardingCompleted: boolean;
 };
 
 const STORAGE_KEY = "brnr.web.prefs";
 
 const DEFAULTS: Preferences = {
-  themeMode: "dark",
+  themeMode: "system",
   showReadReceipts: true,
-  onboardingCompleted: false,
 };
 
 function load(): Preferences {

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Ellipsis, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Check, CheckCheck, Copy, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
+import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBodyType } from "@brnr/contracts";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
 
@@ -24,25 +25,13 @@ type Props = {
   senderNickname?: string | null;
 };
 
-function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): string {
-  const B = 18; // base radius
-  const T = 5;  // tail corner (small)
-
-  if (mine) {
-    // Tail at bottom-right. Top-right small when continuing from above.
-    const topLeft    = B;
-    const topRight   = isFirst ? B : T;
-    const bottomRight = isLast ? T : B;
-    const bottomLeft  = B;
-    return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
-  } else {
-    // Tail at bottom-left. Top-left small when continuing from above.
-    const topLeft    = isFirst ? B : T;
-    const topRight   = B;
-    const bottomRight = B;
-    const bottomLeft  = isLast ? T : B;
-    return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
-  }
+/** 18px corners with a 5px tail on the sender's side; logical, so RTL mirrors it. */
+function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProperties {
+  const B = 18;
+  const T = 5;
+  return mine
+    ? { borderRadius: B, borderStartEndRadius: isFirst ? B : T, borderEndEndRadius: isLast ? T : B }
+    : { borderRadius: B, borderStartStartRadius: isFirst ? B : T, borderEndStartRadius: isLast ? T : B };
 }
 
 function formatTime(iso: string): string {
@@ -51,35 +40,16 @@ function formatTime(iso: string): string {
 }
 
 function ReadReceipt({
-  mine,
   messageId,
   peerSeenMessageId,
-  pending,
 }: {
-  mine: boolean;
   messageId: string;
   peerSeenMessageId: string | null;
-  pending?: boolean;
-}): React.ReactElement | null {
-  if (!mine) return null;
+}): React.ReactElement {
   const seen = peerSeenMessageId === messageId;
-  if (pending) {
-    return (
-      <span style={{ color: "rgba(255,255,255,0.3)", display: "flex" }}>
-        <Check size={12} />
-      </span>
-    );
-  }
-  if (seen) {
-    return (
-      <span style={{ color: "rgba(255,255,255,0.7)", display: "flex" }}>
-        <CheckCheck size={12} />
-      </span>
-    );
-  }
   return (
-    <span style={{ color: "rgba(255,255,255,0.4)", display: "flex" }}>
-      <Check size={12} />
+    <span className="meta receipt" aria-label={seen ? "Seen" : "Sent"}>
+      {seen ? <CheckCheck size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
     </span>
   );
 }
@@ -101,10 +71,12 @@ export function MessageBubble({
   senderNickname = null,
 }: Props): React.ReactElement | null {
   const shouldShowTime = showTime ?? isLast;
-  const [contextMenu, setContextMenu] = useState(false);
-  const [reactionPickerVisible, setReactionPickerVisible] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
   const [burned, setBurned] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pressing = useRef(false);
   const hasCalledReceipt = useRef(false);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -144,22 +116,6 @@ export function MessageBubble({
     };
   }, []);
 
-  // Close context menu on outside click
-  useEffect(() => {
-    if (!contextMenu) return;
-    const handler = () => setContextMenu(false);
-    document.addEventListener("click", handler);
-    return () => document.removeEventListener("click", handler);
-  }, [contextMenu]);
-
-  // Close reaction picker on outside click
-  useEffect(() => {
-    if (!reactionPickerVisible) return;
-    const handler = () => setReactionPickerVisible(false);
-    document.addEventListener("click", handler);
-    return () => document.removeEventListener("click", handler);
-  }, [reactionPickerVisible]);
-
   if (burned) return null;
 
   const displayText = msg.plaintext ?? null;
@@ -167,28 +123,43 @@ export function MessageBubble({
   const pending = !!msg.pending && mine;
   const decryptFailed = !msg.plaintext && msg.bodyType === MessageBodyType.E2EE;
 
-  const bubbleColor = mine ? "var(--fg)" : "var(--panel)";
-  const textColor = mine ? "#fff" : "var(--text-primary)";
-  const borderRadius = bubbleRadius(mine, isFirst, isLast);
+  const radius = bubbleRadius(mine, isFirst, isLast);
+  const canDelete = mine && !!onDelete;
+  const canReport = !mine && !!onReport;
+  const hasMenu = !!onReact || !!displayText || canDelete || canReport;
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (onReact) {
-      setReactionPickerVisible(true);
-    } else {
-      setContextMenu(true);
-    }
+  // Open only after the press ends: a popover shown while a finger or button is down is
+  // light-dismissed by the release, and the release could land on an item.
+  const openMenu = () => {
+    if (!hasMenu) return;
+    const show = () => setTimeout(() => setMenuOpen(true), 0);
+    if (!pressing.current) return show();
+    const done = () => {
+      window.removeEventListener("pointerup", done);
+      window.removeEventListener("pointercancel", done);
+      show();
+    };
+    window.addEventListener("pointerup", done);
+    window.addEventListener("pointercancel", done);
   };
 
   const handleLongPress = {
     onPointerDown: () => {
-      longPressTimer.current = setTimeout(() => {
-        if (onReact) {
-          setReactionPickerVisible(true);
-        } else {
-          setContextMenu(true);
-        }
-      }, 500);
+      pressing.current = true;
+      const release = () => {
+        pressing.current = false;
+        window.removeEventListener("pointerup", release, true);
+        window.removeEventListener("pointercancel", release, true);
+      };
+      window.addEventListener("pointerup", release, true);
+      window.addEventListener("pointercancel", release, true);
+      longPressTimer.current = setTimeout(openMenu, 500);
+    },
+    onPointerCancel: () => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
     },
     onPointerUp: () => {
       if (longPressTimer.current) {
@@ -207,356 +178,106 @@ export function MessageBubble({
   return (
     <div
       ref={bubbleRef}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: mine ? "flex-end" : "flex-start",
-        animation: "bubbleIn 200ms var(--ease-out) both",
-        position: "relative",
-        marginTop: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)",
-      }}
+      className={`msg ${mine ? "msg-mine" : "msg-theirs"}`}
+      style={{ marginBlockStart: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)" }}
     >
-      {/* Chat-scoped sender nickname, above the first bubble of a peer's group */}
-      {!mine && isFirst && senderNickname && (
-        <div
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: "var(--text-muted)",
-            marginBottom: 3,
-            marginLeft: 4,
-          }}
-        >
-          {senderNickname}
-        </div>
-      )}
-      {/* Burn after reading indicator */}
-      {msg.burnAfterReading && !mine && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            fontSize: 11,
-            color: "var(--fg)",
-            marginBottom: 4,
-            fontWeight: 500,
-          }}
-        >
-          <Flame size={11} />
-          Burns after reading
-        </div>
-      )}
-      {msg.burnAfterReading && mine && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            fontSize: 11,
-            color: "rgba(255,255,255,0.6)",
-            marginBottom: 4,
-            fontWeight: 500,
-          }}
-        >
-          <Flame size={11} />
-          Burn after reading
+      {!mine && isFirst && senderNickname && <div className="meta msg-nick">{senderNickname}</div>}
+      {msg.burnAfterReading && (
+        <div className="meta msg-flag">
+          <Flame size={12} aria-hidden="true" />
+          {mine ? "Burn after reading" : "Burns after reading"}
         </div>
       )}
 
-      {/* Bubble */}
       <div
-        onContextMenu={handleContextMenu}
-        {...handleLongPress}
-        style={{
-          maxWidth: "min(72%, 480px)",
-          padding: "10px 14px",
-          background: bubbleColor,
-          color: textColor,
-          borderRadius,
-          fontSize: 15,
-          lineHeight: 1.5,
-          wordBreak: "break-word",
-          cursor: "default",
-          border: mine ? "none" : "1px solid var(--border)",
-          opacity: failed ? 0.6 : 1,
-          boxShadow: mine ? "0 2px 8px rgba(255,92,58,0.2)" : undefined,
+        ref={anchorRef}
+        onContextMenu={(e) => {
+          if (!hasMenu) return;
+          e.preventDefault();
+          openMenu();
         }}
+        {...handleLongPress}
+        className={[
+          "bubble",
+          mine ? "bubble-mine" : "bubble-theirs",
+          decryptFailed && "bubble-unreadable",
+          failed && "bubble-failed",
+        ].filter(Boolean).join(" ")}
+        style={radius}
       >
-        {/* Decryption failed */}
         {decryptFailed && (
-          <span
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              color: "var(--text-muted)",
-              fontStyle: "italic",
-              fontSize: 13,
-            }}
-          >
-            <Lock size={13} />
+          <span className="msg-inline">
+            <Lock size={14} aria-hidden="true" />
             Can't read this yet. Waiting for keys…
           </span>
         )}
-
-        {/* Plain text */}
-        {!decryptFailed && displayText && (
-          <span>{displayText}</span>
-        )}
-
-        {/* Failed badge */}
-        {failed && (
-          <span
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 11,
-              color: "var(--danger)",
-              marginTop: 4,
-            }}
-          >
-            <AlertCircle size={11} />
-            Not sent
-          </span>
-        )}
+        {!decryptFailed && displayText && <span>{displayText}</span>}
       </div>
 
-      {/* Reactions row */}
+      {failed && (
+        <span className="error-text msg-inline msg-failed">
+          <AlertCircle size={12} aria-hidden="true" />
+          Not sent
+        </span>
+      )}
+
       {reactions && reactions.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 4,
-            marginTop: 4,
-            alignSelf: mine ? "flex-end" : "flex-start",
-          }}
-        >
+        <div className="msg-reactions">
           {reactions.map((emoji, i) => (
-            <span
-              key={i}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: 14,
-                padding: "2px 6px",
-                background: "var(--panel2)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--r-full)",
-                lineHeight: 1,
-              }}
-            >
-              {emoji}
-            </span>
+            <span key={i} className="reaction-chip">{emoji}</span>
           ))}
         </div>
       )}
 
-      {/* Reaction picker */}
-      {reactionPickerVisible && onReact && (
-        <div
-          style={{
-            position: "absolute",
-            zIndex: 600,
-            bottom: "calc(100% + 6px)",
-            ...(mine ? { right: 0 } : { left: 0 }),
-            display: "flex",
-            gap: 6,
-            padding: "8px 10px",
-            background: "var(--panel2)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--r-full)",
-            boxShadow: "var(--shadow-lg)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            animation: "scaleIn 120ms var(--ease-out) both",
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {REACTION_EMOJIS.map((emoji) => (
-            <button
-              key={emoji}
-              onClick={() => {
-                onReact(emoji);
-                setReactionPickerVisible(false);
-              }}
-              style={{
-                fontSize: 20,
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                padding: "2px 4px",
-                borderRadius: "var(--r-sm)",
-                transition: "transform 100ms",
-                lineHeight: 1,
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1.25)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)"; }}
-            >
-              {emoji}
-            </button>
-          ))}
-          {(displayText || (mine && onDelete) || (!mine && onReport)) && (
-            // Right-click and long-press open this picker, so the copy/delete menu hangs off it.
-            <button
-              aria-label="More actions"
-              onClick={() => {
-                setReactionPickerVisible(false);
-                setContextMenu(true);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                padding: "2px 4px",
-                borderRadius: "var(--r-sm)",
-                color: "var(--text-muted)",
-              }}
-            >
-              <Ellipsis size={20} />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Meta row — only shown on last bubble in a group */}
       {shouldShowTime && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            marginTop: 3,
-            paddingLeft: mine ? 0 : 4,
-            paddingRight: mine ? 4 : 0,
-          }}
-        >
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-            {formatTime(msg.createdAt)}
-          </span>
-          {showReadReceipts && (
-            <ReadReceipt
-              mine={mine}
-              messageId={msg.messageId}
-              peerSeenMessageId={peerSeenMessageId}
-              pending={pending}
-            />
+        <div className="msg-meta">
+          <span className="meta num">{formatTime(msg.createdAt)}</span>
+          {showReadReceipts && mine && !pending && (
+            <ReadReceipt messageId={msg.messageId} peerSeenMessageId={peerSeenMessageId} />
           )}
         </div>
       )}
 
-      {/* Context menu — anchored to the bubble like the reaction picker. position: fixed would
-          resolve against a transformed ancestor and land outside the chat column. */}
-      {contextMenu && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            ...(mine ? { right: 0 } : { left: 0 }),
-            zIndex: 500,
-            background: "var(--panel2)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--r-lg)",
-            overflow: "hidden",
-            boxShadow: "var(--shadow-lg)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            animation: "scaleIn 130ms var(--ease-out) both",
-            minWidth: 172,
-          }}
-          onClick={(e) => e.stopPropagation()}
+      {hasMenu && (
+        <Menu
+          id={menuId}
+          label="Message actions"
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          anchorRef={anchorRef}
+          align={mine ? "end" : "start"}
         >
+          {onReact && (
+            <div className="menu-reactions" role="group" aria-label="Reactions">
+              {REACTION_EMOJIS.map((emoji) => (
+                <MenuItem
+                  key={emoji}
+                  className="menu-reaction"
+                  aria-label={`React with ${emoji}`}
+                  onSelect={() => onReact(emoji)}
+                >
+                  {emoji}
+                </MenuItem>
+              ))}
+            </div>
+          )}
           {displayText && (
-            <button
-              onClick={() => {
-                void navigator.clipboard.writeText(displayText);
-                setContextMenu(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "12px 16px",
-                textAlign: "left",
-                fontSize: 14,
-                color: "var(--text-primary)",
-                cursor: "pointer",
-                background: "none",
-                border: "none",
-                transition: "background 100ms",
-                fontFamily: "var(--font-sans)",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--panel)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-            >
+            <MenuItem icon={<Copy size={16} />} onSelect={() => void navigator.clipboard.writeText(displayText)}>
               Copy text
-            </button>
+            </MenuItem>
           )}
-          {mine && onDelete && (
-            <button
-              onClick={() => {
-                onDelete(msg.messageId);
-                setContextMenu(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "12px 16px",
-                textAlign: "left",
-                fontSize: 14,
-                color: "var(--danger)",
-                cursor: "pointer",
-                background: "none",
-                border: "none",
-                borderTop: "1px solid var(--border)",
-                transition: "background 100ms",
-                fontFamily: "var(--font-sans)",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-            >
-              <Trash2 size={13} />
+          {(canDelete || canReport) && <MenuSeparator />}
+          {canDelete && (
+            <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => onDelete!(msg.messageId)}>
               Delete for both
-            </button>
+            </MenuItem>
           )}
-          {!mine && onReport && (
-            <button
-              onClick={() => {
-                onReport(msg.messageId);
-                setContextMenu(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "12px 16px",
-                textAlign: "left",
-                fontSize: 14,
-                color: "var(--danger)",
-                cursor: "pointer",
-                background: "none",
-                border: "none",
-                borderTop: displayText ? "1px solid var(--border)" : "none",
-                transition: "background 100ms",
-                fontFamily: "var(--font-sans)",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,59,48,0.08)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "none"; }}
-            >
-              <Flag size={13} />
+          {canReport && (
+            <MenuItem icon={<Flag size={16} />} danger onSelect={() => onReport!(msg.messageId)}>
               Report
-            </button>
+            </MenuItem>
           )}
-        </div>
+        </Menu>
       )}
     </div>
   );

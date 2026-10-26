@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Shield } from "lucide-react";
+import { Shield, ShieldAlert, Info, Flame, Ban, ArrowDown } from "lucide-react";
 import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
 import type {
   ChatId,
@@ -16,7 +16,7 @@ import { TypingIndicator } from "../components/chat/TypingIndicator";
 import { EmptyState } from "../components/chat/EmptyState";
 import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
 import { ReportModal } from "../components/ReportModal";
-import { Modal } from "../components/ui/Modal";
+import { Dialog } from "../components/ui/Dialog";
 import { Button } from "../components/ui/Button";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { ToastContainer, useToast } from "../components/ui/Toast";
@@ -78,31 +78,7 @@ function buildRenderList(messages: DecryptedMessage[], myDeviceId: string): Rend
 }
 
 function DateSeparator({ label }: { label: string }): React.ReactElement {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        margin: "12px 0 4px",
-        userSelect: "none",
-      }}
-    >
-      <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-      <span
-        style={{
-          fontSize: 11,
-          color: "var(--text-muted)",
-          fontWeight: 500,
-          whiteSpace: "nowrap",
-          letterSpacing: "0.03em",
-        }}
-      >
-        {label}
-      </span>
-      <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-    </div>
-  );
+  return <div className="date-sep meta">{label}</div>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -130,7 +106,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     prefs,
     setTheme,
     setShowReadReceipts,
-    setOnboardingCompleted,
   } = usePreferences();
 
   const { toasts, show: showToast, dismiss: dismissToast } = useToast();
@@ -169,6 +144,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [blocking, setBlocking] = useState(false);
   const [identityNoticeDismissed, setIdentityNoticeDismissed] = useState(false);
 
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
@@ -347,62 +323,12 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   if (state.chatWiped) {
     return (
       <>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            flex: 1,
-            padding: "32px 24px",
-            background: "var(--bg)",
-            textAlign: "center",
-            animation: "fadeSlideUp 350ms var(--ease-out) both",
-          }}
-        >
-          <div style={{ fontSize: 72, marginBottom: 24, animation: "pulse 2s ease-in-out infinite" }}>
-            🔥
-          </div>
-          <h1
-            style={{
-              fontSize: "clamp(24px, 7vw, 32px)",
-              fontWeight: 900,
-              color: "var(--text-primary)",
-              letterSpacing: "-0.02em",
-              marginBottom: 12,
-            }}
-          >
-            This chat is gone.
-          </h1>
-          <p
-            style={{
-              fontSize: 16,
-              color: "var(--text-muted)",
-              lineHeight: 1.6,
-              maxWidth: 340,
-              marginBottom: 40,
-            }}
-          >
-            Every message was wiped, for both of you and from our server.
-          </p>
-          <button
-            onClick={() => navigate("/")}
-            style={{
-              padding: "16px 32px",
-              minHeight: 56,
-              background: "var(--fg)",
-              border: "none",
-              borderRadius: "var(--r-lg)",
-              color: "#fff",
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "var(--font-sans)",
-            }}
-          >
-            Start a new chat
-          </button>
-        </div>
+        <main className="center-screen">
+          <Flame size={48} className="ended-icon" aria-hidden="true" />
+          <h1 className="ended-title">This chat is gone.</h1>
+          <p className="body-text ended-body">Every message was wiped, for both of you and from our server.</p>
+          <Button onClick={() => navigate("/")}>Start a new chat</Button>
+        </main>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -415,60 +341,12 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   if (state.chatFrozen) {
     return (
       <>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            flex: 1,
-            padding: "32px 24px",
-            background: "var(--bg)",
-            textAlign: "center",
-            animation: "fadeSlideUp 350ms var(--ease-out) both",
-          }}
-        >
-          <div style={{ fontSize: 72, marginBottom: 24 }}>🚫</div>
-          <h1
-            style={{
-              fontSize: "clamp(24px, 7vw, 32px)",
-              fontWeight: 900,
-              color: "var(--text-primary)",
-              letterSpacing: "-0.02em",
-              marginBottom: 12,
-            }}
-          >
-            This chat is blocked.
-          </h1>
-          <p
-            style={{
-              fontSize: 16,
-              color: "var(--text-muted)",
-              lineHeight: 1.6,
-              maxWidth: 340,
-              marginBottom: 40,
-            }}
-          >
-            It's closed for both of you, and this browser won't open the code again.
-          </p>
-          <button
-            onClick={() => navigate("/")}
-            style={{
-              padding: "16px 32px",
-              minHeight: 56,
-              background: "var(--fg)",
-              border: "none",
-              borderRadius: "var(--r-lg)",
-              color: "#fff",
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "var(--font-sans)",
-            }}
-          >
-            Start a new chat
-          </button>
-        </div>
+        <main className="center-screen">
+          <Ban size={48} className="ended-icon" aria-hidden="true" />
+          <h1 className="ended-title">This chat is blocked.</h1>
+          <p className="body-text ended-body">It's closed for both of you, and this browser won't open the code again.</p>
+          <Button onClick={() => navigate("/")}>Start a new chat</Button>
+        </main>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -476,28 +354,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
   return (
     <>
-      <div
-        className="page-enter"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          height: "100%",
-          background: "var(--bg)",
-          overflow: "hidden",
-        }}
-      >
+      <div className="chat-page">
         {/* Centered chat column — fills viewport, only messages scroll */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            height: "100%",
-            maxWidth: "var(--chat-max-width)",
-            margin: "0 auto",
-            width: "100%",
-            position: "relative",
-          }}
-        >
+        <div className="chat-column">
           <ChatHeader
             chatId={chatId}
             status={state.status}
@@ -509,52 +368,23 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onBlock={handleBlock}
             safetyGroups={state.peerSafetyGroups}
             chatTtl={state.chatTtl}
-            peerActiveRecently={state.peerActiveRecently}
             peerNickname={state.peerNickname}
+            menuTriggerRef={menuTriggerRef}
           />
 
           <ConnectivityBanner suspect={state.status === "error"} onRetry={retryConnection} />
 
-          {/* New/unavailable device identity — surfaces what used to be a
-              silent re-mint (or IndexedDB unavailability) instead of letting
-              it present later as an unexplained "old messages look like
-              someone else's" bug. Not shown for the common "recognized" case. */}
+          {/* New/unavailable device identity: say so instead of letting it show up later as
+              "old messages look like someone else's". Not shown when the keys are recognised. */}
           {!identityNoticeDismissed &&
             (state.identityConfidence === "new" ||
               state.identityConfidence === "unavailable") && (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexWrap: "wrap",
-                  gap: 10,
-                  padding: "7px 16px",
-                  background: "rgba(217,119,6,0.09)",
-                  borderBottom: "1px solid rgba(217,119,6,0.22)",
-                  fontSize: 13,
-                  color: "#D97706",
-                  flexShrink: 0,
-                  textAlign: "center",
-                }}
-              >
+              <div className="banner">
+                <Info size={16} className="banner-icon" aria-hidden="true" />
                 {state.identityConfidence === "unavailable"
                   ? "This browser can't store your keys, so you'll get new ones next visit."
                   : "Made new keys for this browser."}
-                <button
-                  onClick={() => setIdentityNoticeDismissed(true)}
-                  style={{
-                    color: "var(--text-primary)",
-                    fontWeight: 600,
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    fontSize: 13,
-                    padding: "0 4px",
-                    textDecoration: "underline",
-                    textUnderlineOffset: 2,
-                  }}
-                >
+                <button type="button" className="link-btn" onClick={() => setIdentityNoticeDismissed(true)}>
                   Dismiss
                 </button>
               </div>
@@ -562,74 +392,20 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
           {/* OQ4 — peer identity changed, sending is blocked until re-verified */}
           {state.peerIdentityBlocked && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexWrap: "wrap",
-                gap: 10,
-                padding: "7px 16px",
-                background: "rgba(217,119,6,0.09)",
-                borderBottom: "1px solid rgba(217,119,6,0.22)",
-                fontSize: 13,
-                color: "#D97706",
-                flexShrink: 0,
-                textAlign: "center",
-              }}
-            >
+            <div className="banner banner-danger" role="alert">
+              <ShieldAlert size={16} className="banner-icon" aria-hidden="true" />
               Your contact's safety number changed. Sending is paused.
-              <button
-                onClick={() => {
-                  setSafetyOpen(true);
-                }}
-                style={{
-                  color: "var(--text-primary)",
-                  fontWeight: 600,
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  padding: "0 4px",
-                  textDecoration: "underline",
-                  textUnderlineOffset: 2,
-                }}
-              >
+              <button type="button" className="link-btn" onClick={() => setSafetyOpen(true)}>
                 Verify safety number
               </button>
-              <button
-                onClick={acknowledgePeerIdentityChange}
-                style={{
-                  color: "var(--text-primary)",
-                  fontWeight: 600,
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  padding: "0 4px",
-                  textDecoration: "underline",
-                  textUnderlineOffset: 2,
-                }}
-              >
+              <button type="button" className="link-btn" onClick={acknowledgePeerIdentityChange}>
                 I've checked, resume
               </button>
             </div>
           )}
 
           {/* Messages — only this region scrolls */}
-          <div
-            ref={listRef}
-            onScroll={handleScroll}
-            style={{
-              flex: 1,
-              minHeight: 0, // ← critical: lets this flex child shrink below content height
-              overflowY: "auto",
-              padding: "12px 14px 4px",
-              display: "flex",
-              flexDirection: "column",
-              overscrollBehavior: "contain",
-            }}
-          >
+          <div ref={listRef} onScroll={handleScroll} className="chat-log">
             {state.messages.length === 0 ? (
               <EmptyState chatId={chatId} />
             ) : (
@@ -661,33 +437,17 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             )}
           </div>
 
-          {/* Jump to bottom */}
           {jumpVisible && (
             <button
+              type="button"
+              className="jump-btn"
               onClick={() => {
                 messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
                 setJumpVisible(false);
               }}
-              style={{
-                position: "absolute",
-                bottom: 76,
-                left: "50%",
-                transform: "translateX(-50%)",
-                background: "var(--panel2)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--r-full)",
-                padding: "6px 16px",
-                fontSize: 12,
-                fontWeight: 500,
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                boxShadow: "var(--shadow-md)",
-                animation: "fadeSlideUp 200ms var(--ease-out) both",
-                zIndex: 50,
-                whiteSpace: "nowrap",
-              }}
             >
-              ↓ New messages
+              <ArrowDown size={14} aria-hidden="true" />
+              New messages
             </button>
           )}
 
@@ -705,10 +465,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         </div>
       </div>
 
-      {/* Toast notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Settings drawer */}
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -716,47 +474,26 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         showReadReceipts={prefs.showReadReceipts}
         onThemeChange={setTheme}
         onReadReceiptsChange={setShowReadReceipts}
-        onResetOnboarding={() => setOnboardingCompleted(false)}
-        chatId={chatId}
+        returnFocus={menuTriggerRef}
         myNickname={state.myNickname}
         onSetNickname={setNickname}
-        onReport={handleReport}
       />
 
-      {/* Leave confirmation */}
-      <Modal
-        open={leaveConfirmOpen}
-        onClose={() => setLeaveConfirmOpen(false)}
-        title="Leave this chat?"
-      >
-        <p
-          style={{
-            fontSize: 14,
-            color: "var(--text-muted)",
-            lineHeight: 1.6,
-            marginBottom: 20,
-          }}
-        >
-          You can come back with the same code, unless the chat gets wiped or
-          blocked.
+      <Dialog open={leaveConfirmOpen} onClose={() => setLeaveConfirmOpen(false)} title="Leave this chat?">
+        <p className="body-text">
+          You can come back with the same code, unless the chat gets wiped or blocked.
         </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => setLeaveConfirmOpen(false)}
-          >
+        <div className="dialog-actions">
+          <Button variant="secondary" block data-autofocus onClick={() => setLeaveConfirmOpen(false)}>
             Stay
           </Button>
-          <Button variant="danger" size="md" fullWidth onClick={confirmLeave}>
+          <Button variant="danger" block onClick={confirmLeave}>
             Leave
           </Button>
         </div>
-      </Modal>
+      </Dialog>
 
-      {/* Wipe confirmation */}
-      <Modal
+      <Dialog
         open={wipeConfirmOpen}
         onClose={() => {
           if (wiping) return; // stays open until the server answers
@@ -764,163 +501,79 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
           setWipeStep(0);
         }}
         title="Wipe this chat for both of you?"
+        returnFocus={menuTriggerRef}
+        hideClose={wiping}
       >
-        <p
-          style={{
-            fontSize: 14,
-            color: "var(--text-muted)",
-            lineHeight: 1.6,
-            marginBottom: 8,
-          }}
-        >
-          Every message is deleted from both devices and from our server.
-        </p>
-        <p
-          style={{
-            fontSize: 14,
-            color: "var(--danger)",
-            lineHeight: 1.6,
-            marginBottom: 20,
-          }}
-        >
-          You can't undo this.
-        </p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Button variant="danger" size="md" fullWidth onClick={confirmWipe} disabled={wiping}>
-            {wiping ? "Wiping…" : wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            disabled={wiping}
-            onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
-          >
+        <div className="dialog-body">
+          <p className="body-text">Every message is deleted from both devices and from our server.</p>
+          <p className="error-text">You can't undo this.</p>
+        </div>
+        <div className="dialog-actions">
+          <Button variant="secondary" block data-autofocus disabled={wiping} onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}>
             Cancel
           </Button>
+          <Button variant="danger" block icon={<Flame size={16} />} onClick={confirmWipe} loading={wiping}>
+            {wiping ? "Wiping…" : wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
+          </Button>
         </div>
-      </Modal>
+      </Dialog>
 
-      {/* Report modal */}
       <ReportModal
         open={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
+        returnFocus={reportMessageId === null ? menuTriggerRef : undefined}
         getReportableMessages={() => getReportableMessages(reportMessageId ?? undefined)}
         onSubmit={handleReportSubmit}
         myParticipantId={state.participantId}
         singleMessage={reportMessageId !== null}
       />
 
-      {/* Block confirmation */}
-      <Modal
+      <Dialog
         open={blockConfirmOpen}
         onClose={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
         title="Block this chat?"
+        returnFocus={menuTriggerRef}
       >
-        <p
-          style={{
-            fontSize: 14,
-            color: "var(--text-muted)",
-            lineHeight: 1.6,
-            marginBottom: 8,
-          }}
-        >
-          This closes the chat and disconnects you both. Messages already sent
-          burn on their usual timer, and this browser won't open the code
-          again.
-        </p>
-        <p
-          style={{
-            fontSize: 14,
-            color: "var(--danger)",
-            lineHeight: 1.6,
-            marginBottom: 20,
-          }}
-        >
-          You can't undo this.
-        </p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Button
-            variant="danger"
-            size="md"
-            fullWidth
-            loading={blocking}
-            onClick={confirmBlock}
-          >
-            {blockStep === 0 ? "Block chat" : "Yes, block it"}
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
-          >
+        <div className="dialog-body">
+          <p className="body-text">
+            This closes the chat and disconnects you both. Messages already sent burn on their usual
+            timer, and this browser won't open the code again.
+          </p>
+          <p className="error-text">You can't undo this.</p>
+        </div>
+        <div className="dialog-actions">
+          <Button variant="secondary" block data-autofocus onClick={() => { setBlockConfirmOpen(false); setBlockStep(0); }}>
             Cancel
           </Button>
+          <Button variant="danger" block icon={<Ban size={16} />} loading={blocking} onClick={confirmBlock}>
+            {blockStep === 0 ? "Block chat" : "Yes, block it"}
+          </Button>
         </div>
-      </Modal>
+      </Dialog>
 
-      {/* Safety number modal */}
-      <Modal
-        open={safetyOpen}
-        onClose={() => setSafetyOpen(false)}
-        title="Safety number"
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "12px 16px",
-            background: "var(--panel2)",
-            borderRadius: "var(--r-lg)",
-            marginBottom: 16,
-          }}
-        >
-          <Shield size={20} color="var(--fg)" />
-          <div>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-              End-to-end encrypted
-            </p>
-            <p
-              style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}
-            >
-              Only you and your contact can read these messages.
-            </p>
+      <Dialog open={safetyOpen} onClose={() => setSafetyOpen(false)} title="Safety number" returnFocus={menuTriggerRef}>
+        <div className="dialog-body">
+          <div className="info-block">
+            <Shield size={20} aria-hidden="true" />
+            <div>
+              <p className="toggle-label">End-to-end encrypted</p>
+              <p className="body-text">Only you and your contact can read these messages.</p>
+            </div>
           </div>
+          <p className="body-text">
+            {state.peerSafetyGroups
+              ? "Compare these digits with your contact over a call or in person. If they match, nobody is sitting in the middle."
+              : "Your safety number appears once your contact joins and your keys are exchanged."}
+          </p>
+          {state.peerSafetyGroups && (
+            <div className="info-block info-block-col">
+              <p className="mono safety-digits">
+                {formatSafetyCode(safetyCodeFromGroups(state.peerSafetyGroups))}
+              </p>
+            </div>
+          )}
         </div>
-        <p
-          style={{
-            fontSize: 13,
-            color: "var(--text-muted)",
-            lineHeight: 1.6,
-            marginBottom: 16,
-          }}
-        >
-          {state.peerSafetyGroups
-            ? "Compare these digits with your contact over a call or in person. If they match, nobody is sitting in the middle."
-            : "Your safety number appears once your contact joins and your keys are exchanged."}
-        </p>
-        {state.peerSafetyGroups && (
-          <div
-            style={{
-              whiteSpace: "pre",
-              fontFamily: "var(--font-mono)",
-              fontSize: 18,
-              fontWeight: 700,
-              letterSpacing: "0.12em",
-              color: "var(--fg)",
-              textAlign: "center",
-              padding: "16px",
-              background: "var(--panel2)",
-              borderRadius: "var(--r-lg)",
-              border: "1px solid var(--border)",
-            }}
-          >
-            {formatSafetyCode(safetyCodeFromGroups(state.peerSafetyGroups))}
-          </div>
-        )}
-      </Modal>
+      </Dialog>
     </>
   );
 }

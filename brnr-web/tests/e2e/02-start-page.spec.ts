@@ -6,8 +6,8 @@ test.describe("Start Page", () => {
     await goToStart(page);
   });
 
-  test("renders BRNR logo with gradient-text class", async ({ page }) => {
-    await expect(page.locator(".gradient-text").first()).toHaveText("BRNR");
+  test("renders the BRNR wordmark as the page heading", async ({ page }) => {
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("BRNR");
   });
 
   test("renders tagline", async ({ page }) => {
@@ -23,27 +23,27 @@ test.describe("Start Page", () => {
 
   test("all 4 TTL options visible", async ({ page }) => {
     for (const label of ["1 hour", "4 hours", "24 hours", "This session"]) {
-      await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
+      await expect(page.getByRole("radio", { name: label, exact: true })).toBeVisible();
     }
   });
 
   test("TTL 1 hour shows correct description on click", async ({ page }) => {
-    await page.locator("button", { hasText: "1 hour" }).click();
+    await page.getByRole("radio", { name: "1 hour" }).check();
     await expect(page.locator("text=Our server burns each message 1 hour after it's sent")).toBeVisible();
   });
 
   test("TTL 4 hours shows correct description on click", async ({ page }) => {
-    await page.getByRole("button", { name: "4 hours", exact: true }).click();
+    await page.getByRole("radio", { name: "4 hours", exact: true }).check();
     await expect(page.locator("text=Our server burns each message 4 hours after it's sent")).toBeVisible();
   });
 
   test("TTL 24 hours shows correct description on click", async ({ page }) => {
-    await page.locator("button", { hasText: "24 hours" }).click();
+    await page.getByRole("radio", { name: "24 hours" }).check();
     await expect(page.locator("text=Our server burns each message 24 hours after it's sent")).toBeVisible();
   });
 
   test("TTL This session shows correct description on click", async ({ page }) => {
-    await page.locator("button", { hasText: "This session" }).click();
+    await page.getByRole("radio", { name: "This session" }).check();
     await expect(page.locator("text=Gone when you both leave, or after 24 hours")).toBeVisible();
   });
 
@@ -56,7 +56,7 @@ test.describe("Start Page", () => {
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
     // Look for the code display (format: XXXX · XXXX · XXXX)
-    const code = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ });
+    const code = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ });
     await expect(code).toBeVisible({ timeout: 3000 });
   });
 
@@ -163,9 +163,9 @@ test.describe("Start Page", () => {
     await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
     // Capture the chat ID from display
-    const codeEl = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ });
+    const codeEl = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ });
     const codeText = await codeEl.textContent();
-    const chatId = codeText?.replace(/ · /g, "").toLowerCase() ?? "";
+    const chatId = codeText?.replace(/ /g, "").toLowerCase() ?? "";
 
     await page.locator("button", { hasText: /copy invite link/i }).click();
     await expect(page.locator("button", { hasText: /link copied!/i })).toBeVisible({ timeout: 3000 });

@@ -55,6 +55,8 @@ export default defineConfig({
     }),
   ],
   build: {
+    // Browser floor (DEVELOPMENT.md): Popover API, light-dark(), <dialog>, Web Locks.
+    target: ["chrome123", "edge123", "safari17.5", "firefox125"],
     outDir: "dist",
     sourcemap: false,
     rolldownOptions: {

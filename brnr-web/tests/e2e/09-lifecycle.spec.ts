@@ -12,7 +12,7 @@ async function openPage(browser: Browser): Promise<Page> {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.addInitScript((key: string) => {
-    localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true, onboardingCompleted: true }));
+    localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
   }, PREFS_KEY);
   return page;
 }
@@ -22,8 +22,8 @@ async function startPair(browser: Browser): Promise<[Page, Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
-  const codeText = await p1.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ }).textContent();
-  const chatId = (codeText ?? "").replace(/ · /g, "").toLowerCase();
+  const codeText = await p1.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ }).textContent();
+  const chatId = (codeText ?? "").replace(/ /g, "").toLowerCase();
   await p1.locator("button", { hasText: /enter chat/i }).click();
   await expect(p1).toHaveURL(`/chat/${chatId}`);
 
@@ -67,8 +67,8 @@ test("wipe resolves on the server ack and shows the wiped screen (P-A2)", async 
   await send(p1, p2, "wipe me");
 
   await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("button", { name: "Wipe chat" }).click();
-  await p1.getByRole("button", { name: "Wipe chat" }).last().click();
+  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
   const sentAt = Date.now();
   await p1.getByRole("button", { name: "Yes, wipe it for both" }).click();
 
@@ -85,8 +85,8 @@ test("a wipe the server never confirms keeps the chat and says so (P-A2, D11)", 
   await p1.context().setOffline(true);
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
   await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("button", { name: "Wipe chat" }).click();
-  await p1.getByRole("button", { name: "Wipe chat" }).last().click();
+  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
   await p1.getByRole("button", { name: "Yes, wipe it for both" }).click();
 
   await expect(p1.getByText("Couldn't wipe the chat. Check your connection, then try again.")).toBeVisible({ timeout: 10_000 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   type Preferences,
   type ThemeMode,
@@ -9,7 +9,6 @@ export function usePreferences(): {
   prefs: Preferences;
   setTheme: (mode: ThemeMode) => void;
   setShowReadReceipts: (v: boolean) => void;
-  setOnboardingCompleted: (v: boolean) => void;
 } {
   const prefs = useSyncExternalStore(
     preferencesStore.subscribe,
@@ -25,32 +24,9 @@ export function usePreferences(): {
     preferencesStore.set("showReadReceipts", v);
   }, []);
 
-  const setOnboardingCompleted = useCallback((v: boolean) => {
-    preferencesStore.set("onboardingCompleted", v);
-  }, []);
-
   return {
     prefs,
     setTheme,
     setShowReadReceipts,
-    setOnboardingCompleted,
   };
-}
-
-export function useResolvedTheme(): "dark" | "light" {
-  const { prefs } = usePreferences();
-
-  const [systemDark, setSystemDark] = useState(
-    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
-  );
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
-
-  if (prefs.themeMode === "system") return systemDark ? "dark" : "light";
-  return prefs.themeMode;
 }

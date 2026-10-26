@@ -2,15 +2,9 @@ import { test, expect } from "@playwright/test";
 import { goToStart, goToChat, mockAuth, randomChatId, PREFS_KEY } from "./helpers";
 
 test.describe("E2E Flows", () => {
-  test("full flow: onboarding → create chat → enter → leave", async ({ page }) => {
+  test("full flow: first visit → create chat → enter → leave", async ({ page }) => {
     await mockAuth(page);
     await page.goto("/");
-    await page.waitForSelector("text=Let's go", { timeout: 10_000 });
-
-    // Navigate through all 3 onboarding screens
-    await page.getByRole("button", { name: /let's go/i }).click();
-    await page.getByRole("button", { name: /got it/i }).click();
-    await page.getByRole("button", { name: /start chatting/i }).click();
     await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 5000 });
 
     // Create chat
@@ -49,7 +43,7 @@ test.describe("E2E Flows", () => {
     await goToStart(page);
     await page.getByRole("button", { name: "Settings" }).click();
     await page.waitForTimeout(350);
-    await page.locator("button", { hasText: "Light" }).click();
+    await page.getByRole("radio", { name: "Light" }).check();
 
     // Navigate somewhere and back
     await page.goto("/start");
@@ -84,13 +78,13 @@ test.describe("E2E Flows", () => {
   test("burn mode toggle cycle: off → on → cancel → off", async ({ page }) => {
     const chatId = randomChatId();
     await goToChat(page, chatId);
-    const burnBtn = page.getByRole("button", { name: "Toggle burn after reading" });
+    const burnBtn = page.getByRole("button", { name: "Burn after reading" });
     await expect(burnBtn).toBeVisible();
     await burnBtn.click();
-    await expect(page.getByRole("button", { name: "Cancel burn mode" })).toBeVisible({ timeout: 3000 });
-    await page.getByRole("button", { name: "Cancel burn mode" }).click();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible({ timeout: 3000 });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(burnBtn).toBeVisible({ timeout: 3000 });
-    await expect(page.getByRole("button", { name: "Cancel burn mode" })).not.toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).not.toBeVisible({ timeout: 3000 });
   });
 
   test("two-context: create on ctx1, join via ?c= on ctx2", async ({ browser }) => {
@@ -108,15 +102,15 @@ test.describe("E2E Flows", () => {
       await p1.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p1.route("**/v1/chats/*/availability", (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"status":"open"}' }));
       await p1.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
       }, PREFS_KEY);
       await p1.goto("/start");
       await p1.waitForSelector("text=Start a chat", { timeout: 15_000 });
       await p1.getByRole("button", { name: "Start a chat" }).click();
       await expect(p1.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
 
-      const codeText = await p1.locator("p").filter({ hasText: /^[A-Z0-9]{4} · [A-Z0-9]{4} · [A-Z0-9]{4}$/ }).textContent();
-      const chatId = codeText?.replace(/ · /g, "").toLowerCase().slice(0, 12) ?? "";
+      const codeText = await p1.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ }).textContent();
+      const chatId = codeText?.replace(/ /g, "").toLowerCase().slice(0, 12) ?? "";
       expect(chatId).toMatch(/^[a-z0-9]{12}$/);
 
       // ctx2: mock auth + join via ?c=
@@ -126,7 +120,7 @@ test.describe("E2E Flows", () => {
       }));
       await p2.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p2.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
       }, PREFS_KEY);
       await p2.goto(`/?c=${chatId}`);
       await expect(p2).toHaveURL(`/chat/${chatId}`, { timeout: 8000 });
