@@ -156,6 +156,7 @@ Line numbers are as of commit `9f40d59`.
 | D18 | Danger colour | Dark **#FF94B4**, light **#8E1F4F**. Always icon + verb. | v1's pink #FF6B8A is ΔE 8.8 from ember and identical to it in greyscale. Light #C0392B is ΔE 2.6 from light ember (U-0). |
 | D19 | Sent bubble | Dark **#9A3119** with #F5EDE8 text (6.42:1, APCA Lc 78.8). Light #A8361B with #FFF (6.55). | v1's solid ember with charcoal text is Lc 47, unreadable for long messages (U-0). |
 | D20 | `--warning`, `--receipt`, `--accent-text` | Not created. "Made new keys" becomes an info banner. Receipts use muted. Light ember is a single value, #A8361B. | Ember, amber and danger shared one 30° hue band (U-0). |
+| D24 | Log retention (decided in Phase 0) | **A BRNR-only LaunchAgent (`com.brnr.logrotate`) with `scripts/brnr-logrotate.sh`, not pm2-logrotate.** Daily, one gzipped copy per log (≤ ~48 h), covers `cloudflared.err.log` too. | pm2-logrotate is global to the PM2 daemon (it would delete other projects' logs), installs into that daemon at runtime with unpinned `latest` deps while the daemon holds production secrets, and can't see cloudflared's launchd-written log. `newsyslog` needs root. |
 | D21 | `.loupe.md` profile | Write it in Phase 0 from the confirmed draft (EVIDENCE.md) with `direction: "Ash & Ember"`. | Lets later loupe runs judge against the direction. |
 
 ## 🏗 Architecture
@@ -323,7 +324,7 @@ No writes happen before step 5.
 - New env:
   - `SESSION_GRACE_SEC=600`;
   - `JWT_REFRESH_TTL_SEC=86400` for web burners. Existing env, now 24h: no burner needs to outlive a chat, because a refresh 401 mints a new burner.
-- `pm2 install pm2-logrotate` (daily, retain 2, compress). Add it to `scripts/server-setup.sh`.
+- Log retention: LaunchAgent `com.brnr.logrotate` runs `scripts/brnr-logrotate.sh` daily at 00:05 over `~/.brnr/logs/*.log` (PM2 apps and cloudflared), keeping one gzipped copy, so no line outlives ~48 h. Installed by `scripts/server-setup.sh` (D24).
 - `serve.json` headers. Bind both API and web to `127.0.0.1`. The tunnel already targets localhost.
 
 ## 🔀 Alternatives Considered
@@ -369,7 +370,7 @@ No writes happen before step 5.
   - socket.io 4.8 (`emitWithAck`, `timeout`).
   - `lucide-react` (installed).
   - **New:** `@fontsource/jetbrains-mono` 5.3.0, OFL-1.1, `latin-500.css` only.
-  - `pm2-logrotate`.
+  - macOS launchd (`com.brnr.logrotate`, D24).
 - **Downstream:** `infra/fallback-worker`. `/__brnr/status` is reused by the connectivity copy, and nothing in this plan changes it.
 - **External:**
   - Cloudflare tunnel, which forwards `CF-Connecting-IP`.
@@ -416,10 +417,10 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
   - AC: `grep -rn soundEnabled brnr-web/src` = 0.
 - [x] **(#15) Remove the 5 s auto-navigation.**
   - AC: the page stays on `/` for 60 s after "Start a chat".
-- [ ] **(S-N5) Logs.** *(cid redaction, `serve -L`, log truncation done; `pm2-logrotate` install held for the owner because it is global to PM2 and also rotates other projects' logs — see phase log)* Logger replaces `chatId` and `code` fields with `cid` = HMAC(boot key). Install pm2-logrotate (daily, retain 2) and add it to `scripts/server-setup.sh`.
+- [ ] **(S-N5) Logs.** *(cid redaction, `serve -L`, log truncation done. Retention is a BRNR-only LaunchAgent, `com.brnr.logrotate` running `scripts/brnr-logrotate.sh`, instead of pm2-logrotate — see phase log, Decision D24; its one-time install is the owner's)* Logger replaces `chatId` and `code` fields with `cid` = HMAC(boot key). Install pm2-logrotate (daily, retain 2) and add it to `scripts/server-setup.sh`.
   - AC:
     - jest: logger output for a hello contains no 12-char chat code.
-    - `pm2 conf pm2-logrotate` shows `retain: 2`.
+    - `launchctl list | grep com.brnr.logrotate` shows the agent (D24; was `pm2 conf pm2-logrotate` shows `retain: 2`).
     - Truncate the existing logs once by hand (they contain codes).
 - [x] **Docs.**
   - `DEVELOPMENT.md` "Live dist" section (build = deploy; `dist-e2e` + :4175 preview; local API with short-TTL env).

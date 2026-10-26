@@ -151,17 +151,6 @@ else
   success "PM2 installed: $($PM2 --version)"
 fi
 
-# Logs hold chat metadata: rotate daily, keep 2 days (Privacy page says so).
-# pm2 install is idempotent; pm2 set just rewrites the module config.
-if ! "$PM2" ls 2>/dev/null | grep -q pm2-logrotate; then
-  info "Installing pm2-logrotate..."
-  "$PM2" install pm2-logrotate
-fi
-"$PM2" set pm2-logrotate:rotateInterval '0 0 * * *' >/dev/null
-"$PM2" set pm2-logrotate:retain 2 >/dev/null
-"$PM2" set pm2-logrotate:compress true >/dev/null
-success "pm2-logrotate: daily, retain 2, compressed."
-
 # ── Step 5: Redis ─────────────────────────────────────────────────────────────
 step "5/13  Redis"
 
@@ -546,6 +535,40 @@ if launchctl list "$PLIST_LABEL" 2>/dev/null | grep -q '"PID"'; then
 else
   warn "Watchdog did not start immediately. Check: launchctl list com.brnr.pm2"
 fi
+
+# ── Log rotation: LaunchAgent com.brnr.logrotate ──
+# BRNR-only (not pm2-logrotate, which is global to the PM2 daemon, pulls
+# unpinned deps at runtime, and can't see cloudflared's launchd-written log).
+# Daily at 00:05, one gzipped copy kept: no log line outlives ~48 h.
+# Copied to ~/.brnr because launchd agents can't reliably read ~/Documents.
+cp "$REPO_ROOT/scripts/brnr-logrotate.sh" "$BRNR_HOME/brnr-logrotate.sh"
+chmod +x "$BRNR_HOME/brnr-logrotate.sh"
+ROTATE_PLIST="$HOME/Library/LaunchAgents/com.brnr.logrotate.plist"
+launchctl unload "$ROTATE_PLIST" 2>/dev/null || true
+cat > "$ROTATE_PLIST" <<ROTATE_EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.brnr.logrotate</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$BRNR_HOME/brnr-logrotate.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>0</integer>
+    <key>Minute</key>
+    <integer>5</integer>
+  </dict>
+</dict>
+</plist>
+ROTATE_EOF
+launchctl load "$ROTATE_PLIST"
+success "com.brnr.logrotate: daily at 00:05, one gzipped copy kept."
 
 # ── Step 12: Git pre-push hook ────────────────────────────────────────────────
 step "12/13  Git pre-push hook"
