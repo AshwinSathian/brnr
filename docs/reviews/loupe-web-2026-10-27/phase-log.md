@@ -58,7 +58,7 @@ One entry per phase, appended by that phase's session (see PLAN-web-loupe-remedi
 
 **Review findings:**
 - Fixed: global throttler on WS events (critical; security + correctness reviewers both found it); Redis outage hang + hello timeout armed late; wipe retry not re-notifying the room; wipe metric counted on retries; double hello after a reconnect during a slow refresh, and a late failure touching a new effect; slow token outliving the socket leaving it dead; device re-registered every call without sessionStorage; `socket.connect()` a no-op during backoff (found by me); `vite preview` proxying to production on the LAN; no wipe progress (dialog closed for up to 8 s); no failure-path wipe test; focus lost after "Start a chat"; #15 test asserting `/` while the helper loads `/start`.
-- Fixed after push (automated security review): WS limits failed open when Redis was slow or down, so a flood that stalls Redis would also lift the limits. They now fall back to an in-process fixed window with the same limits (`localRateHit`; jest: Redis rejecting → 31st connect still refused).
+- Fixed after push (automated security review): WS limits failed open when Redis was slow or down, so a flood that stalls Redis would also lift the limits. They now fall back to an in-process fixed window with the same limits (`localRateHit`; jest: Redis rejecting → 31st connect still refused). A follow-up review found the fallback map unbounded under many live keys (rotating IPv6 /64s during an outage); it now has a hard cap of 50,000 entries, evicting the oldest to 90% (`ws-rate.spec.ts`).
 - Rejected: legacy session-key migration (no shims, rule 4); changing the pre-push hook (the plan says it builds the API; documented instead).
 - Deferred: listed under Follow-ups.
 

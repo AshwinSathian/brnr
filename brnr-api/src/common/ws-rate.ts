@@ -49,12 +49,20 @@ export function localRateHit(
   limit: number,
   windowMs: number,
   now = Date.now(),
+  cap = 50_000,
 ): boolean {
-  if (local.size > 50_000) {
+  if (local.size >= cap) {
     for (const [k, v] of local) if (v.resetAt <= now) local.delete(k);
+    // Still full of live keys (e.g. rotating IPv6 /64s): drop the oldest down
+    // to 90%, so memory stays bounded and this sweep stays rare.
+    for (const k of local.keys()) {
+      if (local.size < cap * 0.9) break;
+      local.delete(k);
+    }
   }
   let bucket = local.get(key);
   if (!bucket || bucket.resetAt <= now) {
+    local.delete(key); // re-insert at the back: Map order = age
     bucket = { count: 0, resetAt: now + windowMs };
     local.set(key, bucket);
   }
