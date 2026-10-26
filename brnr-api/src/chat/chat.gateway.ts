@@ -39,7 +39,7 @@ import { randomUUID } from 'node:crypto';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import { clientIp } from '../common/net/client-ip';
-import { wsRateHit } from '../common/ws-rate';
+import { localRateHit, wsRateHit } from '../common/ws-rate';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import { DeviceRepo } from '../devices/repos/device.repo';
@@ -161,17 +161,13 @@ export class ChatGateway {
       ? ''
       : `${client.data.participantId ?? client.data.deviceId ?? client.data.userId ?? client.id}:`;
     const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
-    let allowed = true;
+    const key = `${prefix}ws_rate:${event}:${who}${ip}`;
+    let allowed: boolean;
     try {
-      allowed = await wsRateHit(
-        this.redis,
-        `${prefix}ws_rate:${event}:${who}${ip}`,
-        opts.limit,
-        opts.windowMs,
-      );
+      allowed = await wsRateHit(this.redis, key, opts.limit, opts.windowMs);
     } catch (err) {
-      // Fail open: a Redis blip must not take chat down. Redis being down
-      // already breaks hello and send, which bounds what this lets through.
+      // Redis slow or down: keep limiting in-process rather than failing open.
+      allowed = localRateHit(key, opts.limit, opts.windowMs);
       this.logger.warn('ws_rate_check_failed', {
         event,
         error: err instanceof Error ? err.message : 'unknown',

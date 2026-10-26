@@ -334,14 +334,17 @@ describe('ChatGateway participant privacy', () => {
       jest.useRealTimers();
     });
 
-    it('fails open when Redis is unavailable', async () => {
+    it('keeps limiting in-process when Redis is unavailable', async () => {
       jest.useFakeTimers();
       const { gateway } = buildGateway({
         redis: { eval: jest.fn().mockRejectedValue(new Error('down')) },
       });
-      const sock = fromIp('1.1.1.1', 'x');
-      await gateway.handleConnection(sock);
-      expect(sock.disconnect).not.toHaveBeenCalled();
+      const socks = Array.from({ length: 31 }, (_, i) =>
+        fromIp('3.3.3.3', `d${i}`),
+      );
+      for (const sock of socks) await gateway.handleConnection(sock);
+      expect(socks[29].disconnect).not.toHaveBeenCalled();
+      expect(socks[30].data.disconnectReason).toBe('connect_rate_limited');
       jest.useRealTimers();
     });
   });

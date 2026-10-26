@@ -36,3 +36,28 @@ export async function wsRateHit(
     clearTimeout(timer);
   }
 }
+
+const local = new Map<string, { count: number; resetAt: number }>();
+
+/**
+ * In-process fallback for when Redis is slow or down, so a flood that stalls
+ * Redis can't also switch the limits off. Same fixed window, per process.
+ * ponytail: per-process counts; fine while the API runs as one instance.
+ */
+export function localRateHit(
+  key: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): boolean {
+  if (local.size > 50_000) {
+    for (const [k, v] of local) if (v.resetAt <= now) local.delete(k);
+  }
+  let bucket = local.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + windowMs };
+    local.set(key, bucket);
+  }
+  bucket.count += 1;
+  return bucket.count <= limit;
+}
