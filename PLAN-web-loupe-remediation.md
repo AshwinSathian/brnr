@@ -194,8 +194,8 @@ Client per chat (IndexedDB, all deleted at end/leave/sweep):
 | `brnr-contracts/src/chat-id.ts` | Mod | Crockford regex; `normalizeChatCode()` |
 | `brnr-contracts/src/ws/chat.events.ts`, `chat.types.ts` | Mod | Hello `{intent, seatSecret, e2eeDeviceBundle}` (drop `chatTtl`, `since`, `participantId`, since participantId = chat deviceId from the bundle). Hello ack union. `Leave`, `Presence`, `ParticipantLeft`, `Ended`, `SeatMoved`. Error codes as in the diagram. `SyncPayload {ids, messages, wiped, serverNow}`. Envelope gains server `createdAt` + `expiresAt`. Report disclosure DTO. |
 | `brnr-contracts/src/rest/chats.dto.ts` | Mod | `CreateChatRequest/Response`. `AvailabilityRequest {code}` → `{status: not_found\|waiting\|unavailable}`. Remove `participantCount`, `open`, `full`. |
-| `brnr-api/src/main.ts` | Mod | `app.set('trust proxy','loopback')`; `listen(3000,'127.0.0.1')` |
-| `brnr-api/src/common/throttle/cf-throttler.guard.ts` | New | `getTracker = cf-connecting-ip` only when `req.ip` is loopback, else `req.ip` |
+| `brnr-api/src/main.ts` | Mod | `listen(port, BIND_HOST ?? '127.0.0.1')`. No `trust proxy` (Phase 0 deviation: the guard reads `CF-Connecting-IP` from a loopback peer; trust proxy would let `X-Forwarded-For` steer `req.ip`) |
+| `brnr-api/src/common/throttle/cf-throttler.guard.ts` | New | `getTracker = cf-connecting-ip` only when `req.ip` is loopback, else `req.ip`; `shouldSkip` for non-HTTP contexts (APP_GUARD also runs on gateway handlers) |
 | `brnr-api/src/common/ws-rate.ts` | New | Redis `INCR`+`EX` WS limits keyed by the same IP; per-IP socket-connect limit 30/min; not evicted on disconnect |
 | `brnr-api/src/chat/chats.controller.ts`, `chats.service.ts` | Mod | `POST /v1/chats`, `POST /v1/chats/availability`; limits in Phase 2 |
 | `brnr-api/src/chat/seats.repo.ts` + `lua/claim-seat.lua`, `lua/touch.lua`, `lua/end-if-absent.lua`, `lua/end-chat.lua` | New | Atomic seat claim/rejoin, grace and end |
@@ -384,13 +384,13 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
 **Goal:** Close the critical security and infra holes. Make chats survive 15+ minutes.
 
 **Tasks:**
-- [ ] **(S-N1) Rate limits per real client IP.** `cf-throttler.guard.ts`, registered as `APP_GUARD` in place of `ThrottlerGuard`. `app.set('trust proxy','loopback')`. Set `ttl` to ms everywhere: `app.module.ts:27`, `auth.controller.ts:35,55`, `chats.controller.ts:68`, plus the report and block decorators.
+- [x] **(S-N1) Rate limits per real client IP.** `cf-throttler.guard.ts`, registered as `APP_GUARD` in place of `ThrottlerGuard`. `app.set('trust proxy','loopback')`. Set `ttl` to ms everywhere: `app.module.ts:27`, `auth.controller.ts:35,55`, `chats.controller.ts:68`, plus the report and block decorators.
   - AC: a jest + supertest spec.
     - Requests with `CF-Connecting-IP: 1.1.1.1` and `2.2.2.2` each get 5 burners/min, and the 6th from 1.1.1.1 returns 429 while 2.2.2.2 is still served.
     - A request from a non-loopback `req.ip` carrying the header is tracked by `req.ip`.
-- [ ] **WS rate limits move to Redis by IP.** Hello 20/min/IP, connect 30/min/IP, not evicted on disconnect (`common/ws-rate.ts`).
+- [x] **WS rate limits move to Redis by IP.** Hello 20/min/IP, connect 30/min/IP, not evicted on disconnect (`common/ws-rate.ts`).
   - AC: jest: 21 hellos from one IP across 21 new sockets → the 21st is refused.
-- [ ] **(S-N8/N9) Headers and binding.**
+- [x] **(S-N8/N9) Headers and binding.**
   - `serve.json`: HSTS + `Referrer-Policy: no-referrer`.
   - `ecosystem.config.cjs`: `-l tcp://127.0.0.1:4174`.
   - API: `listen(port,'127.0.0.1')`.
@@ -398,7 +398,7 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
   - AC:
     - `curl -sI https://brnr.ashwinsathian.com` shows `strict-transport-security` and `referrer-policy: no-referrer`.
     - `lsof -nP -iTCP:3000 -sTCP:LISTEN` and `:4174` show `127.0.0.1` only.
-- [ ] **(#1, P-A7, P-A9) Session survival.**
+- [x] **(#1, P-A7, P-A9) Session survival.**
   - `getFreshAccessToken()`: single-flight; expiry epoch from `accessExpiresInSec` at receipt; refresh when <60 s remain.
   - Refresh 401 → `clearTokens()`, new burner, re-register device (registered flag keyed by userId).
   - `connect` handler awaits the fresh token before hello.
@@ -408,20 +408,20 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
   - AC:
     - vitest: two concurrent calls → 1 fetch; a refresh 401 → `auth/burner` then `devices/register`.
     - e2e on a local API with `JWT_ACCESS_TTL_SEC=60`: a chat idle 3 min, then offline 90 s, then online → "Encrypted" within 10 s. A reload also recovers.
-- [ ] **(P-A2, D11) Wipe ack order.** Ack, then emit `ChatWiped`, then disconnect the room. Drop the nonce. Idempotent `{ok:true}` if already wiped. Client: `socket.timeout(8000).emitWithAck`; success on ack ok **or** a `ChatWiped` event.
+- [x] **(P-A2, D11) Wipe ack order.** Ack, then emit `ChatWiped`, then disconnect the room. Drop the nonce. Idempotent `{ok:true}` if already wiped. Client: `socket.timeout(8000).emitWithAck`; success on ack ok **or** a `ChatWiped` event.
   - AC:
     - e2e with real sockets: the wipe resolves and the wiped screen shows within 2 s.
     - jest: a second wipe call → `{ok:true}`.
-- [ ] **(#16) Remove Sound** (row and pref).
+- [x] **(#16) Remove Sound** (row and pref).
   - AC: `grep -rn soundEnabled brnr-web/src` = 0.
-- [ ] **(#15) Remove the 5 s auto-navigation.**
+- [x] **(#15) Remove the 5 s auto-navigation.**
   - AC: the page stays on `/` for 60 s after "Start a chat".
-- [ ] **(S-N5) Logs.** Logger replaces `chatId` and `code` fields with `cid` = HMAC(boot key). Install pm2-logrotate (daily, retain 2) and add it to `scripts/server-setup.sh`.
+- [ ] **(S-N5) Logs.** *(cid redaction, `serve -L`, log truncation done; `pm2-logrotate` install held for the owner because it is global to PM2 and also rotates other projects' logs — see phase log)* Logger replaces `chatId` and `code` fields with `cid` = HMAC(boot key). Install pm2-logrotate (daily, retain 2) and add it to `scripts/server-setup.sh`.
   - AC:
     - jest: logger output for a hello contains no 12-char chat code.
     - `pm2 conf pm2-logrotate` shows `retain: 2`.
     - Truncate the existing logs once by hand (they contain codes).
-- [ ] **Docs.**
+- [x] **Docs.**
   - `DEVELOPMENT.md` "Live dist" section (build = deploy; `dist-e2e` + :4175 preview; local API with short-TTL env).
   - Write `.loupe.md` (D21).
   - `.gitignore` `.playwright-mcp/` and `dist-e2e/` (**done at plan commit**).

@@ -61,4 +61,6 @@ INTERNAL_ROADMAP.md
 # loupe / Playwright MCP evidence, e2e preview build
 .playwright-mcp/
 brnr-web/dist-e2e/
-dist-e2e/
+dist-e2e
+brnr-web/test-results/
+brnr-web/playwright-report/

@@ -151,6 +151,17 @@ else
   success "PM2 installed: $($PM2 --version)"
 fi
 
+# Logs hold chat metadata: rotate daily, keep 2 days (Privacy page says so).
+# pm2 install is idempotent; pm2 set just rewrites the module config.
+if ! "$PM2" ls 2>/dev/null | grep -q pm2-logrotate; then
+  info "Installing pm2-logrotate..."
+  "$PM2" install pm2-logrotate
+fi
+"$PM2" set pm2-logrotate:rotateInterval '0 0 * * *' >/dev/null
+"$PM2" set pm2-logrotate:retain 2 >/dev/null
+"$PM2" set pm2-logrotate:compress true >/dev/null
+success "pm2-logrotate: daily, retain 2, compressed."
+
 # ── Step 5: Redis ─────────────────────────────────────────────────────────────
 step "5/13  Redis"
 
@@ -466,9 +477,9 @@ echo "Last log: \$(tail -1 ~/.brnr/logs/pm2-startup.out.log 2>/dev/null || echo 
 echo; hr; echo " Redis"; hr
 redis-cli ping
 echo; hr; echo " API Health (local)"; hr
-curl -s --max-time 5 http://localhost:3000/v1/health || echo "unreachable"
+curl -s --max-time 5 http://127.0.0.1:3000/v1/health || echo "unreachable"
 echo; hr; echo " Web Health (local)"; hr
-curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://localhost:4174/ || echo "unreachable"
+curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://127.0.0.1:4174/ || echo "unreachable"
 echo; hr
 STATUS_EOF
 chmod +x "$STATUS"
@@ -607,9 +618,9 @@ info "PM2 process list:"
 "$PM2" list
 
 # Local health check
-HTTP_CODE=$(curl -o /dev/null -s -w "%{http_code}" --max-time 8 http://localhost:3000/v1/health 2>/dev/null || echo "000")
+HTTP_CODE=$(curl -o /dev/null -s -w "%{http_code}" --max-time 8 http://127.0.0.1:3000/v1/health 2>/dev/null || echo "000")
 if [[ "$HTTP_CODE" == "200" ]]; then
-  BODY=$(curl -s --max-time 5 http://localhost:3000/v1/health 2>/dev/null || echo "")
+  BODY=$(curl -s --max-time 5 http://127.0.0.1:3000/v1/health 2>/dev/null || echo "")
   success "Health check passed — HTTP $HTTP_CODE: $BODY"
 else
   warn "Health check returned HTTP $HTTP_CODE. Check logs: pm2 logs brnr-api"
@@ -655,7 +666,7 @@ if ! $SKIP_CLOUDFLARE; then
          credentials-file: ~/.cloudflared/<tunnel-id>.json
          ingress:
            - hostname: your-subdomain.yourdomain.com
-             service: http://localhost:3000
+             service: http://127.0.0.1:3000   # not localhost: it may resolve to ::1
            - service: http_status:404
 
     6. Create ~/Library/LaunchAgents/com.brnr.cloudflared.plist and load it.

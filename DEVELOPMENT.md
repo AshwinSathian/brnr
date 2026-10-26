@@ -81,3 +81,57 @@ npm -w brnr-mobile test            # Mobile tests
 curl http://localhost:3000/v1/health
 # {"ok":true,"redis":"up"}
 ```
+
+---
+
+## Live dist: `npm -w brnr-web run build` is a deploy
+
+PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2 API on `127.0.0.1:3000` is production too. So:
+
+- **Never run `npm -w brnr-web run build` mid-work.** It replaces the live site instantly. Build `dist` only to deploy.
+- **Never point tests at :3000 or :4174.** Both are production.
+- **Never run `npm -w brnr-api run build` mid-work either.** It rewrites `brnr-api/dist`, which PM2 loads on its next restart.
+- **`git push` rebuilds `brnr-api/dist` too**: the pre-push hook runs `npm run check:all`, which builds the API. Push at phase exit, when you deploy anyway.
+
+### Local test stack
+
+The test API shares the machine's Redis with production, so it runs on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.
+
+```bash
+# 1. Contracts, then the API into dist-e2e (not dist)
+npm run build:contracts
+cd brnr-api
+rm -rf dist-e2e && npx tsc -p tsconfig.build.json --outDir dist-e2e --tsBuildInfoFile dist-e2e/.tsbuildinfo
+
+# 2. Start it: short token TTL, separate Redis namespace, throwaway secrets
+R() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
+JWT_ACCESS_SECRET=$(R) JWT_REFRESH_SECRET=$(R) REPORT_BUNDLE_ENCRYPTION_KEY=$(R) \
+PORT=3200 REDIS_URL=redis://127.0.0.1:6379 REDIS_KEY_PREFIX=brnr-e2e: \
+JWT_ACCESS_TTL_SEC=60 NODE_ENV=development \
+ALLOWED_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
+ALLOWED_WS_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
+node dist-e2e/main.js
+# Later phases add SESSION_GRACE_SEC=5 here.
+
+# 3. In another shell: the web app built against it, previewed on :4175
+cd brnr-web
+VITE_API_BASE_URL=http://127.0.0.1:3200 VITE_WS_BASE_URL=http://127.0.0.1:3200 \
+  npx vite build --outDir dist-e2e
+npx vite preview --outDir dist-e2e --port 4175 --host 127.0.0.1
+
+# 4. Run Playwright against it. The mocked specs still open sockets to the
+#    test API, so run the real-socket specs (09-*) on their own, a minute
+#    later: all test traffic shares one IP's hello/connect budget.
+E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test --project=chromium
+sleep 60
+E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/09-lifecycle.spec.ts --project=chromium
+```
+
+The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). Clean its Redis keys with `redis-cli --scan --pattern 'brnr-e2e:*' | xargs redis-cli del`.
+
+### Production on this machine
+
+- The API and `serve` listen on **127.0.0.1 only** (`BIND_HOST`, default `127.0.0.1`; the docker-compose dev API sets `0.0.0.0` inside its container). cloudflared is the only way in, which is what makes trusting `CF-Connecting-IP` from a loopback peer safe.
+- `~/.cloudflared/config.yml` must target `http://127.0.0.1:3000` and `http://127.0.0.1:4174`, never `localhost`, which can resolve to `::1`. After editing it: `launchctl kickstart -k gui/$(id -u)/com.brnr.cloudflared`.
+- Deploy order: `npm run build:contracts` → `npm -w brnr-api run build && pm2 restart brnr-api` → `npm -w brnr-web run build`. Changing `brnr-web/ecosystem.config.cjs` also needs `pm2 delete brnr-web && pm2 start brnr-web/ecosystem.config.cjs && pm2 save`.
+- Logs rotate daily and keep 2 days (`pm2 conf pm2-logrotate`). They never contain chat codes: the API logs a per-process `cid` hash instead, and `serve` runs with request logging off.
