@@ -65,7 +65,7 @@ export class ChatsController {
   })
   @ApiResponse({ status: 400, description: 'Invalid chat ID format.' })
   @ApiResponse({ status: 401, description: 'Unauthenticated.' })
-  @Throttle({ default: { limit: 30, ttl: 60 } })
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get(BRNR_CHATS_ROUTES.availabilityPattern)
   async getAvailability(
     @Param('chatId') chatId: string,

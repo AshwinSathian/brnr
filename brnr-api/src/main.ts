@@ -109,9 +109,12 @@ async function bootstrap() {
   }
 
   const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port);
+  // Loopback by default: cloudflared is the only way in, which is what makes
+  // trusting CF-Connecting-IP from a loopback peer safe (see clientIp).
+  const host = process.env.BIND_HOST ?? '127.0.0.1';
+  await app.listen(port, host);
 
-  logger.log('api_started', { port });
+  logger.log('api_started', { port, host });
 }
 
 void bootstrap();

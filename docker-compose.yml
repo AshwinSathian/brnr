@@ -20,6 +20,7 @@ services:
     env_file: ./brnr-api/.env.example
     environment:
       REDIS_URL: redis://redis:6379
+      BIND_HOST: 0.0.0.0 # inside the container; the API defaults to 127.0.0.1
     ports:
       - "3000:3000"
     volumes:

@@ -146,7 +146,6 @@ export type ChatErrorCode =
   | "CHAT_FULL"
   | "CHAT_FROZEN"
   | "BAD_CHAT_CONTEXT"
-  | "NONCE_REUSED"
   | DeleteCapabilityErrorCode
   | "FORBIDDEN"
   | "INTERNAL";
@@ -222,8 +221,6 @@ export type MessageBurnPayload = Readonly<{
 
 export type PanicWipePayload = Readonly<{
   chatId: ChatId;
-  /** One-time nonce to prevent replay attacks. */
-  nonce?: string;
 }>;
 
 /**

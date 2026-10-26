@@ -38,6 +38,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
+import { clientIp } from '../common/net/client-ip';
+import { wsRateHit } from '../common/ws-rate';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import { DeviceRepo } from '../devices/repos/device.repo';
@@ -96,6 +98,9 @@ type ChatSocket = Socket<
   SocketData
 >;
 
+/** Rate-limit bucket for new socket connections (not a Socket.IO event). */
+const WS_CONNECT = 'ws:connect';
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
 }
@@ -122,16 +127,6 @@ export class ChatGateway {
     forbidNonWhitelisted: true,
   });
 
-  /**
-   * Minimal WebSocket abuse protection.
-   * ThrottlerGuard is HTTP-centric; Socket.IO events are rate-limited here.
-   * In-memory + per-process only (good enough for v1 / single instance).
-   */
-  private readonly wsRate = new Map<
-    string,
-    { windowMs: number; resetAt: number; count: number }
-  >();
-
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
@@ -147,41 +142,42 @@ export class ChatGateway {
     private readonly redis: RedisService,
   ) {}
 
-  private wsKey(client: ChatSocket, event: string): string {
-    const participantId = client.data.participantId;
-    const deviceId = client.data.deviceId;
-    const userId = client.data.userId;
-    const ip = client.handshake.address;
-    // Prefer stable authenticated identity; fall back to socket/ip for hello.
-    return `${event}:${participantId ?? deviceId ?? userId ?? client.id}:${ip ?? 'unknown'}`;
-  }
-
-  private wsAllow(
+  /**
+   * WebSocket abuse protection, in Redis so limits survive reconnects and
+   * restarts. Connects and hellos count per real client IP; every other
+   * event per authenticated identity + IP.
+   */
+  private async wsAllow(
     client: ChatSocket,
     event: string,
     opts: { limit: number; windowMs: number },
-  ): boolean {
-    const key = this.wsKey(client, event);
-    const now = Date.now();
-    const existing = this.wsRate.get(key);
-
-    // Opportunistic cleanup (bounded by usage patterns)
-    if (existing && now > existing.resetAt) {
-      this.wsRate.delete(key);
-    }
-
-    const bucket = this.wsRate.get(key);
-    if (!bucket) {
-      this.wsRate.set(key, {
-        windowMs: opts.windowMs,
-        resetAt: now + opts.windowMs,
-        count: 1,
+  ): Promise<boolean> {
+    const ip = clientIp(
+      client.handshake.address,
+      client.handshake.headers?.['cf-connecting-ip'],
+    );
+    const perIp = event === WS_CONNECT || event === ChatEvents.ClientHello;
+    const who = perIp
+      ? ''
+      : `${client.data.participantId ?? client.data.deviceId ?? client.data.userId ?? client.id}:`;
+    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
+    let allowed = true;
+    try {
+      allowed = await wsRateHit(
+        this.redis,
+        `${prefix}ws_rate:${event}:${who}${ip}`,
+        opts.limit,
+        opts.windowMs,
+      );
+    } catch (err) {
+      // Fail open: a Redis blip must not take chat down. Redis being down
+      // already breaks hello and send, which bounds what this lets through.
+      this.logger.warn('ws_rate_check_failed', {
+        event,
+        error: err instanceof Error ? err.message : 'unknown',
       });
-      return true;
     }
-
-    bucket.count += 1;
-    if (bucket.count <= opts.limit) return true;
+    if (allowed) return true;
 
     const payload: ErrorPayload = {
       code: 'RATE_LIMITED',
@@ -191,23 +187,28 @@ export class ChatGateway {
     return false;
   }
 
-  handleConnection(client: ChatSocket): void {
+  async handleConnection(client: ChatSocket): Promise<void> {
     this.metrics.wsConnectionsActive.inc();
     this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
 
-    // Disconnect sockets that never authenticate within 10 seconds.
+    // Armed before any await, so no socket outlives it unauthenticated.
     const helloTimeout = setTimeout(() => {
       if (!client.data.userId) {
         this.disconnectWithReason(client, 'hello_timeout');
       }
     }, 10_000);
     client.once('disconnect', () => clearTimeout(helloTimeout));
+
+    if (
+      !(await this.wsAllow(client, WS_CONNECT, { limit: 30, windowMs: 60_000 }))
+    ) {
+      this.disconnectWithReason(client, 'connect_rate_limited');
+    }
   }
 
   handleDisconnect(client: ChatSocket): void {
     this.metrics.wsConnectionsActive.dec();
     this.presence.unregisterSocket(client.id);
-    this.evictRateLimitEntries(client);
     this.logger.log('ws_disconnected', {
       sid: client.id,
       nsp: client.nsp.name,
@@ -265,26 +266,6 @@ export class ChatGateway {
         chatId,
         error: err instanceof Error ? err.message : 'unknown',
       });
-    }
-  }
-
-  /**
-   * Eagerly remove all wsRate entries keyed to this socket's identity on disconnect.
-   * Prevents unbounded Map growth under frequent connect/disconnect churn.
-   */
-  private evictRateLimitEntries(client: ChatSocket): void {
-    const ip = client.handshake.address ?? 'unknown';
-    const identity =
-      client.data.participantId ??
-      client.data.deviceId ??
-      client.data.userId ??
-      client.id;
-    const prefix = `:${identity}:${ip}`;
-
-    for (const key of this.wsRate.keys()) {
-      if (key.endsWith(prefix)) {
-        this.wsRate.delete(key);
-      }
     }
   }
 
@@ -424,10 +405,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.ClientHello, {
+      !(await this.wsAllow(client, ChatEvents.ClientHello, {
         limit: 20,
         windowMs: 60_000,
-      })
+      }))
     ) {
       this.disconnectWithReason(client, 'hello_rate_limited');
       return;
@@ -783,10 +764,10 @@ export class ChatGateway {
 
       // Per-device send abuse protection (roughly: 1 msg / 2s sustained).
       if (
-        !this.wsAllow(client, ChatEvents.SendMessage, {
+        !(await this.wsAllow(client, ChatEvents.SendMessage, {
           limit: 30,
           windowMs: 60_000,
-        })
+        }))
       ) {
         ack?.({ ok: false, code: 'RATE_LIMITED' });
         return;
@@ -926,7 +907,6 @@ export class ChatGateway {
   @SubscribeMessage(ChatEvents.PanicWipe)
   async onPanicWipe(
     @ConnectedSocket() client: ChatSocket,
-    @MessageBody() raw: unknown,
     @Ack() ack?: (x: unknown) => void,
   ): Promise<void> {
     if (!client.data.chatId || !client.data.deviceId) {
@@ -938,27 +918,14 @@ export class ChatGateway {
     const chatId = client.data.chatId;
     const room = `chat:${chatId}`;
 
-    // Replay protection: if a nonce is provided, ensure it hasn't been used before
-    if (
-      isObject(raw) &&
-      typeof raw.nonce === 'string' &&
-      raw.nonce.length > 0
-    ) {
-      const nonceKey = `brnr:panic_nonce:${chatId}:${raw.nonce}`;
-      const stored = !(await this.redis.setNx(nonceKey, '1', 86400));
-      if (stored) {
-        const payload: ErrorPayload = {
-          code: 'NONCE_REUSED',
-          message: 'Action already performed',
-        };
-        client.emit(ChatEvents.Error, payload);
-        ack?.({ ok: false, code: 'NONCE_REUSED' });
-        return;
-      }
-    }
-
+    // Idempotent (D11): a retry after a lost ack reads as success, and still
+    // tells the room in case the first attempt died before doing so.
+    let wipedNow = false;
     try {
-      await this.store.panicWipe(chatId);
+      if (!(await this.store.isChatWiped(chatId))) {
+        await this.store.panicWipe(chatId);
+        wipedNow = true;
+      }
     } catch (err) {
       this.logger.error(
         'ws_panic_wipe_failed',
@@ -969,6 +936,9 @@ export class ChatGateway {
       return;
     }
 
+    // Ack first: the requester's socket is in the room, and a disconnected
+    // socket never receives its ack (P-A2).
+    ack?.({ ok: true });
     this.server.to(room).emit(ChatEvents.ChatWiped, { chatId });
 
     const sockets = await this.server.in(room).fetchSockets();
@@ -980,7 +950,7 @@ export class ChatGateway {
       }
     }
 
-    ack?.({ ok: true });
+    if (!wipedNow) return;
     this.metrics.wipesTotal.inc();
     this.logger.log('ws_chat_wiped', {
       chatId,
@@ -996,10 +966,10 @@ export class ChatGateway {
   ): Promise<void> {
     try {
       if (
-        !this.wsAllow(client, ChatEvents.DeleteMessage, {
+        !(await this.wsAllow(client, ChatEvents.DeleteMessage, {
           limit: 60,
           windowMs: 60_000,
-        })
+        }))
       ) {
         ack?.({ ok: false, code: 'RATE_LIMITED' });
         return;
@@ -1080,10 +1050,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.PrekeyBundlePublish, {
+      !(await this.wsAllow(client, ChatEvents.PrekeyBundlePublish, {
         limit: 60,
         windowMs: 60_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1140,10 +1110,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.OneTimePrekeysPublish, {
+      !(await this.wsAllow(client, ChatEvents.OneTimePrekeysPublish, {
         limit: 10,
         windowMs: 60_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1191,10 +1161,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
+      !(await this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
         limit: 10,
         windowMs: 30_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1310,10 +1280,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.TypingStart, {
+      !(await this.wsAllow(client, ChatEvents.TypingStart, {
         limit: 20,
         windowMs: 10_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1353,10 +1323,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.TypingStop, {
+      !(await this.wsAllow(client, ChatEvents.TypingStop, {
         limit: 20,
         windowMs: 10_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1395,10 +1365,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.MessageSeen, {
+      !(await this.wsAllow(client, ChatEvents.MessageSeen, {
         limit: 60,
         windowMs: 60_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1437,10 +1407,10 @@ export class ChatGateway {
     @Ack() ack?: (x: unknown) => void,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.MessageBurn, {
+      !(await this.wsAllow(client, ChatEvents.MessageBurn, {
         limit: 60,
         windowMs: 60_000,
-      })
+      }))
     ) {
       ack?.({ ok: false, code: 'RATE_LIMITED' });
       return;
@@ -1492,10 +1462,10 @@ export class ChatGateway {
     @MessageBody() raw: unknown,
   ): Promise<void> {
     if (
-      !this.wsAllow(client, ChatEvents.SetNickname, {
+      !(await this.wsAllow(client, ChatEvents.SetNickname, {
         limit: 10,
         windowMs: 60_000,
-      })
+      }))
     ) {
       return;
     }
@@ -1546,10 +1516,10 @@ export class ChatGateway {
     }
 
     if (
-      !this.wsAllow(client, ChatEvents.ReportConcern, {
+      !(await this.wsAllow(client, ChatEvents.ReportConcern, {
         limit: 3,
         windowMs: 3_600_000, // 1 hour
-      })
+      }))
     ) {
       ack?.({ ok: false, code: 'RATE_LIMITED' });
       return;
@@ -1573,7 +1543,7 @@ export class ChatGateway {
       return;
     }
 
-    const reportKey = `brnr:reports:${chatId}`;
+    const reportKey = `${this.config.get('REDIS_KEY_PREFIX', { infer: true })}reports:${chatId}`;
     const entry = JSON.stringify({
       category,
       reportedAt: new Date().toISOString(),

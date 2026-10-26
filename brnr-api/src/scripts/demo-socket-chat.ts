@@ -25,7 +25,7 @@ const toError = (e: unknown): Error =>
     : new Error(typeof e === 'string' ? e : 'Unknown error');
 
 async function main() {
-  const baseUrl = process.env.API_BASE_URL ?? 'http://localhost:3000';
+  const baseUrl = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
   const accessToken = required('ACCESS_TOKEN');
   const deviceId = required('DEVICE_ID');
   const chatId = required('CHAT_ID');

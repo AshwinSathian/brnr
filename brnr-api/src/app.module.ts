@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { ChatModule } from './chat/chat.module';
 import { LoggerModule } from './common/logger/logger.module';
+import {
+  CfThrottlerGuard,
+  DEFAULT_THROTTLE,
+} from './common/throttle/cf-throttler.guard';
 import { envSchema } from './config/env.schema';
 import { DevicesModule } from './devices/devices.module';
 import { HealthModule } from './health/health.module';
@@ -22,12 +26,7 @@ import { ShareLinkModule } from './share-link/share-link.module';
       validate: (raw) => envSchema.parse(raw),
     }),
     // Basic abuse protection for all HTTP endpoints (WebSockets handled separately).
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60,
-        limit: 120,
-      },
-    ]),
+    ThrottlerModule.forRoot(DEFAULT_THROTTLE),
     HealthModule,
     AuthModule,
     DevicesModule,
@@ -39,7 +38,7 @@ import { ShareLinkModule } from './share-link/share-link.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: CfThrottlerGuard,
     },
   ],
 })

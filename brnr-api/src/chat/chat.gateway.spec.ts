@@ -5,6 +5,8 @@ import {
   MAX_E2EE_BODY_BYTES,
 } from '@brnr/contracts';
 import { createE2ee, LIMITS, SUITES } from '@brnr/e2ee';
+import { Writable } from 'node:stream';
+import { AppLogger } from '../common/logger/logger.service';
 import { InMemoryDeviceRepo } from '../devices/repos/device.repo';
 import { ChatFrozenError } from '../messages/message-store.service';
 import type { ChatRosterEntry } from '../presence/chat-roster.repo';
@@ -52,8 +54,22 @@ function createFakeSocket(overrides?: Partial<Record<string, unknown>>): any {
     emit: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined),
     disconnect: jest.fn(),
+    once: jest.fn(),
     to: jest.fn().mockReturnValue({ emit: jest.fn() }),
     ...(overrides ?? {}),
+  };
+}
+
+/** Counts rate-limit hits the way the INCR + PEXPIRE script does (no expiry). */
+function createFakeRedis() {
+  const counts = new Map<string, number>();
+  return {
+    eval: jest.fn(async (_script: string, keys: string[]) => {
+      const n = (counts.get(keys[0]) ?? 0) + 1;
+      counts.set(keys[0], n);
+      return n;
+    }),
+    _counts: counts,
   };
 }
 
@@ -184,6 +200,8 @@ describe('ChatGateway participant privacy', () => {
     devices?: unknown;
     roster?: ReturnType<typeof createMockRoster>;
     jwtSub?: string;
+    redis?: unknown;
+    logger?: unknown;
   }) {
     const jwt = {
       verify: jest.fn().mockReturnValue({ sub: overrides?.jwtSub ?? 'user-1' }),
@@ -218,17 +236,12 @@ describe('ChatGateway participant privacy', () => {
       putMessage: (envelope: unknown, opts?: unknown) => Promise<unknown>;
     }>;
 
-    const logger = {
+    const logger = overrides?.logger ?? {
       log: jest.fn(),
       warn: jest.fn(),
       error: jest.fn(),
       debug: jest.fn(),
-    } as unknown as Mocked<{
-      log: (...args: unknown[]) => void;
-      warn: (...args: unknown[]) => void;
-      error: (...args: unknown[]) => void;
-      debug: (...args: unknown[]) => void;
-    }>;
+    };
 
     const roster = overrides?.roster ?? createMockRoster();
     const presence = new PresenceRegistry(roster as any);
@@ -261,11 +274,150 @@ describe('ChatGateway participant privacy', () => {
       prekeyRepo as any,
       otpRepo as any,
       metrics as any,
-      {} as any, // redis — unused by the flows exercised in this suite
+      (overrides?.redis ?? createFakeRedis()) as any,
     );
 
     return { gateway, roster, presence, prekeyRepo, otpRepo, metrics, store };
   }
+
+  describe('WS rate limits by real client IP', () => {
+    const fromIp = (ip: string, id: string) =>
+      createFakeSocket({
+        id,
+        handshake: {
+          address: '127.0.0.1',
+          headers: { 'cf-connecting-ip': ip },
+        },
+      });
+
+    it('refuses the 21st hello from one IP across 21 new sockets', async () => {
+      const { gateway } = buildGateway();
+      const reasons: unknown[] = [];
+      for (let i = 0; i < 21; i++) {
+        const sock = fromIp('1.1.1.1', `s${i}`);
+        await gateway.onClientHello(sock, {});
+        gateway.handleDisconnect(sock); // no eviction on disconnect
+        reasons.push(sock.data.disconnectReason);
+      }
+      expect(reasons.slice(0, 20)).not.toContain('hello_rate_limited');
+      expect(reasons[20]).toBe('hello_rate_limited');
+
+      const other = fromIp('2.2.2.2', 'other');
+      await gateway.onClientHello(other, {});
+      expect(other.data.disconnectReason).not.toBe('hello_rate_limited');
+    });
+
+    it('refuses the 31st socket connection from one IP within a minute', async () => {
+      jest.useFakeTimers(); // handleConnection arms a 10 s hello timeout
+      const { gateway } = buildGateway();
+      const socks = Array.from({ length: 31 }, (_, i) =>
+        fromIp('1.1.1.1', `c${i}`),
+      );
+      for (const sock of socks) await gateway.handleConnection(sock);
+      expect(socks[29].disconnect).not.toHaveBeenCalled();
+      expect(socks[30].data.disconnectReason).toBe('connect_rate_limited');
+      jest.useRealTimers();
+    });
+
+    it('fails open quickly when Redis hangs, with the hello timeout armed', async () => {
+      jest.useFakeTimers();
+      const { gateway } = buildGateway({
+        redis: { eval: jest.fn(() => new Promise(() => {})) },
+      });
+      const sock = fromIp('1.1.1.1', 'hang');
+      const done = gateway.handleConnection(sock);
+      await jest.advanceTimersByTimeAsync(300);
+      await done;
+      expect(sock.disconnect).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(sock.data.disconnectReason).toBe('hello_timeout');
+      jest.useRealTimers();
+    });
+
+    it('fails open when Redis is unavailable', async () => {
+      jest.useFakeTimers();
+      const { gateway } = buildGateway({
+        redis: { eval: jest.fn().mockRejectedValue(new Error('down')) },
+      });
+      const sock = fromIp('1.1.1.1', 'x');
+      await gateway.handleConnection(sock);
+      expect(sock.disconnect).not.toHaveBeenCalled();
+      jest.useRealTimers();
+    });
+  });
+
+  it('never writes a chat code to the logs during a hello', async () => {
+    let out = '';
+    const sink = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        out += chunk.toString();
+        cb();
+      },
+    });
+    const { gateway } = buildGateway({ logger: new AppLogger(sink) });
+    const client = createFakeSocket();
+    await gateway.onClientHello(client, {
+      accessToken: 'token',
+      e2eeProtocol: 2,
+      deviceId: DEV_A,
+      chatId: CHAT,
+      participantId: 'pAbCdEfGhIjKlMn1',
+    });
+    gateway.handleDisconnect(client);
+    await new Promise((r) => setImmediate(r));
+
+    expect(out).toContain('ws_disconnected');
+    expect(out).toContain('"cid":');
+    expect(out).not.toContain(CHAT);
+  });
+
+  describe('panic wipe', () => {
+    function wired() {
+      const built = buildGateway();
+      const order: string[] = [];
+      const peer = { disconnect: jest.fn(() => order.push('disconnect')) };
+      (built.gateway as any).server = {
+        to: () => ({ emit: (ev: string) => order.push(`emit:${ev}`) }),
+        in: () => ({ fetchSockets: async () => [peer] }),
+      };
+      let wiped = false;
+      Object.assign(built.store, {
+        isChatWiped: jest.fn(async () => wiped),
+        panicWipe: jest.fn(async () => {
+          wiped = true;
+        }),
+      });
+      const client = createFakeSocket({
+        data: { chatId: CHAT, deviceId: DEV_A, participantId: 'p1' },
+      });
+      const ack = jest.fn((x: unknown) =>
+        order.push(`ack:${JSON.stringify(x)}`),
+      );
+      return { ...built, order, client, ack };
+    }
+
+    it('acks before telling the room and disconnecting it', async () => {
+      const { gateway, order, client, ack } = wired();
+      await gateway.onPanicWipe(client, ack);
+      expect(order).toEqual([
+        'ack:{"ok":true}',
+        `emit:${ChatEvents.ChatWiped}`,
+        'disconnect',
+      ]);
+    });
+
+    it('is idempotent: a second wipe acks ok without wiping again', async () => {
+      const { gateway, store, client, ack, order } = wired();
+      await gateway.onPanicWipe(client, ack);
+      await gateway.onPanicWipe(client, ack);
+      expect(ack).toHaveBeenLastCalledWith({ ok: true });
+      expect((store as any).panicWipe).toHaveBeenCalledTimes(1);
+      // The retry still tells the room, in case the first attempt died early.
+      expect(
+        order.filter((e) => e === `emit:${ChatEvents.ChatWiped}`),
+      ).toHaveLength(2);
+    });
+  });
 
   it('emits server hello roster without stable identity fields', async () => {
     const { gateway } = buildGateway();

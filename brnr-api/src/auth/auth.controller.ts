@@ -32,7 +32,7 @@ export class AuthController {
     description: 'Burner created successfully.',
     type: BrnrBurnerResponseDto,
   })
-  @Throttle({ default: { limit: 5, ttl: 60 } })
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post(BRNR_AUTH_ROUTES.burner)
   async createBurner(): Promise<BrnrBurnerResponseDto> {
     return this.auth.createBurner();
@@ -52,7 +52,7 @@ export class AuthController {
     status: 401,
     description: 'Invalid or expired refresh token.',
   })
-  @Throttle({ default: { limit: 20, ttl: 60 } })
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post(BRNR_AUTH_ROUTES.refresh)
   async refresh(
     @Body() dto: BrnrRefreshRequestDto,
