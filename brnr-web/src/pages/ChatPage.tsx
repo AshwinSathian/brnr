@@ -114,7 +114,6 @@ const ERROR_TOASTS: Record<string, string> = {
   UNAUTHENTICATED: "Your session timed out. Reload the page to keep going.",
   DEVICE_NOT_REGISTERED:
     "BRNR doesn't recognize this browser. Reload the page.",
-  NONCE_REUSED: "That already went through.",
   E2EE_NOT_READY:
     "Not sent. Waiting for your contact's keys so it can be encrypted.",
 };
@@ -130,7 +129,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const {
     prefs,
     setTheme,
-    setSoundEnabled,
     setShowReadReceipts,
     setOnboardingCompleted,
   } = usePreferences();
@@ -161,6 +159,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [wipeStep, setWipeStep] = useState(0);
+  /** True while waiting for the server to confirm a wipe (up to 8 s). */
+  const [wiping, setWiping] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   /** Set when reporting one message; null when reporting the chat. */
   const [reportMessageId, setReportMessageId] = useState<string | null>(null);
@@ -258,6 +258,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   }, []);
 
   const confirmWipe = useCallback(() => {
+    if (wiping) return;
     if (wipeStep === 0) {
       showToast({
         message: "Tap again to wipe it for both of you",
@@ -266,10 +267,21 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       setWipeStep(1);
       return;
     }
-    panicWipe();
-    setWipeConfirmOpen(false);
-    setWipeStep(0);
-  }, [wipeStep, panicWipe, showToast]);
+    // The dialog stays open, showing progress, until the server answers.
+    setWiping(true);
+    void panicWipe().then((ok) => {
+      setWiping(false);
+      setWipeConfirmOpen(false);
+      setWipeStep(0);
+      if (!ok) {
+        showToast({
+          message: "Couldn't wipe the chat. Check your connection, then try again.",
+          kind: "error",
+          duration: 6000,
+        });
+      }
+    });
+  }, [wipeStep, wiping, panicWipe, showToast]);
 
   const handleReport = useCallback(() => {
     setReportMessageId(null);
@@ -701,10 +713,8 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         themeMode={prefs.themeMode}
-        soundEnabled={prefs.soundEnabled}
         showReadReceipts={prefs.showReadReceipts}
         onThemeChange={setTheme}
-        onSoundChange={setSoundEnabled}
         onReadReceiptsChange={setShowReadReceipts}
         onResetOnboarding={() => setOnboardingCompleted(false)}
         chatId={chatId}
@@ -749,6 +759,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       <Modal
         open={wipeConfirmOpen}
         onClose={() => {
+          if (wiping) return; // stays open until the server answers
           setWipeConfirmOpen(false);
           setWipeStep(0);
         }}
@@ -775,13 +786,14 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
           You can't undo this.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Button variant="danger" size="md" fullWidth onClick={confirmWipe}>
-            {wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
+          <Button variant="danger" size="md" fullWidth onClick={confirmWipe} disabled={wiping}>
+            {wiping ? "Wiping…" : wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
           </Button>
           <Button
             variant="secondary"
             size="md"
             fullWidth
+            disabled={wiping}
             onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}
           >
             Cancel

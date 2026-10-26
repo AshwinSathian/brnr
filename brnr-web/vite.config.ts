@@ -75,15 +75,18 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/v1": {
-        target: "http://localhost:3000",
+        target: "http://127.0.0.1:3000",
         changeOrigin: true,
         ws: true,
       },
     },
   },
+  // Preview is the local test stack (DEVELOPMENT.md): loopback only, and no
+  // inherited dev proxy, which would forward to the production API on :3000.
   preview: {
-    port: 4174,
-    host: true,
+    port: 4175,
+    host: "127.0.0.1",
+    proxy: {},
   },
   test: {
     // The Playwright E2E suite (tests/e2e/**) has its own runner/config

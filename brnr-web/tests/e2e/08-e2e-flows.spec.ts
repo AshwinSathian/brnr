@@ -81,15 +81,6 @@ test.describe("E2E Flows", () => {
     expect(await codeInput.inputValue()).toBe(chatId);
   });
 
-  test("auto-enter timer: 'Auto-entering in 5 seconds' shows, manual Enter cancels it", async ({ page }) => {
-    await goToStart(page);
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Opening the chat in 5 seconds")).toBeVisible({ timeout: 5000 });
-    // Click enter before timer fires
-    await page.locator("button", { hasText: /enter chat/i }).click();
-    await expect(page).toHaveURL(/\/chat\/[a-z0-9]{12}/, { timeout: 5000 });
-  });
-
   test("burn mode toggle cycle: off → on → cancel → off", async ({ page }) => {
     const chatId = randomChatId();
     await goToChat(page, chatId);
@@ -117,7 +108,7 @@ test.describe("E2E Flows", () => {
       await p1.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p1.route("**/v1/chats/*/availability", (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"status":"open"}' }));
       await p1.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true, onboardingCompleted: true }));
       }, PREFS_KEY);
       await p1.goto("/start");
       await p1.waitForSelector("text=Start a chat", { timeout: 15_000 });
@@ -135,7 +126,7 @@ test.describe("E2E Flows", () => {
       }));
       await p2.route("**/v1/devices/register", (r) => r.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
       await p2.addInitScript((key: string) => {
-        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", soundEnabled: true, showReadReceipts: true, onboardingCompleted: true }));
+        localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true, onboardingCompleted: true }));
       }, PREFS_KEY);
       await p2.goto(`/?c=${chatId}`);
       await expect(p2).toHaveURL(`/chat/${chatId}`, { timeout: 8000 });

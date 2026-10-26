@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../crypto/e2ee", () => ({ getDeviceId: async () => "device-1" }));
+
+class MemoryStorage {
+  private store = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.store.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.store.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.store.delete(k);
+  }
+}
+
+type Call = { path: string; body: unknown; auth: string | null };
+let calls: Call[];
+let refreshStatus: number;
+
+function tokens(userId: string, n: number) {
+  return {
+    userId,
+    accessToken: `access-${userId}-${n}`,
+    refreshToken: `refresh-${userId}-${n}`,
+    accessExpiresInSec: 900,
+    refreshExpiresInSec: 86_400,
+  };
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubGlobal("sessionStorage", new MemoryStorage());
+  calls = [];
+  refreshStatus = 200;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = url.replace(/^.*\/v1\//, "");
+    const auth = (init.headers as Record<string, string>).Authorization ?? null;
+    calls.push({ path, body: init.body ? JSON.parse(init.body as string) : undefined, auth });
+    await new Promise((r) => setTimeout(r, 5));
+    if (path === "auth/burner") return json(201, tokens("user-new", 1));
+    if (path === "auth/refresh") {
+      return refreshStatus === 200 ? json(200, tokens("user-old", 2)) : json(refreshStatus, {});
+    }
+    if (path === "devices/register") return json(201, { registered: true });
+    return json(404, {});
+  });
+});
+
+/** Persists a session for user-old whose access token expires in `inMs`. */
+function persistSession(inMs: number) {
+  sessionStorage.setItem(
+    "brnr.web.auth",
+    JSON.stringify({
+      userId: "user-old",
+      accessToken: "access-user-old-1",
+      refreshToken: "refresh-user-old-1",
+      accessExpiresAt: Date.now() + inMs,
+    }),
+  );
+  sessionStorage.setItem("brnr.web.device.registered", "user-old");
+}
+
+describe("getFreshAccessToken", () => {
+  it("mints one burner for concurrent first calls, then registers the device", async () => {
+    const { getFreshAccessToken } = await import("./client");
+    const [a, b] = await Promise.all([getFreshAccessToken(), getFreshAccessToken()]);
+    expect(a).toBe("access-user-new-1");
+    expect(b).toBe(a);
+    expect(calls.map((c) => c.path)).toEqual(["auth/burner", "devices/register"]);
+    expect(calls[1].auth).toBe("Bearer access-user-new-1");
+    expect(calls[1].body).not.toHaveProperty("deviceName");
+  });
+
+  it("returns a fresh token without any request", async () => {
+    persistSession(10 * 60_000);
+    const { getFreshAccessToken } = await import("./client");
+    expect(await getFreshAccessToken()).toBe("access-user-old-1");
+    expect(calls).toEqual([]);
+  });
+
+  it("refreshes once for concurrent calls when under 60 s remain", async () => {
+    persistSession(30_000);
+    const { getFreshAccessToken } = await import("./client");
+    const [a, b] = await Promise.all([getFreshAccessToken(), getFreshAccessToken()]);
+    expect(a).toBe("access-user-old-2");
+    expect(b).toBe(a);
+    expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
+    expect(calls[0].body).toEqual({ refreshToken: "refresh-user-old-1" });
+  });
+
+  it("on a refresh 401, mints a new burner and registers the device under it", async () => {
+    persistSession(-1);
+    refreshStatus = 401;
+    const { getFreshAccessToken } = await import("./client");
+    expect(await getFreshAccessToken()).toBe("access-user-new-1");
+    expect(calls.map((c) => c.path)).toEqual(["auth/refresh", "auth/burner", "devices/register"]);
+    expect(sessionStorage.getItem("brnr.web.device.registered")).toBe("user-new");
+  });
+
+  it("keeps the session when a refresh fails for another reason", async () => {
+    persistSession(-1);
+    refreshStatus = 503;
+    const { getFreshAccessToken } = await import("./client");
+    await expect(getFreshAccessToken()).rejects.toThrow("HTTP_503");
+    expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
+    expect(JSON.parse(sessionStorage.getItem("brnr.web.auth")!).refreshToken).toBe(
+      "refresh-user-old-1",
+    );
+  });
+});
+
+describe("apiRequest", () => {
+  it("retries once with a refreshed token when the server says 401", async () => {
+    persistSession(10 * 60_000);
+    let first = true;
+    const base = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/chats/x") && first) {
+        first = false;
+        return json(401, {});
+      }
+      if (url.endsWith("/v1/chats/x")) return json(200, { ok: true });
+      return base(url, init);
+    });
+    const { apiRequest } = await import("./client");
+    expect(await apiRequest({ method: "GET", path: "chats/x", auth: true })).toEqual({ ok: true });
+    expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
+  });
+});

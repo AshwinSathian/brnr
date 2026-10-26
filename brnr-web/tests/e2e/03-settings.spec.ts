@@ -47,10 +47,9 @@ test.describe("Settings Drawer", () => {
     expect(prefs.themeMode).toBe("light");
   });
 
-  test("Sound row visible in drawer", async ({ page }) => {
-    await expect(
-      page.locator("text=Sounds").or(page.locator("text=Sound")).first()
-    ).toBeVisible({ timeout: 4000 });
+  test("has no Sound row (#16)", async ({ page }) => {
+    await expect(page.locator("text=Read receipts").first()).toBeVisible({ timeout: 4000 });
+    await expect(page.getByText(/sound/i)).toHaveCount(0);
   });
 
   test("Read receipts row visible in drawer", async ({ page }) => {

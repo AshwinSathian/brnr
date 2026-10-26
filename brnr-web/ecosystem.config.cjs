@@ -9,7 +9,8 @@ module.exports = {
       name: "brnr-web",
       script: `${NODE_BIN}/serve`,
       interpreter: "none",
-      args: "dist -p 4174 -s --no-clipboard",
+      // Loopback only: cloudflared is the sole way in. -L: request lines carry chat codes.
+      args: "dist -l tcp://127.0.0.1:4174 -s --no-clipboard -L",
       cwd: path.resolve(__dirname),
 
       autorestart: true,

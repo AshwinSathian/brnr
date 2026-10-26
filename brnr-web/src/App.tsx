@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, usePa
 import type { ChatTtlOption } from "@brnr/contracts";
 import { CHAT_ID_REGEX } from "@brnr/contracts";
 import "./index.css";
-import { ensureAuth } from "./api/auth";
+import { ensureAuth } from "./api/client";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { StartPage } from "./pages/StartPage";
 import { ChatPage } from "./pages/ChatPage";

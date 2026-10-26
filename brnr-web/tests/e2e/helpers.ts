@@ -87,7 +87,7 @@ export async function goToStart(page: Page): Promise<void> {
     if (!localStorage.getItem(key)) {
       const prefs = {
         themeMode: "dark",
-        soundEnabled: true,
+       
         showReadReceipts: true,
         onboardingCompleted: true,
       };
@@ -110,7 +110,7 @@ export async function goToChat(page: Page, chatId?: string): Promise<string> {
     if (!localStorage.getItem(key)) {
       const prefs = {
         themeMode: "dark",
-        soundEnabled: true,
+       
         showReadReceipts: true,
         onboardingCompleted: true,
       };

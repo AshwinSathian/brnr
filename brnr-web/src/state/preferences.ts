@@ -2,7 +2,6 @@ export type ThemeMode = "dark" | "light" | "system";
 
 export type Preferences = {
   themeMode: ThemeMode;
-  soundEnabled: boolean;
   showReadReceipts: boolean;
   onboardingCompleted: boolean;
 };
@@ -11,7 +10,6 @@ const STORAGE_KEY = "brnr.web.prefs";
 
 const DEFAULTS: Preferences = {
   themeMode: "dark",
-  soundEnabled: true,
   showReadReceipts: true,
   onboardingCompleted: false,
 };

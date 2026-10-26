@@ -7,6 +7,7 @@ import type {
   MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
+  PanicWipePayload,
   ParticipantId,
   PrekeyBundleRequestPayload,
   PrekeyBundleResponsePayloadV2,
@@ -35,7 +36,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
-import { getAccessToken } from "../api/client";
+import { getFreshAccessToken } from "../api/client";
 import { blockChatCodeLocally, isChatCodeBlocked } from "../state/blockedChats";
 import {
   acknowledgePeerIdentityChange as acknowledgePeerIdentityChangeInStore,
@@ -193,6 +194,8 @@ export function useChatSession(
   });
 
   const socketRef = useRef<Socket | null>(null);
+  /** Wiped or blocked: nothing should reconnect. */
+  const endedRef = useRef(false);
   const peerParticipantIdRef = useRef<ParticipantId | null>(null);
   const identityRef = useRef<WebIdentity | null>(null);
   const participantIdRef = useRef<ParticipantId | null>(null);
@@ -435,15 +438,14 @@ export function useChatSession(
         myNickname: readStoredNickname(chatId),
       }));
 
-      const token = getAccessToken();
       const socket = io(`${WS_BASE}/chat`, {
         path: "/socket.io",
         transports: ["websocket"],
-        auth: { token },
         reconnection: true,
-        reconnectionAttempts: 10,
+        // Never give up: a phone can be offline for minutes (#1, P-A7).
+        reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,
-        reconnectionDelayMax: 8000,
+        reconnectionDelayMax: 30_000,
       });
       if (cancelled) {
         socket.disconnect();
@@ -451,7 +453,7 @@ export function useChatSession(
       }
       socketRef.current = socket;
 
-      const sendHello = (accessToken: string, withTtl: boolean) => {
+      const sendHello = (accessToken: string) => {
         const payload: ClientHelloPayload = {
           accessToken,
           deviceId,
@@ -459,12 +461,42 @@ export function useChatSession(
           participantId,
           e2eeProtocol: E2EE_PROTOCOL,
           e2eeDeviceBundle: helloBundleValue,
-          ...(withTtl && opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
+          ...(opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
         };
         socket.emit(ChatEvents.ClientHello, payload);
       };
 
-      socket.on("connect", () => sendHello(token ?? "", true));
+      // Every (re)connect gets a token that is valid now, never the one this
+      // effect started with: access tokens last 15 minutes (#1).
+      socket.on("connect", () => {
+        // A reconnect while the token was pending makes a new connection; it
+        // sends its own hello, so this one must not.
+        const connectionId = socket.id;
+        // If a slow token outlived this connection and the server dropped it
+        // (hello timeout), Socket.IO won't retry on its own.
+        const revive = () => {
+          if (!cancelled && !endedRef.current && !socket.active) socket.connect();
+        };
+        getFreshAccessToken().then(
+          (token) => {
+            if (cancelled) return;
+            if (socket.connected && socket.id === connectionId) sendHello(token);
+            else revive();
+          },
+          // Can't get a token (offline, API down). A client-side disconnect
+          // stops Socket.IO's own retries, so schedule one; online/visible
+          // events and Try again can still come sooner.
+          () => {
+            if (cancelled) return;
+            if (socket.id !== connectionId) return revive();
+            socket.disconnect();
+            setState((s) => ({ ...s, status: "error" }));
+            setTimeout(() => {
+              if (!cancelled && !endedRef.current && !socket.connected) socket.connect();
+            }, 5_000);
+          },
+        );
+      });
 
       socket.on(ChatEvents.ServerHello, (payload: ServerHelloPayload) => {
         setState((s) => ({ ...s, status: "connected", chatTtl: payload.chatTtl ?? s.chatTtl }));
@@ -628,8 +660,20 @@ export function useChatSession(
         setState((s) => ({ ...s, status: "error" }));
       });
 
-      socket.on("reconnect", () => sendHello(getAccessToken() ?? "", false));
     })();
+
+    // Socket.IO stops retrying after a server-side disconnect and backs off
+    // up to 30 s otherwise; coming back online or to the tab retries now.
+    const wake = () => {
+      const socket = socketRef.current;
+      if (cancelled || !socket || socket.connected || endedRef.current) return;
+      if (document.visibilityState === "hidden") return;
+      // connect() alone is a no-op while a backoff timer is pending;
+      // disconnect() first drops that timer so the attempt starts now.
+      socket.disconnect().connect();
+    };
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
 
     const maintainTimer = setInterval(() => void runMaintain(), MAINTAIN_INTERVAL_MS);
     const republishTimer = setInterval(() => void publishPrekeys(), REPUBLISH_INTERVAL_MS);
@@ -638,12 +682,18 @@ export function useChatSession(
       cancelled = true;
       clearInterval(maintainTimer);
       clearInterval(republishTimer);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
       releaseChat();
       socketRef.current?.disconnect();
       socketRef.current = null;
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     };
   }, [chatId, processEnvelope, publishPrekeys, requestPeerBundle, retryPending, runMaintain, opts?.chatTtl]);
+
+  useEffect(() => {
+    endedRef.current = state.chatWiped || state.chatFrozen;
+  }, [state.chatWiped, state.chatFrozen]);
 
   // D4: Recalculate peerActiveRecently on a 5s tick
   useEffect(() => {
@@ -784,15 +834,32 @@ export function useChatSession(
     [chatId],
   );
 
-  const panicWipe = useCallback((): void => {
+  /**
+   * Resolves true once the server confirms the wipe: its ack, or the room's
+   * ChatWiped event, whichever arrives first. Nothing is cleared locally
+   * unless it did, so the UI never claims a wipe that didn't happen.
+   */
+  const panicWipe = useCallback(async (): Promise<boolean> => {
     const socket = socketRef.current;
-    if (!socket?.connected || !chatId) return;
-    const nonce = crypto.randomUUID();
-    socket.emit(ChatEvents.PanicWipe, { chatId, nonce });
+    if (!socket?.connected || !chatId) return false;
+    let onWiped = () => {};
+    // First answer wins. A lost ack still succeeds if the room's event came.
+    const ok = await new Promise<boolean>((resolve) => {
+      onWiped = () => resolve(true);
+      socket.once(ChatEvents.ChatWiped, onWiped);
+      const payload: PanicWipePayload = { chatId };
+      socket
+        .timeout(8_000)
+        .emitWithAck(ChatEvents.PanicWipe, payload)
+        .then((r: { ok?: boolean } | undefined) => resolve(r?.ok === true), () => resolve(false));
+    });
+    socket.off(ChatEvents.ChatWiped, onWiped);
+    if (!ok) return false;
     plaintextRef.current.clear();
     pendingRef.current.clear();
     void forgetChat(chatId, { dropPin: true });
     setState((s) => ({ ...s, messages: [], chatWiped: true }));
+    return true;
   }, [chatId]);
 
   // §3.1 report bundle: "the flagged message(s) plus up to the last 20
@@ -878,7 +945,7 @@ export function useChatSession(
   const retryConnection = useCallback((): void => {
     const socket = socketRef.current;
     if (!socket || socket.connected) return;
-    socket.connect();
+    socket.disconnect().connect(); // skip any pending backoff (see wake)
     setState((s) => ({ ...s, status: "connecting" }));
   }, []);
 

@@ -85,11 +85,6 @@ test.describe("Start Page", () => {
     await expect(page).toHaveURL(/\/chat\/[a-z0-9]{12}/, { timeout: 5000 });
   });
 
-  test("Auto-enter countdown text 'Auto-entering in 5 seconds…' shown", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Opening the chat in 5 seconds")).toBeVisible({ timeout: 5000 });
-  });
-
   test("Copy code button shows 'Copied!' feedback", async ({ page }) => {
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
@@ -190,5 +185,19 @@ test.describe("Start Page", () => {
 
   test("Footer copy visible", async ({ page }) => {
     await expect(page.locator("text=Create a chat, share the code, start talking.")).toBeVisible();
+  });
+});
+
+test.describe("Start Page — no auto-navigation (#15)", () => {
+  test("stays on / for 60 s after Start a chat", async ({ page }) => {
+    await page.clock.install();
+    await goToStart(page);
+    const startPath = new URL(page.url()).pathname;
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.locator("text=Your chat is ready")).toBeVisible();
+    await page.clock.runFor(60_000);
+    expect(new URL(page.url()).pathname).toBe(startPath);
+    await expect(page.locator("text=Your chat is ready")).toBeVisible();
+    await expect(page.locator("text=Opening the chat")).toHaveCount(0);
   });
 });

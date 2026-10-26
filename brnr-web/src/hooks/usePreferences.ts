@@ -8,7 +8,6 @@ import {
 export function usePreferences(): {
   prefs: Preferences;
   setTheme: (mode: ThemeMode) => void;
-  setSoundEnabled: (v: boolean) => void;
   setShowReadReceipts: (v: boolean) => void;
   setOnboardingCompleted: (v: boolean) => void;
 } {
@@ -22,10 +21,6 @@ export function usePreferences(): {
     preferencesStore.set("themeMode", mode);
   }, []);
 
-  const setSoundEnabled = useCallback((v: boolean) => {
-    preferencesStore.set("soundEnabled", v);
-  }, []);
-
   const setShowReadReceipts = useCallback((v: boolean) => {
     preferencesStore.set("showReadReceipts", v);
   }, []);
@@ -37,7 +32,6 @@ export function usePreferences(): {
   return {
     prefs,
     setTheme,
-    setSoundEnabled,
     setShowReadReceipts,
     setOnboardingCompleted,
   };

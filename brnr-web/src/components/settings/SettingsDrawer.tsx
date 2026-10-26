@@ -10,10 +10,8 @@ type Props = {
   open: boolean;
   onClose: () => void;
   themeMode: ThemeMode;
-  soundEnabled: boolean;
   showReadReceipts: boolean;
   onThemeChange: (mode: ThemeMode) => void;
-  onSoundChange: (v: boolean) => void;
   onReadReceiptsChange: (v: boolean) => void;
   onResetOnboarding: () => void;
   /** P6: optional chat-level prop (only when inside a chat) */
@@ -89,10 +87,8 @@ export function SettingsDrawer({
   open,
   onClose,
   themeMode,
-  soundEnabled,
   showReadReceipts,
   onThemeChange,
-  onSoundChange,
   onReadReceiptsChange,
   onResetOnboarding,
   chatId,
@@ -240,18 +236,6 @@ export function SettingsDrawer({
                 ))}
               </div>
             </div>
-          </Section>
-
-          {/* Sound & notifications */}
-          <Section title="Sound">
-            <Row border={false}>
-              <Toggle
-                checked={soundEnabled}
-                onChange={onSoundChange}
-                label="Sound effects"
-                description="Sounds for new messages and chat events"
-              />
-            </Row>
           </Section>
 
           {/* Privacy */}

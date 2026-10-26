@@ -201,7 +201,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   const {
     prefs,
     setTheme,
-    setSoundEnabled,
     setShowReadReceipts,
     setOnboardingCompleted,
   } = usePreferences();
@@ -215,9 +214,14 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
 
   // New chat created state
   const [newChatId, setNewChatId] = useState<string | null>(null);
+  const enterChatRef = useRef<HTMLButtonElement>(null);
+  // "Start a chat" unmounts when the ready card replaces it; keep keyboard
+  // and screen-reader users in place by moving focus to the next action.
+  useEffect(() => {
+    if (newChatId) enterChatRef.current?.focus();
+  }, [newChatId]);
   const [linkCopied, setLinkCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
-  const autoNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Handle deep link ?c=<chatId>
   useEffect(() => {
@@ -236,17 +240,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
       onJoin(lower, "24h");
     })();
   }, [onJoin]);
-
-  // Auto-navigate after new chat created
-  useEffect(() => {
-    if (!newChatId) return;
-    autoNavTimerRef.current = setTimeout(() => {
-      onJoin(newChatId, ttl);
-    }, 5000);
-    return () => {
-      if (autoNavTimerRef.current) clearTimeout(autoNavTimerRef.current);
-    };
-  }, [newChatId, ttl, onJoin]);
 
   const trimmed = code.trim().toLowerCase();
   const isValid = CHAT_ID_REGEX.test(trimmed);
@@ -558,10 +551,8 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 </div>
 
                 <button
-                  onClick={() => {
-                    if (autoNavTimerRef.current) clearTimeout(autoNavTimerRef.current);
-                    onJoin(newChatId, ttl);
-                  }}
+                  ref={enterChatRef}
+                  onClick={() => onJoin(newChatId, ttl)}
                   style={{
                     width: "100%",
                     padding: "14px",
@@ -582,9 +573,6 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
                 >
                   Enter chat →
                 </button>
-                <p style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: 8 }}>
-                  Opening the chat in 5 seconds…
-                </p>
               </div>
             ) : (
               <Button
@@ -726,10 +714,8 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         themeMode={prefs.themeMode}
-        soundEnabled={prefs.soundEnabled}
         showReadReceipts={prefs.showReadReceipts}
         onThemeChange={setTheme}
-        onSoundChange={setSoundEnabled}
         onReadReceiptsChange={setShowReadReceipts}
         onResetOnboarding={() => setOnboardingCompleted(false)}
       />
