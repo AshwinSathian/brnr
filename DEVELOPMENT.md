@@ -84,6 +84,12 @@ curl http://localhost:3000/v1/health
 
 ---
 
+## Web browser floor
+
+`brnr-web` supports **Chrome/Edge 123, Safari 17.5 and Firefox 125** and newer. That floor gives the Popover API, CSS `light-dark()`, `<dialog>.showModal()`, `:focus-visible` and Web Locks, which the UI primitives in `brnr-web/src/components/ui` rely on. `brnr-web/vite.config.ts` sets `build.target` to the same list (`chrome123`, `edge123`, `safari17.5`, `firefox125`); change both together. Don't use CSS anchor positioning, View Transitions, `closedby` or `:has()`: they are above the floor.
+
+Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/styles/contrast.test.ts`) and component/state classes in `brnr-web/src/ui.css` (logical properties only). New UI uses those classes and tokens, never colour literals or pixel font sizes in TSX.
+
 ## Live dist: `npm -w brnr-web run build` is a deploy
 
 PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2 API on `127.0.0.1:3000` is production too. So:

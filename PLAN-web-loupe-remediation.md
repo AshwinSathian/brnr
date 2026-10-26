@@ -434,13 +434,13 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
 **Goal:** Every later screen is built from tokens and classes, never literals.
 
 **Tasks:**
-- [ ] **Tokens.** Write the Appendix A tokens into `index.css` with `light-dark()` + `color-scheme`; the `prefers-contrast: more` and `forced-colors` blocks; delete `--fg`, `--olive`, `--shadow-ember`, aliases, `.glass`, `.gradient-text`.
+- [x] **Tokens.** Write the Appendix A tokens into `index.css` with `light-dark()` + `color-scheme`; the `prefers-contrast: more` and `forced-colors` blocks; delete `--fg`, `--olive`, `--shadow-ember`, aliases, `.glass`, `.gradient-text`.
   - Fix the reset: remove `input, textarea {outline:none}` and the `:focus-visible` border-radius; `overflow-x: hidden` off html and body; `scroll-behavior` gated on reduced motion.
   - `index.html`: light-aware inline `<style>`, two `theme-color` metas with `media`.
   - AC:
     - `src/styles/contrast.test.ts` parses `index.css`, composites tints and asserts every Appendix A pair (4.5 text / 3 non-text) for dark, light and more-contrast: green.
     - A fresh profile with `colorScheme:'light'` paints `#FAF5F2` before React mounts (screenshot at `domcontentloaded`).
-- [ ] **Type.**
+- [x] **Type.**
   - rem scale (Appendix A).
   - Plus Jakarta 400/600/800 only.
   - `@fontsource/jetbrains-mono/latin-500.css`; `--font-mono` with `font-variant-ligatures:none`.
@@ -449,11 +449,11 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
   - AC:
     - At root font size 32px, computed message text = 32px and meta = 24px (Playwright).
     - `grep -rnE 'fontSize: ?[0-9]|textTransform' brnr-web/src` = 0, once the Phase 4/6 migrations finish. This phase enforces it for files touched.
-- [ ] **`src/ui.css`, classes for every state.** Delete all 14 `onMouseEnter`/`onMouseLeave`/`onMouseDown` style hacks. Logical properties only. `:dir(rtl) .icon-dir{transform:scaleX(-1)}`.
+- [x] **`src/ui.css`, classes for every state.** Delete all 14 `onMouseEnter`/`onMouseLeave`/`onMouseDown` style hacks. Logical properties only. `:dir(rtl) .icon-dir{transform:scaleX(-1)}`.
   - AC:
     - `grep -rn "onMouseEnter\|onMouseLeave\|onMouseDown" brnr-web/src` = 0.
     - `grep -rnE "margin-left|margin-right|padding-left|padding-right|[^-]left:|[^-]right:" brnr-web/src/ui.css` = 0.
-- [ ] **Primitives** (spec in Appendix C):
+- [x] **Primitives** (spec in Appendix C):
   - `Button` (primary / secondary / text / danger; `aria-busy` loading; min 2.75rem; wraps);
   - `Dialog` on native `<dialog>.showModal()` with a `returnFocus` prop, replacing Modal and `useFocusTrap`;
   - `Menu` (Popover API `popover="auto"`, positioned from the trigger rect, flips, `role=menu`, arrows/Home/End, Escape returns focus);
@@ -466,7 +466,7 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
     - Closing a Dialog opened from a menu item → focus on the `returnFocus` target.
     - Exactly 1 `role=switch` per toggle.
     - Radios visible under `forcedColors:'active'`.
-- [ ] **Deletions:**
+- [x] **Deletions:**
   - `AmbientBackground` and keyframes (`emberGlow`, `shimmer`, `scaleIn`, `statusPulse`, `pulse`, `blink`, `bubbleIn`, `page-enter`, `wipeFlash`, `expandPulse`);
   - `OnboardingPage` and `onboardingCompleted`;
   - `tests/e2e/01-onboarding.spec.ts`;
