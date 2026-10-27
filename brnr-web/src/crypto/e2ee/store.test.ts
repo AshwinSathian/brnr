@@ -68,7 +68,7 @@ describe("web KeyStore: first contact (SPEC §8.3, §8.5)", () => {
     const m = (await send(a, b, "hello", bundle))!;
     const otpId = m.handshake!.otpId!;
     expect(await b.store.getOtp(otpId)).toBeDefined();
-    expect(await recv(b, a, m)).toEqual({ ok: true, text: "hello", control: false });
+    expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "hello", control: false });
     expect(await b.store.getOtp(otpId)).toBeUndefined();
     expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
     await noop(b, a);
@@ -189,7 +189,7 @@ describe("recovery and the control message (SPEC §8.4)", () => {
     expect(await maintainSession(b, CONV, a.pin, opts(null))).toEqual({ control: null, needBundle: true });
     const r = await maintainSession(b, CONV, a.pin, opts(await a.bundle()));
     expect(r.control?.handshake).toBeDefined();
-    expect(await recv(a, b, r.control!)).toEqual({ ok: true, text: '{"_brnrControl":"session-refresh"}', control: true });
+    expect(await recv(a, b, r.control!)).toMatchObject({ ok: true, text: '{"_brnrControl":"session-refresh"}', control: true });
     expect(await recv(b, a, (await send(a, b, "restored"))!)).toMatchObject({ ok: true, text: "restored" });
     const t = JSON.parse((await b.store.getSession(a.self.deviceId, CONV))!.tracker!) as { attempts: number };
     expect(t.attempts).toBe(0);

@@ -44,59 +44,25 @@ test.describe("Start Page", () => {
 
   test("TTL This session shows correct description on click", async ({ page }) => {
     await page.getByRole("radio", { name: "This session" }).check();
-    await expect(page.locator("text=Gone when you both leave, or after 24 hours")).toBeVisible();
+    await expect(page.locator("text=Gone 10 minutes after you've both left, or 24 hours after it started.")).toBeVisible();
   });
 
-  test("Start new chat shows chat created card", async ({ page }) => {
+  test("Start a chat creates the chat on the server and opens /chat, code not in the URL", async ({ page }) => {
+    const created = page.waitForRequest((r) => r.url().endsWith("/v1/chats") && r.method() === "POST");
+    await page.getByRole("radio", { name: "1 hour" }).check();
     await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
+    const body = (await created).postDataJSON() as Record<string, string>;
+    expect(body.chatTtl).toBe("1h");
+    expect(body.deviceId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.signPk).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(body.seatSecretHash).toMatch(/^[a-f0-9]{64}$/);
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect(page.locator('[aria-label="Message input"]')).toBeVisible();
   });
 
-  test("Chat created card shows uppercase code with · separators", async ({ page }) => {
+  test("the waiting chat shows the code lowercase in three groups", async ({ page }) => {
     await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    // Look for the code display (format: XXXX · XXXX · XXXX)
-    const code = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ });
-    await expect(code).toBeVisible({ timeout: 3000 });
-  });
-
-  test("Chat created card shows copy link button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("button", { hasText: /copy invite link/i })).toBeVisible();
-  });
-
-  test("Chat created card shows copy code button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("button", { hasText: /^copy code$/i })).toBeVisible();
-  });
-
-  test("Chat created card shows enter chat button", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("button", { hasText: /enter chat/i })).toBeVisible();
-  });
-
-  test("Enter chat button navigates to /chat/:chatId", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await page.locator("button", { hasText: /enter chat/i }).click();
-    await expect(page).toHaveURL(/\/chat\/[a-z0-9]{12}/, { timeout: 5000 });
-  });
-
-  test("Copy code button shows 'Copied!' feedback", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await page.locator("button", { hasText: /^copy code$/i }).click();
-    await expect(page.locator("button", { hasText: /^copied!$/i })).toBeVisible({ timeout: 3000 });
-  });
-
-  test("Copy invite link button shows 'Link copied!' feedback", async ({ page }) => {
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-    await page.locator("button", { hasText: /copy invite link/i }).click();
-    await expect(page.locator("button", { hasText: /link copied!/i })).toBeVisible({ timeout: 3000 });
+    await expect(page.locator("p, span, div").filter({ hasText: /^[0-9a-z]{4} [0-9a-z]{4} [0-9a-z]{4}$/ }).first()).toBeVisible();
   });
 
   test("'Or join with a code' divider and label visible", async ({ page }) => {
@@ -104,8 +70,9 @@ test.describe("Start Page", () => {
     await expect(page.locator("label", { hasText: /chat code/i })).toBeVisible();
   });
 
-  test("Join chat button disabled when no code entered", async ({ page }) => {
-    await expect(page.getByRole("button", { name: "Join chat" })).toBeDisabled();
+  test("Join chat with no code says what a code is", async ({ page }) => {
+    await page.getByRole("button", { name: "Join chat" }).click();
+    await expect(page.getByText("Codes are 12 characters, letters and numbers.")).toBeVisible();
   });
 
   test("Code input accepts 12 alphanumeric characters", async ({ page }) => {
@@ -114,10 +81,12 @@ test.describe("Start Page", () => {
     await expect(codeInput).toHaveValue("abc123def456");
   });
 
-  test("Code input downcases uppercase input", async ({ page }) => {
+  test("Code input downcases, and reads O as 0 and I or L as 1", async ({ page }) => {
     const codeInput = page.locator('input[aria-label="Chat code"]');
     await codeInput.fill("ABC123DEF456");
     expect(await codeInput.inputValue()).toBe("abc123def456");
+    await codeInput.fill("OIL0-abcd-ef23");
+    expect(await codeInput.inputValue()).toBe("0110abcdef23");
   });
 
   test("Code input strips non-alphanumeric chars", async ({ page }) => {
@@ -133,71 +102,35 @@ test.describe("Start Page", () => {
     expect(await codeInput.inputValue()).toBe("abc123def456");
   });
 
-  test("Join button enables after 12-char valid code (API returns open)", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("aabbccddeeff");
-    await page.waitForTimeout(1000);
-    await expect(page.getByRole("button", { name: "Join chat" })).not.toBeDisabled({ timeout: 4000 });
+  test("checks availability only on submit, with the code in the body", async ({ page }) => {
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
+    await page.waitForTimeout(500);
+    expect(urls.filter((u) => u.includes("availability"))).toEqual([]);
+    const req = page.waitForRequest("**/v1/chats/availability");
+    await page.getByRole("button", { name: "Join chat" }).click();
+    expect((await req).postDataJSON()).toEqual({ code: "aabbccddeeff" });
+    await expect(page).toHaveURL(/\/chat$/);
+    expect(urls.some((u) => u.includes("aabbccddeeff"))).toBe(false);
   });
 
-  test("Code availability status label shows 'Available' for open chat", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("aabbccddeeff");
-    await expect(page.locator("text=Available")).toBeVisible({ timeout: 5000 });
+  test("a typo code says no chat has it", async ({ page }) => {
+    await mockChatAvailability(page, "not_found");
+    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
+    await page.getByRole("button", { name: "Join chat" }).click();
+    await expect(page.getByText("No chat with that code. Check it with your contact.")).toBeVisible();
+    await expect(page).not.toHaveURL(/\/chat$/);
   });
 
-  test("Code availability status shows 'Chat full' for full chat", async ({ page }) => {
-    await mockChatAvailability(page, "full");
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("aabbccddeeff");
-    await expect(
-      page.locator("text=Chat full").or(page.locator("text=full", { exact: false })).first()
-    ).toBeVisible({ timeout: 5000 });
-    // Join button should be disabled for full chat
-    await expect(page.getByRole("button", { name: "Join chat" })).toBeDisabled({ timeout: 3000 });
-  });
-
-  test("Share link URL: /c/<chatId> routes correctly to /chat/<chatId>", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "reading the clipboard needs Chromium's clipboard permissions");
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible({ timeout: 5000 });
-
-    // Capture the chat ID from display
-    const codeEl = page.locator("p").filter({ hasText: /^[A-Z0-9]{4} [A-Z0-9]{4} [A-Z0-9]{4}$/ });
-    const codeText = await codeEl.textContent();
-    const chatId = codeText?.replace(/ /g, "").toLowerCase() ?? "";
-
-    await page.locator("button", { hasText: /copy invite link/i }).click();
-    await expect(page.locator("button", { hasText: /link copied!/i })).toBeVisible({ timeout: 3000 });
-
-    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-    // URL should use window.location.origin (not hardcoded domain)
-    expect(clipboard).toContain(`/c/${chatId}`);
-    expect(clipboard).toMatch(/^https?:\/\//); // should be an absolute URL
-
-    // Navigate to the share link path — /c/:chatId should redirect to /chat/:chatId
-    const path = clipboard.replace(/^https?:\/\/[^/]+/, "");
-    await page.goto(path);
-    await page.waitForTimeout(1500);
-    // After fix: /c/<chatId> route redirects to /chat/<chatId>
-    expect(page.url()).toContain(`/chat/${chatId}`);
+  test("a full or ended chat says so", async ({ page }) => {
+    await mockChatAvailability(page, "unavailable");
+    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
+    await page.getByRole("button", { name: "Join chat" }).click();
+    await expect(page.getByText("That chat already has two people, or it has ended.")).toBeVisible();
   });
 
   test("Footer copy visible", async ({ page }) => {
     await expect(page.locator("text=Create a chat, share the code, start talking.")).toBeVisible();
-  });
-});
-
-test.describe("Start Page — no auto-navigation (#15)", () => {
-  test("stays on / for 60 s after Start a chat", async ({ page }) => {
-    await page.clock.install();
-    await goToStart(page);
-    const startPath = new URL(page.url()).pathname;
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("text=Your chat is ready")).toBeVisible();
-    await page.clock.runFor(60_000);
-    expect(new URL(page.url()).pathname).toBe(startPath);
-    await expect(page.locator("text=Your chat is ready")).toBeVisible();
-    await expect(page.locator("text=Opening the chat")).toHaveCount(0);
   });
 });

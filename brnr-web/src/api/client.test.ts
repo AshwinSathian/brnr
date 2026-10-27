@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../crypto/e2ee", () => ({ getDeviceId: async () => "device-1" }));
-
 class MemoryStorage {
   private store = new Map<string, string>();
   getItem(k: string): string | null {
@@ -63,18 +61,15 @@ function persistSession(inMs: number) {
       accessExpiresAt: Date.now() + inMs,
     }),
   );
-  sessionStorage.setItem("brnr.web.device.registered", "user-old");
 }
 
 describe("getFreshAccessToken", () => {
-  it("mints one burner for concurrent first calls, then registers the device", async () => {
+  it("mints one burner for concurrent first calls, and registers no device", async () => {
     const { getFreshAccessToken } = await import("./client");
     const [a, b] = await Promise.all([getFreshAccessToken(), getFreshAccessToken()]);
     expect(a).toBe("access-user-new-1");
     expect(b).toBe(a);
-    expect(calls.map((c) => c.path)).toEqual(["auth/burner", "devices/register"]);
-    expect(calls[1].auth).toBe("Bearer access-user-new-1");
-    expect(calls[1].body).not.toHaveProperty("deviceName");
+    expect(calls.map((c) => c.path)).toEqual(["auth/burner"]);
   });
 
   it("returns a fresh token without any request", async () => {
@@ -94,13 +89,12 @@ describe("getFreshAccessToken", () => {
     expect(calls[0].body).toEqual({ refreshToken: "refresh-user-old-1" });
   });
 
-  it("on a refresh 401, mints a new burner and registers the device under it", async () => {
+  it("on a refresh 401, mints a new burner", async () => {
     persistSession(-1);
     refreshStatus = 401;
     const { getFreshAccessToken } = await import("./client");
     expect(await getFreshAccessToken()).toBe("access-user-new-1");
-    expect(calls.map((c) => c.path)).toEqual(["auth/refresh", "auth/burner", "devices/register"]);
-    expect(sessionStorage.getItem("brnr.web.device.registered")).toBe("user-new");
+    expect(calls.map((c) => c.path)).toEqual(["auth/refresh", "auth/burner"]);
   });
 
   it("keeps the session when a refresh fails for another reason", async () => {
@@ -112,6 +106,47 @@ describe("getFreshAccessToken", () => {
     expect(JSON.parse(sessionStorage.getItem("brnr.web.auth")!).refreshToken).toBe(
       "refresh-user-old-1",
     );
+  });
+});
+
+describe("tokenForDevice (D23)", () => {
+  it("registers each chat device once per burner, without a device name", async () => {
+    persistSession(10 * 60_000);
+    const { tokenForDevice } = await import("./client");
+    await tokenForDevice("chat-device-a");
+    await tokenForDevice("chat-device-a");
+    await tokenForDevice("chat-device-b");
+    expect(calls.map((c) => [c.path, (c.body as { deviceId?: string })?.deviceId])).toEqual([
+      ["devices/register", "chat-device-a"],
+      ["devices/register", "chat-device-b"],
+    ]);
+    expect(calls[0].body).toEqual({ deviceId: "chat-device-a", platform: "web" });
+  });
+
+  it("registers again under the new burner after a refresh 401", async () => {
+    persistSession(10 * 60_000);
+    const { tokenForDevice, expireToken } = await import("./client");
+    await tokenForDevice("chat-device-a");
+    refreshStatus = 401;
+    expireToken("access-user-old-1");
+    expect(await tokenForDevice("chat-device-a")).toBe("access-user-new-1");
+    expect(calls.map((c) => c.path)).toEqual([
+      "devices/register",
+      "auth/refresh",
+      "auth/burner",
+      "devices/register",
+    ]);
+    expect(calls[3].auth).toBe("Bearer access-user-new-1");
+  });
+
+  it("registers again when asked (the server forgot the device)", async () => {
+    persistSession(10 * 60_000);
+    const { tokenForDevice, markDeviceRegistered } = await import("./client");
+    markDeviceRegistered("chat-device-a");
+    await tokenForDevice("chat-device-a");
+    expect(calls).toEqual([]);
+    await tokenForDevice("chat-device-a", { reregister: true });
+    expect(calls.map((c) => c.path)).toEqual(["devices/register"]);
   });
 });
 

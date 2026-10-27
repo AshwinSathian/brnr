@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, goToChat, randomChatId } from "./helpers";
+import { goToStart, goToChat } from "./helpers";
 
 test.describe("Accessibility & Responsiveness", () => {
   test("start page has no horizontal overflow", async ({ page }) => {
@@ -24,15 +24,13 @@ test.describe("Accessibility & Responsiveness", () => {
   });
 
   test("send message button has aria-label", async ({ page }) => {
-    const chatId = randomChatId();
-    await goToChat(page, chatId);
+    await goToChat(page);
     await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
   });
 
-  test("leave chat button has aria-label", async ({ page }) => {
-    const chatId = randomChatId();
-    await goToChat(page, chatId);
-    await expect(page.getByRole("button", { name: "Leave chat" })).toBeVisible();
+  test("back button has an accessible name", async ({ page }) => {
+    await goToChat(page);
+    await expect(page.getByRole("button", { name: "Back to start" })).toBeVisible();
   });
 
   test("page has a document title", async ({ page }) => {

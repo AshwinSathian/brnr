@@ -51,23 +51,25 @@ test.describe("Tokens and first paint", () => {
       const bubble = document.createElement("div");
       bubble.className = "bubble bubble-theirs";
       bubble.textContent = "hi";
-      document.body.append(bubble);
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = "12:00";
+      document.body.append(bubble, meta);
       const out = {
         message: px(bubble),
         input: px(document.querySelector('[aria-label="Message input"]')),
-        meta: px(document.querySelector(".meta")),
+        meta: px(meta),
       };
       bubble.remove();
+      meta.remove();
       return out;
     });
     expect(sizes).toEqual({ message: "32px", input: "32px", meta: "24px" });
   });
 
-  test("primary buttons meet 4.5:1 (the ready card's Enter chat)", async ({ page }) => {
+  test("primary buttons meet 4.5:1 (Start a chat)", async ({ page }) => {
     await goToStart(page);
-    await page.getByRole("button", { name: "Start a chat" }).click();
-    const enter = page.getByRole("button", { name: "Enter chat" });
-    await expect(enter).toBeFocused();
+    const enter = page.getByRole("button", { name: "Start a chat" });
     const ratio = await enter.evaluate((el) => {
       const rgb = (s: string) => s.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
       const lum = (c: number[]) => {
@@ -127,12 +129,13 @@ test.describe("Primitives", () => {
     await page.getByRole("button", { name: "More options" }).click();
     const menu = page.getByRole("menu", { name: "More options" });
     await expect(menu).toBeVisible();
-    await page.getByRole("button", { name: "Leave chat" }).click();
+    const info = page.getByRole("button", { name: "What happens when this chat burns?" });
+    await info.click();
     await expect(menu).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "Leave this chat?" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeHidden();
     // The next click works normally.
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    await expect(page.getByRole("dialog", { name: "Leave this chat?" })).toBeVisible();
+    await info.click();
+    await expect(page.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeVisible();
   });
 
   test("Menu: clicking the trigger again closes it", async ({ page }) => {
@@ -173,8 +176,8 @@ test.describe("Primitives", () => {
 
   test("Backdrop click closes a dialog", async ({ page }) => {
     await goToChat(page);
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    const dialog = page.getByRole("dialog", { name: "Leave this chat?" });
+    await page.getByRole("button", { name: "What happens when this chat burns?" }).click();
+    const dialog = page.getByRole("dialog", { name: "What happens when this chat burns?" });
     await expect(dialog).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(dialog).toBeHidden();

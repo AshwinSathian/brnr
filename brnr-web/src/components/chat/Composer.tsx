@@ -8,6 +8,8 @@ type Props = {
   onTypingStop?: () => void;
   disabled?: boolean;
   placeholder?: string;
+  /** View once can't wait in the pre-join queue (D8), so it is off until the contact is here. */
+  viewOnceDisabled?: boolean;
 };
 
 const COUNTER_WARNING_THRESHOLD = 80;
@@ -19,9 +21,14 @@ export function Composer({
   onTypingStop,
   disabled = false,
   placeholder = "Message",
+  viewOnceDisabled = false,
 }: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [burnMode, setBurnMode] = useState(false);
+  // The contact left or isn't here yet: a view-once choice can't stand.
+  useEffect(() => {
+    if (viewOnceDisabled) setBurnMode(false);
+  }, [viewOnceDisabled]);
   const [focused, setFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -54,7 +61,7 @@ export function Composer({
 
   function handleSend() {
     if (!canSend) return;
-    onSend(text.trim(), { burnAfterReading: burnMode });
+    onSend(text.trim(), { burnAfterReading: burnMode && !viewOnceDisabled });
     setText("");
     setBurnMode(false);
     onTypingStop?.();
@@ -77,7 +84,7 @@ export function Composer({
       {burnMode && (
         <div className="banner">
           <Flame size={14} className="banner-icon" aria-hidden="true" />
-          <span>Burn after reading: your next message burns soon after it reaches them</span>
+          <span>View once: their BRNR deletes it 2 seconds after it shows on their screen. They could still screenshot it.</span>
           <button type="button" className="link-btn" onClick={() => setBurnMode(false)}>
             Cancel
           </button>
@@ -89,9 +96,10 @@ export function Composer({
           type="button"
           className="icon-btn viewonce-btn"
           onClick={() => setBurnMode((v) => !v)}
-          title={burnMode ? "Burn after reading: ON" : "Burn after reading: OFF"}
-          aria-label="Burn after reading"
+          title={viewOnceDisabled ? "View once works after your contact joins" : "View once"}
+          aria-label="View once"
           aria-pressed={burnMode}
+          disabled={viewOnceDisabled}
         >
           <Flame size={18} aria-hidden="true" />
         </button>

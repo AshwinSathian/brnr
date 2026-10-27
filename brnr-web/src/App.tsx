@@ -1,13 +1,13 @@
-import React, { useEffect, useCallback, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { X } from "lucide-react";
-import type { ChatTtlOption } from "@brnr/contracts";
-import { CHAT_ID_REGEX } from "@brnr/contracts";
 import "./index.css";
 import "./ui.css";
 import { ensureAuth } from "./api/client";
+import { sweepEndedChats } from "./crypto/e2ee";
 import { StartPage } from "./pages/StartPage";
 import { ChatPage } from "./pages/ChatPage";
+import { JoinPage } from "./pages/JoinPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { Button } from "./components/ui/Button";
 import { usePreferences } from "./hooks/usePreferences";
@@ -43,20 +43,14 @@ type BootState = "loading" | "ready" | "error";
 
 function AppRoutes(): React.ReactElement {
   const [boot, setBoot] = useState<BootState>("loading");
-  const navigate = useNavigate();
 
   useEffect(() => {
+    // Chats past their end leave nothing in this browser (D17). Local only: no network.
+    void sweepEndedChats().catch(() => undefined);
     ensureAuth()
       .then(() => setBoot("ready"))
       .catch(() => setBoot("error"));
   }, []);
-
-  const handleJoin = useCallback(
-    (chatId: string, ttl?: ChatTtlOption) => {
-      navigate(`/chat/${chatId}`, { state: { ttl } });
-    },
-    [navigate],
-  );
 
   if (boot === "loading") {
     return (
@@ -79,30 +73,14 @@ function AppRoutes(): React.ReactElement {
 
   return (
     <Routes>
-      <Route path="/" element={<StartPage onJoin={handleJoin} />} />
-      <Route path="/start" element={<StartPage onJoin={handleJoin} />} />
-      <Route path="/chat/:chatId" element={<ChatPageWrapper />} />
+      <Route path="/" element={<StartPage />} />
+      <Route path="/start" element={<StartPage />} />
+      <Route path="/c" element={<JoinPage />} />
+      <Route path="/chat" element={<ChatPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="/c/:chatId" element={<ShareLinkRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
-}
-
-function ChatPageWrapper(): React.ReactElement {
-  const location = useLocation();
-  const ttl = (location.state as { ttl?: ChatTtlOption } | null)?.ttl;
-  return <ChatPage ttl={ttl} />;
-}
-
-// Handles /c/<chatId> share links — redirects to /chat/<chatId>
-function ShareLinkRedirect(): React.ReactElement {
-  const { chatId } = useParams<{ chatId: string }>();
-  const id = chatId?.toLowerCase() ?? "";
-  if (CHAT_ID_REGEX.test(id)) {
-    return <Navigate to={`/chat/${id}`} replace />;
-  }
-  return <Navigate to="/" replace />;
 }
 
 // ── SW update banner ─────────────────────────────────────────────────────────

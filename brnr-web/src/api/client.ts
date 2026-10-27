@@ -1,11 +1,13 @@
 import type { BrnrBurnerResponseDto } from "@brnr/contracts";
 import { DevicePlatform } from "@brnr/contracts";
-import { getDeviceId } from "../crypto/e2ee";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 const AUTH_KEY = "brnr.web.auth";
-/** Holds the userId the device is registered under; a new burner needs a new registration. */
-const REGISTERED_KEY = "brnr.web.device.registered";
+/**
+ * `userId:deviceId` pairs already registered. Device identities are per chat (D3), and a new
+ * burner needs each chat's device registered again (D23).
+ */
+const REGISTERED_KEY = "brnr.web.devices.registered";
 /** Refresh when less than this is left, so a token never expires mid-request. */
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -43,7 +45,15 @@ function load(): Session | null {
 
 let session: Session | null = load();
 /** Mirrors REGISTERED_KEY, so a browser without sessionStorage registers once. */
-let registeredUserId: string | null = read(REGISTERED_KEY);
+const registered = new Set<string>(
+  (() => {
+    try {
+      return JSON.parse(read(REGISTERED_KEY) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  })(),
+);
 let renewing: Promise<string> | null = null;
 
 function save(t: BrnrBurnerResponseDto): Session {
@@ -90,18 +100,37 @@ async function request<T>(opts: RequestOptions, accessToken: string | null): Pro
 
 const statusOf = (e: unknown) => (e as { status?: number }).status;
 
-async function registerDevice(s: Session): Promise<void> {
-  if (registeredUserId === s.userId) return;
+function remember(userId: string, deviceId: string): void {
+  registered.add(`${userId}:${deviceId}`);
+  write(REGISTERED_KEY, JSON.stringify([...registered].slice(-50)));
+}
+
+/** POST /v1/chats registers the creator's chat device itself (D23). */
+export function markDeviceRegistered(deviceId: string): void {
+  if (session) remember(session.userId, deviceId);
+}
+
+/**
+ * A fresh access token with this chat's device registered under its burner. Before every
+ * hello: a refresh 401 mints a new burner, which has no devices yet.
+ */
+export async function tokenForDevice(deviceId: string, opts: { reregister?: boolean } = {}): Promise<string> {
+  const token = await getFreshAccessToken();
+  const s = session;
+  if (!s) return token;
+  if (opts.reregister) registered.delete(`${s.userId}:${deviceId}`);
+  if (registered.has(`${s.userId}:${deviceId}`)) return token;
   await request(
-    {
-      method: "POST",
-      path: "devices/register",
-      body: { deviceId: await getDeviceId(), platform: DevicePlatform.Web },
-    },
-    s.accessToken,
+    { method: "POST", path: "devices/register", body: { deviceId, platform: DevicePlatform.Web } },
+    token,
   );
-  registeredUserId = s.userId;
-  write(REGISTERED_KEY, s.userId);
+  remember(s.userId, deviceId);
+  return token;
+}
+
+/** The server refused our token: the next call refreshes. */
+export function expireToken(token: string): void {
+  if (session?.accessToken === token) session.accessExpiresAt = 0;
 }
 
 async function renew(): Promise<string> {
@@ -124,18 +153,16 @@ async function renew(): Promise<string> {
     }
   }
   s ??= save(await request<BrnrBurnerResponseDto>({ method: "POST", path: "auth/burner" }, null));
-  await registerDevice(s);
   return s.accessToken;
 }
 
 /**
- * An access token valid for at least another minute, with this browser's
- * device registered under its userId. Concurrent callers share one renewal,
+ * An access token valid for at least another minute. Concurrent callers share one renewal,
  * because refresh tokens rotate and a parallel refresh revokes the family.
  */
 export function getFreshAccessToken(): Promise<string> {
   const s = session;
-  if (s && s.accessExpiresAt - Date.now() > REFRESH_MARGIN_MS && registeredUserId === s.userId) {
+  if (s && s.accessExpiresAt - Date.now() > REFRESH_MARGIN_MS) {
     return Promise.resolve(s.accessToken);
   }
   renewing ??= renew().finally(() => {
@@ -157,7 +184,7 @@ export async function apiRequest<T>(opts: RequestOptions): Promise<T> {
   } catch (e) {
     if (statusOf(e) !== 401) throw e;
     // The server disagrees with our expiry clock: force one refresh and retry.
-    if (session?.accessToken === token) session.accessExpiresAt = 0;
+    expireToken(token);
     return request<T>(opts, await getFreshAccessToken());
   }
 }

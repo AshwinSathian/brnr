@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockAuth, randomChatId } from "./helpers";
+import { goToChat, goToStart, mockAuth, randomChatId } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
   test("/start always shows start page", async ({ page }) => {
@@ -33,80 +33,52 @@ test.describe("Routing & Deep Links", () => {
     await expect(page.locator("text=Privacy").first()).toBeVisible({ timeout: 8000 });
   });
 
-  test("?c=<valid 12-char chatId> navigates to /chat/:chatId", async ({ page }) => {
+  test("/c#<code> reads the fragment, drops it from the URL, and calls nothing before the tap", async ({ page }) => {
     await goToStart(page);
     const id = randomChatId();
-    await page.goto(`/?c=${id}`);
-    await expect(page).toHaveURL(`/chat/${id}`, { timeout: 8000 });
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.goto(`/c#${id.toUpperCase()}`);
+    await expect(page.getByRole("button", { name: "Join chat" })).toBeVisible();
+    await expect(page).toHaveURL(/\/c$/);
+    expect(page.url()).not.toContain(id);
+    await expect(page.getByText(`${id.slice(0, 4)} ${id.slice(4, 8)} ${id.slice(8)}`)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(urls.filter((u) => u.includes("/v1/") && !u.includes("/auth/"))).toEqual([]);
+    expect(urls.some((u) => u.includes(id))).toBe(false);
+
+    await page.getByRole("button", { name: "Join chat" }).click();
+    await expect(page).toHaveURL(/\/chat$/);
+    expect(page.url()).not.toContain(id);
   });
 
-  test("?c=<uppercase chatId> normalizes to lowercase in URL", async ({ page }) => {
+  test("/c with no code or a bad one says the link has no code", async ({ page }) => {
     await goToStart(page);
-    const id = randomChatId();
-    await page.goto(`/?c=${id.toUpperCase()}`);
-    await expect(page).toHaveURL(`/chat/${id.toLowerCase()}`, { timeout: 8000 });
-  });
-
-  test("?c=<too-short code> does not navigate to chat", async ({ page }) => {
-    await goToStart(page);
-    await page.goto("/?c=tooshort");
-    await page.waitForTimeout(1500);
-    expect(page.url()).not.toContain("/chat/");
-  });
-
-  test("?c=<all-z code> IS valid per regex and navigates to chat", async ({ page }) => {
-    await goToStart(page);
-    // CHAT_ID_REGEX = /^[a-z0-9]{12}$/ — allows all lowercase alpha, so 'z' is valid
-    await page.goto("/?c=zzzzzzzzzzzz");
-    await page.waitForTimeout(1500);
-    // Valid format → should navigate to chat (chat may not exist, but URL changes)
-    expect(page.url()).toContain("/chat/zzzzzzzzzzzz");
-  });
-
-  test("?c=<truly invalid: special chars> does not navigate to chat", async ({ page }) => {
-    await goToStart(page);
-    await page.goto("/?c=!!!invalid!!!"); // special chars fail regex
-    await page.waitForTimeout(1500);
-    expect(page.url()).not.toContain("/chat/");
-  });
-
-  test("?c=<11 chars> too short — does not navigate to chat", async ({ page }) => {
-    await goToStart(page);
-    await page.goto("/?c=abcdef12345"); // only 11 chars
-    await page.waitForTimeout(1500);
-    expect(page.url()).not.toContain("/chat/");
-  });
-
-  test("/c/<chatId> share link route — redirects correctly to /chat/:chatId", async ({ page }) => {
-    await goToStart(page);
-    const id = randomChatId();
-    await page.goto(`/c/${id}`);
-    await page.waitForTimeout(1500);
-    const url = page.url();
-    expect(url).toContain(`/chat/${id}`);
-  });
-
-  test("/chat/<validId> renders chat page", async ({ page }) => {
-    await goToStart(page);
-    const id = randomChatId();
-    await page.goto(`/chat/${id}`);
-    await expect(
-      page.getByRole("button", { name: "Leave chat" })
-        .or(page.locator('[aria-label="Message input"]'))
-        .first()
-    ).toBeVisible({ timeout: 10_000 });
-  });
-
-  test("navigating from chat to leave returns to /", async ({ page }) => {
-    await goToStart(page);
-    const id = randomChatId();
-    await page.goto(`/chat/${id}`);
-    await expect(page.getByRole("button", { name: "Leave chat" })).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    const hasModal = await page.locator("text=Leave this chat?").isVisible({ timeout: 2000 }).catch(() => false);
-    if (hasModal) {
-      await page.getByRole("button", { name: /leave/i }).last().click();
+    for (const path of ["/c", "/c#tooshort", "/c#a1b2c3d4e5fu"]) {
+      await page.goto(path);
+      await expect(page.getByText("This link has no chat code.")).toBeVisible();
     }
+  });
+
+  test("/chat with no chat open goes to Start", async ({ page }) => {
+    await goToStart(page);
+    await page.evaluate(() => sessionStorage.removeItem("brnr.chat"));
+    await page.goto("/chat");
+    await expect(page).toHaveURL("/");
+  });
+
+  test("old path links (/c/<code>, /chat/<code>) don't open a chat", async ({ page }) => {
+    await goToStart(page);
+    const id = randomChatId();
+    for (const path of [`/c/${id}`, `/chat/${id}`]) {
+      await page.goto(path);
+      await expect(page).toHaveURL("/");
+    }
+  });
+
+  test("the back arrow returns to Start", async ({ page }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "Back to start" }).click();
     await expect(page).toHaveURL("/", { timeout: 5000 });
   });
 });

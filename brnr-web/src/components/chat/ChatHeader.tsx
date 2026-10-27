@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Info, Flame, MessageSquare, KeyRound } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
-import { formatChatCode } from "../../chatUtils";
+import { chatLink, formatChatCode } from "../../lib/chatCode";
 import { formatSafetyCode, safetyCodeFromGroups, type SafetyCode } from "../../crypto/safetyCode";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
@@ -77,7 +77,7 @@ export function ChatHeader({
   const label = status === "connected" && !safetyGroups ? "Connected" : STATUS[status].label;
 
   async function handleShare() {
-    const url = `${window.location.origin}/?c=${chatId}`;
+    const url = chatLink(chatId);
     if (navigator.share) {
       try {
         await navigator.share({ title: "Join my BRNR chat", url });
@@ -95,7 +95,7 @@ export function ChatHeader({
   }
 
   async function handleCopy() {
-    await navigator.clipboard.writeText(chatId.toUpperCase());
+    await navigator.clipboard.writeText(chatId);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -103,7 +103,7 @@ export function ChatHeader({
   return (
     <>
     <header className="chat-header">
-      <button type="button" className="icon-btn" onClick={onLeave} aria-label="Leave chat">
+      <button type="button" className="icon-btn" onClick={onLeave} aria-label="Back to start">
         <ArrowLeft size={20} className="icon-dir" aria-hidden="true" />
       </button>
 

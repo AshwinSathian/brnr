@@ -1,61 +1,67 @@
 import type {
-  BlockChatRequestDto,
+  ChatEndedPayload,
   ChatId,
+  ChatParticipantPayload,
   ChatTtlOption,
+  ClientHelloAck,
   ClientHelloPayload,
   DeleteMessagePayload,
   MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
-  PanicWipePayload,
   ParticipantId,
+  ParticipantJoinedPayload,
+  ParticipantLeftPayload,
   PrekeyBundleRequestPayload,
   PrekeyBundleResponsePayloadV2,
+  PresencePayload,
   PublishedDeviceBundle,
-  ReportBundleRequestDto,
-  ReportBundleResponseDto,
   ReportCategory,
-  ReportedMessageDto,
+  ReportDisclosureItem,
+  ReportResponseDto,
+  SendMessageAck,
   SendMessagePayload,
-  ServerHelloPayload,
   SetNicknamePayload,
-  SyncPayload,
   TypingPayload,
   UUID,
 } from "@brnr/contracts";
 import {
   ChatEvents,
-  DevicePlatform,
   E2EE_PROTOCOL,
   MessageBodyType,
   NICKNAME_MAX_LEN,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
-  REPORT_WINDOW_MS,
 } from "@brnr/contracts";
+import type { MessageV2 } from "@brnr/e2ee";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
-import { getFreshAccessToken } from "../api/client";
-import { blockChatCodeLocally, isChatCodeBlocked } from "../state/blockedChats";
+import { expireToken, tokenForDevice } from "../api/client";
 import {
-  acknowledgePeerIdentityChange as acknowledgePeerIdentityChangeInStore,
+  buildDisclosures,
+  closeSeat,
   decryptIncoming,
-  dropPeersNotInRoster,
-  dropSessionsOfClosedChats,
   encryptOutgoing,
   forgetChat,
   getDeviceId,
-  getIdentityConfidence,
-  holdChat,
-  isPeerBlocked,
+  getPin,
+  getSeat,
+  helloBundle,
   maintain,
+  markSeatClaimed,
   observePeerBundle,
   peerSafetyGroups,
-  helloBundle,
   prekeyPublishPayloads,
-  type IdentityConfidence,
+  type SeatRecord,
 } from "../crypto/e2ee";
+import { isUnsent, mergeSync, type ChatMessage } from "../lib/messageMerge";
+import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
+import { canFlush, discardQueue, flushSerially, queueRefusal } from "../lib/sendQueue";
+
+export type { ChatMessage } from "../lib/messageMerge";
+/** @deprecated name kept for components; same type as ChatMessage. */
+export type DecryptedMessage = ChatMessage;
 
 /** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
 const MAINTAIN_INTERVAL_MS = 60_000;
@@ -63,29 +69,46 @@ const MAINTAIN_INTERVAL_MS = 60_000;
 const REPUBLISH_INTERVAL_MS = 20 * 60_000;
 /** Each bundle request pops one of the peer's OTPs, so requests are spaced out. */
 const BUNDLE_REQUEST_MIN_GAP_MS = 15_000;
+/** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
+const RETRY_AFTER_DROP_MS = 5_000;
+const HELLO_TIMEOUT_MS = 10_000;
+const SEND_TIMEOUT_MS = 10_000;
+const WIPE_TIMEOUT_MS = 8_000;
+const TYPING_STOP_DEBOUNCE_MS = 1500;
+/** After a CLIENT_OUTDATED reload, don't reload again for this long (no loops). */
+const OUTDATED_RELOAD_GAP_MS = 60_000;
 
-type WebIdentity = Readonly<{ deviceId: string }>;
+const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? import.meta.env.VITE_API_BASE_URL ?? "";
 
-const WS_BASE =
-  import.meta.env.VITE_WS_BASE_URL ??
-  import.meta.env.VITE_API_BASE_URL ??
-  "";
+export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
+export type Peer = Readonly<{ participantId: ParticipantId; online: boolean; state: "active" | "left" }>;
 
-// Chat-scoped nickname, persisted in sessionStorage: it must not outlive the
-// chat's own ephemeral, per-tab lifetime.
-function nicknameStorageKey(chatId: ChatId): string {
-  return `brnr.web.nickname.${chatId}`;
-}
+export type ReportPreviewItem = Readonly<{ envelopeId: string; mine: boolean; plaintext: string; sentAt: string }>;
 
-function readStoredNickname(chatId: ChatId): string | null {
-  try {
-    return sessionStorage.getItem(nicknameStorageKey(chatId));
-  } catch {
-    return null;
-  }
-}
+export type ChatSessionState = {
+  /** "connected" only once a hello was acked ok on the current socket (P-A8). */
+  status: ConnectionStatus;
+  messages: ChatMessage[];
+  selfId: ParticipantId | null;
+  peer: Peer | null;
+  /** Set when the contact claims the other seat while this tab is open. */
+  peerJoinedAt: number | null;
+  peerSafetyGroups: string[] | null;
+  reactions: Map<string, string[]>;
+  isPeerTyping: boolean;
+  peerSeenMessageId: string | null;
+  chatTtl: ChatTtlOption | null;
+  /** Epoch ms (D6). */
+  chatEndsAt: number | null;
+  myNickname: string | null;
+  peerNickname: string | null;
+  /** Why this tab can't be in the chat; the page shows ChatRefusal. */
+  refusal: Refusal | null;
+  /** A refreshed BRNR is loading (CLIENT_OUTDATED). */
+  outdated: boolean;
+  lastErrorCode: string | null;
+};
 
 const hiddenIdsKey = (chatId: ChatId) => `brnr.web.hidden.${chatId}`;
 
@@ -105,125 +128,116 @@ function writeHiddenIds(chatId: ChatId, ids: Set<string>): void {
   }
 }
 
-function writeStoredNickname(chatId: ChatId, nickname: string): void {
-  try {
-    if (nickname) sessionStorage.setItem(nicknameStorageKey(chatId), nickname);
-    else sessionStorage.removeItem(nicknameStorageKey(chatId));
-  } catch {
-    // private browsing — nickname just won't survive a same-tab reconnect.
-  }
+/**
+ * Holds the exclusive Web Lock for this chat's seat (B1), or null if another tab has it.
+ * `onLost` runs if another tab steals it.
+ */
+function acquireSeatLock(chatId: ChatId, steal: boolean, onLost: () => void): Promise<(() => void) | null> {
+  if (typeof navigator === "undefined" || !navigator.locks?.request) return Promise.resolve(() => undefined);
+  return new Promise((resolve) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    navigator.locks
+      .request(`brnr-seat:${chatId}`, steal ? { steal: true } : { ifAvailable: true }, async (lock) => {
+        if (!lock) return resolve(null);
+        resolve(release);
+        await held;
+      })
+      .catch((err: unknown) => {
+        // A steal by another tab rejects our request with AbortError.
+        if (err instanceof DOMException && err.name === "AbortError") onLost();
+      });
+  });
 }
 
-export type DecryptedMessage = MessageEnvelope & {
-  plaintext: string | null;
-  burned?: boolean;
-  sendFailed?: boolean;
-  pending?: boolean;
-};
-
-export type ChatSessionState = {
-  status: ConnectionStatus;
-  messages: DecryptedMessage[];
-  identity: WebIdentity | null;
-  participantId: ParticipantId | null;
-  isPeerTyping: boolean;
-  peerSeenMessageId: string | null;
-  participantJoinedAt: number | null;
-  chatWiped: boolean;
-  /**
-   * True once this chat's rendezvous has been frozen by a block — either
-   * this device blocked it, or the peer did (learned via ChatEvents.Error
-   * "CHAT_FROZEN"), or a reconnect attempt hit an already-frozen chat.
-   */
-  chatFrozen: boolean;
-  /** Safety number groups for the pinned peer (12 × 5 digits), when known. */
-  peerSafetyGroups: string[] | null;
-  reactions: Map<string, string[]>;
-  /** The chat's message timer, from the server hello (or our own pick, as creator). */
-  chatTtl: ChatTtlOption | null;
-  /** D4: timestamp of last event from peer */
-  lastPeerActivity: number;
-  /** D4: true when peer was active in the last 30s */
-  peerActiveRecently: boolean;
-  /** P6: last error code from server */
-  lastErrorCode: string | null;
-  /**
-   * True when the peer's pinned identity key changed and hasn't been
-   * explicitly re-verified yet (OQ4). Sending is refused at the crypto
-   * layer while this is true — see acknowledgePeerIdentityChange().
-   */
-  peerIdentityBlocked: boolean;
-  /**
-   * Whether this session's device identity was recognized from a prior
-   * visit, freshly minted, or IndexedDB is unusable in this browser context.
-   * Null until getOrCreateIdentity() resolves.
-   */
-  identityConfidence: IdentityConfidence | null;
-  /** Chat-scoped nickname the local user set for themselves in this chat, if any. */
-  myNickname: string | null;
-  /** Chat-scoped nickname the peer set for themselves in this chat, if any. */
-  peerNickname: string | null;
-};
-
-const TYPING_STOP_DEBOUNCE_MS = 1500;
-
-/** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
-const RETRY_AFTER_DROP_MS = 5_000;
-
-export function useChatSession(
-  chatId: ChatId | null,
-  opts?: { chatTtl?: ChatTtlOption },
-) {
-  const [state, setState] = useState<ChatSessionState>({
-    status: "disconnected",
-    messages: [],
-    identity: null,
-    participantId: null,
-    isPeerTyping: false,
-    peerSeenMessageId: null,
-    participantJoinedAt: null,
-    chatWiped: false,
-    chatFrozen: false,
-    peerSafetyGroups: null,
-    reactions: new Map(),
-    chatTtl: opts?.chatTtl ?? null,
-    lastPeerActivity: 0,
-    peerActiveRecently: false,
-    lastErrorCode: null,
-    peerIdentityBlocked: false,
-    identityConfidence: null,
-    myNickname: null,
-    peerNickname: null,
+/** CLIENT_OUTDATED: fetch the new service worker and reload once (F2). */
+function reloadIntoNewVersion(): void {
+  try {
+    const last = Number(sessionStorage.getItem("brnr.web.outdatedAt") ?? 0);
+    if (Date.now() - last < OUTDATED_RELOAD_GAP_MS) return;
+    sessionStorage.setItem("brnr.web.outdatedAt", String(Date.now()));
+  } catch {
+    return;
+  }
+  const sw = navigator.serviceWorker;
+  sw?.addEventListener("controllerchange", () => window.location.reload());
+  void sw?.getRegistration().then((r) => {
+    void r?.update().then(() => r.waiting?.postMessage({ type: "SKIP_WAITING" }));
   });
+  setTimeout(() => window.location.reload(), 4_000);
+}
+
+const initialState = (): ChatSessionState => ({
+  status: "connecting",
+  messages: [],
+  selfId: null,
+  peer: null,
+  peerJoinedAt: null,
+  peerSafetyGroups: null,
+  reactions: new Map(),
+  isPeerTyping: false,
+  peerSeenMessageId: null,
+  chatTtl: null,
+  chatEndsAt: null,
+  myNickname: null,
+  peerNickname: null,
+  refusal: null,
+  outdated: false,
+  lastErrorCode: null,
+});
+
+export function useChatSession(chatId: ChatId | null) {
+  const [state, setState] = useState<ChatSessionState>(initialState);
+  /** Bumped by takeOver(): reconnect, stealing the seat lock from the other tab. */
+  const [steal, setSteal] = useState(0);
 
   const socketRef = useRef<Socket | null>(null);
-  /** Wiped or blocked: nothing should reconnect. */
-  const endedRef = useRef(false);
-  const peerParticipantIdRef = useRef<ParticipantId | null>(null);
-  const identityRef = useRef<WebIdentity | null>(null);
-  const participantIdRef = useRef<ParticipantId | null>(null);
+  /** A hello was acked ok on the current socket: only then may anything else be emitted. */
+  const readyRef = useRef(false);
+  /** Refused, ended or moved: nothing reconnects. */
+  const stoppedRef = useRef(false);
+  const seatRef = useRef<SeatRecord | null>(null);
+  const selfIdRef = useRef<ParticipantId | null>(null);
+  const peerRef = useRef<Peer | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  /** serverNow − Date.now() from the last ack, for expiry timers. */
+  const skewRef = useRef(0);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isTypingRef = useRef(false);
-  /**
-   * Decrypted (or own sent) plaintext, in memory only, so a re-sync never re-decrypts. Keyed
-   * by sender device and messageId: both come from the server, so a cached text is only ever
-   * shown again for the same sender (never re-attributed by a reused messageId).
-   */
-  const plaintextRef = useRef<Map<string, string>>(new Map());
-  const cacheKey = (m: Pick<MessageEnvelope, "senderDeviceId" | "messageId">) => `${m.senderDeviceId}|${m.messageId}`;
+  /** Decrypted text and its disclosure material, in memory only, keyed sender|messageId. */
+  const plaintextRef = useRef(new Map<string, { text: string; message?: MessageV2; messageKey?: Uint8Array }>());
   /** E2EE envelopes waiting for a verified, unblocked pin of their sender. */
-  const pendingRef = useRef<Map<string, MessageEnvelope>>(new Map());
+  const pendingRef = useRef(new Map<string, MessageEnvelope>());
   /** Incoming envelopes are decrypted one at a time, in arrival order. */
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   const maintainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const flushingRef = useRef(false);
+  const flushAgainRef = useRef(false);
+  /** Room events that arrive before the hello ack; applied after its sync (P-A5 race). */
+  const earlyRef = useRef<Array<() => void>>([]);
+  /** Ends the chat in this tab; set by the connection effect. */
+  const stopRef = useRef<(r: Refusal) => void>(() => undefined);
   const skipTooLargeRef = useRef(0);
-  /** clientMessageIds of our own control messages, so their echo is never shown. */
-  const controlIdsRef = useRef<Set<string>>(new Set());
-  /**
-   * Messages never shown (control messages, reactions): a re-sync must not bring them back.
-   * Kept in sessionStorage per chat, so a reload of the tab keeps them hidden too.
-   */
-  const hiddenIdsRef = useRef<Set<string>>(new Set());
+  /** Messages never shown (control messages, reactions): a resync must not bring them back. */
+  const hiddenIdsRef = useRef(new Set<string>());
+  const lastBundleRequestRef = useRef(new Map<string, number>());
+
+  const cacheKey = (m: Pick<MessageEnvelope, "senderDeviceId" | "messageId">) => `${m.senderDeviceId}|${m.messageId}`;
+
+  /** setState that keeps messagesRef in step, for the async send paths. */
+  const update = useCallback((fn: (s: ChatSessionState) => ChatSessionState) => {
+    setState((s) => {
+      const next = fn(s);
+      messagesRef.current = next.messages;
+      return next;
+    });
+  }, []);
+
+  const setMessages = useCallback(
+    (fn: (ms: ChatMessage[]) => ChatMessage[]) => update((s) => ({ ...s, messages: fn(s.messages) })),
+    [update],
+  );
+
   const hide = useCallback(
     (messageId: string) => {
       hiddenIdsRef.current.add(messageId);
@@ -231,158 +245,131 @@ export function useChatSession(
     },
     [chatId],
   );
-  const lastBundleRequestRef = useRef<Map<string, number>>(new Map());
+
+  const emitReady = useCallback(<T>(event: string, payload: T) => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !readyRef.current) return false;
+    socket.emit(event, payload);
+    return true;
+  }, []);
 
   const requestPeerBundle = useCallback(
-    (targetParticipantId: string) => {
-      const socket = socketRef.current;
-      const participantId = participantIdRef.current;
-      if (!socket?.connected || !chatId || !participantId) return;
+    (target: ParticipantId) => {
+      const self = selfIdRef.current;
+      if (!chatId || !self) return;
       const now = Date.now();
-      if (now - (lastBundleRequestRef.current.get(targetParticipantId) ?? 0) < BUNDLE_REQUEST_MIN_GAP_MS) return;
-      lastBundleRequestRef.current.set(targetParticipantId, now);
-      const req: PrekeyBundleRequestPayload = {
-        v: 1,
-        chatId,
-        requesterParticipantId: participantId,
-        targetParticipantId: targetParticipantId as ParticipantId,
-      };
-      socket.emit(ChatEvents.PrekeyBundleRequest, req);
+      if (now - (lastBundleRequestRef.current.get(target) ?? 0) < BUNDLE_REQUEST_MIN_GAP_MS) return;
+      const req: PrekeyBundleRequestPayload = { v: 1, chatId, requesterParticipantId: self, targetParticipantId: target };
+      if (emitReady(ChatEvents.PrekeyBundleRequest, req)) lastBundleRequestRef.current.set(target, now);
     },
-    [chatId],
+    [chatId, emitReady],
   );
 
-  /** Rotates/tops up prekeys as needed and publishes the bundle and any new OTPs. */
   const publishPrekeys = useCallback(async (): Promise<void> => {
-    const socket = socketRef.current;
-    const participantId = participantIdRef.current;
-    if (!socket?.connected || !chatId || !participantId) return;
-    const p = await prekeyPublishPayloads(chatId, participantId);
-    socket.emit(ChatEvents.PrekeyBundlePublish, p.bundle);
-    if (p.otps) socket.emit(ChatEvents.OneTimePrekeysPublish, p.otps);
-  }, [chatId]);
+    const self = selfIdRef.current;
+    if (!chatId || !self || !readyRef.current) return;
+    const p = await prekeyPublishPayloads(chatId, self);
+    emitReady(ChatEvents.PrekeyBundlePublish, p.bundle);
+    if (p.otps) emitReady(ChatEvents.OneTimePrekeysPublish, p.otps);
+  }, [chatId, emitReady]);
 
-  /**
-   * Sends a session-refresh control message (SPEC §8.4). It looks like any short message to the
-   * server (no burn flag); the receiver drops it and our own echo is never shown.
-   */
-  const emitControl = useCallback(
-    (body: string) => {
+  /** Sends a body nobody sees (control message, reaction) and hides its echo after a resync. */
+  const sendHidden = useCallback(
+    async (body: string): Promise<void> => {
       const socket = socketRef.current;
-      if (!socket?.connected || !chatId) return;
-      const clientMessageId = crypto.randomUUID() as UUID;
-      controlIdsRef.current.add(clientMessageId);
-      const payload: SendMessagePayload = {
-        chatId,
-        clientMessageId,
-        createdAt: new Date().toISOString(),
-        bodyType: MessageBodyType.E2EE,
-        body,
-      };
-      socket.emit(ChatEvents.SendMessage, payload);
+      if (!chatId || !socket?.connected || !readyRef.current) return;
+      const payload: SendMessagePayload = { chatId, bodyType: MessageBodyType.E2EE, body };
+      const ack = (await socket
+        .timeout(SEND_TIMEOUT_MS)
+        .emitWithAck(ChatEvents.SendMessage, payload)
+        .catch(() => null)) as SendMessageAck | null;
+      if (ack?.ok) hide(ack.messageId);
     },
-    [chatId],
+    [chatId, hide],
   );
 
-  /** Recovery and refresh for the current peer, one run at a time. */
   const runMaintain = useCallback((): Promise<unknown> => {
     const next = maintainRef.current.then(async () => {
-      const peer = peerParticipantIdRef.current;
-      if (!chatId || !peer || !socketRef.current?.connected) return;
+      const peer = peerRef.current;
+      if (!chatId || !peer || peer.state !== "active" || !readyRef.current) return;
       const r = await maintain(chatId, true, skipTooLargeRef.current > 1);
-      if (r.needBundle) requestPeerBundle(peer);
+      if (r.needBundle) requestPeerBundle(peer.participantId);
       if (r.control) {
         skipTooLargeRef.current = 0;
-        emitControl(r.control);
+        await sendHidden(r.control);
       }
     });
     maintainRef.current = next.catch(() => undefined);
     return next;
-  }, [chatId, emitControl, requestPeerBundle]);
+  }, [chatId, requestPeerBundle, sendHidden]);
 
-  /**
-   * Turns an envelope into what the UI shows, or null when nothing is shown (control
-   * messages). Own messages are never decrypted: their plaintext is the optimistic copy.
-   */
+  /** What the UI shows for an envelope, or null for nothing (control messages). */
   const decryptEnvelope = useCallback(
-    async (envelope: MessageEnvelope): Promise<DecryptedMessage | null> => {
-      const identity = identityRef.current;
-      if (!identity || !chatId) return { ...envelope, plaintext: null };
-      // BRNR v2 is E2EE only: a plaintext envelope cannot be authenticated, so it is not shown.
-      if (envelope.bodyType === MessageBodyType.Plaintext) return null;
-      if (envelope.bodyType !== MessageBodyType.E2EE) return { ...envelope, plaintext: null };
-      if (envelope.senderDeviceId === identity.deviceId) {
-        if (envelope.clientMessageId && controlIdsRef.current.has(envelope.clientMessageId)) return null;
-        return { ...envelope, plaintext: plaintextRef.current.get(cacheKey(envelope)) ?? null };
+    async (envelope: MessageEnvelope): Promise<ChatMessage | null> => {
+      if (!chatId || envelope.bodyType !== MessageBodyType.E2EE) return null;
+      // Own messages are never decrypted: their plaintext is the copy we sent.
+      if (envelope.senderDeviceId === selfIdRef.current) {
+        const text = plaintextRef.current.get(cacheKey(envelope))?.text ?? null;
+        return { ...envelope, plaintext: text, ...(text === null ? { unreadable: true } : {}) };
       }
       const cached = plaintextRef.current.get(cacheKey(envelope));
-      if (cached !== undefined) return { ...envelope, plaintext: cached };
-
+      if (cached) return { ...envelope, plaintext: cached.text };
       const outcome = await decryptIncoming(
         chatId,
         envelope.senderDeviceId,
         envelope.body,
-        (pid) => pid === peerParticipantIdRef.current,
+        peerRef.current?.state === "active",
       );
       if (outcome.kind === "control") return null;
       if (outcome.kind === "text") {
         pendingRef.current.delete(envelope.messageId);
-        plaintextRef.current.set(cacheKey(envelope), outcome.text);
+        plaintextRef.current.set(cacheKey(envelope), {
+          text: outcome.text,
+          message: outcome.message,
+          messageKey: outcome.messageKey,
+        });
         return { ...envelope, plaintext: outcome.text };
       }
       if (outcome.kind === "pending") {
         pendingRef.current.set(envelope.messageId, envelope);
-        if (peerParticipantIdRef.current) requestPeerBundle(peerParticipantIdRef.current);
+        if (peerRef.current) requestPeerBundle(peerRef.current.participantId);
         return { ...envelope, plaintext: null };
       }
       if (outcome.skipTooLarge) skipTooLargeRef.current += 1;
       if (outcome.recovery || outcome.skipTooLarge) void runMaintain();
-      return { ...envelope, plaintext: null };
+      return { ...envelope, plaintext: null, unreadable: true };
     },
     [chatId, requestPeerBundle, runMaintain],
   );
 
-  /** Shows a decrypted message: reactions update the reaction map, everything else the list. */
-  const applyMessage = useCallback((envelope: MessageEnvelope, dm: DecryptedMessage | null) => {
-    if (dm === null) {
-      hide(envelope.messageId);
-      setState((s) => ({ ...s, messages: s.messages.filter((m) => m.messageId !== envelope.messageId) }));
-      return;
-    }
-    if (dm.plaintext !== null) {
-      const reaction = parseBrnrReactionBody(dm.plaintext);
-      if (reaction !== null) {
-        const { emoji, targetMessageId } = reaction._brnrReaction;
-        setState((s) => {
-          const next = new Map(s.reactions);
-          next.set(targetMessageId, [...(next.get(targetMessageId) ?? []), emoji]);
-          hide(dm.messageId);
-          return { ...s, reactions: next, messages: s.messages.filter((m) => m.messageId !== dm.messageId) };
+  /** Shows a decrypted message: reactions go to the reaction map, everything else the list. */
+  const applyMessage = useCallback(
+    (envelope: MessageEnvelope, dm: ChatMessage | null) => {
+      const reaction = dm?.plaintext ? parseBrnrReactionBody(dm.plaintext) : null;
+      if (dm === null || reaction !== null) {
+        hide(envelope.messageId);
+        update((s) => {
+          const messages = s.messages.filter((m) => m.messageId !== envelope.messageId);
+          if (!reaction) return { ...s, messages };
+          const { emoji, targetMessageId } = reaction._brnrReaction;
+          const reactions = new Map(s.reactions);
+          reactions.set(targetMessageId, [...(reactions.get(targetMessageId) ?? []), emoji]);
+          return { ...s, messages, reactions };
         });
         return;
       }
-    }
-    setState((s) => {
-      const own = identityRef.current?.deviceId;
-      // Replace the same row (same sender), or our optimistic copy when the server echoes it.
-      const idx = s.messages.findIndex(
-        (m) =>
-          m.senderDeviceId === dm.senderDeviceId &&
-          (m.messageId === dm.messageId ||
-            (dm.senderDeviceId === own && !!m.clientMessageId && m.clientMessageId === dm.clientMessageId)),
-      );
-      if (idx >= 0) {
-        const prev = s.messages[idx];
-        const next = [...s.messages];
-        next[idx] = { ...dm, plaintext: dm.plaintext ?? prev.plaintext, pending: false };
-        if (dm.plaintext === null && prev.plaintext !== null) plaintextRef.current.set(cacheKey(dm), prev.plaintext);
-        return { ...s, messages: next };
-      }
-      return { ...s, messages: [...s.messages, dm] };
-    });
-  }, [hide]);
+      setMessages((ms) => {
+        const i = ms.findIndex((m) => m.messageId === dm.messageId && m.senderDeviceId === dm.senderDeviceId);
+        if (i < 0) return [...ms, dm];
+        const next = [...ms];
+        const plaintext = dm.plaintext ?? ms[i].plaintext;
+        next[i] = { ...ms[i], ...dm, plaintext, unreadable: plaintext === null ? (dm.unreadable ?? ms[i].unreadable) : undefined };
+        return next;
+      });
+    },
+    [hide, setMessages, update],
+  );
 
-  /** Queues an envelope for decryption, preserving arrival order. */
   const processEnvelope = useCallback(
     (envelope: MessageEnvelope): Promise<void> => {
       const next = queueRef.current.then(async () => {
@@ -401,45 +388,130 @@ export function useChatSession(
     for (const env of waiting) void processEnvelope(env);
   }, [processEnvelope]);
 
+  /**
+   * Encrypts and sends one message, waiting for the server's ack. False when it can't go yet
+   * (no session: it goes back to the queue) or failed (marked Not sent).
+   */
+  const sendOne = useCallback(
+    async (cmid: string): Promise<boolean> => {
+      const socket = socketRef.current;
+      const msg = messagesRef.current.find((m) => m.clientMessageId === cmid && isUnsent(m));
+      if (!chatId || !msg || msg.plaintext === null || !socket?.connected || !readyRef.current) return false;
+      const patch = (p: Partial<ChatMessage>) =>
+        setMessages((ms) => ms.map((m) => (m.clientMessageId === cmid && isUnsent(m) ? { ...m, ...p } : m)));
+      patch({ queued: false, pending: true, sendFailed: false });
+      const body = await encryptOutgoing(chatId, msg.plaintext);
+      if (body === null) {
+        patch({ queued: true, pending: false });
+        if (peerRef.current) requestPeerBundle(peerRef.current.participantId);
+        return false;
+      }
+      const payload: SendMessagePayload = {
+        chatId,
+        clientMessageId: cmid,
+        bodyType: MessageBodyType.E2EE,
+        body,
+        ...(msg.burnAfterReading ? { burnAfterReading: true } : {}),
+      };
+      const ack = (await socket
+        .timeout(SEND_TIMEOUT_MS)
+        .emitWithAck(ChatEvents.SendMessage, payload)
+        .catch(() => null)) as SendMessageAck | null;
+      if (!ack?.ok) {
+        patch({ pending: false, sendFailed: true });
+        // The chat ended under us: a fresh hello learns how, and shows it.
+        if (ack?.code === "CHAT_ENDED") socket.disconnect().connect();
+        if (ack?.code === "RATE_LIMITED") setState((s) => ({ ...s, lastErrorCode: "RATE_LIMITED" }));
+        return false;
+      }
+      skewRef.current = ack.serverNow - Date.now();
+      plaintextRef.current.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
+      patch({
+        messageId: ack.messageId,
+        createdAt: ack.createdAt,
+        expiresAt: ack.expiresAt,
+        pending: false,
+        queued: false,
+        sendFailed: false,
+      });
+      return true;
+    },
+    [chatId, requestPeerBundle, setMessages],
+  );
+
+  /** Sends queued messages in order, one at a time, once the contact's pin is ok (D8). */
+  const flushQueue = useCallback(async (): Promise<void> => {
+    if (!chatId || !readyRef.current) return;
+    // A flush is running: it picks up whatever was queued meanwhile before it stops.
+    if (flushingRef.current) {
+      flushAgainRef.current = true;
+      return;
+    }
+    flushingRef.current = true;
+    try {
+      do {
+        flushAgainRef.current = false;
+        if (!canFlush(await getPin(chatId))) return;
+        const queued = messagesRef.current.filter((m) => m.queued).map((m) => m.clientMessageId!);
+        const { failed } = await flushSerially(queued, sendOne);
+        if (failed) return;
+      } while (flushAgainRef.current && readyRef.current);
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [chatId, sendOne]);
+
+  /** D9: the contact's keys changed. The chat ends for this browser. */
+  const endForIdentityChange = useCallback(async () => {
+    if (!chatId) return;
+    stoppedRef.current = true;
+    await closeSeat(chatId);
+    update((s) => ({ ...s, messages: discardQueue(s.messages), refusal: { kind: "identity" }, status: "disconnected" }));
+    socketRef.current?.disconnect();
+  }, [chatId, update]);
+
+  // ── Connection ─────────────────────────────────────────────────────────────
+
   useEffect(() => {
     if (!chatId) return;
     let cancelled = false;
-    const releaseChat = holdChat(chatId);
+    let releaseLock: (() => void) | null = null;
+    readyRef.current = false;
+    stoppedRef.current = false;
     plaintextRef.current = new Map();
     pendingRef.current = new Map();
-    controlIdsRef.current = new Set();
     hiddenIdsRef.current = readHiddenIds(chatId);
     skipTooLargeRef.current = 0;
+    messagesRef.current = [];
+    setState(initialState());
+
+    stopRef.current = (r) => stop(r);
+    const stop = (refusal: Refusal | null, extra: Partial<ChatSessionState> = {}) => {
+      stoppedRef.current = true;
+      readyRef.current = false;
+      socketRef.current?.disconnect();
+      // Another tab may now show the real refusal instead of "open in another tab".
+      releaseLock?.();
+      releaseLock = null;
+      setState((s) => ({ ...s, ...extra, refusal: refusal ?? s.refusal, status: "disconnected" }));
+    };
 
     void (async () => {
-      // A code this browser blocked stays closed, even when opened from a link.
-      if (await isChatCodeBlocked(chatId)) {
-        if (!cancelled) setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
-        return;
-      }
-      const deviceId = await getDeviceId();
+      const seat = await getSeat(chatId);
       if (cancelled) return;
-      const confidence = await getIdentityConfidence();
-      // Startup ephemerality (plan §8.4): sessions of chats no open tab holds are deleted.
-      await dropSessionsOfClosedChats(chatId);
-      if (cancelled) return;
+      if (!seat) return stop({ kind: "not_seated" });
+      if (seat.closed) return stop({ kind: "identity" });
+      seatRef.current = seat;
 
-      const identity: WebIdentity = { deviceId };
-      identityRef.current = identity;
-      const participantId = deviceId as ParticipantId;
-      participantIdRef.current = participantId;
-      // OTPs are published after ServerHello, never consumed by the hello itself.
-      const helloBundleValue: PublishedDeviceBundle = await helloBundle();
-      if (cancelled) return;
+      releaseLock = await acquireSeatLock(chatId, steal > 0, () => stop({ kind: "moved" }));
+      if (cancelled) return releaseLock?.();
+      if (!releaseLock) return stop({ kind: "other_tab" });
 
-      setState((s) => ({
-        ...s,
-        identity,
-        participantId,
-        status: "connecting",
-        identityConfidence: confidence,
-        myNickname: readStoredNickname(chatId),
-      }));
+      const selfId = await getDeviceId(chatId);
+      const bundle: PublishedDeviceBundle = await helloBundle(chatId);
+      if (cancelled) return;
+      selfIdRef.current = selfId;
+      setState((s) => ({ ...s, selfId }));
 
       const socket = io(`${WS_BASE}/chat`, {
         path: "/socket.io",
@@ -450,233 +522,217 @@ export function useChatSession(
         reconnectionDelay: 1000,
         reconnectionDelayMax: 30_000,
       });
-      if (cancelled) {
-        socket.disconnect();
-        return;
-      }
       socketRef.current = socket;
 
-      const sendHello = (accessToken: string) => {
+      /** The server dropped us, or a token or hello failed: try again later, not at once. */
+      const revive = () =>
+        setTimeout(() => {
+          if (!cancelled && !stoppedRef.current && !socket.active) socket.connect();
+        }, RETRY_AFTER_DROP_MS);
+
+      const hello = async (connectionId: string | undefined, retried: { auth?: boolean; device?: boolean }) => {
+        const current = seatRef.current!;
+        const intent = current.claimed ? "rejoin" : "claim";
+        let token: string;
+        try {
+          token = await tokenForDevice(selfId, { reregister: retried.device });
+        } catch {
+          if (cancelled || socket.id !== connectionId) return;
+          // Can't get a token (offline, API down). A client-side disconnect stops
+          // Socket.IO's own retries, so schedule one.
+          socket.disconnect();
+          setState((s) => ({ ...s, status: "error" }));
+          revive();
+          return;
+        }
+        if (cancelled) return;
+        if (!socket.connected || socket.id !== connectionId) return void revive();
         const payload: ClientHelloPayload = {
-          accessToken,
-          deviceId,
+          accessToken: token,
           chatId,
-          participantId,
+          intent,
+          seatSecret: current.secret,
           e2eeProtocol: E2EE_PROTOCOL,
-          e2eeDeviceBundle: helloBundleValue,
-          ...(opts?.chatTtl ? { chatTtl: opts.chatTtl } : {}),
+          e2eeDeviceBundle: bundle,
         };
-        socket.emit(ChatEvents.ClientHello, payload);
+        const ack = (await socket
+          .timeout(HELLO_TIMEOUT_MS)
+          .emitWithAck(ChatEvents.ClientHello, payload)
+          .catch(() => null)) as ClientHelloAck | null;
+        if (cancelled) return;
+        // Dropped by the server mid-hello: socket.id is gone, so retry later rather than stall.
+        if (socket.id !== connectionId) {
+          if (!stoppedRef.current && !socket.connected) revive();
+          return;
+        }
+        if (!ack) {
+          socket.disconnect();
+          return void revive();
+        }
+        if (!ack.ok) {
+          if (ack.code === "UNAUTHENTICATED" && !retried.auth) {
+            expireToken(token);
+            return hello(connectionId, { ...retried, auth: true });
+          }
+          if (ack.code === "DEVICE_NOT_REGISTERED" && !retried.device)
+            return hello(connectionId, { ...retried, device: true });
+          if (ack.code === "CLIENT_OUTDATED") {
+            stop(null, { outdated: true });
+            return reloadIntoNewVersion();
+          }
+          const refusal = refusalFor(ack, selfId);
+          if (refusal) {
+            if (refusalForgetsChat(refusal, intent)) await forgetChat(chatId);
+            return stop(refusal);
+          }
+          setState((s) => ({ ...s, lastErrorCode: ack.code, status: "error" }));
+          socket.disconnect();
+          return void revive();
+        }
+
+        skewRef.current = ack.sync.serverNow - Date.now();
+        if (!current.claimed || current.chatEndsAt !== ack.chatEndsAt) {
+          await markSeatClaimed(chatId, ack.chatEndsAt);
+          seatRef.current = (await getSeat(chatId)) ?? { ...current, claimed: true };
+        }
+        if (cancelled || socket.id !== connectionId) return;
+        // Ready only now: room events until here waited in earlyRef (P-A5 race).
+        readyRef.current = true;
+        const peerP = ack.roster.find((p) => p.participantId !== selfId);
+        const peer: Peer | null = peerP ? { participantId: peerP.participantId, online: peerP.online, state: peerP.state } : null;
+        peerRef.current = peer;
+        const visible = ack.sync.messages.filter((m) => !hiddenIdsRef.current.has(m.messageId));
+        const early = earlyRef.current.splice(0);
+        update((s) => ({
+          ...s,
+          status: "connected",
+          lastErrorCode: null,
+          chatTtl: ack.chatTtl,
+          chatEndsAt: ack.chatEndsAt,
+          peer,
+          myNickname: ack.self.nickname ?? null,
+          peerNickname: peerP?.nickname ?? null,
+          messages: mergeSync(s.messages, { ids: ack.sync.ids, messages: visible }, selfId, (e) =>
+            plaintextRef.current.get(cacheKey(e))?.text ?? null,
+          ),
+        }));
+        for (const m of visible) if (m.senderDeviceId !== selfId) void processEnvelope(m);
+        // Messages and deletes that raced the ack win over the older sync.
+        for (const apply of early) apply();
+        void publishPrekeys();
+        if (peer?.state === "active") requestPeerBundle(peer.participantId);
+        void flushQueue();
       };
 
-      // Every (re)connect gets a token that is valid now, never the one this
-      // effect started with: access tokens last 15 minutes (#1).
+      // Every (re)connect sends its own hello with a token that is valid now (#1).
       socket.on("connect", () => {
-        // A reconnect while the token was pending makes a new connection; it
-        // sends its own hello, so this one must not.
-        const connectionId = socket.id;
-        // If a slow token outlived this connection and the server dropped it
-        // (hello timeout, rate limit), Socket.IO won't retry on its own. Wait
-        // first: retrying at once loops connect → refresh → drop as fast as
-        // the network allows when the server keeps refusing.
-        const revive = () => {
-          setTimeout(() => {
-            if (!cancelled && !endedRef.current && !socket.active) socket.connect();
-          }, RETRY_AFTER_DROP_MS);
-        };
-        getFreshAccessToken().then(
-          (token) => {
-            if (cancelled) return;
-            if (socket.connected && socket.id === connectionId) sendHello(token);
-            else revive();
-          },
-          // Can't get a token (offline, API down). A client-side disconnect
-          // stops Socket.IO's own retries, so schedule one; online/visible
-          // events and Try again can still come sooner.
-          () => {
-            if (cancelled) return;
-            if (socket.id !== connectionId) return revive();
-            socket.disconnect();
-            setState((s) => ({ ...s, status: "error" }));
-            setTimeout(() => {
-              if (!cancelled && !endedRef.current && !socket.connected) socket.connect();
-            }, RETRY_AFTER_DROP_MS);
-          },
-        );
-      });
-
-      socket.on(ChatEvents.ServerHello, (payload: ServerHelloPayload) => {
-        setState((s) => ({ ...s, status: "connected", chatTtl: payload.chatTtl ?? s.chatTtl }));
-        void publishPrekeys();
-
-        const peer = payload.roster.find((p) => p.participantId !== participantId);
-        // The server-attested roster names the peer; the message body never does.
-        peerParticipantIdRef.current = peer?.participantId ?? null;
-        setState((s) => ({ ...s, peerNickname: peer?.nickname ?? null }));
-
-        const sync = payload.sync as SyncPayload;
-        void (async () => {
-          // Sessions with peers who left the roster are deleted (plan §8.4).
-          await dropPeersNotInRoster(
-            chatId,
-            payload.roster.map((p) => p.participantId),
-          );
-          if (cancelled) return;
-          if (peer) requestPeerBundle(peer.participantId);
-          setState((s) => ({
-            ...s,
-            messages: sync.messages.map((m) => ({
-              ...m,
-              plaintext: plaintextRef.current.get(cacheKey(m)) ?? null,
-            })).filter((m) => m.bodyType === MessageBodyType.E2EE && !hiddenIdsRef.current.has(m.messageId)),
-          }));
-          for (const m of sync.messages) void processEnvelope(m);
-        })();
-
-        // A rejoin's fresh roster entry never carries a nickname the server
-        // doesn't already know about locally — re-emitting here is what
-        // covers the case where the participant's prior roster entry
-        // expired/was purged. Idempotent and cheap otherwise.
-        const storedNickname = readStoredNickname(chatId);
-        if (storedNickname) {
-          const nicknamePayload: SetNicknamePayload = {
-            chatId,
-            participantId,
-            nickname: storedNickname,
-          };
-          socket.emit(ChatEvents.SetNickname, nicknamePayload);
-        }
+        earlyRef.current = [];
+        void hello(socket.id, {});
       });
 
       socket.on(ChatEvents.PrekeyBundleResponse, (payload: PrekeyBundleResponsePayloadV2) => {
         if (payload.v !== 2 || !payload.found || !payload.bundle) return;
-        if (payload.chatId !== chatId || payload.requesterParticipantId !== participantId) return;
-        const targetParticipantId = payload.targetParticipantId;
+        if (payload.chatId !== chatId || payload.requesterParticipantId !== selfId) return;
         void (async () => {
-          const result = await observePeerBundle(chatId, targetParticipantId, payload.bundle);
+          const r = await observePeerBundle(chatId, payload.targetParticipantId, payload.bundle);
           // A tampered or invalid bundle is never pinned or used.
-          if (cancelled || !result.verified) return;
-          peerParticipantIdRef.current = targetParticipantId;
+          if (cancelled || !r.verified) return;
+          if (r.blocked) return endForIdentityChange();
           const groups = await peerSafetyGroups(chatId);
-          setState((s) => ({ ...s, peerSafetyGroups: groups, peerIdentityBlocked: result.blocked }));
-          if (!result.blocked) {
-            retryPending();
-            void runMaintain();
-          }
+          setState((s) => ({ ...s, peerSafetyGroups: groups }));
+          retryPending();
+          void runMaintain();
+          void flushQueue();
         })();
       });
 
       // The server relays a bundle request when it holds no bundle for us: publish one.
       socket.on(ChatEvents.PrekeyBundleRequest, (req: PrekeyBundleRequestPayload) => {
-        if (req.chatId === chatId && req.targetParticipantId === participantId) void publishPrekeys();
+        if (req.chatId === chatId && req.targetParticipantId === selfId) void publishPrekeys();
       });
 
-      socket.on(ChatEvents.MessageCreated, (envelope: MessageEnvelope) => {
-        if (envelope.senderDeviceId !== deviceId) {
-          const now = Date.now();
-          setState((s) => ({ ...s, lastPeerActivity: now, peerActiveRecently: true }));
-        }
-        void processEnvelope(envelope);
-      });
+      /** Before the hello ack, room events wait so its sync can't undo them. */
+      const afterAck = (apply: () => void) => (readyRef.current ? apply() : void earlyRef.current.push(apply));
 
-      socket.on(
-        ChatEvents.MessageDeleted,
-        ({ messageId }: { messageId: UUID }) => {
-          pendingRef.current.delete(messageId);
-          setState((s) => ({
-            ...s,
-            messages: s.messages.filter((m) => m.messageId !== messageId),
-          }));
-        },
+      socket.on(ChatEvents.MessageCreated, (envelope: MessageEnvelope) =>
+        afterAck(() => void processEnvelope(envelope)),
       );
 
-      socket.on(ChatEvents.ChatWiped, () => {
+      socket.on(ChatEvents.MessageDeleted, ({ messageId }: { messageId: UUID }) => afterAck(() => {
+        pendingRef.current.delete(messageId);
+        // Our view-once message, opened by the contact: say so instead of vanishing (D13).
+        setMessages((ms) =>
+          ms.flatMap((m) =>
+            m.messageId !== messageId ? [m] : m.senderDeviceId === selfId && m.burnAfterReading ? [{ ...m, burned: true }] : [],
+          ),
+        );
+      }));
+
+      socket.on(ChatEvents.ParticipantJoined, (payload: ParticipantJoinedPayload) => afterAck(() => {
+        const p: ChatParticipantPayload = payload.participant;
+        peerRef.current = { participantId: p.participantId, online: true, state: p.state };
+        setState((s) => ({ ...s, peer: peerRef.current, peerJoinedAt: Date.now(), peerNickname: p.nickname ?? null }));
+        void publishPrekeys();
+        requestPeerBundle(p.participantId);
+      }));
+
+      socket.on(ChatEvents.Presence, (p: PresencePayload) => afterAck(() => {
+        const peer = peerRef.current;
+        if (!peer || peer.participantId !== p.participantId) return;
+        peerRef.current = { ...peer, online: p.online };
+        setState((s) => ({ ...s, peer: peerRef.current, ...(p.online ? {} : { isPeerTyping: false }) }));
+      }));
+
+      socket.on(ChatEvents.ParticipantLeft, (p: ParticipantLeftPayload) => afterAck(() => {
+        const peer = peerRef.current;
+        if (!peer || peer.participantId !== p.participantId) return;
+        peerRef.current = { ...peer, online: false, state: "left" };
+        setState((s) => ({ ...s, peer: peerRef.current, isPeerTyping: false }));
+      }));
+
+      socket.on(ChatEvents.Ended, (p: ChatEndedPayload) => {
         plaintextRef.current.clear();
         pendingRef.current.clear();
-        // Server-sent: sessions go, the pin stays (a fake wipe must not reset TOFU).
-        void forgetChat(chatId, { dropPin: false });
-        setState((s) => ({ ...s, messages: [], chatWiped: true }));
+        const by = p.by ? (p.by === selfId ? "you" : "contact") : null;
+        stop({ kind: "ended", reason: p.reason, by }, { messages: [] });
       });
 
-      socket.on(ChatEvents.ParticipantJoined, (payload) => {
-        const joinedAt = payload?.participant?.joinedAt ?? Date.now();
-        setState((s) => ({ ...s, participantJoinedAt: joinedAt }));
-        // Re-publish our bundle (and top up OTPs) so the new joiner can find us.
-        void publishPrekeys();
-        if (payload?.participant?.participantId) {
-          peerParticipantIdRef.current = payload.participant.participantId;
-          requestPeerBundle(payload.participant.participantId);
-          if (payload.participant.nickname) {
-            setState((s) => ({ ...s, peerNickname: payload.participant.nickname ?? null }));
-          }
-        }
+      socket.on(ChatEvents.SeatMoved, () => stop({ kind: "moved" }));
+
+      socket.on(ChatEvents.NicknameUpdated, (payload: NicknameUpdatedPayload) => {
+        if (payload.participantId === selfId) setState((s) => ({ ...s, myNickname: payload.nickname || null }));
+        else if (payload.participantId === peerRef.current?.participantId)
+          setState((s) => ({ ...s, peerNickname: payload.nickname || null }));
       });
 
-      socket.on(
-        ChatEvents.NicknameUpdated,
-        (payload: NicknameUpdatedPayload) => {
-          if (payload.participantId === participantIdRef.current) {
-            setState((s) => ({ ...s, myNickname: payload.nickname || null }));
-          } else if (payload.participantId === peerParticipantIdRef.current) {
-            setState((s) => ({ ...s, peerNickname: payload.nickname || null }));
-          }
-        },
+      socket.on(ChatEvents.TypingStart, () => setState((s) => ({ ...s, isPeerTyping: true })));
+      socket.on(ChatEvents.TypingStop, () => setState((s) => ({ ...s, isPeerTyping: false })));
+      socket.on(ChatEvents.MessageSeen, (payload: MessageSeenPayloadV1) =>
+        setState((s) => ({ ...s, peerSeenMessageId: payload.messageId })),
       );
-
-      // Typing + D4 peer activity tracking
-      socket.on(ChatEvents.TypingStart, () => {
-        const now = Date.now();
-        setState((s) => ({ ...s, isPeerTyping: true, lastPeerActivity: now, peerActiveRecently: true }));
-      });
-
-      socket.on(ChatEvents.TypingStop, () => {
-        setState((s) => ({ ...s, isPeerTyping: false }));
-      });
-
-      // Read receipts (relayed server → client) — also count as peer activity (D4)
-      socket.on("chat:message_seen", (payload: MessageSeenPayloadV1) => {
-        const now = Date.now();
-        setState((s) => ({ ...s, peerSeenMessageId: payload.messageId, lastPeerActivity: now, peerActiveRecently: true }));
-      });
 
       socket.on(ChatEvents.Error, (payload: { code?: string } | undefined) => {
         const code = payload?.code ?? null;
-        if (code === "CHAT_FROZEN") {
-          // Either the peer blocked this chat, or a (re)join hit a code
-          // that was already frozen — same terminal state either way, no
-          // abrupt navigation-away, mirrors chatWiped's "state flag → UI"
-          // pattern rather than the generic connection-error path.
-          void forgetChat(chatId, { dropPin: false });
-          setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
-          return;
-        }
-        // A per-request error (rate limit, nonce reuse…) on a live socket is not a lost connection.
-        const live = socket.connected;
-        setState((s) => ({ ...s, status: live ? s.status : "error", lastErrorCode: code }));
+        if (code && code !== "NOT_READY") setState((s) => ({ ...s, lastErrorCode: code }));
       });
 
       socket.on("disconnect", () => {
-        setState((s) => ({
-          ...s,
-          status: "disconnected",
-          isPeerTyping: false,
-        }));
+        readyRef.current = false;
+        setState((s) => ({ ...s, status: stoppedRef.current ? s.status : "disconnected", isPeerTyping: false }));
       });
 
-      socket.on("connect_error", () => {
-        setState((s) => ({ ...s, status: "error" }));
-      });
+      socket.on("connect_error", () => setState((s) => ({ ...s, status: "error" })));
+    })().catch(() => {
+      if (!cancelled) setState((s) => ({ ...s, status: "error" }));
+    });
 
-    })();
-
-    // Socket.IO stops retrying after a server-side disconnect and backs off
-    // up to 30 s otherwise; coming back online or to the tab retries now.
+    // Socket.IO stops retrying after a server-side disconnect and backs off up to 30 s
+    // otherwise; coming back online or to the tab retries now.
     const wake = () => {
       const socket = socketRef.current;
-      if (cancelled || !socket || socket.connected || endedRef.current) return;
+      if (cancelled || !socket || socket.connected || stoppedRef.current) return;
       if (document.visibilityState === "hidden") return;
-      // connect() alone is a no-op while a backoff timer is pending;
-      // disconnect() first drops that timer so the attempt starts now.
+      // connect() alone is a no-op while a backoff timer is pending.
       socket.disconnect().connect();
     };
     window.addEventListener("online", wake);
@@ -687,384 +743,311 @@ export function useChatSession(
 
     return () => {
       cancelled = true;
+      readyRef.current = false;
       clearInterval(maintainTimer);
       clearInterval(republishTimer);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
-      releaseChat();
       socketRef.current?.disconnect();
       socketRef.current = null;
+      releaseLock?.();
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     };
-  }, [chatId, processEnvelope, publishPrekeys, requestPeerBundle, retryPending, runMaintain, opts?.chatTtl]);
+    // processEnvelope etc. are stable per chatId.
+  }, [chatId, steal, endForIdentityChange, flushQueue, processEnvelope, publishPrekeys, requestPeerBundle, retryPending, runMaintain, setMessages, update]);
 
+  // Messages leave the screen when they expire on the server (D6), on server time.
   useEffect(() => {
-    endedRef.current = state.chatWiped || state.chatFrozen;
-  }, [state.chatWiped, state.chatFrozen]);
+    const due = state.messages
+      .filter((m) => !isUnsent(m) && m.expiresAt)
+      .map((m) => Date.parse(m.expiresAt) - skewRef.current);
+    if (due.length === 0) return;
+    const wait = Math.max(0, Math.min(...due) - Date.now());
+    const t = setTimeout(
+      () => setMessages((ms) => ms.filter((m) => isUnsent(m) || !m.expiresAt || Date.parse(m.expiresAt) - skewRef.current > Date.now())),
+      Math.min(wait, 2 ** 31 - 1),
+    );
+    return () => clearTimeout(t);
+  }, [state.messages, setMessages]);
 
-  // D4: Recalculate peerActiveRecently on a 5s tick
+  // Every chat ends at chatEndsAt (D6), on server time, whether or not anyone reconnects.
   useEffect(() => {
-    const timer = setInterval(() => {
-      setState((s) => ({
-        ...s,
-        peerActiveRecently: s.lastPeerActivity > 0 && Date.now() - s.lastPeerActivity < 30_000,
-      }));
-    }, 5_000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!state.chatEndsAt || state.refusal) return;
+    const wait = state.chatEndsAt - skewRef.current - Date.now();
+    const t = setTimeout(
+      () => stopRef.current({ kind: "ended", reason: "expired", by: null }),
+      Math.max(0, Math.min(wait, 2 ** 31 - 1)),
+    );
+    return () => clearTimeout(t);
+  }, [state.chatEndsAt, state.refusal]);
+
+  // A queue dies with the tab (D8), so leaving asks first.
+  const hasQueue = state.messages.some((m) => m.queued);
+  useEffect(() => {
+    if (!hasQueue) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasQueue]);
+
+  // ── Actions ────────────────────────────────────────────────────────────────
 
   /**
-   * Encrypts for the chat's pinned peer. There is no plaintext path: until a peer has joined
-   * and its bundle is verified, nothing is sent (a server must not be able to force a
-   * downgrade by hiding the peer).
+   * Shows the message at once. It sends now when the contact's keys are ready, and waits in
+   * the queue otherwise (D8): before they join, while offline, or until keys arrive.
    */
-  const encodeBody = useCallback(
-    async (text: string): Promise<{ bodyType: MessageBodyType; body: string } | null> => {
-      if (!chatId) return null;
-      const body = await encryptOutgoing(chatId, text);
-      if (body === null) {
-        const peer = peerParticipantIdRef.current;
-        if (peer) requestPeerBundle(peer);
-        setState((s) => ({ ...s, lastErrorCode: "E2EE_NOT_READY" }));
-        return null;
-      }
-      // E2EE bodies carry no length bucket: the padded ciphertext already fixes it.
-      return { bodyType: MessageBodyType.E2EE, body };
-    },
-    [chatId, requestPeerBundle],
-  );
-
   const sendMessage = useCallback(
-    (
-      text: string,
-      opts?: { burnAfterReading?: boolean },
-    ): void => {
-      const socket = socketRef.current;
-      if (!socket?.connected || !chatId || !identityRef.current) return;
-      const identity = identityRef.current;
-      const clientMessageId = crypto.randomUUID() as UUID;
-      const createdAt = new Date().toISOString();
-
-      // Optimistic append
-      const optimistic: DecryptedMessage = {
-        messageId: clientMessageId,
-        chatId,
-        senderDeviceId: identity.deviceId,
-        createdAt,
-        ttlSec: 86400,
-        bodyType: MessageBodyType.E2EE,
-        body: "",
-        clientMessageId,
-        plaintext: text,
-        pending: true,
-        burnAfterReading: opts?.burnAfterReading,
-      };
-      setState((s) => ({ ...s, messages: [...s.messages, optimistic] }));
-
+    (text: string, opts?: { burnAfterReading?: boolean }): void => {
+      const selfId = selfIdRef.current;
+      if (!chatId || !selfId) return;
+      const cmid = crypto.randomUUID() as UUID;
+      const now = new Date(Date.now() + skewRef.current).toISOString();
+      const viewOnce = Boolean(opts?.burnAfterReading);
       void (async () => {
-        if (await isPeerBlocked(chatId)) {
-          // OQ4: peer identity changed and hasn't been re-verified — refuse to send.
-          setState((s) => ({
-            ...s,
-            peerIdentityBlocked: true,
-            messages: s.messages.map((m) => (m.messageId === clientMessageId ? { ...m, pending: false, sendFailed: true } : m)),
-          }));
-          return;
-        }
-        const encoded = await encodeBody(text);
-        if (encoded === null) {
-          setState((s) => ({
-            ...s,
-            messages: s.messages.map((m) => (m.messageId === clientMessageId ? { ...m, pending: false, sendFailed: true } : m)),
-          }));
-          return;
-        }
-        const payload: SendMessagePayload = {
+        const pinOk = canFlush(await getPin(chatId));
+        const sendNow = readyRef.current && pinOk && !messagesRef.current.some((m) => m.queued);
+        const refused = sendNow ? null : queueRefusal(messagesRef.current, viewOnce);
+        const msg: ChatMessage = {
+          messageId: cmid,
           chatId,
-          clientMessageId,
-          createdAt,
-          ...encoded,
-          burnAfterReading: opts?.burnAfterReading,
+          senderDeviceId: selfId,
+          createdAt: now,
+          expiresAt: "",
+          bodyType: MessageBodyType.E2EE,
+          body: "",
+          clientMessageId: cmid,
+          plaintext: text,
+          ...(viewOnce ? { burnAfterReading: true } : {}),
+          ...(sendNow ? { pending: true } : refused ? { sendFailed: true, failReason: refused } : { queued: true }),
         };
-        socket.emit(ChatEvents.SendMessage, payload);
+        setMessages((ms) => [...ms, msg]);
+        if (sendNow) {
+          if (!(await sendOne(cmid))) void flushQueue();
+        } else if (!refused) void flushQueue();
       })();
     },
-    [chatId, encodeBody],
+    [chatId, flushQueue, sendOne, setMessages],
+  );
+
+  /** A Not sent message goes back to the end of the queue, under the queue's rules (D8). */
+  const retryMessage = useCallback(
+    (cmid: string): void => {
+      setMessages((ms) => {
+        const m = ms.find((x) => x.clientMessageId === cmid && x.sendFailed);
+        if (!m) return ms;
+        const live = readyRef.current && peerRef.current?.state === "active";
+        const refused = live ? null : queueRefusal(ms, Boolean(m.burnAfterReading));
+        const rest = ms.filter((x) => x !== m);
+        if (refused) return [...rest, { ...m, failReason: refused }];
+        return [...rest, { ...m, sendFailed: false, failReason: undefined, queued: true }];
+      });
+      setTimeout(() => void flushQueue(), 0);
+    },
+    [flushQueue, setMessages],
   );
 
   const sendReaction = useCallback(
     (emoji: string, targetMessageId: string): void => {
-      const socket = socketRef.current;
-      if (!socket?.connected || !chatId || !identityRef.current) return;
-
+      if (!chatId) return;
       void (async () => {
-        if (await isPeerBlocked(chatId)) {
-          setState((s) => ({ ...s, peerIdentityBlocked: true }));
-          return;
-        }
-        const body = JSON.stringify({ _brnrReaction: { emoji, targetMessageId } });
-        const encoded = await encodeBody(body);
-        if (encoded === null) return;
-        const clientMessageId = crypto.randomUUID() as UUID;
-        controlIdsRef.current.add(clientMessageId); // our own reaction echo is not a message
-        const payload: SendMessagePayload = {
-          chatId,
-          clientMessageId,
-          createdAt: new Date().toISOString(),
-          ...encoded,
-        };
-        socket.emit(ChatEvents.SendMessage, payload);
-
-        // Optimistically add our own reaction to state
-        setState((s) => {
-          const next = new Map(s.reactions);
-          const existing = next.get(targetMessageId) ?? [];
-          next.set(targetMessageId, [...existing, emoji]);
-          return { ...s, reactions: next };
+        const body = await encryptOutgoing(chatId, JSON.stringify({ _brnrReaction: { emoji, targetMessageId } }));
+        if (body === null) return;
+        await sendHidden(body);
+        update((s) => {
+          const reactions = new Map(s.reactions);
+          reactions.set(targetMessageId, [...(reactions.get(targetMessageId) ?? []), emoji]);
+          return { ...s, reactions };
         });
       })();
     },
-    [chatId, encodeBody],
+    [chatId, sendHidden, update],
   );
 
+  /** Delete for both (sent messages), or just drop an unsent one. */
   const deleteMessage = useCallback(
-    (messageId: UUID): void => {
-      const socket = socketRef.current;
-      if (!socket?.connected || !chatId) return;
-      const payload: DeleteMessagePayload = { chatId, messageId };
-      socket.emit(ChatEvents.DeleteMessage, payload);
-      setState((s) => ({
-        ...s,
-        messages: s.messages.filter((m) => m.messageId !== messageId),
-      }));
+    (messageId: string): void => {
+      if (!chatId) return;
+      const m = messagesRef.current.find((x) => x.messageId === messageId);
+      if (m && !isUnsent(m)) {
+        const payload: DeleteMessagePayload = { chatId, messageId };
+        if (!emitReady(ChatEvents.DeleteMessage, payload)) return;
+      }
+      setMessages((ms) => ms.filter((x) => x.messageId !== messageId));
     },
-    [chatId],
+    [chatId, emitReady, setMessages],
   );
 
-  /**
-   * Resolves true once the server confirms the wipe: its ack, or the room's
-   * ChatWiped event, whichever arrives first. Nothing is cleared locally
-   * unless it did, so the UI never claims a wipe that didn't happen.
-   */
+  /** Resolves true once the server confirms: its ack, or the room's Ended event (D11). */
   const panicWipe = useCallback(async (): Promise<boolean> => {
     const socket = socketRef.current;
-    if (!socket?.connected || !chatId) return false;
-    let onWiped = () => {};
-    // First answer wins. A lost ack still succeeds if the room's event came.
+    if (!chatId || !socket?.connected || !readyRef.current) return false;
+    let onEnded: (p: ChatEndedPayload) => void = () => undefined;
     const ok = await new Promise<boolean>((resolve) => {
-      onWiped = () => resolve(true);
-      socket.once(ChatEvents.ChatWiped, onWiped);
-      const payload: PanicWipePayload = { chatId };
+      onEnded = (p) => resolve(p.reason === "wiped");
+      socket.once(ChatEvents.Ended, onEnded);
       socket
-        .timeout(8_000)
-        .emitWithAck(ChatEvents.PanicWipe, payload)
+        .timeout(WIPE_TIMEOUT_MS)
+        .emitWithAck(ChatEvents.PanicWipe, { chatId })
         .then((r: { ok?: boolean } | undefined) => resolve(r?.ok === true), () => resolve(false));
     });
-    socket.off(ChatEvents.ChatWiped, onWiped);
+    socket.off(ChatEvents.Ended, onEnded);
     if (!ok) return false;
     plaintextRef.current.clear();
-    pendingRef.current.clear();
-    void forgetChat(chatId, { dropPin: true });
-    setState((s) => ({ ...s, messages: [], chatWiped: true }));
+    await forgetChat(chatId);
+    stoppedRef.current = true;
+    update((s) => ({ ...s, messages: [], refusal: { kind: "ended", reason: "wiped", by: "you" }, status: "disconnected" }));
+    return true;
+  }, [chatId, update]);
+
+  /** Leaves for good (D2, D22): acked by the server, then everything local is deleted. */
+  const leaveChat = useCallback(async (): Promise<boolean> => {
+    const socket = socketRef.current;
+    if (!chatId || !socket?.connected || !readyRef.current) return false;
+    const r = (await socket
+      .timeout(WIPE_TIMEOUT_MS)
+      .emitWithAck(ChatEvents.Leave, { chatId })
+      .catch(() => null)) as { ok?: boolean } | null;
+    if (!r?.ok) return false;
+    stoppedRef.current = true;
+    await forgetChat(chatId);
     return true;
   }, [chatId]);
 
-  // §3.1 report bundle: "the flagged message(s) plus up to the last 20
-  // messages (or 10 minutes, whichever is smaller) of that chat's
-  // already-decrypted local history". Reads only from local `messages`
-  // state — never re-derives anything from ciphertext, and skips any
-  // message this device never managed to decrypt.
+  const blockCurrentChat = useCallback(async (): Promise<void> => {
+    const seat = seatRef.current;
+    if (!chatId || !seat) return;
+    await blockChatApi(chatId, seat.secret);
+    stoppedRef.current = true;
+    socketRef.current?.disconnect();
+    await forgetChat(chatId);
+    update((s) => ({ ...s, messages: [], refusal: { kind: "ended", reason: "frozen", by: "you" }, status: "disconnected" }));
+  }, [chatId, update]);
+
   /**
-   * The recent decrypted messages a report may include. With `upToMessageId` (reporting one
-   * message), the bundle ends at that message, so it is the last one the reviewer reads.
+   * Messages a report can include, oldest first, at most 20: the contact's messages this tab
+   * decrypted, which carry a disclosure the server can verify (D14). With `upTo`, the list
+   * ends at that message.
    */
-  const getReportableMessages = useCallback((upToMessageId?: string): ReportedMessageDto[] => {
-    const myDeviceId = identityRef.current?.deviceId ?? null;
-    const peerParticipantId = peerParticipantIdRef.current;
-    const cutoff = Date.now() - REPORT_WINDOW_MS;
+  const getReportableMessages = useCallback(
+    (upTo?: string): ReportPreviewItem[] => {
+      const selfId = selfIdRef.current;
+      let list = state.messages.filter(
+        (m) =>
+          !isUnsent(m) &&
+          m.senderDeviceId !== selfId &&
+          plaintextRef.current.get(cacheKey(m))?.messageKey !== undefined,
+      );
+      if (upTo) {
+        const end = list.findIndex((m) => m.messageId === upTo);
+        if (end < 0) return [];
+        list = list.slice(0, end + 1);
+      }
+      return list.slice(-REPORT_MAX_MESSAGES).map((m) => ({
+        envelopeId: m.messageId,
+        mine: m.senderDeviceId === selfId,
+        plaintext: m.plaintext!,
+        sentAt: m.createdAt,
+      }));
+    },
+    [state.messages],
+  );
 
-    const toDto = (m: DecryptedMessage): ReportedMessageDto | null => {
-      if (!m.plaintext) return null;
-      const sentAtMs = new Date(m.createdAt).getTime();
-      if (!Number.isFinite(sentAtMs) || sentAtMs < cutoff) return null;
-      const senderParticipantId =
-        myDeviceId && m.senderDeviceId === myDeviceId
-          ? (myDeviceId as ParticipantId)
-          : peerParticipantId;
-      if (!senderParticipantId) return null;
-      return { senderParticipantId, plaintext: m.plaintext, sentAt: new Date(sentAtMs).toISOString() };
-    };
-
-    let candidates = state.messages;
-    if (upToMessageId) {
-      const end = state.messages.findIndex((m) => m.messageId === upToMessageId);
-      // The reported message must itself be reportable, or the preview would mark another one.
-      if (end < 0 || !toDto(state.messages[end])) return [];
-      candidates = state.messages.slice(0, end + 1);
-    }
-    const eligible = candidates.map(toDto).filter((d): d is ReportedMessageDto => d !== null);
-    return eligible.slice(-REPORT_MAX_MESSAGES);
-  }, [state.messages]);
-
-  // Takes an explicit `messages` bundle (rather than re-assembling from
-  // current state) so the UI can show a preview and guarantee the bytes
-  // sent on confirm are exactly the bytes the user reviewed.
   const sendReport = useCallback(
-    (
-      category: ReportCategory,
-      messages: ReportedMessageDto[],
-      note?: string,
-    ): Promise<ReportBundleResponseDto> => {
-      if (!chatId) return Promise.reject(new Error("NO_ACTIVE_CHAT"));
-      const dto: ReportBundleRequestDto = {
-        category,
-        messages,
-        note,
-        devicePlatform: DevicePlatform.Web,
-      };
-      return submitReportApi(chatId, dto);
+    (category: ReportCategory, items: ReportPreviewItem[], note?: string): Promise<ReportResponseDto> => {
+      const seat = seatRef.current;
+      if (!chatId || !seat) return Promise.reject(new Error("NO_ACTIVE_CHAT"));
+      const disclosed: ReportDisclosureItem[] = buildDisclosures(
+        items.flatMap((i) => {
+          const sender = i.mine ? selfIdRef.current : peerRef.current?.participantId;
+          const c = sender ? plaintextRef.current.get(`${sender}|${i.envelopeId}`) : undefined;
+          return c?.message && c.messageKey
+            ? [{ envelopeId: i.envelopeId, message: c.message, messageKey: c.messageKey, plaintext: c.text }]
+            : [];
+        }),
+      );
+      if (disclosed.length === 0) return Promise.reject(new Error("NOTHING_TO_REPORT"));
+      return submitReportApi(chatId, seat.secret, category, disclosed, note);
     },
     [chatId],
   );
-
-  // §3.2 block: freeze the server-side rendezvous, then also record the
-  // local device block-list entry — the local write is what stops *this*
-  // device from ever rejoining via this code again, independent of the
-  // server-side freeze which only disconnects the current sockets.
-  const blockCurrentChat = useCallback(async (): Promise<void> => {
-    if (!chatId || !participantIdRef.current || !identityRef.current) return;
-    const dto: BlockChatRequestDto = {
-      participantId: participantIdRef.current,
-      deviceId: identityRef.current.deviceId,
-    };
-    await blockChatApi(chatId, dto);
-    await blockChatCodeLocally(chatId);
-    await forgetChat(chatId, { dropPin: true });
-    socketRef.current?.disconnect();
-    setState((s) => ({ ...s, chatFrozen: true, status: "disconnected" }));
-  }, [chatId]);
-
-  const disconnect = useCallback((): void => {
-    socketRef.current?.disconnect();
-    setState((s) => ({ ...s, status: "disconnected" }));
-  }, []);
 
   const retryConnection = useCallback((): void => {
     const socket = socketRef.current;
-    if (!socket || socket.connected) return;
-    socket.disconnect().connect(); // skip any pending backoff (see wake)
+    if (!socket || socket.connected || stoppedRef.current) return;
+    socket.disconnect().connect(); // skip any pending backoff
     setState((s) => ({ ...s, status: "connecting" }));
   }, []);
 
+  /** "Use it here": take this chat's seat from the other tab. */
+  const takeOver = useCallback(() => setSteal((n) => n + 1), []);
+
   const typingStop = useCallback((): void => {
-    const socket = socketRef.current;
-    const participantId = participantIdRef.current;
+    const self = selfIdRef.current;
     if (!isTypingRef.current) return;
     isTypingRef.current = false;
-    if (typingTimerRef.current) {
-      clearTimeout(typingTimerRef.current);
-      typingTimerRef.current = null;
-    }
-    if (socket?.connected && chatId && participantId) {
-      const payload: TypingPayload = { chatId, participantId };
-      socket.emit(ChatEvents.TypingStop, payload);
-    }
-  }, [chatId]);
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = null;
+    if (chatId && self) emitReady<TypingPayload>(ChatEvents.TypingStop, { chatId, participantId: self });
+  }, [chatId, emitReady]);
 
   const typingStart = useCallback((): void => {
-    const socket = socketRef.current;
-    const participantId = participantIdRef.current;
-    if (!socket?.connected || !chatId || !participantId) return;
+    const self = selfIdRef.current;
+    if (!chatId || !self || !readyRef.current) return;
     if (!isTypingRef.current) {
       isTypingRef.current = true;
-      const payload: TypingPayload = { chatId, participantId };
-      socket.emit(ChatEvents.TypingStart, payload);
+      emitReady<TypingPayload>(ChatEvents.TypingStart, { chatId, participantId: self });
     }
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = setTimeout(() => {
-      typingStop();
-    }, TYPING_STOP_DEBOUNCE_MS);
-  }, [chatId, typingStop]);
+    typingTimerRef.current = setTimeout(typingStop, TYPING_STOP_DEBOUNCE_MS);
+  }, [chatId, emitReady, typingStop]);
 
   const sendReadReceipt = useCallback(
     (messageId: string): void => {
-      const socket = socketRef.current;
-      if (!socket?.connected || !chatId) return;
-      const payload: MessageSeenPayloadV1 = {
-        chatId,
-        messageId,
-        seenAt: new Date().toISOString(),
-      };
-      socket.emit(ChatEvents.MessageSeen, payload);
+      if (!chatId) return;
+      emitReady<MessageSeenPayloadV1>(ChatEvents.MessageSeen, { chatId, messageId, seenAt: new Date().toISOString() });
     },
-    [chatId],
+    [chatId, emitReady],
   );
 
+  /** View once: the recipient's BRNR deletes it on the server, and here. */
   const burnMessage = useCallback(
     (messageId: string): void => {
-      const socket = socketRef.current;
-      if (!socket?.connected || !chatId) return;
-      socket.emit(ChatEvents.MessageBurn, { chatId, messageId });
-      setState((s) => ({
-        ...s,
-        messages: s.messages.filter((m) => m.messageId !== messageId),
-      }));
+      if (!chatId) return;
+      emitReady(ChatEvents.MessageBurn, { chatId, messageId });
+      setMessages((ms) => ms.filter((m) => m.messageId !== messageId));
     },
-    [chatId],
+    [chatId, emitReady, setMessages],
   );
 
-  // Chat-scoped nickname — ephemeral (sessionStorage, not IndexedDB), no
-  // crypto role, never linked across chats. Setting it to "" clears it.
+  /** Chat-scoped nickname, kept by the server with the seat; "" clears it. */
   const setNickname = useCallback(
     (nickname: string): void => {
-      const socket = socketRef.current;
-      const participantId = participantIdRef.current;
-      if (!chatId || !participantId) return;
-
+      const self = selfIdRef.current;
+      if (!chatId || !self) return;
       const trimmed = nickname.trim().slice(0, NICKNAME_MAX_LEN);
-      writeStoredNickname(chatId, trimmed);
       setState((s) => ({ ...s, myNickname: trimmed || null }));
-
-      if (!socket?.connected) return;
-      const payload: SetNicknamePayload = {
-        chatId,
-        participantId,
-        nickname: trimmed,
-      };
-      socket.emit(ChatEvents.SetNickname, payload);
+      emitReady<SetNicknamePayload>(ChatEvents.SetNickname, { chatId, participantId: self, nickname: trimmed });
     },
-    [chatId],
+    [chatId, emitReady],
   );
-
-  // OQ4: explicit user acknowledgement that the peer's new identity key has
-  // been re-verified (e.g. safety number compared out of band). Clears the
-  // send block for this chat+participant.
-  const acknowledgePeerIdentityChange = useCallback((): void => {
-    const peerParticipantId = peerParticipantIdRef.current;
-    if (!chatId || !peerParticipantId) return;
-    void acknowledgePeerIdentityChangeInStore(chatId).then(() => {
-      setState((s) => ({ ...s, peerIdentityBlocked: false }));
-      retryPending();
-      void runMaintain();
-    });
-  }, [chatId, retryPending, runMaintain]);
 
   return {
     state,
     sendMessage,
+    retryMessage,
     sendReaction,
     deleteMessage,
     panicWipe,
-    disconnect,
+    leaveChat,
+    blockCurrentChat,
     retryConnection,
+    takeOver,
     typingStart,
     typingStop,
     sendReadReceipt,
     burnMessage,
-    acknowledgePeerIdentityChange,
     getReportableMessages,
     sendReport,
-    blockCurrentChat,
     setNickname,
   };
 }

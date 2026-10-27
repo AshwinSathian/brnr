@@ -1,17 +1,25 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
-import { CHAT_ID_REGEX, CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
-import { Plus, ArrowRight, Settings, Link, CheckCircle } from "lucide-react";
+import React, { useState, useCallback, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
+import { Plus, ArrowRight, Settings } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { RadioGroup } from "../components/ui/RadioGroup";
-import { formatChatCode } from "../chatUtils";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { usePreferences } from "../hooks/usePreferences";
-import { checkChatAvailability } from "../api/chats";
-import { isChatCodeBlocked } from "../state/blockedChats";
-
-const BLOCKED_CHAT_MESSAGE = "You blocked this chat. It can't be rejoined on this device.";
+import { checkChatAvailability, createChat } from "../api/chats";
+import { ensureSeat, getSeat } from "../crypto/e2ee";
+import { normalizeChatCode } from "../lib/chatCode";
+import { openChat } from "../lib/openChat";
 
 const CODE_LEN = 12;
+
+/** What the field keeps of typed or pasted text: a whole link or code normalised, else 12 chars. */
+function toCodeChars(raw: string): string {
+  return (
+    normalizeChatCode(raw) ??
+    raw.toLowerCase().replace(/[^0-9a-z]/g, "").replace(/o/g, "0").replace(/[il]/g, "1").slice(0, CODE_LEN)
+  );
+}
 
 // ── Segmented code input ────────────────────────────────────────────────────
 // 12 chars displayed as 3 groups of 4 monospace boxes.
@@ -29,14 +37,12 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
   const [focused, setFocused] = useState(false);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
-    onChange(raw);
+    onChange(toCodeChars(e.target.value));
   }, [onChange]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    const raw = e.clipboardData.getData("text").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
-    onChange(raw);
+    onChange(toCodeChars(e.clipboardData.getData("text")));
   }, [onChange]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -73,7 +79,6 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
-        maxLength={CODE_LEN}
         style={{
           position: "absolute",
           inset: 0,
@@ -85,6 +90,8 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
           zIndex: 1,
         }}
         aria-label="Chat code"
+        aria-invalid={hasError || undefined}
+        aria-describedby="code-error"
       />
 
       {/* Visual 12 boxes in 3 groups of 4 */}
@@ -168,13 +175,6 @@ function SegmentedCodeInput({ value, onChange, onSubmit, isValid, hasError }: Se
 }
 // ────────────────────────────────────────────────────────────────────────────
 
-// Mirror API format: 6 random bytes → 12 lowercase hex chars
-function generateId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(6)))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 const TTL_LABELS: Record<ChatTtlOption, string> = {
   "1h":      "1 hour",
   "4h":      "4 hours",
@@ -186,16 +186,11 @@ const TTL_DESC: Record<ChatTtlOption, string> = {
   "1h":      "Our server burns each message 1 hour after it's sent",
   "4h":      "Our server burns each message 4 hours after it's sent",
   "24h":     "Our server burns each message 24 hours after it's sent",
-  "session": "Gone when you both leave, or after 24 hours",
+  "session": "Gone 10 minutes after you've both left, or 24 hours after it started.",
 };
 
-type ChatStatus = "idle" | "open" | "waiting" | "full" | "error";
-
-type Props = {
-  onJoin: (chatId: string, ttl?: ChatTtlOption) => void;
-};
-
-export function StartPage({ onJoin }: Props): React.ReactElement {
+export function StartPage(): React.ReactElement {
+  const navigate = useNavigate();
   const {
     prefs,
     setTheme,
@@ -206,126 +201,45 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
   const [codeError, setCodeError] = useState("");
   const [ttl, setTtl] = useState<ChatTtlOption>("24h");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [chatStatus, setChatStatus] = useState<ChatStatus>("idle");
   const [checking, setChecking] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
 
-  // New chat created state
-  const [newChatId, setNewChatId] = useState<string | null>(null);
-  const enterChatRef = useRef<HTMLButtonElement>(null);
-  // "Start a chat" unmounts when the ready card replaces it; keep keyboard
-  // and screen-reader users in place by moving focus to the next action.
-  useEffect(() => {
-    if (newChatId) enterChatRef.current?.focus();
-  }, [newChatId]);
-  const [linkCopied, setLinkCopied] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
+  const normalized = normalizeChatCode(code);
 
-  // Handle deep link ?c=<chatId>
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const c = params.get("c");
-    if (!c || !CHAT_ID_REGEX.test(c.toLowerCase())) return;
-    const lower = c.toLowerCase();
-    void (async () => {
-      // Zero server round-trip: local block-list check happens before we
-      // ever attempt to connect.
-      if (await isChatCodeBlocked(lower)) {
-        setCode(lower);
-        setCodeError(BLOCKED_CHAT_MESSAGE);
-        return;
-      }
-      onJoin(lower, "24h");
-    })();
-  }, [onJoin]);
-
-  const trimmed = code.trim().toLowerCase();
-  const isValid = CHAT_ID_REGEX.test(trimmed);
-
-  async function handleCheckCode(chatId: string) {
+  /** Normalise → (this browser's own seat: straight in) → availability → claim on /chat. */
+  async function handleJoin() {
+    if (!normalized) {
+      setCodeError("Codes are 12 characters, letters and numbers.");
+      return;
+    }
     setChecking(true);
-    setChatStatus("idle");
     try {
-      const avail = await checkChatAvailability(chatId as Parameters<typeof checkChatAvailability>[0]);
-      if (avail.status === "full") {
-        setChatStatus("full");
-        setCodeError("This chat is full. It already has 2 people.");
-      } else {
-        setChatStatus(avail.status as "open" | "waiting");
-        setCodeError("");
+      if (await getSeat(normalized)) return openChat(navigate, normalized, { replace: false });
+      const status = await checkChatAvailability(normalized);
+      if (status === "not_found") setCodeError("No chat with that code. Check it with your contact.");
+      else if (status === "unavailable") setCodeError("That chat already has two people, or it has ended.");
+      else {
+        await ensureSeat(normalized);
+        openChat(navigate, normalized, { replace: false });
       }
     } catch {
-      setChatStatus("error");
+      setCodeError("Couldn't check that code. Try again.");
     } finally {
       setChecking(false);
     }
   }
 
-  function handleCodeChange(val: string) {
-    const lower = val.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, CODE_LEN);
-    setCode(lower);
-    setCodeError("");
-    setChatStatus("idle");
-    if (!CHAT_ID_REGEX.test(lower)) return;
-    void (async () => {
-      // Zero server round-trip: skip the availability check entirely if
-      // this device has blocked the code.
-      if (await isChatCodeBlocked(lower)) {
-        setChatStatus("error");
-        setCodeError(BLOCKED_CHAT_MESSAGE);
-        return;
-      }
-      void handleCheckCode(lower);
-    })();
-  }
-
-  async function handleJoin() {
-    if (!isValid) {
-      setCodeError("Codes are 12 characters, letters and numbers.");
-      return;
+  async function handleNew() {
+    setCreating(true);
+    setCreateError("");
+    try {
+      openChat(navigate, await createChat(ttl));
+    } catch {
+      setCreateError("Couldn't start a chat. Check your connection, then try again.");
+      setCreating(false);
     }
-    if (chatStatus === "full") {
-      setCodeError("This chat is full.");
-      return;
-    }
-    if (await isChatCodeBlocked(trimmed)) {
-      setCodeError(BLOCKED_CHAT_MESSAGE);
-      return;
-    }
-    onJoin(trimmed, ttl);
   }
-
-  function handleNew() {
-    const id = generateId();
-    setNewChatId(id);
-  }
-
-  async function copyShareLink(chatId: string) {
-    const url = `${window.location.origin}/c/${chatId}`;
-    await navigator.clipboard.writeText(url);
-    setLinkCopied(true);
-    setTimeout(() => setLinkCopied(false), 2500);
-  }
-
-  async function copyCode(chatId: string) {
-    await navigator.clipboard.writeText(chatId.toUpperCase());
-    setCodeCopied(true);
-    setTimeout(() => setCodeCopied(false), 2500);
-  }
-
-  async function copyJoinLink(chatId: string) {
-    const url = `${window.location.origin}/c/${chatId}`;
-    await navigator.clipboard.writeText(url);
-    setLinkCopied(true);
-    setTimeout(() => setLinkCopied(false), 2500);
-  }
-
-  const codeStatusLabel = {
-    idle:    null,
-    open:    { text: "Available", color: "var(--success)" },
-    waiting: { text: "Someone's waiting", color: "var(--text-primary)" },
-    full:    { text: "Chat full", color: "var(--danger)" },
-    error:   { text: "Couldn't check. You can still try.", color: "var(--text-muted)" },
-  }[chatStatus];
 
   return (
     <>
@@ -356,36 +270,10 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
             <p className="helper start-gap">{TTL_DESC[ttl]}</p>
           </div>
 
-          {newChatId ? (
-            <div className="card start-ready">
-              <p className="start-ready-title">
-                <CheckCircle size={18} aria-hidden="true" />
-                Your chat is ready
-              </p>
-              <p className="mono start-code">{formatChatCode(newChatId)}</p>
-              <div className="start-row">
-                <Button variant="secondary" icon={<Link size={16} />} onClick={() => void copyShareLink(newChatId)}>
-                  {linkCopied ? "Link copied!" : "Copy invite link"}
-                </Button>
-                <Button variant="secondary" onClick={() => void copyCode(newChatId)}>
-                  {codeCopied ? "Copied!" : "Copy code"}
-                </Button>
-              </div>
-              <Button
-                ref={enterChatRef}
-                block
-                icon={<ArrowRight size={18} className="icon-dir" />}
-                iconEnd
-                onClick={() => onJoin(newChatId, ttl)}
-              >
-                Enter chat
-              </Button>
-            </div>
-          ) : (
-            <Button block icon={<Plus size={18} />} onClick={handleNew}>
-              Start a chat
-            </Button>
-          )}
+          <Button block icon={<Plus size={18} />} loading={creating} onClick={() => void handleNew()}>
+            Start a chat
+          </Button>
+          <p className="error-text" role="alert">{createError}</p>
 
           <div className="start-divider helper">Or join with a code</div>
 
@@ -393,27 +281,21 @@ export function StartPage({ onJoin }: Props): React.ReactElement {
             <label className="section-label start-label">Chat code</label>
             <SegmentedCodeInput
               value={code}
-              onChange={handleCodeChange}
-              onSubmit={handleJoin}
-              isValid={isValid && !codeError}
-              hasError={!!codeError || chatStatus === "full"}
+              onChange={(v) => {
+                setCode(v);
+                setCodeError("");
+              }}
+              onSubmit={() => void handleJoin()}
+              isValid={!!normalized && !codeError}
+              hasError={!!codeError}
             />
-            {codeError && <p className="error-text start-gap">{codeError}</p>}
-            {!codeError && codeStatusLabel && (
-              <p className="helper start-gap" style={{ color: codeStatusLabel.color }}>
-                {checking ? "Checking…" : codeStatusLabel.text}
-              </p>
-            )}
-            {isValid && !codeError && !checking && (
-              <Button variant="text" icon={<Link size={14} />} onClick={() => void copyJoinLink(trimmed)}>
-                {linkCopied ? "Link copied!" : "Copy invite link"}
-              </Button>
-            )}
+            <p id="code-error" className={codeError ? "error-text start-gap" : "error-text"} role="alert">
+              {codeError}
+            </p>
             <Button
               variant="secondary"
               block
               className="start-gap"
-              disabled={!isValid || chatStatus === "full"}
               loading={checking}
               onClick={() => void handleJoin()}
               icon={<ArrowRight size={16} className="icon-dir" />}

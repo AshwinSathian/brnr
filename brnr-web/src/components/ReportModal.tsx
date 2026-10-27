@@ -4,8 +4,8 @@ import {
   REPORT_CATEGORIES,
   REPORT_NOTE_MAX_LEN,
   type ReportCategory,
-  type ReportedMessageDto,
 } from "@brnr/contracts";
+import type { ReportPreviewItem } from "../hooks/useChatSession";
 import { Dialog } from "./ui/Dialog";
 import { RadioGroup } from "./ui/RadioGroup";
 import { Button } from "./ui/Button";
@@ -21,14 +21,12 @@ type Props = {
   open: boolean;
   onClose: () => void;
   /** Snapshot the eligible bundle fresh each time the modal opens. */
-  getReportableMessages: () => ReportedMessageDto[];
+  getReportableMessages: () => ReportPreviewItem[];
   onSubmit: (
     category: ReportCategory,
-    messages: ReportedMessageDto[],
+    messages: ReportPreviewItem[],
     note?: string,
   ) => Promise<{ reportId: string }>;
-  /** This device's own participantId, for labeling "You" vs "Them" in the preview. */
-  myParticipantId: string | null;
   /** Reporting one message: it is the last one in the bundle, marked in the preview. */
   singleMessage?: boolean;
   returnFocus?: React.RefObject<HTMLElement | null>;
@@ -48,13 +46,12 @@ export function ReportModal({
   onClose,
   getReportableMessages,
   onSubmit,
-  myParticipantId,
   singleMessage = false,
   returnFocus,
 }: Props): React.ReactElement {
   const [category, setCategory] = useState<ReportCategory>("SPAM");
   const [note, setNote] = useState("");
-  const [previewMessages, setPreviewMessages] = useState<ReportedMessageDto[]>([]);
+  const [previewMessages, setPreviewMessages] = useState<ReportPreviewItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,7 +134,7 @@ export function ReportModal({
                   <li key={i} className="report-item" data-reported={reported || undefined}>
                     <div className="report-item-head">
                       <span className="toggle-label">
-                        {m.senderParticipantId === myParticipantId ? "You" : "Them"}
+                        {m.mine ? "You" : "Your contact"}
                         {reported ? " · reported" : ""}
                       </span>
                       <span className="meta">{formatSentAt(m.sentAt)}</span>

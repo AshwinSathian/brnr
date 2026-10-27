@@ -3,31 +3,38 @@ import "fake-indexeddb/auto";
 import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "@brnr/e2ee";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  acknowledgePeerIdentityChange,
+  chatDbName,
+  closeSeat,
   decryptIncoming,
   encryptOutgoing,
+  ensureSeat,
   forgetChat,
   getDeviceId,
-  hasPeerPin,
+  getPin,
+  getSeat,
   helloBundle,
-  isPeerBlocked,
+  listSeats,
+  markSeatClaimed,
   observePeerBundle,
   prekeyPublishPayloads,
   resetForTests,
+  sweepEndedChats,
 } from "./index";
-import { DB_NAME } from "./store";
 
 const CHAT = "a1b2c3d4e5f6";
 const ALICE_PID = "aliceParticipant01";
 const lib = createE2ee();
-const live = () => true;
+const OTHER = "zzzzzzzzzzzz";
+const live = true;
 
-function deleteDb(): Promise<void> {
+function deleteDb(name: string): Promise<void> {
   return new Promise((r) => {
-    const q = indexedDB.deleteDatabase(DB_NAME);
+    const q = indexedDB.deleteDatabase(name);
     q.onsuccess = q.onerror = q.onblocked = () => r();
   });
 }
+const isPeerBlocked = async (chat: string) => (await getPin(chat))?.status === "blocked";
+const hasPeerPin = async (chat: string) => (await getPin(chat)) !== null;
 
 /** Alice: a peer device on the bare library. */
 function peer(deviceId = "alice-dev") {
@@ -60,7 +67,8 @@ async function bobBundle(): Promise<DeviceBundleV2> {
 beforeEach(async () => {
   pool = [];
   await resetForTests();
-  await deleteDb();
+  for (const name of [chatDbName(CHAT), chatDbName(OTHER), "brnr-seats"]) await deleteDb(name);
+  await ensureSeat(CHAT);
 });
 afterEach(() => resetForTests());
 
@@ -69,7 +77,7 @@ describe("web adapter", () => {
     const alice = peer();
     expect(await observePeerBundle(CHAT, ALICE_PID, alice.bundle)).toEqual({ verified: true, blocked: false });
     const m = alice.send(await bobBundle(), "hello bob");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "text", text: "hello bob" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({ kind: "text", text: "hello bob" });
   });
 
   it("F-4: a handshake whose initiatorBoxPk differs from the pin → E2EE_IDENTITY_MISMATCH", async () => {
@@ -86,7 +94,7 @@ describe("web adapter", () => {
     });
     // The genuine Alice still gets through afterwards.
     const ok = alice.send(await bobBundle(), "real");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(ok), live)).toEqual({ kind: "text", text: "real" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(ok), live)).toMatchObject({ kind: "text", text: "real" });
   });
 
   it("keeps messages from an unpinned sender pending instead of trusting the message", async () => {
@@ -94,10 +102,10 @@ describe("web adapter", () => {
     const m = alice.send(await bobBundle(), "early");
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "no-pin" });
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "text", text: "early" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({ kind: "text", text: "early" });
   });
 
-  it("rejects tampered bundles and blocks on a key change until acknowledged", async () => {
+  it("rejects tampered bundles and blocks on a key change for good (D9)", async () => {
     const alice = peer();
     expect(await observePeerBundle(CHAT, ALICE_PID, { ...alice.bundle, spkPk: peer().bundle.spkPk })).toEqual({ verified: false });
     expect(await observePeerBundle(CHAT, ALICE_PID, alice.bundle)).toEqual({ verified: true, blocked: false });
@@ -107,27 +115,26 @@ describe("web adapter", () => {
     expect(await encryptOutgoing(CHAT, "x")).toBeNull();
     const m = rekeyed.send(await bobBundle(), "new keys");
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "blocked" });
-    await acknowledgePeerIdentityChange(CHAT);
-    expect(await isPeerBlocked(CHAT)).toBe(false);
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "text", text: "new keys" });
   });
 
-  it("M2: a server-sent wipe deletes sessions but keeps the pin", async () => {
+  it("D9: closing a seat spends it and drops sessions, but keeps the pin", async () => {
     const alice = peer();
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    await forgetChat(CHAT, { dropPin: false });
+    await closeSeat(CHAT);
+    expect(await getSeat(CHAT)).toMatchObject({ closed: true, secret: "" });
     expect(await hasPeerPin(CHAT)).toBe(true);
     expect(await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle)).toEqual({ verified: true, blocked: true });
   });
 
   it("H1: the hello bundle never consumes OTPs; the post-hello publish carries them", async () => {
-    await helloBundle();
+    await helloBundle(CHAT);
     const p = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
     expect(p.otps?.otps.length).toBe(20);
     const again = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
     expect(again.otps).toBeNull();
-    // Another chat has its own pool, so it gets its own batch (M1).
-    expect((await prekeyPublishPayloads("zzzzzzzzzzzz", "bobParticipant0001")).otps?.otps.length).toBe(20);
+    // Another chat has its own identity and pool, so it gets its own batch (M1).
+    await ensureSeat(OTHER);
+    expect((await prekeyPublishPayloads(OTHER, "bobParticipant0001")).otps?.otps.length).toBe(20);
   });
 
   it("a second identity served for another participant blocks the chat (1:1 TOFU)", async () => {
@@ -148,8 +155,9 @@ describe("web adapter", () => {
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
     await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle); // key change → blocked
     await resetForTests(); // "another tab" with fresh memory
-    await observePeerBundle("zzzzzzzzzzzz", "otherPeer00000001", peer("other-dev").bundle);
-    await forgetChat("zzzzzzzzzzzz", { dropPin: true });
+    await ensureSeat(OTHER);
+    await observePeerBundle(OTHER, "otherPeer00000001", peer("other-dev").bundle);
+    await forgetChat(OTHER);
     await resetForTests();
     expect(await isPeerBlocked(CHAT)).toBe(true);
     expect(await hasPeerPin(CHAT)).toBe(true);
@@ -175,7 +183,7 @@ describe("web adapter", () => {
     await observePeerBundle(CHAT, ALICE_PID, { ...alice.bundle, otp: { otpId: otp!.otpId, pk: otp!.pk } });
     const first = JSON.parse((await encryptOutgoing(CHAT, "one"))!) as MessageV2;
     expect(first.handshake!.otpId).toBe(7);
-    await forgetChat(CHAT, { dropPin: true });
+    await closeSeat(CHAT); // drops the session, keeps the pin
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
     const second = JSON.parse((await encryptOutgoing(CHAT, "two"))!) as MessageV2;
     expect(second.handshake!.otpId).toBeUndefined();
@@ -187,8 +195,63 @@ describe("web adapter", () => {
     const body = (await encryptOutgoing(CHAT, "hi"))!;
     expect(lib.canonicalJson(lib.parseMessage(body))).toBe(body);
     const m = lib.parseMessage(body);
-    expect(m.ad).toEqual({ conversationId: CHAT, senderDeviceId: await getDeviceId(), suite: SUITES[0], v: 2 });
+    expect(m.ad).toEqual({ conversationId: CHAT, senderDeviceId: await getDeviceId(CHAT), suite: SUITES[0], v: 2 });
     const control = alice.send(await bobBundle(), '{"_brnrControl":"session-refresh"}');
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(control), live)).toEqual({ kind: "control" });
+  });
+});
+
+describe("per-chat identity (D3)", () => {
+  it("gives two chats different devices, keys and sessions", async () => {
+    await ensureSeat(OTHER);
+    expect(await getDeviceId(CHAT)).not.toBe(await getDeviceId(OTHER));
+    const a = await helloBundle(CHAT);
+    const b = await helloBundle(OTHER);
+    expect(a.deviceSignPk).not.toBe(b.deviceSignPk);
+    expect(a.deviceBoxPk).not.toBe(b.deviceBoxPk);
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    expect(await encryptOutgoing(CHAT, "hi")).not.toBeNull();
+    expect(await hasPeerPin(OTHER)).toBe(false);
+    expect(await encryptOutgoing(OTHER, "hi")).toBeNull();
+  });
+
+  it("ensureSeat returns the same seat twice, even concurrently", async () => {
+    const [x, y] = await Promise.all([ensureSeat(OTHER), ensureSeat(OTHER)]);
+    expect(x.secret).toBe(y.secret);
+    expect(x.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(x.claimed).toBe(false);
+  });
+
+  it("forgetChat(a) deletes a and leaves b intact", async () => {
+    await ensureSeat(OTHER);
+    const otherDevice = await getDeviceId(OTHER);
+    await observePeerBundle(OTHER, ALICE_PID, peer().bundle);
+    await forgetChat(CHAT);
+    expect(await getSeat(CHAT)).toBeNull();
+    await resetForTests();
+    expect(await getDeviceId(OTHER)).toBe(otherDevice);
+    expect(await hasPeerPin(OTHER)).toBe(true);
+    await expect(getDeviceId(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
+  });
+
+  it("never keeps a chat past a day from its seat, whatever the server says", async () => {
+    const seat = (await getSeat(CHAT))!;
+    await markSeatClaimed(CHAT, seat.createdAt + 365 * 86_400_000);
+    expect((await getSeat(CHAT))!.chatEndsAt).toBeLessThanOrEqual(seat.createdAt + 86_400_000 + 300_000);
+    await markSeatClaimed(CHAT, 1);
+    expect((await getSeat(CHAT))!.chatEndsAt).toBe(seat.createdAt);
+  });
+
+  it("the startup sweep leaves nothing of a chat past its end", async () => {
+    await ensureSeat(OTHER);
+    await observePeerBundle(CHAT, ALICE_PID, peer().bundle);
+    const end = (await getSeat(CHAT))!.chatEndsAt;
+    await sweepEndedChats(end - 1);
+    expect((await listSeats()).map((s) => s.chatId).sort()).toEqual([CHAT, OTHER]);
+    await sweepEndedChats((await getSeat(OTHER))!.chatEndsAt + 1);
+    expect(await listSeats()).toEqual([]);
+    await resetForTests();
+    await expect(getDeviceId(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
   });
 });

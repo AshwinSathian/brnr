@@ -7,12 +7,14 @@ const FAKE_ACCESS = "fake.access.token";
 const FAKE_REFRESH = "fake.refresh.token";
 const FAKE_USER_ID = "00000000-0000-0000-0000-000000000001";
 
-/** Generate a valid 12-char hex chat ID. */
+/** A random 12-char Crockford chat code (D4). */
 export function randomChatId(): string {
-  return Array.from({ length: 12 }, () =>
-    "0123456789abcdef"[Math.floor(Math.random() * 16)],
-  ).join("");
+  const a = "0123456789abcdefghjkmnpqrstvwxyz";
+  return Array.from({ length: 12 }, () => a[Math.floor(Math.random() * 32)]).join("");
 }
+
+/** A 12-char Crockford code anywhere in a string (request-URL audit, D5). */
+export const CODE_IN_URL = /[0-9a-hjkmnp-tv-z]{12}/;
 
 /**
  * Set up API mocks so auth never hits the real backend.
@@ -43,6 +45,16 @@ export async function mockAuth(page: Page): Promise<void> {
     });
   });
 
+  // Mock chat creation: any code works, the seat is stored locally by the app.
+  await page.route("**/v1/chats", async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ code: randomChatId(), chatEndsAt: Date.now() + 86_400_000 }),
+    });
+  });
+
   // Mock token refresh
   await page.route("**/v1/auth/refresh", async (route: Route) => {
     await route.fulfill({
@@ -56,15 +68,12 @@ export async function mockAuth(page: Page): Promise<void> {
   });
 }
 
-/**
- * Mock chat availability check.
- * @param status "open" | "waiting" | "full"
- */
+/** Mock the availability check (POST, code in the body). */
 export async function mockChatAvailability(
   page: Page,
-  status: "open" | "waiting" | "full" = "open",
+  status: "not_found" | "waiting" | "unavailable" = "waiting",
 ): Promise<void> {
-  await page.route("**/v1/chats/*/availability", async (route: Route) => {
+  await page.route("**/v1/chats/availability", async (route: Route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -79,7 +88,7 @@ export async function mockChatAvailability(
  */
 export async function goToStart(page: Page): Promise<void> {
   await mockAuth(page);
-  await mockChatAvailability(page, "open");
+  await mockChatAvailability(page, "waiting");
 
   // Set prefs with onboardingCompleted before navigating
   await page.addInitScript((key) => {
@@ -99,28 +108,17 @@ export async function goToStart(page: Page): Promise<void> {
 }
 
 /**
- * Navigate to /chat/:chatId with auth mocked.
+ * Start a chat with the API mocked and land on /chat. The socket can't authenticate with
+ * the fake token, so the page shows the chat UI without a live connection.
  */
-export async function goToChat(page: Page, chatId?: string): Promise<string> {
-  const id = chatId ?? randomChatId();
-  await mockAuth(page);
-
-  await page.addInitScript((key) => {
-    if (!localStorage.getItem(key)) {
-      const prefs = {
-        themeMode: "dark",
-       
-        showReadReceipts: true,
-      };
-      localStorage.setItem(key, JSON.stringify(prefs));
-    }
-  }, PREFS_KEY);
-
-  await page.goto(`/chat/${id}`);
-  await page.waitForSelector('[aria-label="Message input"], button[aria-label="Leave chat"]', {
-    timeout: 12_000,
-  });
-  return id;
+export async function goToChat(page: Page): Promise<string> {
+  await goToStart(page);
+  const created = page.waitForResponse((r) => r.url().endsWith("/v1/chats") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Start a chat" }).click();
+  const { code } = (await (await created).json()) as { code: string };
+  await page.waitForURL("**/chat");
+  await page.waitForSelector('[aria-label="Message input"]', { timeout: 12_000 });
+  return code;
 }
 
 /** Reset only localStorage prefs (onboarding becomes false again). */

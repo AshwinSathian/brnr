@@ -1,24 +1,23 @@
 import { test, expect } from "@playwright/test";
-import { goToChat, randomChatId } from "./helpers";
+import { goToChat } from "./helpers";
 
 test.describe("Chat Page", () => {
   let chatId: string;
 
   test.beforeEach(async ({ page }) => {
-    chatId = randomChatId();
-    await goToChat(page, chatId);
+    chatId = await goToChat(page);
   });
 
-  test("Leave chat button visible", async ({ page }) => {
-    await expect(page.getByRole("button", { name: "Leave chat" })).toBeVisible();
+  test("Back to start button visible", async ({ page }) => {
+    await expect(page.getByRole("button", { name: "Back to start" })).toBeVisible();
   });
 
-  test("Chat code displayed as uppercase groups in header", async ({ page }) => {
-    const upperGroups = chatId.toUpperCase().match(/.{4}/g)!.join(" ");
-    await expect(
-      page.locator(`text=${upperGroups}`).or(page.locator(`text=${chatId.toUpperCase()}`)).first()
-    ).toBeVisible({ timeout: 5000 });
+  test("Chat code displayed as lowercase groups in header", async ({ page }) => {
+    const groups = chatId.match(/.{4}/g)!.join(" ");
+    await expect(page.locator(".chat-header-code")).toHaveText(groups);
   });
+
+
 
   test("Message composer visible", async ({ page }) => {
     await expect(page.locator('[aria-label="Message input"]')).toBeVisible();
@@ -47,8 +46,8 @@ test.describe("Chat Page", () => {
     }
   });
 
-  test("Burn after reading toggle visible", async ({ page }) => {
-    await expect(page.getByRole("button", { name: "Burn after reading" })).toBeVisible();
+  test("View once toggle visible", async ({ page }) => {
+    await expect(page.getByRole("button", { name: "View once" })).toBeVisible();
   });
 
   test("no quick-reply chips (D16)", async ({ page }) => {
@@ -58,30 +57,20 @@ test.describe("Chat Page", () => {
     }
   });
 
-  test("Leave button shows confirmation modal", async ({ page }) => {
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    await expect(
-      page.locator("text=Leave this chat?").or(page.locator("text=leave", { exact: false })).first()
-    ).toBeVisible({ timeout: 5000 });
-  });
-
-  test("Leave modal cancel keeps user on chat page", async ({ page }) => {
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    const modal = page.locator("text=Leave this chat?");
-    const hasModal = await modal.isVisible({ timeout: 3000 }).catch(() => false);
-    if (hasModal) {
-      await page.getByRole("button", { name: "Stay" }).click();
-      await expect(page).toHaveURL(`/chat/${chatId}`, { timeout: 3000 });
-    }
-  });
-
-  test("Leave modal confirm navigates to /", async ({ page }) => {
-    await page.getByRole("button", { name: "Leave chat" }).click();
-    const hasModal = await page.locator("text=Leave this chat?").isVisible({ timeout: 3000 }).catch(() => false);
-    if (hasModal) {
-      await page.getByRole("button", { name: /leave/i }).last().click();
-    }
+  test("Back arrow goes to Start without a dialog, keeping the seat (D22)", async ({ page }) => {
+    await page.getByRole("button", { name: "Back to start" }).click();
     await expect(page).toHaveURL("/", { timeout: 5000 });
+    const seats = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const r = indexedDB.open("brnr-seats");
+          r.onsuccess = () => {
+            const q = r.result.transaction("seats").objectStore("seats").count();
+            q.onsuccess = () => resolve(q.result);
+          };
+        }),
+    );
+    expect(seats).toBe(1);
   });
 
   test("Connection status shown in header", async ({ page }) => {
@@ -97,8 +86,9 @@ test.describe("Chat Page", () => {
     await expect(status).toBeVisible({ timeout: 8000 });
   });
 
-  test("URL contains correct lowercase chatId", async ({ page }) => {
-    await expect(page).toHaveURL(`/chat/${chatId}`);
+  test("URL never contains the code (D5)", async ({ page }) => {
+    await expect(page).toHaveURL(/\/chat$/);
+    expect(page.url()).not.toContain(chatId);
   });
 
   test("Share chat button accessible", async ({ page }) => {
@@ -119,8 +109,7 @@ test.describe("Chat Page", () => {
     expect(bodyWidth).toBeLessThanOrEqual(viewportWidth + 2);
   });
 
-  test("Cancel burn mode button visible after enabling burn mode", async ({ page }) => {
-    await page.getByRole("button", { name: "Burn after reading" }).click();
-    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible({ timeout: 3000 });
+  test("View once is off until the contact joins (D8)", async ({ page }) => {
+    await expect(page.getByRole("button", { name: "View once" })).toBeDisabled();
   });
 });

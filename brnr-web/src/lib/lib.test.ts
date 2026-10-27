@@ -1,0 +1,173 @@
+import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
+import { describe, expect, it } from "vitest";
+import { chatLink, formatChatCode, normalizeChatCode } from "./chatCode";
+import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
+import { refusalFor, refusalForgetsChat } from "./refusal";
+import { canFlush, discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
+import { viewOnceCanStart } from "./viewOnce";
+
+const ME = "me-device";
+const THEM = "them-device";
+
+function env(id: string, at: number, from = THEM, extra: Partial<MessageEnvelope> = {}): MessageEnvelope {
+  return {
+    messageId: id,
+    chatId: "c",
+    senderDeviceId: from,
+    createdAt: new Date(at).toISOString(),
+    expiresAt: new Date(at + 3_600_000).toISOString(),
+    bodyType: MessageBodyType.E2EE,
+    body: "{}",
+    ...extra,
+  };
+}
+const shown = (e: MessageEnvelope, plaintext: string | null = "x", extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  ...e,
+  plaintext,
+  ...extra,
+});
+const local = (cmid: string, flag: "queued" | "pending" | "sendFailed"): ChatMessage => ({
+  ...env(cmid, 9e12, ME, { clientMessageId: cmid }),
+  plaintext: `text ${cmid}`,
+  [flag]: true,
+});
+const ids = (ms: ChatMessage[]) => ms.map((m) => m.messageId);
+
+describe("mergeSync", () => {
+  it("keeps pending messages", () => {
+    expect(ids(mergeSync([local("p", "pending")], { ids: [], messages: [] }, ME))).toEqual(["p"]);
+  });
+  it("keeps failed messages", () => {
+    expect(ids(mergeSync([local("f", "sendFailed")], { ids: [], messages: [] }, ME))).toEqual(["f"]);
+  });
+  it("keeps queued messages", () => {
+    expect(ids(mergeSync([local("q", "queued")], { ids: [], messages: [] }, ME))).toEqual(["q"]);
+  });
+  it("drops a delivered message missing from ids (deleted while offline)", () => {
+    const a = env("a", 1);
+    const b = env("b", 2);
+    expect(ids(mergeSync([shown(a), shown(b)], { ids: ["b"], messages: [b] }, ME))).toEqual(["b"]);
+  });
+  it("drops every delivered message when ids is empty, but not unsent ones", () => {
+    const a = env("a", 1);
+    expect(ids(mergeSync([shown(a), local("q", "queued")], { ids: [], messages: [] }, ME))).toEqual(["q"]);
+  });
+  it("replaces our unacked send with the server copy, by clientMessageId", () => {
+    const sent = env("server-id", 5, ME, { clientMessageId: "p" });
+    const out = mergeSync([local("p", "pending")], { ids: ["server-id"], messages: [sent] }, ME);
+    expect(ids(out)).toEqual(["server-id"]);
+    expect(out[0]).toMatchObject({ plaintext: "text p" });
+    expect(out[0].pending).toBeUndefined();
+    // Someone else's envelope can't claim our pending copy.
+    const spoof = env("x", 5, THEM, { clientMessageId: "p" });
+    expect(ids(mergeSync([local("p", "pending")], { ids: ["x"], messages: [spoof] }, ME))).toEqual(["x", "p"]);
+  });
+  it("keeps plaintext the tab already has, and keeps older delivered ones not in the newest 200", () => {
+    const old = env("old", 1);
+    const a = env("a", 2);
+    const out = mergeSync([shown(old, "kept"), shown(a, "mine too")], { ids: ["old", "a"], messages: [{ ...a }] }, ME);
+    expect(out.map((m) => m.plaintext)).toEqual(["kept", "mine too"]);
+  });
+  it("orders delivered messages by server time, unsent after them", () => {
+    const out = mergeSync(
+      [local("q", "queued"), shown(env("late", 30))],
+      { ids: ["early", "late", "mid"], messages: [env("mid", 20), env("early", 10)] },
+      ME,
+      () => null,
+    );
+    expect(ids(out)).toEqual(["early", "mid", "late", "q"]);
+  });
+});
+
+describe("splitUnreadable", () => {
+  it("collapses the unreadable messages before the first readable one", () => {
+    const bad = { unreadable: true };
+    const ms = [shown(env("a", 1), null, bad), shown(env("b", 2), null, bad), shown(env("c", 3)), shown(env("d", 4), null, bad)];
+    const r = splitUnreadable(ms);
+    expect(r.hiddenCount).toBe(2);
+    expect(ids(r.rest)).toEqual(["c", "d"]);
+    // Still decrypting is not unreadable: nothing collapses yet.
+    expect(splitUnreadable([shown(env("e", 1), null), shown(env("f", 2))]).hiddenCount).toBe(0);
+  });
+
+  it("marks our own messages without text unreadable after a resync", () => {
+    const out = mergeSync([], { ids: ["m", "t"], messages: [env("m", 1, ME), env("t", 2)] }, ME);
+    expect(out.map((m) => !!m.unreadable)).toEqual([true, false]);
+  });
+});
+
+describe("pre-join queue (D8)", () => {
+  it("caps at 20 and never queues view once", () => {
+    const q = Array.from({ length: QUEUE_CAP }, (_, i) => local(`q${i}`, "queued"));
+    expect(queueRefusal(q.slice(1), false)).toBeNull();
+    expect(queueRefusal(q, false)).toBe("full");
+    expect(queueRefusal([], true)).toBe("view_once");
+  });
+  it("flushes only to an ok pin", () => {
+    expect(canFlush(null)).toBe(false);
+    expect(canFlush({ status: "blocked" })).toBe(false);
+    expect(canFlush({ status: "ok" })).toBe(true);
+  });
+  it("sends one at a time, in order, and stops at the first failure", async () => {
+    const log: string[] = [];
+    let inFlight = 0;
+    const r = await flushSerially(["a", "b", "c", "d"], async (x) => {
+      inFlight++;
+      expect(inFlight).toBe(1);
+      log.push(x);
+      await new Promise((res) => setTimeout(res, 1));
+      inFlight--;
+      return x !== "c";
+    });
+    expect(log).toEqual(["a", "b", "c"]);
+    expect(r).toEqual({ sent: ["a", "b"], failed: "c" });
+  });
+  it("marks the queue Not sent on a key change", () => {
+    const out = discardQueue([local("q", "queued"), shown(env("a", 1))]);
+    expect(out[0]).toMatchObject({ queued: false, sendFailed: true });
+    expect(out[1].sendFailed).toBeUndefined();
+  });
+});
+
+describe("view once (D13)", () => {
+  it("never starts for unreadable, hidden or mostly off-screen bubbles", () => {
+    expect(viewOnceCanStart({ plaintext: null, visibleRatio: 1, hidden: false })).toBe(false);
+    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 1, hidden: true })).toBe(false);
+    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 0.4, hidden: false })).toBe(false);
+    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 0.5, hidden: false })).toBe(true);
+  });
+});
+
+describe("refusals", () => {
+  it("maps hello refusals to screens, and attributes an end", () => {
+    expect(refusalFor({ ok: false, code: "CHAT_ENDED", reason: "wiped", by: ME }, ME)).toEqual({
+      kind: "ended",
+      reason: "wiped",
+      by: "you",
+    });
+    expect(refusalFor({ ok: false, code: "CHAT_ENDED", reason: "frozen", by: THEM }, ME)).toMatchObject({ by: "contact" });
+    expect(refusalFor({ ok: false, code: "SEAT_MISMATCH" }, ME)).toEqual({ kind: "not_seated" });
+    expect(refusalFor({ ok: false, code: "UNAUTHENTICATED" }, ME)).toBeNull();
+    expect(refusalFor({ ok: false, code: "RATE_LIMITED" }, ME)).toBeNull();
+  });
+  it("forgets nothing on a rejoin refusal: CHAT_NOT_FOUND leaves the pin", () => {
+    expect(refusalForgetsChat({ kind: "not_found" }, "rejoin")).toBe(false);
+    expect(refusalForgetsChat({ kind: "ended", reason: "wiped", by: null }, "rejoin")).toBe(false);
+    expect(refusalForgetsChat({ kind: "full" }, "claim")).toBe(true);
+    expect(refusalForgetsChat({ kind: "not_seated" }, "claim")).toBe(false);
+  });
+});
+
+describe("chat codes (D4, D5)", () => {
+  it("normalises what people type and paste", () => {
+    expect(normalizeChatCode("O1Lo-ab cd·EF23")).toBe("0110abcdef23");
+    expect(normalizeChatCode("O1Lz-ABcd · EF23")).toBe("011zabcdef23");
+    expect(normalizeChatCode("https://brnr.ashwinsathian.com/c#a1b2c3d4e5f6")).toBe("a1b2c3d4e5f6");
+    expect(normalizeChatCode("a1b2c3d4e5fu")).toBeNull();
+    expect(normalizeChatCode("a1b2c3d4e5f")).toBeNull();
+  });
+  it("shows the code lowercase in three groups and links by fragment", () => {
+    expect(formatChatCode("a1b2c3d4e5f6")).toBe("a1b2 c3d4 e5f6");
+    expect(chatLink("a1b2c3d4e5f6", "https://brnr.example")).toBe("https://brnr.example/c#a1b2c3d4e5f6");
+  });
+});

@@ -3,6 +3,7 @@ import { Check, CheckCheck, Copy, Flag, Flame, Lock, Trash2, AlertCircle } from 
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBodyType } from "@brnr/contracts";
 import type { DecryptedMessage } from "../../hooks/useChatSession";
+import { VIEW_ONCE_MS, viewOnceCanStart } from "../../lib/viewOnce";
 
 const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
 
@@ -14,6 +15,10 @@ type Props = {
   showTime?: boolean; // explicit override — defaults to isLast
   peerSeenMessageId: string | null;
   onDelete?: (messageId: string) => void;
+  /** Send a Not sent message again. */
+  onRetry?: (clientMessageId: string) => void;
+  /** No contact yet: queued messages wait for them to join (D8). */
+  waitingForContact?: boolean;
   /** Report this (received) message. */
   onReport?: (messageId: string) => void;
   onBurn?: (messageId: string) => void;
@@ -32,6 +37,11 @@ function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): React.C
   return mine
     ? { borderRadius: B, borderStartEndRadius: isFirst ? B : T, borderEndEndRadius: isLast ? T : B }
     : { borderRadius: B, borderStartStartRadius: isFirst ? B : T, borderEndStartRadius: isLast ? T : B };
+}
+
+/** The buttons that pressed this unmount with it; keep keyboard focus somewhere useful. */
+function focusComposer(): void {
+  document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
 }
 
 function formatTime(iso: string): string {
@@ -62,6 +72,8 @@ export function MessageBubble({
   showTime,
   peerSeenMessageId,
   onDelete,
+  onRetry,
+  waitingForContact = false,
   onReport,
   onBurn,
   onReadReceipt,
@@ -73,22 +85,44 @@ export function MessageBubble({
   const shouldShowTime = showTime ?? isLast;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
-  const [burned, setBurned] = useState(false);
+  const textId = useId();
   const bubbleRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const pressing = useRef(false);
   const hasCalledReceipt = useRef(false);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Burn after reading: if this is a received message with burnAfterReading, trigger burn after view
+  // View once (D13): the 2 s timer runs only while the text is readable, at least half
+  // the bubble is on screen and the page is visible.
   useEffect(() => {
-    if (!msg.burnAfterReading || mine || burned) return;
-    const timer = setTimeout(() => {
-      setBurned(true);
-      onBurn?.(msg.messageId);
-    }, 2000);
-    return () => clearTimeout(timer);
-  }, [msg.burnAfterReading, mine, burned, msg.messageId, onBurn]);
+    if (!msg.burnAfterReading || mine || msg.plaintext === null) return;
+    const el = bubbleRef.current;
+    if (!el) return;
+    let ratio = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      const go = viewOnceCanStart({ plaintext: msg.plaintext, visibleRatio: ratio, hidden: document.hidden });
+      if (go && !timer) timer = setTimeout(() => onBurn?.(msg.messageId), VIEW_ONCE_MS);
+      if (!go && timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        ratio = entry.intersectionRatio;
+        check();
+      },
+      { threshold: [0, 0.5, 1] },
+    );
+    obs.observe(el);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      obs.disconnect();
+      document.removeEventListener("visibilitychange", check);
+      if (timer) clearTimeout(timer);
+    };
+  }, [msg.burnAfterReading, msg.plaintext, mine, msg.messageId, onBurn]);
 
   // Send read receipt when bubble enters view
   useEffect(() => {
@@ -116,12 +150,11 @@ export function MessageBubble({
     };
   }, []);
 
-  if (burned) return null;
-
   const displayText = msg.plaintext ?? null;
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
-  const decryptFailed = !msg.plaintext && msg.bodyType === MessageBodyType.E2EE;
+  const queued = !!msg.queued && mine;
+  const decryptFailed = msg.plaintext === null && msg.bodyType === MessageBodyType.E2EE;
 
   const radius = bubbleRadius(mine, isFirst, isLast);
   const canDelete = mine && !!onDelete;
@@ -185,7 +218,7 @@ export function MessageBubble({
       {msg.burnAfterReading && (
         <div className="meta msg-flag">
           <Flame size={12} aria-hidden="true" />
-          {mine ? "Burn after reading" : "Burns after reading"}
+          {!mine ? "View once" : msg.burned ? "Burned" : "Not opened yet"}
         </div>
       )}
 
@@ -211,15 +244,46 @@ export function MessageBubble({
             Can't read this yet. Waiting for keys…
           </span>
         )}
-        {!decryptFailed && displayText && <span>{displayText}</span>}
+        {!decryptFailed && displayText && <span id={textId}>{displayText}</span>}
       </div>
 
       {failed && (
         <span className="error-text msg-inline msg-failed">
           <AlertCircle size={12} aria-hidden="true" />
-          Not sent
+          {msg.failReason === "view_once"
+            ? "Not sent. View once can't wait for your contact to join."
+            : msg.failReason === "full"
+              ? "Not sent. Up to 20 messages can wait for your contact."
+              : "Not sent"}
+          {onRetry && msg.clientMessageId && msg.failReason !== "view_once" && (
+            <button
+              type="button"
+              className="link-btn"
+              aria-describedby={textId}
+              onClick={() => {
+                onRetry(msg.clientMessageId!);
+                focusComposer();
+              }}
+            >
+              Retry
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className="link-btn"
+              aria-describedby={textId}
+              onClick={() => {
+                onDelete(msg.messageId);
+                focusComposer();
+              }}
+            >
+              Delete
+            </button>
+          )}
         </span>
       )}
+      {queued && <span className="meta msg-inline">{waitingForContact ? "Sends when they join" : "Waiting to send"}</span>}
 
       {reactions && reactions.length > 0 && (
         <div className="msg-reactions">
@@ -232,7 +296,7 @@ export function MessageBubble({
       {shouldShowTime && (
         <div className="msg-meta">
           <span className="meta num">{formatTime(msg.createdAt)}</span>
-          {showReadReceipts && mine && !pending && (
+          {showReadReceipts && mine && !pending && !queued && !failed && (
             <ReadReceipt messageId={msg.messageId} peerSeenMessageId={peerSeenMessageId} />
           )}
         </div>

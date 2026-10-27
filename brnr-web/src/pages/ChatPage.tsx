@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Shield, ShieldAlert, Info, Flame, Ban, ArrowDown } from "lucide-react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Shield, Flame, Ban, ArrowDown, ArrowLeft } from "lucide-react";
 import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
-import type {
-  ChatId,
-  ChatTtlOption,
-  ReportCategory,
-  ReportedMessageDto,
-} from "@brnr/contracts";
-import type { DecryptedMessage } from "../hooks/useChatSession";
+import type { ReportCategory } from "@brnr/contracts";
+import type { DecryptedMessage, ReportPreviewItem } from "../hooks/useChatSession";
+import { splitUnreadable } from "../lib/messageMerge";
+import { currentChatId } from "../lib/openChat";
+import { ChatRefusal } from "./ChatRefusal";
 import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
@@ -85,22 +83,18 @@ function DateSeparator({ label }: { label: string }): React.ReactElement {
 
 // Error code → toast message map (P6)
 const ERROR_TOASTS: Record<string, string> = {
-  CHAT_FULL: "This chat already has 2 people. Start a new one.",
   RATE_LIMITED: "You're sending too fast. Wait a moment, then try again.",
-  UNAUTHENTICATED: "Your session timed out. Reload the page to keep going.",
-  DEVICE_NOT_REGISTERED:
-    "BRNR doesn't recognize this browser. Reload the page.",
-  E2EE_NOT_READY:
-    "Not sent. Waiting for your contact's keys so it can be encrypted.",
 };
 
-type Props = {
-  ttl?: ChatTtlOption;
-};
+/** /chat: the code comes from history state or this tab's storage, never the URL (D5). */
+export function ChatPage(): React.ReactElement {
+  const location = useLocation();
+  const chatId = currentChatId(location.state);
+  if (!chatId) return <Navigate to="/" replace />;
+  return <ChatRoom key={chatId} chatId={chatId} />;
+}
 
-export function ChatPage({ ttl }: Props): React.ReactElement {
-  const { chatId: rawChatId } = useParams<{ chatId: string }>();
-  const chatId = rawChatId?.toLowerCase();
+function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const navigate = useNavigate();
   const {
     prefs,
@@ -113,26 +107,25 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const {
     state,
     sendMessage,
+    retryMessage,
     sendReaction,
     deleteMessage,
     panicWipe,
-    disconnect,
     retryConnection,
+    takeOver,
     typingStart,
     typingStop,
     sendReadReceipt,
     burnMessage,
-    acknowledgePeerIdentityChange,
     getReportableMessages,
     sendReport,
     blockCurrentChat,
     setNickname,
-  } = useChatSession(chatId as ChatId | null, { chatTtl: ttl });
+  } = useChatSession(chatId);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [wipeStep, setWipeStep] = useState(0);
   /** True while waiting for the server to confirm a wipe (up to 8 s). */
   const [wiping, setWiping] = useState(false);
@@ -142,7 +135,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blockStep, setBlockStep] = useState(0);
   const [blocking, setBlocking] = useState(false);
-  const [identityNoticeDismissed, setIdentityNoticeDismissed] = useState(false);
 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -169,9 +161,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
   // Participant joined toast
   useEffect(() => {
-    if (!state.participantJoinedAt) return;
+    if (!state.peerJoinedAt) return;
     showToast({ message: "Your contact joined", kind: "success" });
-  }, [state.participantJoinedAt, showToast]);
+  }, [state.peerJoinedAt, showToast]);
 
   // P6: Error code toasts
   useEffect(() => {
@@ -187,27 +179,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     }
   }, [state.lastErrorCode, state.status, showToast]);
 
-  // Wipe notification (only show toast when not already showing the full-screen wipe state)
-  useEffect(() => {
-    if (!state.chatWiped) return;
-    showToast({
-      message: "Chat wiped for both of you",
-      kind: "info",
-      duration: 4000,
-    });
-  }, [state.chatWiped, showToast]);
-
-  // OQ4: peer's security identity changed — sending is blocked until re-verified.
-  useEffect(() => {
-    if (!state.peerIdentityBlocked) return;
-    showToast({
-      message:
-        "Your contact's safety number changed. Check it before you send anything else.",
-      kind: "error",
-      duration: 6000,
-    });
-  }, [state.peerIdentityBlocked, showToast]);
-
   // D8: Visual viewport resize handler for mobile keyboard cover fix
   useEffect(() => {
     const vv = window.visualViewport;
@@ -219,14 +190,13 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
     return () => vv.removeEventListener("resize", handler);
   }, []);
 
-  const handleLeave = useCallback(() => {
-    setLeaveConfirmOpen(true);
-  }, []);
-
-  const confirmLeave = useCallback(() => {
-    disconnect();
-    navigate("/");
-  }, [disconnect, navigate]);
+  // D22: back goes to Start and keeps the seat. Queued messages live only in this page (D8),
+  // so leaving with any asks first.
+  const [queueWarnOpen, setQueueWarnOpen] = useState(false);
+  const handleBack = useCallback(() => {
+    if (state.messages.some((m) => m.queued)) setQueueWarnOpen(true);
+    else navigate("/");
+  }, [navigate, state.messages]);
 
   const handlePanicWipe = useCallback(() => {
     setWipeStep(0);
@@ -270,7 +240,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
   }, []);
 
   const handleReportSubmit = useCallback(
-    async (category: ReportCategory, messages: ReportedMessageDto[], note?: string) => {
+    async (category: ReportCategory, messages: ReportPreviewItem[], note?: string) => {
       const res = await sendReport(category, messages, note);
       showToast({
         message: "Report sent. Thanks for flagging it.",
@@ -308,47 +278,27 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
       });
   }, [blockStep, blockCurrentChat, showToast]);
 
-  const myDeviceId = state.identity?.deviceId ?? "";
-  const renderList = useMemo(
-    () => buildRenderList(state.messages, myDeviceId),
-    [state.messages, myDeviceId],
-  );
+  const myDeviceId = state.selfId ?? "";
+  /** Connected and no one has claimed the other seat yet. */
+  const waiting = state.status === "connected" && !state.peer;
+  const { hiddenCount, rest } = useMemo(() => splitUnreadable(state.messages), [state.messages]);
+  const renderList = useMemo(() => buildRenderList(rest, myDeviceId), [rest, myDeviceId]);
 
-  if (!chatId) {
-    navigate("/");
-    return <></>;
-  }
-
-  // P6 — Room burned full-screen state
-  if (state.chatWiped) {
+  if (state.outdated) {
     return (
-      <>
-        <main className="center-screen">
-          <Flame size={48} className="ended-icon" aria-hidden="true" />
-          <h1 className="ended-title">This chat is gone.</h1>
-          <p className="body-text ended-body">Every message was wiped, for both of you and from our server.</p>
-          <Button onClick={() => navigate("/")}>Start a new chat</Button>
-        </main>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
+      <main className="center-screen" aria-busy="true">
+        <h1 className="ended-title">BRNR updated. Reloading…</h1>
+      </main>
     );
   }
 
-  // §3.2 — this code's rendezvous has been frozen by a block (this device's
-  // own block action, the peer's, or a (re)join hitting an already-frozen
-  // code). Distinct copy from chatWiped: nothing was deleted, the code is
-  // just permanently unusable now.
-  if (state.chatFrozen) {
+  if (state.refusal) {
     return (
-      <>
-        <main className="center-screen">
-          <Ban size={48} className="ended-icon" aria-hidden="true" />
-          <h1 className="ended-title">This chat is blocked.</h1>
-          <p className="body-text ended-body">It's closed for both of you, and this browser won't open the code again.</p>
-          <Button onClick={() => navigate("/")}>Start a new chat</Button>
-        </main>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
+      <ChatRefusal
+        refusal={state.refusal}
+        onStartNew={() => navigate("/", { replace: true })}
+        onTakeOver={takeOver}
+      />
     );
   }
 
@@ -360,7 +310,7 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
           <ChatHeader
             chatId={chatId}
             status={state.status}
-            onLeave={handleLeave}
+            onLeave={handleBack}
             onPanicWipe={handlePanicWipe}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
@@ -374,42 +324,19 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
 
           <ConnectivityBanner suspect={state.status === "error"} onRetry={retryConnection} />
 
-          {/* New/unavailable device identity: say so instead of letting it show up later as
-              "old messages look like someone else's". Not shown when the keys are recognised. */}
-          {!identityNoticeDismissed &&
-            (state.identityConfidence === "new" ||
-              state.identityConfidence === "unavailable") && (
-              <div className="banner">
-                <Info size={16} className="banner-icon" aria-hidden="true" />
-                {state.identityConfidence === "unavailable"
-                  ? "This browser can't store your keys, so you'll get new ones next visit."
-                  : "Made new keys for this browser."}
-                <button type="button" className="link-btn" onClick={() => setIdentityNoticeDismissed(true)}>
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-          {/* OQ4 — peer identity changed, sending is blocked until re-verified */}
-          {state.peerIdentityBlocked && (
-            <div className="banner banner-danger" role="alert">
-              <ShieldAlert size={16} className="banner-icon" aria-hidden="true" />
-              Your contact's safety number changed. Sending is paused.
-              <button type="button" className="link-btn" onClick={() => setSafetyOpen(true)}>
-                Verify safety number
-              </button>
-              <button type="button" className="link-btn" onClick={acknowledgePeerIdentityChange}>
-                I've checked, resume
-              </button>
-            </div>
-          )}
-
           {/* Messages — only this region scrolls */}
           <div ref={listRef} onScroll={handleScroll} className="chat-log">
             {state.messages.length === 0 ? (
-              <EmptyState chatId={chatId} />
+              <EmptyState chatId={chatId} waiting={waiting} />
             ) : (
               <>
+                {hiddenCount > 0 && (
+                  <p className="meta date-sep">
+                    {hiddenCount === 1
+                      ? "1 earlier message can't be shown in this tab."
+                      : `${hiddenCount} earlier messages can't be shown in this tab.`}
+                  </p>
+                )}
                 {renderList.map(({ msg, mine, isFirst, isLast, showTime, showDate }) => (
                   <React.Fragment key={msg.messageId}>
                     {showDate && <DateSeparator label={showDate} />}
@@ -420,7 +347,9 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
                       isLast={isLast}
                       showTime={showTime}
                       peerSeenMessageId={state.peerSeenMessageId}
-                      onDelete={(id) => deleteMessage(id as Parameters<typeof deleteMessage>[0])}
+                      onDelete={deleteMessage}
+                      onRetry={retryMessage}
+                      waitingForContact={waiting}
                       onBurn={(id) => burnMessage(id)}
                       onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
                       showReadReceipts={prefs.showReadReceipts}
@@ -455,11 +384,14 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
             onSend={(text, opts) => sendMessage(text, opts)}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
-            disabled={state.status !== "connected" || state.peerIdentityBlocked}
+            disabled={state.peer?.state === "left"}
+            viewOnceDisabled={!state.peer || state.peer.state !== "active"}
             placeholder={
-              state.peerIdentityBlocked
-                ? "Paused until you check the safety number"
-                : undefined
+              state.peer?.state === "left"
+                ? "Your contact left this chat"
+                : waiting
+                  ? "Write now. It sends to whoever joins with your link first."
+                  : undefined
             }
           />
         </div>
@@ -478,20 +410,6 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         myNickname={state.myNickname}
         onSetNickname={setNickname}
       />
-
-      <Dialog open={leaveConfirmOpen} onClose={() => setLeaveConfirmOpen(false)} title="Leave this chat?">
-        <p className="body-text">
-          You can come back with the same code, unless the chat gets wiped or blocked.
-        </p>
-        <div className="dialog-actions">
-          <Button variant="secondary" block data-autofocus onClick={() => setLeaveConfirmOpen(false)}>
-            Stay
-          </Button>
-          <Button variant="danger" block onClick={confirmLeave}>
-            Leave
-          </Button>
-        </div>
-      </Dialog>
 
       <Dialog
         open={wipeConfirmOpen}
@@ -518,13 +436,26 @@ export function ChatPage({ ttl }: Props): React.ReactElement {
         </div>
       </Dialog>
 
+      <Dialog open={queueWarnOpen} onClose={() => setQueueWarnOpen(false)} title="Leave with unsent messages?">
+        <p className="body-text">
+          Your unsent messages are kept only on this page. If you go back now, they won't be sent.
+        </p>
+        <div className="dialog-actions">
+          <Button variant="secondary" block data-autofocus onClick={() => setQueueWarnOpen(false)}>
+            Stay
+          </Button>
+          <Button variant="danger" block icon={<ArrowLeft size={16} className="icon-dir" />} onClick={() => navigate("/")}>
+            Go back
+          </Button>
+        </div>
+      </Dialog>
+
       <ReportModal
         open={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
         returnFocus={reportMessageId === null ? menuTriggerRef : undefined}
         getReportableMessages={() => getReportableMessages(reportMessageId ?? undefined)}
         onSubmit={handleReportSubmit}
-        myParticipantId={state.participantId}
         singleMessage={reportMessageId !== null}
       />
 
