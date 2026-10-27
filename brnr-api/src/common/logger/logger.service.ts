@@ -21,6 +21,10 @@ export function cid(chatId: string): string {
 }
 
 /**
+ * ponytail: top-level fields only; a code inside a nested object, the message string or a
+ * stack trace is not redacted. Every call site passes codes as top-level `chatId`. Hash with
+ * an unanchored code regex over the formatted line if that ever changes.
+ *
  * Replaces chat codes with `cid`s. Keys named `chatId`/`*ChatId` become
  * `cid`/`*Cid`; any other top-level string that is exactly a chat code
  * (e.g. a `code` field) is hashed in place.

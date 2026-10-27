@@ -57,25 +57,21 @@ export const DeleteCapabilityErrorCode = {
 export type DeleteCapabilityErrorCode =
   (typeof DeleteCapabilityErrorCode)[keyof typeof DeleteCapabilityErrorCode];
 
+/** A stored message as the server relays it. Timestamps are the server's (P-A6). */
 export type MessageEnvelope = Readonly<{
   messageId: UUID;
   chatId: ChatId;
   senderDeviceId: UUID;
+  /** Server receive time. */
   createdAt: ISODate;
-  ttlSec: number;
+  /** min(createdAt + chat timer, chatEndsAt) (D6). */
+  expiresAt: ISODate;
   bodyType: MessageBodyType;
   body: string;
   plaintextLenBucket?: MessageLenBucket;
-
-  /**
-   * Optional correlation id provided by the sender.
-   *
-   * - Used only for client-side reconciliation (pending -> sent).
-   * - Must not be persisted server-side.
-   */
+  /** The sender's random correlation id, so a resync can match an unacked send. */
   clientMessageId?: UUID;
-
-  /** When true: recipient must emit chat:message_burn immediately after rendering. */
+  /** View once: the recipient's client deletes it after showing it (D13). */
   burnAfterReading?: boolean;
 }>;
 
@@ -86,69 +82,110 @@ export type DeleteEnvelope = Readonly<{
   deletedAt: ISODate;
 }>;
 
+/** "claim" takes a free seat (JoinPage tap); "rejoin" only ever uses this browser's own seat (P-B5). */
+export type HelloIntent = "claim" | "rejoin";
+
+/**
+ * The participant and device are the chat-scoped identity in `e2eeDeviceBundle`
+ * (participantId = bundle.deviceId, D3). The seat secret is this browser's proof of its
+ * seat (D1); the server stores only its SHA-256.
+ */
 export type ClientHelloPayload = Readonly<{
   accessToken: string;
-  deviceId: UUID;
   chatId: ChatId;
-  participantId: ParticipantId;
-  since?: ISODate;
-  e2eeDeviceBundle?: PublishedDeviceBundle;
+  intent: HelloIntent;
+  /** 32 random bytes, base64url. */
+  seatSecret: string;
+  e2eeDeviceBundle: PublishedDeviceBundle;
   /** E2EE protocol spoken by this client; the server refuses any other value. */
   e2eeProtocol: typeof E2EE_PROTOCOL;
-  /** Set by the chat creator on first join. Ignored for subsequent joins. */
-  chatTtl?: ChatTtlOption;
 }>;
 
 export type SyncPayload = Readonly<{
+  /** Every live message id: anything not listed was deleted, burned or expired. */
+  ids: UUID[];
+  /** The newest 200 live messages, oldest first. */
   messages: MessageEnvelope[];
-  tombstones: DeleteEnvelope[];
+  /** Epoch ms, for the client's clock skew. */
+  serverNow: number;
 }>;
+
+export type SeatState = "active" | "left";
 
 export type ChatParticipantPayload = Readonly<{
   participantId: ParticipantId;
-  joinedAt: number;
-  lastSeenAt?: number;
-  e2eeBundleAvailable?: boolean;
+  state: SeatState;
+  online: boolean;
   /** Chat-scoped, user-supplied display label. No crypto role, no cross-chat linkage. */
   nickname?: string;
 }>;
 
-/**
- * ServerHello reflects the *actual* payload emitted by brnr-api ChatGateway.
- */
-export type ServerHelloPayload = Readonly<{
+export type ChatEndReason = "left" | "absent" | "wiped" | "frozen" | "expired";
+
+export type HelloOk = Readonly<{
   ok: true;
   self: ChatParticipantPayload;
   roster: ChatParticipantPayload[];
   sync: SyncPayload;
-  /** How long each message lives on the server (the timer picked at creation). Optional
-   *  so older servers and clients still interoperate. */
-  chatTtl?: ChatTtlOption;
+  chatTtl: ChatTtlOption;
+  /** Epoch ms. The chat ends then, whatever happens (D6). */
+  chatEndsAt: number;
 }>;
+
+export type HelloErrorCode =
+  | "UNAUTHENTICATED"
+  | "CLIENT_OUTDATED"
+  | "DEVICE_NOT_REGISTERED"
+  | "BAD_PAYLOAD"
+  | "RATE_LIMITED"
+  | "CHAT_NOT_FOUND"
+  | "CHAT_ENDED"
+  | "CHAT_FULL"
+  | "NOT_SEATED"
+  | "SEAT_MISMATCH"
+  | "INTERNAL";
+
+export type HelloRefusal = Readonly<{
+  ok: false;
+  code: HelloErrorCode;
+  /** With CHAT_ENDED. */
+  reason?: ChatEndReason;
+  /** With CHAT_ENDED: the participant who wiped, blocked or left, if any. */
+  by?: ParticipantId;
+}>;
+
+export type ClientHelloAck = HelloOk | HelloRefusal;
 
 export type ParticipantJoinedPayload = Readonly<{
   chatId: ChatId;
   participant: ChatParticipantPayload;
 }>;
 
+export type PresencePayload = Readonly<{
+  participantId: ParticipantId;
+  online: boolean;
+}>;
+
+export type ParticipantLeftPayload = Readonly<{
+  participantId: ParticipantId;
+}>;
+
+export type ChatEndedPayload = Readonly<{
+  reason: ChatEndReason;
+  by?: ParticipantId;
+}>;
+
 /**
  * Error codes used for WS events.
  *
- * Keep this union aligned with brnr-api/src/chat/chat.gateway.ts
- * and brnr-mobile error handling.
+ * Keep this union aligned with brnr-api/src/chat/chat.gateway.ts.
  */
 export type ChatErrorCode =
-  | "BAD_PAYLOAD"
-  | "UNAUTHENTICATED"
-  | "DEVICE_NOT_REGISTERED"
-  | "RATE_LIMITED"
-  | "CHAT_WIPED"
-  | "CHAT_FULL"
-  | "CHAT_FROZEN"
+  | HelloErrorCode
+  | "NOT_READY"
   | "BAD_CHAT_CONTEXT"
   | DeleteCapabilityErrorCode
-  | "FORBIDDEN"
-  | "INTERNAL";
+  | "FORBIDDEN";
 
 export type ErrorPayload = Readonly<{
   code: ChatErrorCode;
@@ -159,10 +196,12 @@ export type ErrorPayload = Readonly<{
   message?: string;
 }>;
 
+/** The standard negative ack for every acked event. */
+export type AckError = Readonly<{ ok: false; code: ChatErrorCode }>;
+
 export type SendMessagePayload = Readonly<{
   chatId: ChatId;
   clientMessageId?: UUID;
-  createdAt: ISODate;
   deleteTokenHash?: string;
   plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
@@ -170,12 +209,15 @@ export type SendMessagePayload = Readonly<{
   burnAfterReading?: boolean;
 }>;
 
-export type SendMessageAck = Readonly<{
-  ok: true;
-  messageId: UUID;
-  createdAt: ISODate;
-  ttlSec: number;
-}>;
+export type SendMessageAck =
+  | Readonly<{
+      ok: true;
+      messageId: UUID;
+      createdAt: ISODate;
+      expiresAt: ISODate;
+      serverNow: number;
+    }>
+  | AckError;
 
 export type DeleteMessagePayload = Readonly<{
   chatId: ChatId;
@@ -223,6 +265,10 @@ export type PanicWipePayload = Readonly<{
   chatId: ChatId;
 }>;
 
+export type LeavePayload = Readonly<{
+  chatId: ChatId;
+}>;
+
 /**
  * Sets (or clears, with an empty string) the caller's own nickname for one
  * chat. Chat-scoped and ephemeral — never persisted beyond the chat's own
@@ -239,15 +285,6 @@ export type NicknameUpdatedPayload = Readonly<{
   chatId: ChatId;
   participantId: ParticipantId;
   nickname: string;
-}>;
-
-export type ReportConcernPayload = Readonly<{
-  chatId: ChatId;
-  category: 'SPAM' | 'THREATENING' | 'INAPPROPRIATE' | 'OTHER';
-}>;
-
-export type ReportAckPayload = Readonly<{
-  ok: true;
 }>;
 
 // ── Emoji Reactions (E2EE-tunnelled) ─────────────────────────────────────────

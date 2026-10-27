@@ -33,11 +33,6 @@ export class BrnrDeviceRegisterRequestDto {
   @IsString()
   @MinLength(1)
   token?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  deviceName?: string;
 }
 
 export class BrnrDeviceRegisterResponseDto {

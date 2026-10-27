@@ -1,6 +1,5 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import {
-  PARTICIPANT_ID_REGEX,
   MAX_E2EE_BODY_BYTES,
   MessageBodyType,
   getLenBucket,
@@ -21,7 +20,6 @@ describe('SendMessageDto validation', () => {
 
   const basePayload = {
     chatId: 'a1b2c3d4e5f6',
-    createdAt: new Date().toISOString(),
     bodyType: MessageBodyType.Plaintext,
   };
 
@@ -123,37 +121,34 @@ describe('Participant id validation', () => {
     forbidNonWhitelisted: true,
   });
 
-  it('accepts participantId in client hello', async () => {
-    const payload = {
-      accessToken: 'token',
-      deviceId: '00000000-0000-4000-8000-000000000000',
-      chatId: 'a1b2c3d4e5f6',
-      participantId: 'pA1_b2C3d4E5f6G7',
-      e2eeProtocol: 2,
-    };
-    expect(PARTICIPANT_ID_REGEX.test(payload.participantId)).toBe(true);
+  const hello = {
+    accessToken: 'token',
+    chatId: 'a1b2c3d4e5f6',
+    intent: 'claim',
+    seatSecret: 'A'.repeat(43),
+    e2eeProtocol: 2,
+    e2eeDeviceBundle: { v: 2 },
+  };
 
-    const result = (await pipe.transform(payload, {
-      type: 'body',
-      metatype: ClientHelloDto,
-    })) as ClientHelloDto;
-
-    expect(result.participantId).toBe(payload.participantId);
+  it('accepts the v2 hello: intent, seat secret and a bundle', async () => {
+    await expect(
+      pipe.transform(hello, { type: 'body', metatype: ClientHelloDto }),
+    ).resolves.toMatchObject({ intent: 'claim' });
   });
 
-  it('requires e2eeProtocol 2 in client hello', async () => {
-    for (const e2eeProtocol of [undefined, 1, '2']) {
+  it('refuses old hello fields, a bad intent, seat secret or protocol, and a hex-only code alphabet miss', async () => {
+    for (const bad of [
+      { ...hello, participantId: 'pA1_b2C3d4E5f6G7' },
+      { ...hello, deviceId: '00000000-0000-4000-8000-000000000000' },
+      { ...hello, chatTtl: '1h' },
+      { ...hello, intent: 'take' },
+      { ...hello, seatSecret: 'short' },
+      { ...hello, e2eeProtocol: 1 },
+      { ...hello, chatId: 'a1b2c3d4e5fu' },
+      { ...hello, e2eeDeviceBundle: undefined },
+    ]) {
       await expect(
-        pipe.transform(
-          {
-            accessToken: 'token',
-            deviceId: '00000000-0000-4000-8000-000000000000',
-            chatId: 'a1b2c3d4e5f6',
-            participantId: 'pA1_b2C3d4E5f6G7',
-            ...(e2eeProtocol === undefined ? {} : { e2eeProtocol }),
-          },
-          { type: 'body', metatype: ClientHelloDto },
-        ),
+        pipe.transform(bad, { type: 'body', metatype: ClientHelloDto }),
       ).rejects.toThrow(BadRequestException);
     }
   });

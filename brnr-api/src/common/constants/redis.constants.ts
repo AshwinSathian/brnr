@@ -1,10 +1,4 @@
 export const REDIS_KEYS = {
-  MSG: 'msg',
-  CHAT: 'chat',
-  MSGS: 'msgs',
-  TOMB: 'tomb',
-  /** Canonical chat-level scalar record (ttlOption/wiped/frozen) — see ChatRecordRepo. */
-  RECORD: 'record',
   REPORT: 'report',
   REPORTS_INDEX: 'reports:index',
 } as const;

@@ -1,33 +1,23 @@
-import {
-  REDIS_KEYS,
-  normalizeRedisPrefix,
-} from '../common/constants/redis.constants';
+import { normalizeRedisPrefix } from '../common/constants/redis.constants';
 
-export function msgKey(
-  prefixRaw: string,
-  chatId: string,
-  messageId: string,
-): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.MSG}:${chatId}:${messageId}`;
+/** Every Redis key of one chat. All but `record` are deleted when the chat ends. */
+export function chatKeys(prefixRaw: string, chatId: string) {
+  const p = normalizeRedisPrefix(prefixRaw);
+  const chat = `${p}chat:${chatId}`;
+  return {
+    /** HASH: state, endReason, endedBy, endedAt, ttlOption, ttlSec, createdAt, chatEndsAt, absentSince. */
+    record: `${chat}:record`,
+    /** HASH p:<participantId> → seat JSON. */
+    seats: `${chat}:seats`,
+    /** HASH participantId → nickname. */
+    nick: `${chat}:nick`,
+    /** ZSET messageId by server createdAt (ms). */
+    msgs: `${chat}:msgs`,
+    msg: (messageId: string) => `${p}msg:${chatId}:${messageId}`,
+  };
 }
 
-export function chatMsgsIndexKey(prefixRaw: string, chatId: string): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.MSGS}`;
-}
-
-export function chatTombstoneKey(prefixRaw: string, chatId: string): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.TOMB}`;
-}
-
-/**
- * Single canonical key for a chat's scalar state (ttlOption/wiped/frozen) —
- * see ChatRecordRepo. Replaces the formerly-independent chatTtlKey /
- * chatWipeKey / chatFrozenKey.
- */
-export function chatRecordKey(prefixRaw: string, chatId: string): string {
-  const prefix = normalizeRedisPrefix(prefixRaw);
-  return `${prefix}${REDIS_KEYS.CHAT}:${chatId}:${REDIS_KEYS.RECORD}`;
+/** ZSET chatId → grace deadline (ms) for session chats with no one online (D7). */
+export function graceKey(prefixRaw: string): string {
+  return `${normalizeRedisPrefix(prefixRaw)}grace`;
 }

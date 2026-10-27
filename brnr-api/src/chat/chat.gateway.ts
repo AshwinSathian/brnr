@@ -1,28 +1,34 @@
 import type {
+  AckError,
+  ChatEndedPayload,
+  ChatEndReason,
+  ChatErrorCode,
   ChatId,
+  ChatParticipantPayload,
+  ClientHelloAck,
   ErrorPayload,
-  MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
   ParticipantId,
   ParticipantJoinedPayload,
-  ReportConcernPayload,
+  ParticipantLeftPayload,
+  PresencePayload,
+  SendMessageAck,
   TypingPayload,
 } from '@brnr/contracts';
 import {
   ChatEvents,
   DeleteCapabilityErrorCode,
-  type ReportAckPayload,
-  DevicePlatform,
   E2EE_PROTOCOL,
   type OneTimePrekeyPublic,
   type PrekeyBundleResponsePayloadV2,
-  MESSAGE_TTL_SEC,
   MessageBodyType,
 } from '@brnr/contracts';
 import {
   ArgumentMetadata,
   BadRequestException,
+  OnModuleDestroy,
+  OnModuleInit,
   ValidationPipe,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -36,25 +42,22 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { randomUUID } from 'node:crypto';
-import type { DefaultEventsMap, Server, Socket } from 'socket.io';
+import type { DefaultEventsMap, Namespace, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
 import { clientIp } from '../common/net/client-ip';
 import { localRateHit, wsRateHit } from '../common/ws-rate';
 import type { Env } from '../config/env.schema';
-import { RedisService } from '../redis/redis.service';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
-  ChatFrozenError,
-  ChatWipedError,
+  ChatClosedError,
   DeleteCapabilityInvalidError,
   DeleteCapabilityMissingError,
   DeleteForbiddenError,
   MessageStoreService,
 } from '../messages/message-store.service';
 import { MetricsService } from '../metrics/metrics.service';
-import { ChatRosterRepo } from '../presence/chat-roster.repo';
 import { PresenceRegistry } from '../presence/presence.registry';
-import { PushService } from '../push/push.service';
+import { RedisService } from '../redis/redis.service';
 import {
   isAcceptableE2eeBody,
   isValidOtpPublic,
@@ -62,6 +65,8 @@ import {
 } from './e2ee';
 import { OneTimePrekeyRepo } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
+import { chatRoom } from './room';
+import { SeatsRepo } from './seats.repo';
 import {
   ClientHelloDto,
   DeleteMessageDto,
@@ -75,19 +80,18 @@ import {
   TypingDto,
 } from './dto';
 
-function isDevicePlatform(v: unknown): v is DevicePlatform {
-  return (
-    v === DevicePlatform.Android ||
-    v === DevicePlatform.Ios ||
-    v === DevicePlatform.Web
-  );
-}
-
+/** Set only once a hello was acked ok: every handler but the hello needs `chatId`. */
 type SocketData = {
   userId?: string;
-  deviceId?: string;
   participantId?: string;
   chatId?: string;
+  chatEndsAt?: number;
+  ttlSec?: number;
+  /** The seat's bound signing key (D1): every bundle this socket publishes must carry it. */
+  signPk?: string;
+  helloInFlight?: boolean;
+  /** Its disconnect is not a presence change: the seat moved to another tab, left, or the chat ended. */
+  quiet?: boolean;
   disconnectReason?: string;
 };
 
@@ -98,8 +102,15 @@ type ChatSocket = Socket<
   SocketData
 >;
 
-/** Rate-limit bucket for new socket connections (not a Socket.IO event). */
+type AckFn = (x: unknown) => void;
+
+/** Rate-limit buckets that are not Socket.IO events. */
 const WS_CONNECT = 'ws:connect';
+const HELLO_PER_IP = 'ws:hello_ip';
+const SEND_PER_IP = 'ws:send_ip';
+const NOT_FOUND_PER_IP = 'ws:not_found_ip';
+const HELLO_TIMEOUT_MS = 10_000;
+const GRACE_SWEEP_MS = 60_000;
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
@@ -117,9 +128,10 @@ function isObject(v: unknown): v is Record<string, unknown> {
     credentials: true,
   },
 })
-export class ChatGateway {
+export class ChatGateway implements OnModuleInit, OnModuleDestroy {
+  /** The /chat namespace (a namespaced gateway is handed its Namespace, not the Server). */
   @WebSocketServer()
-  server!: Server;
+  server!: Namespace;
 
   private readonly wsValidation = new ValidationPipe({
     transform: true,
@@ -127,304 +139,325 @@ export class ChatGateway {
     forbidNonWhitelisted: true,
   });
 
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env, true>,
     private readonly devices: DeviceRepo,
     private readonly store: MessageStoreService,
+    private readonly seats: SeatsRepo,
     private readonly logger: AppLogger,
     private readonly presence: PresenceRegistry,
-    private readonly roster: ChatRosterRepo,
-    private readonly push: PushService,
     private readonly prekeyRepo: PrekeyBundleRepo,
     private readonly otpRepo: OneTimePrekeyRepo,
     private readonly metrics: MetricsService,
     private readonly redis: RedisService,
   ) {}
 
+  onModuleInit(): void {
+    // Grace timers live in this process; the sweep catches what a restart dropped.
+    this.sweepTimer = setInterval(() => void this.sweepGrace(), GRACE_SWEEP_MS);
+    this.sweepTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  private graceMs(): number {
+    return this.config.get('SESSION_GRACE_SEC', { infer: true }) * 1000;
+  }
+
   /**
-   * WebSocket abuse protection, in Redis so limits survive reconnects and
-   * restarts. Connects and hellos count per real client IP; every other
-   * event per authenticated identity + IP.
+   * WebSocket abuse protection, in Redis so limits survive reconnects and restarts.
+   * Connects count per real client IP; hellos per IP (loosely) and per IP + verified burner;
+   * every other event per participant + IP.
    */
   private async wsAllow(
     client: ChatSocket,
     event: string,
-    opts: { limit: number; windowMs: number },
+    opts: { limit: number; windowMs: number; who?: string },
   ): Promise<boolean> {
     const ip = clientIp(
       client.handshake.address,
       client.handshake.headers?.['cf-connecting-ip'],
     );
-    const perIp = event === WS_CONNECT || event === ChatEvents.ClientHello;
-    const who = perIp
-      ? ''
-      : `${client.data.participantId ?? client.data.deviceId ?? client.data.userId ?? client.id}:`;
+    const who =
+      opts.who ??
+      (event === WS_CONNECT || event === HELLO_PER_IP
+        ? ''
+        : `${client.data.participantId ?? client.data.userId ?? client.id}:`);
     const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
     const key = `${prefix}ws_rate:${event}:${who}${ip}`;
-    let allowed: boolean;
     try {
-      allowed = await wsRateHit(this.redis, key, opts.limit, opts.windowMs);
+      return await wsRateHit(this.redis, key, opts.limit, opts.windowMs);
     } catch (err) {
       // Redis slow or down: keep limiting in-process rather than failing open.
-      allowed = localRateHit(key, opts.limit, opts.windowMs);
       this.logger.warn('ws_rate_check_failed', {
         event,
         error: err instanceof Error ? err.message : 'unknown',
       });
+      return localRateHit(key, opts.limit, opts.windowMs);
     }
-    if (allowed) return true;
-
-    const payload: ErrorPayload = {
-      code: 'RATE_LIMITED',
-      message: 'Too many requests',
-    };
-    client.emit(ChatEvents.Error, payload);
-    return false;
   }
 
-  async handleConnection(client: ChatSocket): Promise<void> {
+  handleConnection(client: ChatSocket): Promise<void> {
     this.metrics.wsConnectionsActive.inc();
     this.logger.log('ws_connected', { sid: client.id, nsp: client.nsp.name });
 
-    // Armed before any await, so no socket outlives it unauthenticated.
+    // Armed before any await: a socket that never completes a hello is dropped.
     const helloTimeout = setTimeout(() => {
-      if (!client.data.userId) {
+      if (!client.data.chatId)
         this.disconnectWithReason(client, 'hello_timeout');
-      }
-    }, 10_000);
+    }, HELLO_TIMEOUT_MS);
     client.once('disconnect', () => clearTimeout(helloTimeout));
 
-    if (
-      !(await this.wsAllow(client, WS_CONNECT, { limit: 30, windowMs: 60_000 }))
-    ) {
-      this.disconnectWithReason(client, 'connect_rate_limited');
-    }
+    return this.wsAllow(client, WS_CONNECT, {
+      limit: 30,
+      windowMs: 60_000,
+    }).then((ok) => {
+      if (!ok) this.disconnectWithReason(client, 'connect_rate_limited');
+    });
   }
 
   handleDisconnect(client: ChatSocket): void {
     this.metrics.wsConnectionsActive.dec();
-    this.presence.unregisterSocket(client.id);
+    const b = this.presence.unregister(client.id);
     this.logger.log('ws_disconnected', {
       sid: client.id,
       nsp: client.nsp.name,
       chatId: client.data.chatId ?? null,
-      participantId: client.data.participantId ?? null,
       reason: client.data.disconnectReason ?? null,
     });
-
-    if (client.data.chatId) {
-      void this.maybeSessionExpire(client.data.chatId);
+    if (!b) return;
+    if (b.participantOffline && !client.data.quiet) {
+      const payload: PresencePayload = {
+        participantId: b.participantId,
+        online: false,
+      };
+      this.server.to(chatRoom(b.chatId)).emit(ChatEvents.Presence, payload);
     }
+    if (b.chatEmpty) void this.startGrace(b.chatId);
   }
 
-  /**
-   * Force-disconnects every socket currently in a chat room, except the
-   * blocker's own live socket(s) — called by BlockService once a chat has
-   * been frozen server-side. Mirrors the fetchSockets()-based sweep already
-   * used by maybeSessionExpire/onPanicWipe.
-   */
-  async disconnectRoomExcept(
-    chatId: string,
-    exceptParticipantId: string,
-  ): Promise<void> {
-    const room = `chat:${chatId}`;
-    const exemptSocketIds = new Set(
-      this.presence.getSocketIdsForParticipant(chatId, exceptParticipantId),
-    );
+  // ── Chat end and grace ─────────────────────────────────────────────────────
 
-    const sockets = await this.server.in(room).fetchSockets();
-    for (const sock of sockets) {
-      if (exemptSocketIds.has(sock.id)) continue;
+  /**
+   * Ends a chat (Data flow "End"): record flipped, every chat key deleted, prekeys of
+   * everyone who held a seat deleted. Returns false if the chat was not open. The caller
+   * acks first, then calls notifyEnded.
+   */
+  async endChat(
+    chatId: string,
+    reason: ChatEndReason,
+    by = '',
+    expectedAbsentSince = '',
+  ): Promise<boolean> {
+    const participants = await this.seats.end(
+      chatId,
+      reason,
+      by,
+      expectedAbsentSince,
+    );
+    if (participants === null) return false;
+    await Promise.all(participants.map((p) => this.dropPrekeys(chatId, p)));
+    this.metrics.chatEndTotal.inc({ reason });
+    this.logger.log('chat_ended', { chatId, reason });
+    return true;
+  }
+
+  /** Tells the room why the chat ended, then disconnects every socket in it. */
+  async notifyEnded(chatId: string, payload: ChatEndedPayload): Promise<void> {
+    const room = chatRoom(chatId);
+    this.server.to(room).emit(ChatEvents.Ended, payload);
+    for (const sock of await this.server.in(room).fetchSockets()) {
       try {
-        const payload: ErrorPayload = {
-          code: 'CHAT_FROZEN',
-          message: 'This chat has been blocked.',
-        };
-        sock.emit(ChatEvents.Error, payload);
+        (sock.data as SocketData).quiet = true;
         sock.disconnect(true);
       } catch {
-        // ignore — socket may already be gone
+        // already gone
       }
     }
   }
 
-  private async maybeSessionExpire(chatId: string): Promise<void> {
+  private async dropPrekeys(chatId: string, participantId: string) {
+    await this.prekeyRepo.delete(chatId, participantId);
+    await this.prekeyRepo.takeWaiting(chatId, participantId);
+    await this.otpRepo.deleteAll(chatId, participantId);
+  }
+
+  /** The chat's last socket went away: a session chat starts its grace period (D7). */
+  private async startGrace(chatId: string): Promise<void> {
     try {
-      const isSession = await this.store.isChatSessionTtl(chatId);
-      if (!isSession) return;
-      const room = `chat:${chatId}`;
-      const sockets = await this.server.in(room).fetchSockets();
-      if (sockets.length > 0) return;
-      await this.store.sessionExpire(chatId);
+      const since = await this.seats.markAbsent(chatId, this.graceMs());
+      if (since === null) return;
+      setTimeout(
+        () => void this.endIfAbsent(chatId, String(since)),
+        this.graceMs(),
+      ).unref?.();
     } catch (err) {
-      this.logger.warn('ws_session_expire_failed', {
+      this.logger.warn('grace_start_failed', {
         chatId,
         error: err instanceof Error ? err.message : 'unknown',
       });
     }
   }
 
-  private summarizePayloadKeys(raw: unknown): string[] {
-    if (!isObject(raw)) return [];
-    return Object.keys(raw).sort();
+  async endIfAbsent(chatId: string, absentSince: string): Promise<void> {
+    // Someone came back between the stamp and now (single process, see PresenceRegistry).
+    if (this.presence.chatSocketCount(chatId) > 0) {
+      await this.seats.touch(chatId);
+      return;
+    }
+    if (await this.endChat(chatId, 'absent', '', absentSince))
+      await this.notifyEnded(chatId, { reason: 'absent' });
   }
 
-  private summarizeValidationError(err: unknown): {
-    error: string;
-    details: string[];
-  } {
-    const fallback = {
-      error: err instanceof Error ? err.message : 'validation_failed',
-      details: [] as string[],
-    };
-
-    if (!(err instanceof BadRequestException)) {
-      return fallback;
+  /** Ends session chats whose grace ran out while no timer was armed (restart). */
+  async sweepGrace(now = Date.now()): Promise<void> {
+    try {
+      for (const chatId of await this.seats.overdue(now)) {
+        const rec = await this.seats.getRecord(chatId);
+        // Back and absent again since overdue() read it: its new grace hasn't run out.
+        if (!rec?.absentSince || rec.absentSince + this.graceMs() > now)
+          continue;
+        await this.endIfAbsent(chatId, String(rec.absentSince));
+      }
+    } catch (err) {
+      this.logger.warn('grace_sweep_failed', {
+        error: err instanceof Error ? err.message : 'unknown',
+      });
     }
-
-    const response = err.getResponse();
-    if (!isObject(response)) {
-      return fallback;
-    }
-
-    const messageUnknown = response.message;
-    if (!Array.isArray(messageUnknown)) {
-      return fallback;
-    }
-
-    const details = messageUnknown
-      .filter((item): item is string => typeof item === 'string')
-      .slice(0, 10);
-
-    if (details.length === 0) {
-      return fallback;
-    }
-
-    return {
-      error: 'bad_payload',
-      details,
-    };
   }
 
-  private disconnectWithReason(
-    client: ChatSocket,
-    reason: string,
-    context?: Record<string, unknown>,
-  ): void {
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private disconnectWithReason(client: ChatSocket, reason: string): void {
     client.data.disconnectReason = reason;
     this.logger.warn('ws_disconnect_initiated', {
       sid: client.id,
       nsp: client.nsp.name,
       reason,
-      ...(context ?? {}),
     });
     client.disconnect(true);
   }
 
-  private emitBadPayload(client: ChatSocket, ack?: (x: unknown) => void): void {
-    const payload: ErrorPayload = {
-      code: 'BAD_PAYLOAD',
-      message: 'Invalid payload',
-    };
+  /** Refuses an event: through its ack when it has one, else as a chat:error. */
+  private refuse(client: ChatSocket, code: ChatErrorCode, ack?: AckFn): void {
+    if (ack) {
+      const r: AckError = { ok: false, code };
+      ack(r);
+      return;
+    }
+    const payload: ErrorPayload = { code };
     client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
   }
 
-  private emitUnauth(client: ChatSocket, ack?: (x: unknown) => void): void {
-    const payload: ErrorPayload = {
-      code: 'UNAUTHENTICATED',
-      message: 'Unauthenticated',
-    };
-    client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
-  }
-
-  private emitChatWipedError(
+  /** The socket's seat, or null after refusing with NOT_READY (P-A8: no disconnect). */
+  private seated(
     client: ChatSocket,
-    ack?: (x: unknown) => void,
-  ): void {
-    const payload: ErrorPayload = {
-      code: 'CHAT_WIPED',
-      message: 'Chat has been wiped',
-    };
-    client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
-  }
-
-  private emitChatFullError(
-    client: ChatSocket,
-    ack?: (x: unknown) => void,
-  ): void {
-    const payload: ErrorPayload = {
-      code: 'CHAT_FULL',
-      message: 'This chat already has two participants.',
-    };
-    client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
-  }
-
-  private emitChatFrozenError(
-    client: ChatSocket,
-    ack?: (x: unknown) => void,
-  ): void {
-    const payload: ErrorPayload = {
-      code: 'CHAT_FROZEN',
-      message: 'This chat has been blocked.',
-    };
-    client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
-  }
-
-  private emitInternal(client: ChatSocket, ack?: (x: unknown) => void): void {
-    const payload: ErrorPayload = {
-      code: 'INTERNAL',
-      message: 'Internal error',
-    };
-    client.emit(ChatEvents.Error, payload);
-    ack?.(payload);
+    ack?: AckFn,
+  ): { chatId: string; participantId: string } | null {
+    const { chatId, participantId } = client.data;
+    if (chatId && participantId) return { chatId, participantId };
+    this.refuse(client, 'NOT_READY', ack);
+    return null;
   }
 
   private async validateDto<T>(raw: unknown, cls: new () => T): Promise<T> {
-    const meta: ArgumentMetadata = {
-      type: 'body',
-      metatype: cls,
-      data: '',
-    };
-
+    const meta: ArgumentMetadata = { type: 'body', metatype: cls, data: '' };
     return (await this.wsValidation.transform(raw, meta)) as T;
   }
 
+  private validationDetails(err: unknown): string[] {
+    if (!(err instanceof BadRequestException)) return [];
+    const r = err.getResponse();
+    return isObject(r) && Array.isArray(r.message)
+      ? r.message.filter((m): m is string => typeof m === 'string').slice(0, 10)
+      : [];
+  }
+
+  private async roster(chatId: string): Promise<ChatParticipantPayload[]> {
+    const [list, nicks] = await Promise.all([
+      this.seats.list(chatId),
+      this.seats.nicknames(chatId),
+    ]);
+    return list.map((s) => ({
+      participantId: s.participantId,
+      state: s.state,
+      online: this.presence.isOnline(chatId, s.participantId),
+      ...(nicks[s.participantId] ? { nickname: nicks[s.participantId] } : {}),
+    }));
+  }
+
+  private missKey(client: ChatSocket): string {
+    const ip = clientIp(
+      client.handshake.address,
+      client.handshake.headers?.['cf-connecting-ip'],
+    );
+    return `${this.config.get('REDIS_KEY_PREFIX', { infer: true })}ws_rate:${NOT_FOUND_PER_IP}:${ip}`;
+  }
+
+  private async missBudgetSpent(client: ChatSocket): Promise<boolean> {
+    try {
+      return Number(await this.redis.get(this.missKey(client))) >= 20;
+    } catch {
+      return false;
+    }
+  }
+
+  // ── Hello ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Acked. Order (plan Data flow): limits → protocol → payload → JWT → device → record and
+   * seat (one Lua call) → join → presence → touch → sync → ack. Nothing is written before
+   * the seat check. Refusals keep the socket; the hello timeout drops one that never succeeds.
+   */
   @SubscribeMessage(ChatEvents.ClientHello)
   async onClientHello(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
+    @Ack() ack?: AckFn,
+  ): Promise<void> {
+    const reply = (r: ClientHelloAck) => ack?.(r);
+    if (client.data.chatId || client.data.helloInFlight) {
+      reply({ ok: false, code: 'BAD_PAYLOAD' });
+      return;
+    }
+    client.data.helloInFlight = true;
+    try {
+      await this.hello(client, raw, reply);
+    } catch (err) {
+      this.logger.error(
+        'ws_hello_failed',
+        err instanceof Error ? err.stack : undefined,
+        { sid: client.id },
+      );
+      reply({ ok: false, code: 'INTERNAL' });
+    } finally {
+      client.data.helloInFlight = false;
+    }
+  }
+
+  private async hello(
+    client: ChatSocket,
+    raw: unknown,
+    reply: (r: ClientHelloAck) => void,
   ): Promise<void> {
     if (
-      !(await this.wsAllow(client, ChatEvents.ClientHello, {
-        limit: 20,
+      !(await this.wsAllow(client, HELLO_PER_IP, {
+        limit: 120,
         windowMs: 60_000,
       }))
     ) {
+      reply({ ok: false, code: 'RATE_LIMITED' });
       this.disconnectWithReason(client, 'hello_rate_limited');
       return;
     }
 
-    // Single cutover (plan §8.7): a client that does not speak E2EE protocol 2 is an old
-    // build. DEVICE_NOT_REGISTERED is the code whose text both v1 clients already render
-    // (web maps it to "please reload"; mobile shows the message), so it is reused here.
     if (!isObject(raw) || raw.e2eeProtocol !== E2EE_PROTOCOL) {
-      this.logger.warn('ws_hello_protocol_outdated', {
-        sid: client.id,
-        nsp: client.nsp.name,
-      });
-      const payload: ErrorPayload = {
-        code: 'DEVICE_NOT_REGISTERED',
-        message:
-          'This version of BRNR is no longer supported. Please update the app.',
-      };
-      client.emit(ChatEvents.Error, payload);
-      this.disconnectWithReason(client, 'hello_protocol_outdated');
+      reply({ ok: false, code: 'CLIENT_OUTDATED' });
       return;
     }
 
@@ -432,672 +465,463 @@ export class ChatGateway {
     try {
       dto = await this.validateDto(raw, ClientHelloDto);
     } catch (err) {
-      const v = this.summarizeValidationError(err);
       this.logger.warn('ws_hello_bad_payload', {
         sid: client.id,
-        nsp: client.nsp.name,
-        error: v.error,
-        details: v.details,
-        payloadKeys: this.summarizePayloadKeys(raw),
+        details: this.validationDetails(err),
       });
-      this.emitBadPayload(client);
-      this.disconnectWithReason(client, 'hello_bad_payload');
+      reply({ ok: false, code: 'BAD_PAYLOAD' });
       return;
     }
 
-    // SPEC §5.4 on upload: strict parse, both signatures, bound to the hello's device.
-    if (
-      dto.e2eeDeviceBundle !== undefined &&
-      verifiedPublishedBundle(dto.e2eeDeviceBundle, dto.deviceId) === null
-    ) {
-      this.logger.warn('ws_hello_bad_payload', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        error: 'e2ee_bundle_invalid',
-      });
-      this.emitBadPayload(client);
-      this.disconnectWithReason(client, 'hello_bad_payload');
+    // The participant is the chat-scoped device in the bundle (D3): strict parse, both
+    // signatures, no OTP.
+    const deviceId = isObject(dto.e2eeDeviceBundle)
+      ? dto.e2eeDeviceBundle.deviceId
+      : undefined;
+    const bundle =
+      typeof deviceId === 'string'
+        ? verifiedPublishedBundle(dto.e2eeDeviceBundle, deviceId)
+        : null;
+    if (bundle === null) {
+      reply({ ok: false, code: 'BAD_PAYLOAD' });
       return;
     }
+    const participantId = bundle.deviceId;
 
-    const secretRaw: unknown = this.config.get('JWT_ACCESS_SECRET');
-    if (typeof secretRaw !== 'string' || secretRaw.length === 0) {
-      this.logger.warn('ws_hello_unauth', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        reason: 'missing_jwt_secret',
-      });
-      this.emitUnauth(client);
-      this.disconnectWithReason(client, 'hello_missing_jwt_secret');
-      return;
-    }
-
-    let decodedUnknown: unknown;
+    let userId: string;
     try {
-      decodedUnknown = this.jwt.verify(dto.accessToken, { secret: secretRaw });
+      const decoded: unknown = this.jwt.verify(dto.accessToken, {
+        secret: this.config.get('JWT_ACCESS_SECRET', { infer: true }),
+      });
+      if (!isObject(decoded) || typeof decoded.sub !== 'string')
+        throw new Error('no sub');
+      userId = decoded.sub;
     } catch {
-      this.logger.warn('ws_hello_unauth', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        reason: 'jwt_verify_failed',
-      });
-      this.emitUnauth(client);
-      this.disconnectWithReason(client, 'hello_jwt_verify_failed');
+      reply({ ok: false, code: 'UNAUTHENTICATED' });
       return;
     }
 
-    if (!isObject(decodedUnknown)) {
-      this.logger.warn('ws_hello_bad_decoded_jwt', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        reason: 'decoded_not_object',
-      });
-      this.emitUnauth(client);
-      this.disconnectWithReason(client, 'hello_bad_decoded_jwt');
-      return;
-    }
-
-    const sub: unknown = decodedUnknown.sub;
-    if (typeof sub !== 'string') {
-      this.logger.warn('ws_hello_bad_decoded_jwt', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        reason: 'missing_sub',
-      });
-      this.emitUnauth(client);
-      this.disconnectWithReason(client, 'hello_missing_sub');
-      return;
-    }
-
-    const userId = sub;
-
-    const deviceUnknown: unknown = await this.devices.getByUserDevice(
-      userId,
-      dto.deviceId,
-    );
-
-    const isRevoked =
-      isObject(deviceUnknown) &&
-      'revoked' in deviceUnknown &&
-      deviceUnknown.revoked === true;
-
+    // Per burner and IP, so people behind one carrier NAT don't share one budget.
     if (
-      !isObject(deviceUnknown) ||
-      !('platform' in deviceUnknown) ||
-      !isDevicePlatform(deviceUnknown.platform) ||
-      isRevoked
+      !(await this.wsAllow(client, ChatEvents.ClientHello, {
+        limit: 20,
+        windowMs: 60_000,
+        who: `${userId}:`,
+      }))
     ) {
-      // L-1: a revoked device is rejected identically to an unregistered
-      // one (same error code, same disconnect path) — the client learns
-      // nothing beyond "this device can't proceed."
-      this.logger.warn('ws_hello_device_not_registered', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        userId,
-        deviceId: dto.deviceId,
-        chatId: dto.chatId,
-        revoked: isRevoked,
-      });
-      const payload: ErrorPayload = {
-        code: 'DEVICE_NOT_REGISTERED',
-        message: 'Device not registered',
-      };
-      client.emit(ChatEvents.Error, payload);
-      this.disconnectWithReason(client, 'hello_device_not_registered', {
-        userId,
-        deviceId: dto.deviceId,
-        chatId: dto.chatId,
-      });
+      reply({ ok: false, code: 'RATE_LIMITED' });
+      this.disconnectWithReason(client, 'hello_rate_limited');
       return;
     }
 
-    const platform = deviceUnknown.platform;
-
-    if (await this.store.isChatFrozen(dto.chatId)) {
-      this.logger.warn('ws_hello_chat_frozen', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        userId,
-        deviceId: dto.deviceId,
-        chatId: dto.chatId,
-      });
-      this.emitChatFrozenError(client);
-      this.disconnectWithReason(client, 'hello_chat_frozen', {
-        userId,
-        deviceId: dto.deviceId,
-        chatId: dto.chatId,
-      });
+    const device = await this.devices.getByUserDevice(userId, participantId);
+    if (!device || device.revoked) {
+      reply({ ok: false, code: 'DEVICE_NOT_REGISTERED' });
       return;
     }
 
-    // Continuity is keyed on deviceId, not userId: userId is a session-scoped
-    // burner identity (sessionStorage-backed) that churns on every browser
-    // restart, while deviceId is the durable, IndexedDB-backed identity that
-    // survives one. Comparing userId here would spuriously reject a same-
-    // device rejoin after a tab/browser restart. deviceId was already
-    // independently verified against DeviceRepo above (hello_device_not_registered).
-    const existingParticipant = await this.roster.getByParticipantId(
-      dto.chatId,
-      dto.participantId,
-    );
-    if (existingParticipant && existingParticipant.deviceId !== dto.deviceId) {
-      this.logger.warn('ws_hello_participant_conflict', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        chatId: dto.chatId,
-        participantId: dto.participantId,
-      });
-      this.emitBadPayload(client);
-      this.disconnectWithReason(client, 'hello_participant_conflict');
+    // An IP out of misses can't keep guessing: refuse before the lookup, not just after.
+    if (await this.missBudgetSpent(client)) {
+      reply({ ok: false, code: 'RATE_LIMITED' });
       return;
     }
 
-    // Capture pre-join roster to use for both the limit check and the join broadcast.
-    const preJoinEntries = await this.roster.list(dto.chatId);
-    const isFirstParticipant = preJoinEntries.length === 0;
-    const distinctUserIds = new Set(preJoinEntries.map((e) => e.userId));
-    if (distinctUserIds.size >= 2 && !distinctUserIds.has(userId)) {
-      this.logger.warn('ws_hello_chat_full', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        chatId: dto.chatId,
-        userId,
+    const claim = await this.seats.claim(dto.chatId, {
+      participantId,
+      signPk: bundle.deviceSignPk,
+      seatSecret: dto.seatSecret,
+      intent: dto.intent,
+    });
+    this.metrics.seatClaimTotal.inc({ result: claim.result });
+    switch (claim.result) {
+      case 'NOT_FOUND':
+        // Guessing codes by hello has its own budget, like availability: 20 misses an hour per IP.
+        return reply({
+          ok: false,
+          code: (await this.wsAllow(client, NOT_FOUND_PER_IP, {
+            limit: 20,
+            windowMs: 3_600_000,
+            who: '',
+          }))
+            ? 'CHAT_NOT_FOUND'
+            : 'RATE_LIMITED',
+        });
+      case 'ENDED':
+        return reply({
+          ok: false,
+          code: 'CHAT_ENDED',
+          reason: claim.reason,
+          ...(claim.by ? { by: claim.by } : {}),
+        });
+      case 'FULL':
+        return reply({ ok: false, code: 'CHAT_FULL' });
+      case 'NOT_SEATED':
+      case 'SEAT_MISMATCH':
+        return reply({ ok: false, code: claim.result });
+    }
+
+    const record = await this.seats.getRecord(dto.chatId);
+    if (!record) return reply({ ok: false, code: 'CHAT_NOT_FOUND' });
+
+    const room = chatRoom(dto.chatId);
+    await client.join(room);
+    // The socket may have gone during the awaits above: never register a dead one.
+    if (!client.connected) return;
+    const cameOnline = this.presence.register({
+      socketId: client.id,
+      chatId: dto.chatId,
+      participantId,
+    });
+
+    // The chat may have ended between the seat check and now (grace, wipe).
+    if (!(await this.seats.touch(dto.chatId))) {
+      this.presence.unregister(client.id);
+      await client.leave(room);
+      const ended = await this.seats.getRecord(dto.chatId);
+      return reply({
+        ok: false,
+        code: 'CHAT_ENDED',
+        reason: ended?.endReason ?? 'expired',
+        ...(ended?.endedBy ? { by: ended.endedBy } : {}),
       });
-      this.emitChatFullError(client);
-      this.disconnectWithReason(client, 'hello_chat_full', {
-        chatId: dto.chatId,
-      });
-      return;
     }
 
     client.data.userId = userId;
-    client.data.deviceId = dto.deviceId;
-    client.data.participantId = dto.participantId;
+    client.data.participantId = participantId;
     client.data.chatId = dto.chatId;
+    client.data.chatEndsAt = record.chatEndsAt;
+    client.data.ttlSec = record.ttlSec;
+    client.data.signPk = bundle.deviceSignPk;
 
-    const room = `chat:${dto.chatId}`;
-    await client.join(room);
-
-    // Epic 4: roster + presence
-    const joinedAt = Date.now();
-    await this.roster.upsert(dto.chatId, {
-      participantId: dto.participantId,
-      joinedAt,
-      e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
-      userId,
-      deviceId: dto.deviceId,
-      platform,
-    });
-
-    if (isFirstParticipant && dto.chatTtl) {
-      await this.store.setChatTtl(dto.chatId, dto.chatTtl);
+    // Gone while touch ran (a concurrent hello may have moved the seat): don't kick the winner.
+    if (!client.connected) {
+      this.presence.unregister(client.id);
+      return;
     }
 
-    this.presence.register({
-      socketId: client.id,
-      chatId: dto.chatId,
-      participantId: dto.participantId,
-    });
-
-    try {
-      await this.store.ensureChatNotWiped(dto.chatId);
-    } catch (err) {
-      if (err instanceof ChatWipedError) {
-        this.logger.warn('ws_hello_chat_wiped', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          userId,
-          deviceId: dto.deviceId,
-          chatId: dto.chatId,
-        });
-        this.emitChatWipedError(client);
-        this.disconnectWithReason(client, 'hello_chat_wiped', {
-          userId,
-          deviceId: dto.deviceId,
-          chatId: dto.chatId,
-        });
-        return;
-      }
-      throw err;
+    // One live socket per seat (B1): an older one, e.g. another tab, is told and dropped.
+    for (const sid of this.presence.socketIds(dto.chatId, participantId)) {
+      if (sid === client.id) continue;
+      const old = this.server.sockets.get(sid) as ChatSocket | undefined;
+      if (!old) continue;
+      old.data.quiet = true;
+      old.emit(ChatEvents.SeatMoved, {});
+      old.disconnect(true);
     }
 
-    const sync = await this.store.sync(dto.chatId, dto.since, 50);
-
-    client.emit(ChatEvents.ServerHello, {
+    const [roster, sync] = await Promise.all([
+      this.roster(dto.chatId),
+      this.store.sync(dto.chatId),
+    ]);
+    const self = roster.find((p) => p.participantId === participantId)!;
+    reply({
       ok: true,
-      self: {
-        participantId: dto.participantId,
-        joinedAt,
-        e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
-      },
-      roster: await this.roster.listPublic(dto.chatId),
+      self,
+      roster,
       sync,
-      chatTtl: await this.store.getChatTtlOption(dto.chatId),
+      chatTtl: record.ttlOption,
+      chatEndsAt: record.chatEndsAt,
     });
-
     this.logger.log('ws_hello_ok', {
       chatId: dto.chatId,
-      participantId: dto.participantId,
-      sinceProvided: Boolean(dto.since),
+      claim: claim.result,
       syncCount: sync.messages.length,
-      tombCount: sync.tombstones.length,
     });
 
-    // Notify existing participants when a genuinely new user joins.
-    // A "new user" means their userId was not present in the roster before this join.
-    const isFirstJoinForUser = !distinctUserIds.has(userId);
-    if (isFirstJoinForUser) {
-      const joinPayload: ParticipantJoinedPayload = {
+    if (claim.result === 'CLAIMED') {
+      const joined: ParticipantJoinedPayload = {
         chatId: dto.chatId,
-        participant: {
-          participantId: dto.participantId,
-          joinedAt,
-          e2eeBundleAvailable: Boolean(dto.e2eeDeviceBundle),
-        },
+        participant: self,
       };
-      client.to(room).emit(ChatEvents.ParticipantJoined, joinPayload);
+      client.to(room).emit(ChatEvents.ParticipantJoined, joined);
+    } else if (cameOnline) {
+      const payload: PresencePayload = { participantId, online: true };
+      client.to(room).emit(ChatEvents.Presence, payload);
     }
   }
+
+  // ── Messages ───────────────────────────────────────────────────────────────
 
   @SubscribeMessage(ChatEvents.SendMessage)
   async onSendMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    @Ack() ack?: (x: unknown) => void,
+    @Ack() ack?: AckFn,
   ): Promise<void> {
+    const seat = this.seated(client, ack);
+    if (!seat) return;
+    const reply = (r: SendMessageAck) => ack?.(r);
+
+    let dto: SendMessageDto;
     try {
-      const rawObj = isObject(raw) ? raw : null;
-      const providedClientMessageId =
-        rawObj && typeof rawObj.clientMessageId === 'string'
-          ? rawObj.clientMessageId
-          : undefined;
-
-      let dto: SendMessageDto;
-      try {
-        dto = await this.validateDto(raw, SendMessageDto);
-      } catch (err) {
-        const v = this.summarizeValidationError(err);
-        this.logger.warn('ws_send_bad_payload', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          error: v.error,
-          details: v.details,
-          payloadKeys: this.summarizePayloadKeys(raw),
-        });
-        this.emitBadPayload(client, ack);
-        return;
-      }
-
-      if (
-        !client.data.userId ||
-        !client.data.deviceId ||
-        !client.data.participantId ||
-        !client.data.chatId
-      ) {
-        this.logger.warn('ws_send_unauth', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          hasUserId: Boolean(client.data.userId),
-          hasDeviceId: Boolean(client.data.deviceId),
-          hasParticipantId: Boolean(client.data.participantId),
-          hasChatId: Boolean(client.data.chatId),
-        });
-        this.emitUnauth(client, ack);
-        return;
-      }
-
-      if (dto.chatId !== client.data.chatId) {
-        this.logger.warn('ws_send_bad_chat_context', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          socketChatId: client.data.chatId,
-          payloadChatId: dto.chatId,
-          deviceId: client.data.deviceId,
-        });
-        ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
-        return;
-      }
-
-      // Per-device send abuse protection (roughly: 1 msg / 2s sustained).
-      if (
-        !(await this.wsAllow(client, ChatEvents.SendMessage, {
-          limit: 30,
-          windowMs: 60_000,
-        }))
-      ) {
-        ack?.({ ok: false, code: 'RATE_LIMITED' });
-        return;
-      }
-
-      const messageId = randomUUID();
-
-      const bodyType = dto.bodyType ?? MessageBodyType.Plaintext;
-      const body = dto.body;
-      // E2EE protocol v2 only: a plaintext body cannot be authenticated by the receiver, and
-      // accepting one would let a server or client downgrade a chat (plan §8.7).
-      if (bodyType !== MessageBodyType.E2EE) {
-        this.emitBadPayload(client, ack);
-        return;
-      }
-      if (!isAcceptableE2eeBody(body, dto.chatId, client.data.deviceId)) {
-        this.logger.warn('ws_send_bad_payload', {
-          sid: client.id,
-          nsp: client.nsp.name,
-          error: 'e2ee_body_not_canonical_v2',
-          payloadKeys: this.summarizePayloadKeys(raw),
-        });
-        this.emitBadPayload(client, ack);
-        return;
-      }
-
-      // E2EE bodies carry no length bucket: the padded ciphertext already fixes it, and a
-      // client-supplied value is never relayed.
-      const announcedPlaintextLenBucket: MessageEnvelope['plaintextLenBucket'] =
-        undefined;
-
-      const env: MessageEnvelope = {
-        messageId,
-        chatId: dto.chatId,
-        senderDeviceId: client.data.deviceId,
-        createdAt: dto.createdAt,
-        ttlSec: 0,
-        bodyType,
-        body,
-        plaintextLenBucket: announcedPlaintextLenBucket,
-        ...(dto.burnAfterReading === true ? { burnAfterReading: true } : {}),
-      };
-
-      let storedTtlSec: number = MESSAGE_TTL_SEC;
-      try {
-        const stored = await this.store.putMessage(env, {
-          deleteTokenHash: dto.deleteTokenHash,
-        });
-        storedTtlSec = stored.ttlSec;
-      } catch (err) {
-        if (err instanceof ChatWipedError) {
-          this.emitChatWipedError(client, ack);
-          return;
-        }
-        if (err instanceof ChatFrozenError) {
-          this.emitChatFrozenError(client, ack);
-          return;
-        }
-        this.logger.error(
-          'ws_send_store_failed',
-          err instanceof Error ? err.stack : undefined,
-          {
-            sid: client.id,
-            nsp: client.nsp.name,
-            chatId: dto.chatId,
-            deviceId: client.data.deviceId,
-            bodyType,
-            hasPlaintextLenBucket:
-              typeof announcedPlaintextLenBucket === 'number',
-          },
-        );
-        this.emitInternal(client, ack);
-        return;
-      }
-
-      const room = `chat:${dto.chatId}`;
-
-      // Sender gets correlation id (if provided) so they can reconcile pending bubble.
-      if (providedClientMessageId) {
-        client.emit(ChatEvents.MessageCreated, {
-          ...env,
-          clientMessageId: providedClientMessageId,
-        });
-      } else {
-        client.emit(ChatEvents.MessageCreated, env);
-      }
-
-      // Everyone else in the room must not receive the correlation id.
-      client.to(room).emit(ChatEvents.MessageCreated, env);
-
-      const offline = await this.presence.getOfflineTargets(
-        dto.chatId,
-        client.data.participantId,
-      );
-
-      if (offline.length > 0) {
-        void this.push.wakeUpOfflineTargets(
-          offline.map((t) => ({
-            userId: t.userId,
-            deviceId: t.deviceId,
-            platform: t.platform,
-          })),
-        );
-      }
-
-      ack?.({
-        ok: true,
-        messageId,
-        createdAt: env.createdAt,
-        ttlSec: storedTtlSec,
-      });
-
-      this.metrics.messagesSentTotal.inc();
-
-      this.logger.log('ws_message_stored_broadcast', {
-        chatId: dto.chatId,
-        messageId,
-        senderDeviceId: client.data.deviceId,
-        bodyType,
-        offlineTargets: offline.length,
-      });
+      dto = await this.validateDto(raw, SendMessageDto);
     } catch (err) {
-      this.logger.error(
-        'ws_send_unexpected_failure',
-        err instanceof Error ? err.stack : undefined,
+      this.logger.warn('ws_send_bad_payload', {
+        sid: client.id,
+        details: this.validationDetails(err),
+      });
+      return reply({ ok: false, code: 'BAD_PAYLOAD' });
+    }
+    if (dto.chatId !== seat.chatId)
+      return reply({ ok: false, code: 'BAD_CHAT_CONTEXT' });
+
+    // Roughly one message every 2 s per seat, and 60 a minute per IP across all its chats
+    // (one IP could otherwise open 200 chats a day and fill Redis).
+    if (
+      !(await this.wsAllow(client, ChatEvents.SendMessage, {
+        limit: 30,
+        windowMs: 60_000,
+      })) ||
+      !(await this.wsAllow(client, SEND_PER_IP, {
+        limit: 60,
+        windowMs: 60_000,
+        who: '',
+      }))
+    )
+      return reply({ ok: false, code: 'RATE_LIMITED' });
+
+    // E2EE v2 only: a plaintext body can't be authenticated, and accepting one would let
+    // a server or client downgrade a chat (plan §8.7).
+    if (
+      dto.bodyType !== MessageBodyType.E2EE ||
+      !isAcceptableE2eeBody(dto.body, dto.chatId, seat.participantId)
+    )
+      return reply({ ok: false, code: 'BAD_PAYLOAD' });
+
+    try {
+      const env = await this.store.putMessage(
         {
-          sid: client.id,
-          nsp: client.nsp.name,
-          payloadKeys: this.summarizePayloadKeys(raw),
+          messageId: randomUUID(),
+          chatId: dto.chatId,
+          senderDeviceId: seat.participantId,
+          bodyType: MessageBodyType.E2EE,
+          body: dto.body,
+          ...(dto.clientMessageId
+            ? { clientMessageId: dto.clientMessageId }
+            : {}),
+          ...(dto.burnAfterReading === true ? { burnAfterReading: true } : {}),
         },
+        {
+          ttlSec: client.data.ttlSec ?? 0,
+          chatEndsAt: client.data.chatEndsAt ?? 0,
+        },
+        { deleteTokenHash: dto.deleteTokenHash },
       );
-      this.emitInternal(client, ack);
-      return;
-    }
-  }
-
-  @SubscribeMessage(ChatEvents.PanicWipe)
-  async onPanicWipe(
-    @ConnectedSocket() client: ChatSocket,
-    @Ack() ack?: (x: unknown) => void,
-  ): Promise<void> {
-    if (!client.data.chatId || !client.data.deviceId) {
-      this.emitUnauth(client);
-      ack?.({ ok: false, code: 'UNAUTHENTICATED' });
-      return;
-    }
-
-    const chatId = client.data.chatId;
-    const room = `chat:${chatId}`;
-
-    // Idempotent (D11): a retry after a lost ack reads as success, and still
-    // tells the room in case the first attempt died before doing so.
-    let wipedNow = false;
-    try {
-      if (!(await this.store.isChatWiped(chatId))) {
-        await this.store.panicWipe(chatId);
-        wipedNow = true;
-      }
+      client.to(chatRoom(dto.chatId)).emit(ChatEvents.MessageCreated, env);
+      reply({
+        ok: true,
+        messageId: env.messageId,
+        createdAt: env.createdAt,
+        expiresAt: env.expiresAt,
+        serverNow: Date.now(),
+      });
+      this.metrics.messagesSentTotal.inc();
     } catch (err) {
+      if (err instanceof ChatClosedError)
+        return reply({ ok: false, code: err.code });
       this.logger.error(
-        'ws_panic_wipe_failed',
+        'ws_send_store_failed',
         err instanceof Error ? err.stack : undefined,
-        { chatId },
+        { chatId: dto.chatId },
       );
-      ack?.({ ok: false, code: 'INTERNAL' });
-      return;
+      reply({ ok: false, code: 'INTERNAL' });
     }
-
-    // Ack first: the requester's socket is in the room, and a disconnected
-    // socket never receives its ack (P-A2).
-    ack?.({ ok: true });
-    this.server.to(room).emit(ChatEvents.ChatWiped, { chatId });
-
-    const sockets = await this.server.in(room).fetchSockets();
-    for (const sock of sockets) {
-      try {
-        sock.disconnect(true);
-      } catch {
-        // ignore
-      }
-    }
-
-    if (!wipedNow) return;
-    this.metrics.wipesTotal.inc();
-    this.logger.log('ws_chat_wiped', {
-      chatId,
-      requesterDeviceId: client.data.deviceId,
-    });
   }
 
   @SubscribeMessage(ChatEvents.DeleteMessage)
   async onDeleteMessage(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
-    @Ack() ack?: (x: unknown) => void,
+    @Ack() ack?: AckFn,
   ): Promise<void> {
+    const seat = this.seated(client, ack);
+    if (!seat) return;
+    if (
+      !(await this.wsAllow(client, ChatEvents.DeleteMessage, {
+        limit: 60,
+        windowMs: 60_000,
+      }))
+    )
+      return this.refuse(client, 'RATE_LIMITED', ack);
+
+    let dto: DeleteMessageDto;
     try {
-      if (
-        !(await this.wsAllow(client, ChatEvents.DeleteMessage, {
-          limit: 60,
-          windowMs: 60_000,
-        }))
-      ) {
-        ack?.({ ok: false, code: 'RATE_LIMITED' });
-        return;
-      }
+      dto = await this.validateDto(raw, DeleteMessageDto);
+    } catch {
+      return this.refuse(client, 'BAD_PAYLOAD', ack);
+    }
+    if (dto.chatId !== seat.chatId)
+      return this.refuse(client, 'BAD_CHAT_CONTEXT', ack);
 
-      let dto: DeleteMessageDto;
-      try {
-        dto = await this.validateDto(raw, DeleteMessageDto);
-      } catch {
-        this.emitBadPayload(client, ack);
-        return;
-      }
-
-      if (!client.data.deviceId || !client.data.chatId) {
-        this.emitUnauth(client, ack);
-        return;
-      }
-
-      if (dto.chatId !== client.data.chatId) {
-        ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
-        return;
-      }
-
-      let tomb: import('@brnr/contracts').DeleteEnvelope;
-      try {
-        tomb = await this.store.deleteMessage(dto.chatId, dto.messageId, {
-          deleteToken: dto.deleteToken,
-          requesterDeviceId: client.data.deviceId,
-        });
-      } catch (err) {
-        if (err instanceof ChatWipedError) {
-          this.emitChatWipedError(client, ack);
-          return;
-        }
-        if (err instanceof DeleteCapabilityMissingError) {
-          ack?.({ ok: false, code: DeleteCapabilityErrorCode.Missing });
-          return;
-        }
-        if (err instanceof DeleteCapabilityInvalidError) {
-          ack?.({ ok: false, code: DeleteCapabilityErrorCode.Invalid });
-          return;
-        }
-        if (err instanceof DeleteForbiddenError) {
-          ack?.({ ok: false, code: 'FORBIDDEN' });
-          return;
-        }
-        throw err;
-      }
-
-      const room = `chat:${dto.chatId}`;
-      this.server.to(room).emit(ChatEvents.MessageDeleted, tomb);
-
-      ack?.({ ok: true });
-
-      this.logger.log('ws_message_deleted', {
-        chatId: dto.chatId,
-        messageId: dto.messageId,
-        requesterDeviceId: client.data.deviceId,
+    try {
+      const tomb = await this.store.deleteMessage(dto.chatId, dto.messageId, {
+        deleteToken: dto.deleteToken,
+        requesterDeviceId: seat.participantId,
       });
+      this.server
+        .to(chatRoom(dto.chatId))
+        .emit(ChatEvents.MessageDeleted, tomb);
+      ack?.({ ok: true });
     } catch (err) {
+      if (err instanceof DeleteCapabilityMissingError)
+        return this.refuse(client, DeleteCapabilityErrorCode.Missing, ack);
+      if (err instanceof DeleteCapabilityInvalidError)
+        return this.refuse(client, DeleteCapabilityErrorCode.Invalid, ack);
+      if (err instanceof DeleteForbiddenError)
+        return this.refuse(client, 'FORBIDDEN', ack);
       this.logger.error(
-        'ws_delete_unexpected_failure',
+        'ws_delete_failed',
         err instanceof Error ? err.stack : undefined,
-        {
-          sid: client.id,
-          nsp: client.nsp.name,
-          payloadKeys: this.summarizePayloadKeys(raw),
-        },
+        { chatId: dto.chatId },
       );
-      this.emitInternal(client, ack);
-      return;
+      this.refuse(client, 'INTERNAL', ack);
     }
   }
+
+  @SubscribeMessage(ChatEvents.MessageBurn)
+  async onMessageBurn(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() raw: unknown,
+    @Ack() ack?: AckFn,
+  ): Promise<void> {
+    const seat = this.seated(client, ack);
+    if (!seat) return;
+    if (
+      !(await this.wsAllow(client, ChatEvents.MessageBurn, {
+        limit: 60,
+        windowMs: 60_000,
+      }))
+    )
+      return this.refuse(client, 'RATE_LIMITED', ack);
+    let dto: MessageBurnDto;
+    try {
+      dto = await this.validateDto(raw, MessageBurnDto);
+    } catch {
+      return this.refuse(client, 'BAD_PAYLOAD', ack);
+    }
+    if (dto.chatId !== seat.chatId)
+      return this.refuse(client, 'BAD_CHAT_CONTEXT', ack);
+    const tomb = await this.store.burnMessage(
+      dto.chatId,
+      dto.messageId,
+      seat.participantId,
+    );
+    if (tomb)
+      this.server
+        .to(chatRoom(dto.chatId))
+        .emit(ChatEvents.MessageDeleted, tomb);
+    ack?.({ ok: true });
+  }
+
+  // ── Wipe and Leave ─────────────────────────────────────────────────────────
+
+  /**
+   * Ends the chat for both seats (D11). Idempotent: a chat that already ended acks ok and the
+   * room is told again, in case the first attempt died before it was. The ack goes first:
+   * the requester is in the room, and a disconnected socket never gets its ack (P-A2).
+   */
+  @SubscribeMessage(ChatEvents.PanicWipe)
+  async onPanicWipe(
+    @ConnectedSocket() client: ChatSocket,
+    @Ack() ack?: AckFn,
+  ): Promise<void> {
+    const seat = this.seated(client, ack);
+    if (!seat) return;
+    try {
+      const now = await this.endChat(seat.chatId, 'wiped', seat.participantId);
+      const rec = now ? null : await this.seats.getRecord(seat.chatId);
+      if (rec?.state === 'open') throw new Error('wipe did not end the chat');
+      ack?.({ ok: true });
+      await this.notifyEnded(seat.chatId, {
+        reason: rec?.endReason ?? 'wiped',
+        by: rec ? rec.endedBy : seat.participantId,
+      });
+      if (now) this.metrics.wipesTotal.inc();
+    } catch (err) {
+      this.logger.error(
+        'ws_panic_wipe_failed',
+        err instanceof Error ? err.stack : undefined,
+        { chatId: seat.chatId },
+      );
+      this.refuse(client, 'INTERNAL', ack);
+    }
+  }
+
+  /**
+   * Leaves for good (D2): the seat stays counted, its secret and prekeys are deleted, the
+   * other seat is told. When no active seat remains the chat ends. Acked before the
+   * disconnect.
+   */
+  @SubscribeMessage(ChatEvents.Leave)
+  async onLeave(
+    @ConnectedSocket() client: ChatSocket,
+    @Ack() ack?: AckFn,
+  ): Promise<void> {
+    const seat = this.seated(client, ack);
+    if (!seat) return;
+    const remaining = await this.seats.leave(seat.chatId, seat.participantId);
+    await this.dropPrekeys(seat.chatId, seat.participantId);
+    ack?.({ ok: true });
+    if (remaining >= 0) {
+      const left: ParticipantLeftPayload = {
+        participantId: seat.participantId,
+      };
+      client.to(chatRoom(seat.chatId)).emit(ChatEvents.ParticipantLeft, left);
+    }
+    if (
+      remaining === 0 &&
+      (await this.endChat(seat.chatId, 'left', seat.participantId))
+    ) {
+      await this.notifyEnded(seat.chatId, {
+        reason: 'left',
+        by: seat.participantId,
+      });
+      return;
+    }
+    // Leaving is not going offline: no presence event for this socket.
+    client.data.quiet = true;
+    this.disconnectWithReason(client, 'left');
+  }
+
+  // ── Prekeys ────────────────────────────────────────────────────────────────
 
   @SubscribeMessage(ChatEvents.PrekeyBundlePublish)
   async onPrekeyBundlePublish(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.PrekeyBundlePublish, {
         limit: 60,
         windowMs: 60_000,
       }))
-    ) {
+    )
       return;
-    }
-
     let dto: PrekeyBundlePublishDto;
     try {
       dto = await this.validateDto(raw, PrekeyBundlePublishDto);
     } catch {
-      this.emitBadPayload(client);
-      return;
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
+    if (dto.chatId !== seat.chatId || dto.participantId !== seat.participantId)
+      return this.refuse(client, 'BAD_PAYLOAD');
 
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
+    // M-1: refuse a bundle that fails the strict parse or a signature, carries an OTP, or
+    // names another device, before it reaches Redis (SPEC §5.4).
+    const bundle = verifiedPublishedBundle(dto.bundle, seat.participantId);
+    // Same device id, other keys: a key swap on a seat bound to its signing key (D1, P-B3).
+    if (bundle === null || bundle.deviceSignPk !== client.data.signPk)
+      return this.refuse(client, 'BAD_PAYLOAD');
 
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.participantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    // M-1: reject (not silently drop) a bundle that fails @brnr/e2ee's strict parse or
-    // either signature, carries an OTP, or names another device, before it ever reaches
-    // PrekeyBundleRepo.upsert / Redis (SPEC §5.4).
-    const bundle = client.data.deviceId
-      ? verifiedPublishedBundle(dto.bundle, client.data.deviceId)
-      : null;
-    if (bundle === null) {
-      this.logger.warn('ws_prekey_bundle_invalid_signature', {
-        sid: client.id,
-        nsp: client.nsp.name,
-        chatId: dto.chatId,
-        participantId: dto.participantId,
-      });
-      this.emitBadPayload(client);
-      return;
-    }
-
+    // A write racing the chat's end would outlive it.
+    if (!(await this.seats.isOpen(seat.chatId))) return;
     await this.prekeyRepo.upsert(dto.chatId, dto.participantId, bundle);
     // Prefer to answer a waiter once OTPs exist, so it gets a 4-DH bundle; OTPs normally
     // follow this publish, and onOneTimePrekeysPublish delivers then.
-    if ((await this.otpRepo.count(dto.chatId, dto.participantId)) > 0) {
+    if ((await this.otpRepo.count(dto.chatId, dto.participantId)) > 0)
       await this.deliverToWaiter(dto.chatId, dto.participantId);
-    }
   }
 
   @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)
@@ -1105,36 +929,23 @@ export class ChatGateway {
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.OneTimePrekeysPublish, {
         limit: 10,
         windowMs: 60_000,
       }))
-    ) {
+    )
       return;
-    }
-
     let dto: OneTimePrekeysPublishDto;
     try {
       dto = await this.validateDto(raw, OneTimePrekeysPublishDto);
     } catch {
-      this.emitBadPayload(client);
-      return;
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.participantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
+    if (dto.chatId !== seat.chatId || dto.participantId !== seat.participantId)
+      return this.refuse(client, 'BAD_PAYLOAD');
     const otps: OneTimePrekeyPublic[] = dto.otps.map((o) => ({
       otpId: o.otpId,
       pk: o.pk,
@@ -1142,11 +953,10 @@ export class ChatGateway {
     if (
       !otps.every(isValidOtpPublic) ||
       new Set(otps.map((o) => o.otpId)).size !== otps.length
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
+    )
+      return this.refuse(client, 'BAD_PAYLOAD');
+    // A write racing the chat's end would outlive it.
+    if (!(await this.seats.isOpen(seat.chatId))) return;
     await this.otpRepo.publish(dto.chatId, dto.participantId, otps);
     await this.deliverToWaiter(dto.chatId, dto.participantId);
   }
@@ -1156,81 +966,69 @@ export class ChatGateway {
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
         limit: 10,
         windowMs: 30_000,
       }))
-    ) {
+    )
       return;
-    }
-
     let dto: PrekeyBundleRequestDto;
     try {
       dto = await this.validateDto(raw, PrekeyBundleRequestDto);
     } catch {
-      this.emitBadPayload(client);
-      return;
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
     if (
-      dto.chatId !== client.data.chatId ||
-      dto.requesterParticipantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
+      dto.chatId !== seat.chatId ||
+      dto.requesterParticipantId !== seat.participantId
+    )
+      return this.refuse(client, 'BAD_PAYLOAD');
 
     const response = await this.bundleResponse(
       dto.chatId,
       dto.requesterParticipantId,
       dto.targetParticipantId,
     );
-
-    if (!response.found) {
+    if (
+      !response.found &&
+      (await this.seats.get(dto.chatId, dto.targetParticipantId))?.state ===
+        'active'
+    ) {
       // Ask the target to publish, and remember who asked: the bundle is pushed to them
-      // when it lands (see deliverToWaiter). Otherwise a creator who asks the moment the
-      // joiner arrives, before the joiner has published, would never get it.
+      // when it lands (deliverToWaiter).
       await this.prekeyRepo.markWaiting(
         dto.chatId,
         dto.targetParticipantId,
         dto.requesterParticipantId,
       );
-      const targetSocketIds = this.presence.getSocketIdsForParticipant(
+      for (const sid of this.presence.socketIds(
         dto.chatId,
         dto.targetParticipantId,
-      );
-      for (const socketId of targetSocketIds) {
-        this.server.to(socketId).emit(ChatEvents.PrekeyBundleRequest, dto);
-      }
+      ))
+        this.server.to(sid).emit(ChatEvents.PrekeyBundleRequest, dto);
     }
     client.emit(ChatEvents.PrekeyBundleResponse, response);
   }
 
   /**
-   * Builds a bundle response for `requester`. Best-effort 3-DH -> 4-DH upgrade: pops one of
-   * the target's OTPs when a bundle exists (never without one: the response couldn't seed a
-   * handshake, and the OTP would be wasted). An empty pool just means no OTP and the 3-DH
-   * fallback (SPEC §5.4).
+   * A bundle response for `requester`, only while `target` holds an active seat (C8). Pops
+   * one OTP when a bundle exists (best-effort 4-DH; an empty pool means 3-DH, SPEC §5.4).
    */
   private async bundleResponse(
     chatId: ChatId,
     requester: ParticipantId,
     target: ParticipantId,
   ): Promise<PrekeyBundleResponsePayloadV2> {
-    const stored = await this.prekeyRepo.get(chatId, target);
+    const seat = await this.seats.get(chatId, target);
+    const stored =
+      seat?.state === 'active'
+        ? await this.prekeyRepo.get(chatId, target)
+        : null;
     const otp = stored ? await this.otpRepo.popOne(chatId, target) : null;
-    const remainingOtpCount = await this.otpRepo.count(chatId, target);
-    if (stored && !otp) {
-      this.metrics.e2eeOpkMissingTotal.inc();
-    }
-
-    // The popped OTP rides in the bundle's unsigned `otp` field (SPEC §5.4).
+    if (stored && !otp) this.metrics.e2eeOpkMissingTotal.inc();
     return {
       v: 2,
       chatId,
@@ -1245,15 +1043,11 @@ export class ChatGateway {
             },
           }
         : {}),
-      remainingOtpCount,
+      remainingOtpCount: stored ? await this.otpRepo.count(chatId, target) : 0,
     };
   }
 
-  /**
-   * Pushes `target`'s bundle to a participant whose earlier request found none. Called after
-   * the target publishes its bundle or OTPs. The response is the same one a fresh request
-   * would get, still only for the participant who asked, so it reveals nothing new.
-   */
+  /** Pushes `target`'s new bundle to whoever asked for it before it existed. */
   private async deliverToWaiter(
     chatId: ChatId,
     target: ParticipantId,
@@ -1262,97 +1056,50 @@ export class ChatGateway {
     const requester = await this.prekeyRepo.takeWaiting(chatId, target);
     if (!requester) return;
     const response = await this.bundleResponse(chatId, requester, target);
-    for (const socketId of this.presence.getSocketIdsForParticipant(
-      chatId,
-      requester,
-    )) {
-      this.server.to(socketId).emit(ChatEvents.PrekeyBundleResponse, response);
+    for (const sid of this.presence.socketIds(chatId, requester))
+      this.server.to(sid).emit(ChatEvents.PrekeyBundleResponse, response);
+  }
+
+  // ── Relays ─────────────────────────────────────────────────────────────────
+
+  private async relayTyping(
+    client: ChatSocket,
+    raw: unknown,
+    event: typeof ChatEvents.TypingStart | typeof ChatEvents.TypingStop,
+  ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
+    if (!(await this.wsAllow(client, event, { limit: 20, windowMs: 10_000 })))
+      return;
+    let dto: TypingDto;
+    try {
+      dto = await this.validateDto(raw, TypingDto);
+    } catch {
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
+    if (dto.chatId !== seat.chatId || dto.participantId !== seat.participantId)
+      return this.refuse(client, 'BAD_PAYLOAD');
+    const payload: TypingPayload = {
+      chatId: dto.chatId,
+      participantId: dto.participantId,
+    };
+    client.to(chatRoom(dto.chatId)).emit(event, payload);
   }
 
   @SubscribeMessage(ChatEvents.TypingStart)
-  async onTypingStart(
+  onTypingStart(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
-    if (
-      !(await this.wsAllow(client, ChatEvents.TypingStart, {
-        limit: 20,
-        windowMs: 10_000,
-      }))
-    ) {
-      return;
-    }
-
-    let dto: TypingDto;
-    try {
-      dto = await this.validateDto(raw, TypingDto);
-    } catch {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.participantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    const payload: TypingPayload = {
-      chatId: dto.chatId,
-      participantId: dto.participantId,
-    };
-    // Relay to room excluding sender — no storage, no logging of content
-    client.to(`chat:${dto.chatId}`).emit(ChatEvents.TypingStart, payload);
+    return this.relayTyping(client, raw, ChatEvents.TypingStart);
   }
 
   @SubscribeMessage(ChatEvents.TypingStop)
-  async onTypingStop(
+  onTypingStop(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
-    if (
-      !(await this.wsAllow(client, ChatEvents.TypingStop, {
-        limit: 20,
-        windowMs: 10_000,
-      }))
-    ) {
-      return;
-    }
-
-    let dto: TypingDto;
-    try {
-      dto = await this.validateDto(raw, TypingDto);
-    } catch {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.participantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    const payload: TypingPayload = {
-      chatId: dto.chatId,
-      participantId: dto.participantId,
-    };
-    client.to(`chat:${dto.chatId}`).emit(ChatEvents.TypingStop, payload);
+    return this.relayTyping(client, raw, ChatEvents.TypingStop);
   }
 
   @SubscribeMessage(ChatEvents.MessageSeen)
@@ -1360,96 +1107,28 @@ export class ChatGateway {
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.MessageSeen, {
         limit: 60,
         windowMs: 60_000,
       }))
-    ) {
+    )
       return;
-    }
-
     let dto: MessageSeenDto;
     try {
       dto = await this.validateDto(raw, MessageSeenDto);
     } catch {
-      this.emitBadPayload(client);
-      return;
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (dto.chatId !== client.data.chatId) {
-      this.emitBadPayload(client);
-      return;
-    }
-
+    if (dto.chatId !== seat.chatId) return this.refuse(client, 'BAD_PAYLOAD');
     const payload: MessageSeenPayloadV1 = {
       chatId: dto.chatId,
       messageId: dto.messageId,
       seenAt: dto.seenAt,
     };
-    // Relay-only — no Redis write, no payload logging
-    client.to(`chat:${dto.chatId}`).emit(ChatEvents.MessageSeen, payload);
-  }
-
-  @SubscribeMessage(ChatEvents.MessageBurn)
-  async onMessageBurn(
-    @ConnectedSocket() client: ChatSocket,
-    @MessageBody() raw: unknown,
-    @Ack() ack?: (x: unknown) => void,
-  ): Promise<void> {
-    if (
-      !(await this.wsAllow(client, ChatEvents.MessageBurn, {
-        limit: 60,
-        windowMs: 60_000,
-      }))
-    ) {
-      ack?.({ ok: false, code: 'RATE_LIMITED' });
-      return;
-    }
-
-    let dto: MessageBurnDto;
-    try {
-      dto = await this.validateDto(raw, MessageBurnDto);
-    } catch {
-      this.emitBadPayload(client, ack);
-      return;
-    }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client, ack);
-      return;
-    }
-
-    if (dto.chatId !== client.data.chatId) {
-      ack?.({ ok: false, code: 'BAD_CHAT_CONTEXT' });
-      return;
-    }
-
-    try {
-      const tomb = await this.store.burnMessage(dto.chatId, dto.messageId);
-      if (tomb) {
-        this.server
-          .to(`chat:${dto.chatId}`)
-          .emit(ChatEvents.MessageDeleted, tomb);
-        this.logger.log('ws_message_burned', {
-          chatId: dto.chatId,
-          messageId: dto.messageId,
-        });
-      }
-      ack?.({ ok: true });
-    } catch (err) {
-      this.logger.error(
-        'ws_burn_unexpected_failure',
-        err instanceof Error ? err.stack : undefined,
-        { sid: client.id, chatId: dto.chatId, messageId: dto.messageId },
-      );
-      this.emitInternal(client, ack);
-    }
+    client.to(chatRoom(dto.chatId)).emit(ChatEvents.MessageSeen, payload);
   }
 
   @SubscribeMessage(ChatEvents.SetNickname)
@@ -1457,100 +1136,38 @@ export class ChatGateway {
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
   ): Promise<void> {
+    const seat = this.seated(client);
+    if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.SetNickname, {
         limit: 10,
         windowMs: 60_000,
       }))
-    ) {
+    )
       return;
-    }
-
     let dto: SetNicknameDto;
     try {
       dto = await this.validateDto(raw, SetNicknameDto);
     } catch {
-      this.emitBadPayload(client);
-      return;
+      return this.refuse(client, 'BAD_PAYLOAD');
     }
-
-    if (!client.data.participantId || !client.data.chatId) {
-      this.emitUnauth(client);
-      return;
-    }
-
-    if (
-      dto.chatId !== client.data.chatId ||
-      dto.participantId !== client.data.participantId
-    ) {
-      this.emitBadPayload(client);
-      return;
-    }
-
-    await this.roster.setNickname(dto.chatId, dto.participantId, dto.nickname);
-
-    const room = `chat:${dto.chatId}`;
+    if (dto.chatId !== seat.chatId || dto.participantId !== seat.participantId)
+      return this.refuse(client, 'BAD_PAYLOAD');
+    // A write racing the chat's end would outlive it.
+    if (!(await this.seats.isOpen(seat.chatId))) return;
+    await this.seats.setNickname(
+      dto.chatId,
+      dto.participantId,
+      dto.nickname,
+      client.data.chatEndsAt ?? Date.now(),
+    );
     const payload: NicknameUpdatedPayload = {
       chatId: dto.chatId,
       participantId: dto.participantId,
       nickname: dto.nickname,
     };
-    // Broadcast to the whole room including the sender — a second tab on
-    // the same device (same participantId) should also see the update live.
-    this.server.to(room).emit(ChatEvents.NicknameUpdated, payload);
-  }
-
-  @SubscribeMessage(ChatEvents.ReportConcern)
-  async onReportConcern(
-    @ConnectedSocket() client: ChatSocket,
-    @MessageBody() raw: unknown,
-    @Ack() ack?: (x: unknown) => void,
-  ): Promise<void> {
-    if (!client.data.chatId || !client.data.userId) {
-      this.emitUnauth(client, ack);
-      return;
-    }
-
-    if (
-      !(await this.wsAllow(client, ChatEvents.ReportConcern, {
-        limit: 3,
-        windowMs: 3_600_000, // 1 hour
-      }))
-    ) {
-      ack?.({ ok: false, code: 'RATE_LIMITED' });
-      return;
-    }
-
-    if (!isObject(raw)) {
-      this.emitBadPayload(client, ack);
-      return;
-    }
-
-    const { chatId, category } = raw as Partial<ReportConcernPayload>;
-    const validCategories = ['SPAM', 'THREATENING', 'INAPPROPRIATE', 'OTHER'];
-
-    if (
-      typeof chatId !== 'string' ||
-      chatId !== client.data.chatId ||
-      typeof category !== 'string' ||
-      !validCategories.includes(category)
-    ) {
-      this.emitBadPayload(client, ack);
-      return;
-    }
-
-    const reportKey = `${this.config.get('REDIS_KEY_PREFIX', { infer: true })}reports:${chatId}`;
-    const entry = JSON.stringify({
-      category,
-      reportedAt: new Date().toISOString(),
-    });
-    await this.redis.rPush(reportKey, entry);
-    await this.redis.expire(reportKey, 604800); // 7 days
-
-    this.logger.warn('chat_concern_reported', { chatId, category });
-
-    const ackPayload: ReportAckPayload = { ok: true };
-    client.emit(ChatEvents.ReportAck, ackPayload);
-    ack?.(ackPayload);
+    this.server
+      .to(chatRoom(dto.chatId))
+      .emit(ChatEvents.NicknameUpdated, payload);
   }
 }

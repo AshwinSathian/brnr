@@ -1,6 +1,5 @@
 import {
   CHAT_ID_REGEX,
-  CHAT_TTL_OPTIONS,
   DELETE_TOKEN_MAX_LEN,
   DELETE_TOKEN_MIN_LEN,
   DELETE_TOKEN_SHA256_HEX_LEN,
@@ -12,6 +11,7 @@ import {
   ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
   ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
   PARTICIPANT_ID_REGEX,
+  SEAT_SECRET_REGEX,
 } from '@brnr/contracts';
 import {
   ArrayMaxSize,
@@ -44,27 +44,25 @@ export class ClientHelloDto {
   @IsString()
   accessToken!: string;
 
-  @ApiProperty({ description: 'Stable device UUID.' })
-  @IsUUID()
-  deviceId!: string;
-
-  @ApiProperty({ description: 'Chat room identifier (alphanumeric slug).' })
+  @ApiProperty({ description: 'Chat code (12-char Crockford base32).' })
   @IsString()
   @Matches(CHAT_ID_REGEX)
   chatId!: string;
 
-  @ApiProperty({ description: 'Ephemeral participant ID for this session.' })
-  @IsString()
-  @Matches(PARTICIPANT_ID_REGEX)
-  participantId!: string;
-
-  @ApiPropertyOptional({
+  @ApiProperty({
     description:
-      'Replay messages created after this ISO-8601 timestamp (used for reconnect).',
+      '"claim" may take a free seat (JoinPage tap); "rejoin" only uses an existing one.',
+    enum: ['claim', 'rejoin'],
   })
-  @IsOptional()
-  @IsISO8601()
-  since?: string;
+  @IsIn(['claim', 'rejoin'])
+  intent!: 'claim' | 'rejoin';
+
+  @ApiProperty({
+    description: "This browser's seat secret: 32 random bytes, base64url.",
+  })
+  @IsString()
+  @Matches(SEAT_SECRET_REGEX)
+  seatSecret!: string;
 
   @ApiProperty({
     description: 'E2EE protocol spoken by the client. Only 2 is accepted.',
@@ -73,23 +71,13 @@ export class ClientHelloDto {
   @IsIn([E2EE_PROTOCOL])
   e2eeProtocol!: typeof E2EE_PROTOCOL;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     description:
-      '@brnr/e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
+      'The chat-scoped @brnr/e2ee DeviceBundleV2 without an OTP; its deviceId is the participantId. Parsed strictly and signature-checked.',
     type: Object,
   })
-  @IsOptional()
   @IsObject()
-  e2eeDeviceBundle?: Record<string, unknown>;
-
-  @ApiPropertyOptional({
-    description:
-      'Desired chat TTL in seconds. Server stores messages for this duration after the room empties.',
-    enum: CHAT_TTL_OPTIONS,
-  })
-  @IsOptional()
-  @IsIn([...CHAT_TTL_OPTIONS])
-  chatTtl?: (typeof CHAT_TTL_OPTIONS)[number];
+  e2eeDeviceBundle!: Record<string, unknown>;
 }
 
 export class SendMessageDto {
@@ -104,10 +92,6 @@ export class SendMessageDto {
   @IsUUID()
   @IsOptional()
   clientMessageId?: string;
-
-  @ApiProperty({ description: 'ISO-8601 client-side creation timestamp.' })
-  @IsISO8601()
-  createdAt!: string;
 
   @ApiPropertyOptional({
     description: `SHA-256 hex digest of the delete token. Enables per-message deletion. Length: ${DELETE_TOKEN_SHA256_HEX_LEN} hex chars.`,

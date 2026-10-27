@@ -100,6 +100,11 @@ export class OneTimePrekeyRepo {
     }
   }
 
+  /** Drops the pool (Leave, chat end). The per-id markers just expire. */
+  async deleteAll(chatId: string, participantId: ParticipantId): Promise<void> {
+    await this.redis.del(otpPoolKey(this.prefix(), chatId, participantId));
+  }
+
   async count(chatId: string, participantId: ParticipantId): Promise<number> {
     const key = otpPoolKey(this.prefix(), chatId, participantId);
     return this.redis.lLen(key);

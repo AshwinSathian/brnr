@@ -1,89 +1,64 @@
 import { Injectable } from '@nestjs/common';
-import type { ChatRosterEntry } from './chat-roster.repo';
-import { ChatRosterRepo } from './chat-roster.repo';
 
-type PresenceBinding = {
-  socketId: string;
-  chatId: string;
-  participantId: string;
-};
+type Binding = { socketId: string; chatId: string; participantId: string };
 
-function participantKey(chatId: string, participantId: string): string {
-  return `${chatId}:${participantId}`;
-}
+const pkey = (chatId: string, participantId: string) =>
+  `${chatId}:${participantId}`;
 
+/**
+ * Live sockets per chat and participant, in this process.
+ * ponytail: in-memory, so presence and grace assume one API process; move to Redis
+ * (or the socket.io adapter's fetchSockets) before running more than one.
+ */
 @Injectable()
 export class PresenceRegistry {
-  private readonly socketsByChat = new Map<string, Set<string>>();
-  private readonly socketsByParticipant = new Map<string, Set<string>>();
-  private readonly bindingBySocket = new Map<string, PresenceBinding>();
+  private readonly byChat = new Map<string, Set<string>>();
+  private readonly byParticipant = new Map<string, Set<string>>();
+  private readonly bySocket = new Map<string, Binding>();
 
-  constructor(private readonly roster: ChatRosterRepo) {}
-
-  register(binding: PresenceBinding): void {
-    this.bindingBySocket.set(binding.socketId, binding);
-
-    const chatSet = this.socketsByChat.get(binding.chatId) ?? new Set<string>();
-    chatSet.add(binding.socketId);
-    this.socketsByChat.set(binding.chatId, chatSet);
-
-    const pKey = participantKey(binding.chatId, binding.participantId);
-    const participantSet =
-      this.socketsByParticipant.get(pKey) ?? new Set<string>();
-    participantSet.add(binding.socketId);
-    this.socketsByParticipant.set(pKey, participantSet);
+  /** True when this is the participant's first live socket (offline → online). */
+  register(b: Binding): boolean {
+    this.bySocket.set(b.socketId, b);
+    const chat = this.byChat.get(b.chatId) ?? new Set<string>();
+    chat.add(b.socketId);
+    this.byChat.set(b.chatId, chat);
+    const k = pkey(b.chatId, b.participantId);
+    const mine = this.byParticipant.get(k) ?? new Set<string>();
+    mine.add(b.socketId);
+    this.byParticipant.set(k, mine);
+    return mine.size === 1;
   }
 
-  unregisterSocket(socketId: string): void {
-    const binding = this.bindingBySocket.get(socketId);
-    if (!binding) return;
-
-    this.bindingBySocket.delete(socketId);
-
-    const chatSet = this.socketsByChat.get(binding.chatId);
-    if (chatSet) {
-      chatSet.delete(socketId);
-      if (chatSet.size === 0) this.socketsByChat.delete(binding.chatId);
-    }
-
-    const pKey = participantKey(binding.chatId, binding.participantId);
-    const participantSet = this.socketsByParticipant.get(pKey);
-    if (participantSet) {
-      participantSet.delete(socketId);
-      if (participantSet.size === 0) {
-        this.socketsByParticipant.delete(pKey);
-        void this.roster.markOffline(
-          binding.chatId,
-          binding.participantId,
-          Date.now(),
-        );
-      }
-    }
+  /** What the socket was bound to, and whether it was the participant's or chat's last one. */
+  unregister(
+    socketId: string,
+  ): (Binding & { participantOffline: boolean; chatEmpty: boolean }) | null {
+    const b = this.bySocket.get(socketId);
+    if (!b) return null;
+    this.bySocket.delete(socketId);
+    const chat = this.byChat.get(b.chatId);
+    chat?.delete(socketId);
+    if (chat?.size === 0) this.byChat.delete(b.chatId);
+    const k = pkey(b.chatId, b.participantId);
+    const mine = this.byParticipant.get(k);
+    mine?.delete(socketId);
+    if (mine?.size === 0) this.byParticipant.delete(k);
+    return {
+      ...b,
+      participantOffline: !this.byParticipant.has(k),
+      chatEmpty: !this.byChat.has(b.chatId),
+    };
   }
 
-  isParticipantOnline(chatId: string, participantId: string): boolean {
-    const set = this.socketsByParticipant.get(
-      participantKey(chatId, participantId),
-    );
-    return Boolean(set && set.size > 0);
+  isOnline(chatId: string, participantId: string): boolean {
+    return this.byParticipant.has(pkey(chatId, participantId));
   }
 
-  getSocketIdsForParticipant(chatId: string, participantId: string): string[] {
-    return Array.from(
-      this.socketsByParticipant.get(participantKey(chatId, participantId)) ??
-        [],
-    );
+  socketIds(chatId: string, participantId: string): string[] {
+    return [...(this.byParticipant.get(pkey(chatId, participantId)) ?? [])];
   }
 
-  async getOfflineTargets(
-    chatId: string,
-    excludeParticipantId: string,
-  ): Promise<Array<ChatRosterEntry>> {
-    const roster = await this.roster.list(chatId);
-    return roster.filter(
-      (t) =>
-        t.participantId !== excludeParticipantId &&
-        !this.isParticipantOnline(chatId, t.participantId),
-    );
+  chatSocketCount(chatId: string): number {
+    return this.byChat.get(chatId)?.size ?? 0;
   }
 }

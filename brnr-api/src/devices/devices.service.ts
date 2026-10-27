@@ -21,7 +21,7 @@ export class DevicesService {
 
     // Privacy: never log raw device token
     this.logger.log(
-      `device registered/updated userId=${userId} deviceId=${dto.deviceId} platform=${dto.platform} hasToken=${Boolean(dto.token)} hasWakeToken=${Boolean(existing?.wakeToken)} hasDeviceName=${Boolean(dto.deviceName)}`,
+      `device registered/updated platform=${dto.platform} hasToken=${Boolean(dto.token)} hasWakeToken=${Boolean(existing?.wakeToken)}`,
     );
 
     await this.repo.upsert({
@@ -30,7 +30,6 @@ export class DevicesService {
       platform: dto.platform,
       token: dto.token,
       wakeToken,
-      deviceName: dto.deviceName,
     });
 
     return { ok: true, wakeToken };
@@ -45,7 +44,7 @@ export class DevicesService {
   async revoke(userId: string, deviceId: string): Promise<{ ok: true }> {
     await this.repo.revoke(userId, deviceId);
 
-    this.logger.log(`device revoked userId=${userId} deviceId=${deviceId}`);
+    this.logger.log('device revoked');
 
     return { ok: true };
   }

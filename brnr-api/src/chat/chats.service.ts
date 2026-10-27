@@ -1,22 +1,105 @@
 import {
-  type BrnrChatAvailabilityResponseDto,
-  type ChatRoomStatus,
+  CHAT_ID_REGEX,
+  DevicePlatform,
+  type ChatAvailabilityStatus,
+  type CreateChatRequestDto,
+  type CreateChatResponseDto,
 } from '@brnr/contracts';
-import { Injectable } from '@nestjs/common';
-import { ChatRosterRepo } from '../presence/chat-roster.repo';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { wsRateHit } from '../common/ws-rate';
+import type { Env } from '../config/env.schema';
+import { DeviceRepo } from '../devices/repos/device.repo';
+import { MetricsService } from '../metrics/metrics.service';
+import { RedisService } from '../redis/redis.service';
+import { newChatCode, SeatsRepo } from './seats.repo';
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
 @Injectable()
 export class ChatsService {
-  constructor(private readonly roster: ChatRosterRepo) {}
+  constructor(
+    private readonly seats: SeatsRepo,
+    private readonly devices: DeviceRepo,
+    private readonly redis: RedisService,
+    private readonly config: ConfigService<Env, true>,
+    private readonly metrics: MetricsService,
+  ) {}
 
-  async getAvailability(
-    chatId: string,
-  ): Promise<BrnrChatAvailabilityResponseDto> {
-    const entries = await this.roster.list(chatId);
-    const distinctUserIds = new Set(entries.map((e) => e.userId));
-    const count = Math.min(distinctUserIds.size, 2) as 0 | 1 | 2;
-    const status: ChatRoomStatus =
-      count === 0 ? 'open' : count === 1 ? 'waiting' : 'full';
-    return { participantCount: count, status };
+  private key(name: string, ip: string): string {
+    return `${this.config.get('REDIS_KEY_PREFIX', { infer: true })}http_rate:${name}:${ip}`;
+  }
+
+  /**
+   * Generates a code (SET NX semantics in CREATE_CHAT), takes seat 1 for the caller's
+   * chat-scoped device and registers that device under the caller's burner (D23).
+   * 200 chats a day per IP on top of the route's 10 a minute.
+   */
+  async create(
+    userId: string,
+    ip: string,
+    dto: CreateChatRequestDto,
+  ): Promise<CreateChatResponseDto> {
+    if (!(await wsRateHit(this.redis, this.key('chats_day', ip), 200, DAY_MS)))
+      throw new HttpException(
+        'Too many chats today',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    await this.devices.upsert({
+      userId,
+      deviceId: dto.deviceId,
+      platform: DevicePlatform.Web,
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newChatCode();
+      const created = await this.seats.create(code, dto.chatTtl, {
+        participantId: dto.deviceId,
+        deviceId: dto.deviceId,
+        signPk: dto.signPk,
+        secretHash: dto.seatSecretHash,
+      });
+      if (created) {
+        this.metrics.chatsCreatedTotal.inc();
+        return { code, chatEndsAt: created.chatEndsAt };
+      }
+    }
+    throw new InternalServerErrorException('No free chat code');
+  }
+
+  /**
+   * Full, ended and wiped all read as `unavailable`. An IP gets 20 `not_found` answers an
+   * hour, then 429 for the rest of that hour (guessing codes).
+   */
+  async availability(
+    code: string,
+    ip: string,
+    now = Date.now(),
+  ): Promise<ChatAvailabilityStatus> {
+    if (!CHAT_ID_REGEX.test(code))
+      throw new BadRequestException('Invalid chat code');
+    const nfKey = this.key('avail_nf', ip);
+    if (Number(await this.redis.get(nfKey)) >= 20)
+      throw new HttpException('Too many lookups', HttpStatus.TOO_MANY_REQUESTS);
+    const rec = await this.seats.getRecord(code);
+    if (!rec) {
+      // Counted atomically: a burst can't all pass the read above and overshoot.
+      if (!(await wsRateHit(this.redis, nfKey, 20, HOUR_MS)))
+        throw new HttpException(
+          'Too many lookups',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      return 'not_found';
+    }
+    if (rec.state === 'ended' || rec.chatEndsAt <= now) return 'unavailable';
+    return (await this.seats.list(code)).length >= 2
+      ? 'unavailable'
+      : 'waiting';
   }
 }

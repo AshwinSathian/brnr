@@ -16,7 +16,6 @@ export type DeviceRecord = {
    */
   token?: string;
   wakeToken?: string;
-  deviceName?: string;
   /** L-1: once true, this device's ClientHellos are rejected (DEVICE_NOT_REGISTERED). */
   revoked?: boolean;
   revokedAt?: Date;
@@ -82,17 +81,12 @@ export class InMemoryDeviceRepo implements DeviceRepo {
       typeof input.wakeToken === 'string'
         ? input.wakeToken
         : existing.wakeToken;
-    const nextDeviceName =
-      typeof input.deviceName === 'string'
-        ? input.deviceName
-        : existing.deviceName;
 
     this.byKey.set(key, {
       ...existing,
       platform: input.platform,
       token: nextToken,
       wakeToken: nextWakeToken,
-      deviceName: nextDeviceName,
       updatedAt: now,
       lastSeenAt: now,
     });
@@ -154,7 +148,6 @@ type StoredDeviceRecord = {
   platform: DevicePlatform;
   token?: string;
   wakeToken?: string;
-  deviceName?: string;
   revoked?: boolean;
   revokedAtMs?: number;
   createdAtMs: number;
@@ -190,10 +183,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       typeof input.wakeToken === 'string'
         ? input.wakeToken
         : existing?.wakeToken;
-    const nextDeviceName =
-      typeof input.deviceName === 'string'
-        ? input.deviceName
-        : existing?.deviceName;
 
     const nextRevoked =
       typeof input.revoked === 'boolean' ? input.revoked : existing?.revoked;
@@ -207,7 +196,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       platform: input.platform,
       token: nextToken,
       wakeToken: nextWakeToken,
-      deviceName: nextDeviceName,
       revoked: nextRevoked,
       revokedAtMs: nextRevokedAtMs,
       createdAtMs,
@@ -215,8 +203,8 @@ export class RedisDeviceRepo implements DeviceRepo {
       lastSeenAtMs: nowMs,
     };
 
-    const refreshTtl = this.config.get('JWT_REFRESH_TTL_SEC', { infer: true });
-    const ttlSec = Math.max(86_400, refreshTtl); // min 1 day
+    // Web devices are chat-scoped (D3), and no chat outlives 24 h.
+    const ttlSec = 86_400;
 
     this.logger.debug('redis device upsert', {
       userId: input.userId,
@@ -246,7 +234,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       platform: stored.platform,
       token: stored.token,
       wakeToken: stored.wakeToken,
-      deviceName: stored.deviceName,
       revoked: stored.revoked,
       revokedAt: stored.revokedAtMs ? new Date(stored.revokedAtMs) : undefined,
       createdAt: new Date(stored.createdAtMs),
@@ -271,7 +258,6 @@ export class RedisDeviceRepo implements DeviceRepo {
         platform: rec.platform,
         token: rec.token,
         wakeToken,
-        deviceName: rec.deviceName,
       });
     }
 
@@ -294,7 +280,6 @@ export class RedisDeviceRepo implements DeviceRepo {
       platform: rec.platform,
       token: rec.token,
       wakeToken: rec.wakeToken,
-      deviceName: rec.deviceName,
       revoked: true,
       revokedAt: new Date(),
     });

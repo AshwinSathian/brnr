@@ -37,6 +37,33 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly seatClaimTotal = new Counter({
+    name: 'brnr_seat_claim_total',
+    help: 'Hello seat checks by result (CLAIMED, REJOIN, FULL, NOT_SEATED, ...)',
+    labelNames: ['result'],
+    registers: [this.registry],
+  });
+
+  readonly chatsCreatedTotal = new Counter({
+    name: 'brnr_chats_created_total',
+    help: 'Chats created',
+    registers: [this.registry],
+  });
+
+  readonly chatEndTotal = new Counter({
+    name: 'brnr_chat_end_total',
+    help: 'Chats ended, by reason',
+    labelNames: ['reason'],
+    registers: [this.registry],
+  });
+
+  readonly reportItemsTotal = new Counter({
+    name: 'brnr_report_items_total',
+    help: 'Reported messages, by whether the server could verify them',
+    labelNames: ['verified'],
+    registers: [this.registry],
+  });
+
   /** Live WebSocket connection count across all namespaces. */
   readonly wsConnectionsActive = new Gauge({
     name: 'brnr_ws_connections_active',

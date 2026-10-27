@@ -1,19 +1,19 @@
 import {
-  IsEnum,
   IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   registerDecorator,
   type ValidationOptions,
 } from "class-validator";
+import type { ReportDisclosureV1 } from "@brnr/e2ee";
 import { MAX_MESSAGE_BODY_LEN } from "../limits";
-import { PARTICIPANT_ID_REGEX } from "../ws/chat.types";
-import { DevicePlatform } from "./devices.dto";
+import { SEAT_SECRET_REGEX } from "./chats.dto";
 
 export const BRNR_REPORTS_ROUTES = {
   root: "chats",
-  reportPattern: ":chatId/reports",
+  reports: "reports",
 } as const;
 
 export const REPORT_CATEGORIES = [
@@ -25,50 +25,45 @@ export const REPORT_CATEGORIES = [
 
 export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 
-/** Report bundles are capped at 20 messages or 10 minutes, whichever is smaller. */
+/** A report carries at most 20 messages. */
 export const REPORT_MAX_MESSAGES = 20 as const;
-export const REPORT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 export const REPORT_NOTE_MAX_LEN = 500 as const;
 
 /** Reports are retained 30 days for founder review, then auto-purged. */
 export const REPORT_TTL_SEC = 2_592_000 as const;
 
-export type ReportedMessageDto = Readonly<{
-  senderParticipantId: string;
-  /** Already-decrypted plaintext, client-side only — never re-encrypted for transport. */
-  plaintext: string;
-  sentAt: string;
-}>;
+/**
+ * One disclosed message (D14): the stored envelope's id, the MessageV2 the server relayed,
+ * its message key and the plaintext. The server checks the message against what it stored
+ * and the key against the ciphertext, so a reporter cannot invent what their contact said.
+ */
+export type ReportDisclosureItem = ReportDisclosureV1["items"][number];
 
-function isReportedMessage(v: unknown): v is ReportedMessageDto {
+function isDisclosureItem(v: unknown): boolean {
   if (typeof v !== "object" || v === null) return false;
   const m = v as Record<string, unknown>;
   return (
-    typeof m.senderParticipantId === "string" &&
-    PARTICIPANT_ID_REGEX.test(m.senderParticipantId) &&
+    typeof m.envelopeId === "string" &&
+    m.envelopeId.length <= 64 &&
+    typeof m.message === "object" &&
+    m.message !== null &&
+    typeof m.messageKey === "string" &&
+    /^[A-Za-z0-9_-]{43}$/.test(m.messageKey) &&
     typeof m.plaintext === "string" &&
-    m.plaintext.length <= MAX_MESSAGE_BODY_LEN &&
-    typeof m.sentAt === "string" &&
-    Number.isFinite(Date.parse(m.sentAt))
+    m.plaintext.length <= MAX_MESSAGE_BODY_LEN
   );
 }
 
 /**
- * Validates `messages` as an array of 1-REPORT_MAX_MESSAGES well-shaped
- * ReportedMessageDto entries. Deliberately avoids class-transformer's
- * `@Type()`/`@ValidateNested()` nested-DTO pattern: `@Type()` calls
- * `Reflect.getMetadata` unconditionally at class-decoration time, which
- * throws unless the `reflect-metadata` polyfill has already been loaded —
- * true in brnr-api's Nest bootstrap, not guaranteed in brnr-mobile/brnr-web
- * bundles or plain test files that import this shared package. A plain
- * class-validator custom constraint has no such dependency.
+ * A plain class-validator constraint rather than @ValidateNested: @Type() needs the
+ * reflect-metadata polyfill at decoration time, which only the API bootstrap guarantees.
  */
-function IsReportedMessageArray(
+function IsDisclosureItemArray(
   validationOptions?: ValidationOptions,
 ): (object: object, propertyName: string) => void {
   return function (object: object, propertyName: string) {
     registerDecorator({
-      name: "isReportedMessageArray",
+      name: "isDisclosureItemArray",
       target: object.constructor,
       propertyName,
       options: validationOptions,
@@ -78,34 +73,48 @@ function IsReportedMessageArray(
             Array.isArray(value) &&
             value.length >= 1 &&
             value.length <= REPORT_MAX_MESSAGES &&
-            value.every(isReportedMessage)
+            value.every(isDisclosureItem)
           );
         },
         defaultMessage(): string {
-          return `messages must be an array of 1-${REPORT_MAX_MESSAGES} valid reported messages`;
+          return `items must be 1-${REPORT_MAX_MESSAGES} report disclosure items`;
         },
       },
     });
   };
 }
 
-export class ReportBundleRequestDto {
+export class ReportRequestDto {
+  @IsString()
+  code!: string;
+
+  /** The reporter must hold a seat in the chat. */
+  @IsString()
+  @Matches(SEAT_SECRET_REGEX)
+  seatSecret!: string;
+
   @IsIn(REPORT_CATEGORIES)
   category!: ReportCategory;
 
-  @IsReportedMessageArray()
-  messages!: ReportedMessageDto[];
+  @IsDisclosureItemArray()
+  items!: ReportDisclosureItem[];
 
   @IsOptional()
   @IsString()
   @MaxLength(REPORT_NOTE_MAX_LEN)
   note?: string;
-
-  @IsEnum(DevicePlatform)
-  devicePlatform!: DevicePlatform;
 }
 
-export class ReportBundleResponseDto {
+/** How the server judged one item. Only "other" items can be verified. */
+export type ReportedItemVerdict = Readonly<{
+  envelopeId: string;
+  verified: boolean;
+  senderSeat: "self" | "other" | "unknown";
+  plaintext: string;
+}>;
+
+export class ReportResponseDto {
   ok!: true;
   reportId!: string;
+  items!: Omit<ReportedItemVerdict, "plaintext">[];
 }

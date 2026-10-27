@@ -8,7 +8,7 @@
  * that file's own code — every spec gets these without duplicating the
  * block by hand. `??=` preserves any value a specific spec deliberately
  * sets before this would otherwise run, and lets a spec override afterward
- * for its own scenarios (e.g. push.service.spec.ts's PUSH_* toggles).
+ * for its own scenarios.
  */
 process.env.NODE_ENV ??= 'test';
 process.env.JWT_ACCESS_SECRET ??= 'x'.repeat(32);

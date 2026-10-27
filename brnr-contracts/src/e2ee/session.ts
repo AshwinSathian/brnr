@@ -118,7 +118,8 @@ export function utf8DecodeStrict(b: Uint8Array): string | null {
 // ── Receive (SPEC §8.3) ──────────────────────────────────────────────────────
 
 export type ReceiveResult =
-  | Readonly<{ ok: true; text: string; control: boolean }>
+  /** `messageKey` lets the user disclose this message in a report (D14). Keep it in memory only. */
+  | Readonly<{ ok: true; text: string; control: boolean; messageKey: Uint8Array }>
   | Readonly<{
       ok: false;
       code: E2eeErrorCode | "PEER_BLOCKED" | "INVALID_UTF8" | "UNREADABLE_STATE";
@@ -179,7 +180,7 @@ export async function receiveMessage(
         const result: ReceiveResult =
           text === null
             ? { ok: false, code: "INVALID_UTF8", recovery: false }
-            : { ok: true, text, control: isControlMessage(text) };
+            : { ok: true, text, control: isControlMessage(text), messageKey: r.messageKey };
         return { state: r.state, tracker: t, result };
       } catch (err) {
         if (!(err instanceof E2eeError)) throw err;

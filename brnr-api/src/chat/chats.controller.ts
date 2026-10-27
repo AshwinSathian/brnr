@@ -1,37 +1,43 @@
 import {
   BlockChatRequestDto,
   BlockChatResponseDto,
-  BRNR_BLOCK_ROUTES,
   BRNR_CHATS_ROUTES,
+  BRNR_BLOCK_ROUTES,
   BRNR_REPORTS_ROUTES,
-  BrnrChatAvailabilityResponseDto,
-  CHAT_ID_REGEX,
-  ReportBundleRequestDto,
-  ReportBundleResponseDto,
+  ChatAvailabilityRequestDto,
+  ChatAvailabilityResponseDto,
+  CreateChatRequestDto,
+  CreateChatResponseDto,
+  ReportRequestDto,
+  ReportResponseDto,
 } from '@brnr/contracts';
 import {
-  BadRequestException,
   Body,
   Controller,
-  Get,
-  Param,
+  HttpCode,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
   ApiOperation,
-  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserId } from '../common/auth/user-id.decorator';
+import { clientIp } from '../common/net/client-ip';
 import { BlockService } from './block.service';
 import { ChatsService } from './chats.service';
 import { ReportsService } from './reports.service';
 
+const ipOf = (req: Request) =>
+  clientIp(req.ip, req.headers['cf-connecting-ip']);
+
+/** Chat codes travel only in POST bodies, never in a URL (D5). */
 @ApiTags('chats')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -44,101 +50,76 @@ export class ChatsController {
   ) {}
 
   @ApiOperation({
-    summary: 'Check chat availability',
+    summary: 'Create a chat',
     description:
-      'Returns whether a chat has room for another participant (max 2 per chat).',
+      "Generates a 12-char Crockford code, claims seat 1 for the caller's chat-scoped device and registers that device. The chat ends 24 h later whatever happens.",
   })
-  @ApiParam({
-    name: 'chatId',
-    description: '12-character alphanumeric chat ID',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Availability status returned.',
-    schema: {
-      properties: {
-        participantCount: { type: 'integer', enum: [0, 1, 2] },
-        status: { type: 'string', enum: ['open', 'waiting', 'full'] },
-      },
-      required: ['participantCount', 'status'],
-    },
-  })
-  @ApiResponse({ status: 400, description: 'Invalid chat ID format.' })
-  @ApiResponse({ status: 401, description: 'Unauthenticated.' })
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @Get(BRNR_CHATS_ROUTES.availabilityPattern)
-  async getAvailability(
-    @Param('chatId') chatId: string,
-  ): Promise<BrnrChatAvailabilityResponseDto> {
-    if (!CHAT_ID_REGEX.test(chatId)) {
-      throw new BadRequestException('Invalid chat ID format');
-    }
-    return this.chats.getAvailability(chatId);
+  @ApiResponse({ status: 201, description: '{ code, chatEndsAt }' })
+  @ApiResponse({ status: 429, description: '10 a minute or 200 a day per IP.' })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post()
+  create(
+    @UserId() userId: string,
+    @Req() req: Request,
+    @Body() dto: CreateChatRequestDto,
+  ): Promise<CreateChatResponseDto> {
+    return this.chats.create(userId, ipOf(req), dto);
   }
 
   @ApiOperation({
-    summary: 'Submit a report bundle',
+    summary: 'Check whether a chat can be joined',
     description:
-      'Voluntary client-side disclosure (Signal-model): the reporting device bundles ' +
-      'flagged messages it already holds decrypted, plus category/note/platform, and the ' +
-      'server never decrypts anything from the non-reporting party.',
+      '`not_found`, `waiting` (one seat taken) or `unavailable` (full, ended or wiped).',
   })
-  @ApiParam({
-    name: 'chatId',
-    description: '12-character alphanumeric chat ID',
-  })
-  @ApiResponse({ status: 201, description: 'Report bundle stored.' })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid chat ID or bundle payload.',
-  })
-  @ApiResponse({ status: 401, description: 'Unauthenticated.' })
+  @ApiResponse({ status: 200, description: '{ status }' })
   @ApiResponse({
     status: 429,
-    description: 'Too many reports from this client.',
+    description: '30 a minute, or 20 not_found answers an hour, per IP.',
   })
-  // @nestjs/throttler v6 ttl is milliseconds, not seconds — 1 day.
-  @Throttle({ default: { limit: 3, ttl: 86_400_000 } })
-  @Post(BRNR_REPORTS_ROUTES.reportPattern)
-  async report(
-    @Param('chatId') chatId: string,
-    @Body() dto: ReportBundleRequestDto,
-  ): Promise<ReportBundleResponseDto> {
-    if (!CHAT_ID_REGEX.test(chatId)) {
-      throw new BadRequestException('Invalid chat ID format');
-    }
-    return this.reports.submitReport(chatId, dto);
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post(BRNR_CHATS_ROUTES.availability)
+  async availability(
+    @Req() req: Request,
+    @Body() dto: ChatAvailabilityRequestDto,
+  ): Promise<ChatAvailabilityResponseDto> {
+    return { status: await this.chats.availability(dto.code, ipOf(req)) };
   }
 
   @ApiOperation({
-    summary: 'Block (freeze) a chat',
+    summary: 'Report messages',
     description:
-      'BRNR has no persistent identity to block a person — only a chat code to freeze. ' +
-      'Marks the chat rendezvous frozen for the remainder of its own TTL (no unblock ever ' +
-      'needed) and force-disconnects every other live socket in the room.',
+      'Verified disclosure (D14): each item is checked against the stored envelope and its message key. The reporter must hold a seat.',
   })
-  @ApiParam({
-    name: 'chatId',
-    description: '12-character alphanumeric chat ID',
+  @ApiResponse({
+    status: 201,
+    description: 'Report stored, with per-item verdicts.',
   })
-  @ApiResponse({ status: 201, description: 'Chat frozen.' })
-  @ApiResponse({ status: 400, description: 'Invalid chat ID or payload.' })
-  @ApiResponse({ status: 401, description: 'Unauthenticated.' })
   @ApiResponse({
     status: 403,
-    description: 'Caller is not a participant of this chat.',
+    description: 'Caller holds no seat in this chat.',
   })
-  // @nestjs/throttler v6 ttl is milliseconds, not seconds — 1 hour.
+  // Throttler v6 ttl is milliseconds: 3 a day.
+  @Throttle({ default: { limit: 3, ttl: 86_400_000 } })
+  @Post(BRNR_REPORTS_ROUTES.reports)
+  report(@Body() dto: ReportRequestDto): Promise<ReportResponseDto> {
+    return this.reports.submitReport(dto);
+  }
+
+  @ApiOperation({
+    summary: 'Block (close) a chat',
+    description:
+      'Ends the chat for both seats; no one can rejoin with its code. Authorised by the seat secret.',
+  })
+  @ApiResponse({ status: 201, description: 'Chat closed.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Caller holds no seat in this chat.',
+  })
+  // 10 an hour.
   @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
-  @Post(BRNR_BLOCK_ROUTES.blockPattern)
-  async blockChat(
-    @Param('chatId') chatId: string,
-    @Body() dto: BlockChatRequestDto,
-    @UserId() userId: string,
-  ): Promise<BlockChatResponseDto> {
-    if (!CHAT_ID_REGEX.test(chatId)) {
-      throw new BadRequestException('Invalid chat ID format');
-    }
-    return this.block.block(chatId, userId, dto.participantId, dto.deviceId);
+  @Post(BRNR_BLOCK_ROUTES.block)
+  blockChat(@Body() dto: BlockChatRequestDto): Promise<BlockChatResponseDto> {
+    return this.block.block(dto);
   }
 }

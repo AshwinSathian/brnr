@@ -1,24 +1,19 @@
-import { IsUUID, Matches } from "class-validator";
-import { PARTICIPANT_ID_REGEX } from "../ws/chat.types";
+import { IsString, Matches } from "class-validator";
+import { SEAT_SECRET_REGEX } from "./chats.dto";
 
 export const BRNR_BLOCK_ROUTES = {
   root: "chats",
-  blockPattern: ":chatId/block",
+  block: "block",
 } as const;
 
+/** Authorised by the caller's seat secret (G1), never by a deviceId. Ends the chat ("frozen"). */
 export class BlockChatRequestDto {
-  /** The blocker's own participantId in this chat — used to authorize the freeze and to spare their own live socket from the disconnect sweep. */
-  @Matches(PARTICIPANT_ID_REGEX)
-  participantId!: string;
+  @IsString()
+  code!: string;
 
-  /**
-   * The blocker's own deviceId. Verified server-side against DeviceRepo for
-   * the caller's current userId before being trusted as the authorization
-   * key — deviceId is the durable identity (survives a browser restart),
-   * unlike the burner userId which is session-scoped.
-   */
-  @IsUUID()
-  deviceId!: string;
+  @IsString()
+  @Matches(SEAT_SECRET_REGEX)
+  seatSecret!: string;
 }
 
 export class BlockChatResponseDto {

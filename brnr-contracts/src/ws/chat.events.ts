@@ -6,40 +6,43 @@
  * - Import from @brnr/contracts instead.
  */
 export const ChatEvents = {
-  // Client -> Server
+  // Client -> Server (every one is refused with NOT_READY until the hello is acked)
+  /** Acked with ClientHelloAck. */
   ClientHello: "chat:client_hello",
+  /** Acked with SendMessageAck. */
   SendMessage: "chat:send_message",
   DeleteMessage: "chat:delete_message",
+  /** Acked; idempotent. Ends the chat for both seats (reason "wiped"). */
   PanicWipe: "chat:panic_wipe",
+  /** Acked before the socket is disconnected. The seat can never be used again (D2). */
+  Leave: "chat:leave",
   PrekeyBundlePublish: "chat:prekey_bundle_publish",
   PrekeyBundleRequest: "chat:prekey_bundle_request",
   OneTimePrekeysPublish: "chat:one_time_prekeys_publish",
-
-  // Client -> Server (typing)
   TypingStart: "chat:typing_start",
   TypingStop: "chat:typing_stop",
-
-  // Client -> Server (read receipts — relay only, never stored)
+  /** Read receipts: relayed, never stored. */
   MessageSeen: "chat:message_seen",
-
-  // Client -> Server (burn after reading — triggers server-side delete + tombstone broadcast)
+  /** View once: the recipient's client asks the server to delete the message. */
   MessageBurn: "chat:message_burn",
-
-  // Client -> Server (abuse reporting — rate-limited, never stores message content)
-  ReportConcern: "chat:report_concern",
-
-  // Client -> Server (chat-scoped nickname, rate-limited)
+  /** Chat-scoped nickname, rate-limited. */
   SetNickname: "chat:set_nickname",
 
   // Server -> Client
-  ServerHello: "chat:server_hello",
   MessageCreated: "chat:message_created",
   MessageDeleted: "chat:message_deleted",
-  ChatWiped: "chat:wiped",
   Error: "chat:error",
   PrekeyBundleResponse: "chat:prekey_bundle_response",
+  /** The other seat was claimed for the first time. Never sent on a rejoin. */
   ParticipantJoined: "chat:participant_joined",
-  ReportAck: "chat:report_ack",
+  /** A seated participant's sockets went from 0 to 1 or from 1 to 0. */
+  Presence: "chat:presence",
+  /** A participant left for good (D2). */
+  ParticipantLeft: "chat:participant_left",
+  /** The chat ended: wiped, blocked, both left, absent past the grace period, or expired. */
+  Ended: "chat:ended",
+  /** Another socket took this seat (a second tab); this one is disconnected. */
+  SeatMoved: "chat:seat_moved",
   NicknameUpdated: "chat:nickname_updated",
 } as const;
 
