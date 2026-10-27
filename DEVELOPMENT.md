@@ -113,11 +113,10 @@ rm -rf dist-e2e && npx tsc -p tsconfig.build.json --outDir dist-e2e --tsBuildInf
 R() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
 JWT_ACCESS_SECRET=$(R) JWT_REFRESH_SECRET=$(R) REPORT_BUNDLE_ENCRYPTION_KEY=$(R) \
 PORT=3200 REDIS_URL=redis://127.0.0.1:6379 REDIS_KEY_PREFIX=brnr-e2e: \
-JWT_ACCESS_TTL_SEC=60 NODE_ENV=development \
+JWT_ACCESS_TTL_SEC=60 SESSION_GRACE_SEC=5 NODE_ENV=development \
 ALLOWED_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
 ALLOWED_WS_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
 node dist-e2e/main.js
-# Later phases add SESSION_GRACE_SEC=5 here.
 
 # 3. In another shell: the web app built against it, previewed on :4175
 cd brnr-web
@@ -133,7 +132,7 @@ sleep 60
 E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/09-lifecycle.spec.ts --project=chromium
 ```
 
-The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). Clean its Redis keys with `redis-cli --scan --pattern 'brnr-e2e:*' | xargs redis-cli del`.
+The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle.spec.ts` gives each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so it no longer exhausts that budget; the mocked specs still share one IP. Its Lua and REST specs run on the machine's Redis under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL). Clean its Redis keys with `redis-cli --scan --pattern 'brnr-e2e:*' | xargs redis-cli del`.
 
 ### Production on this machine
 

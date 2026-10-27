@@ -136,7 +136,7 @@ Line numbers are as of commit `9f40d59`.
 |---|---|---|---|
 | D1 | Rejoin proof | A **client-generated 32-byte seat secret**, created under a Web Lock in IndexedDB *before* the first claim and sent on every hello. The server stores `sha256` and compares with `timingSafeEqual`. The seat is also **bound to the per-chat `signPk`** from the verified hello bundle. | A server-issued token has a crash window between issue and store that locks the seat forever (P-B2). Signing a challenge with the identity key adds nothing against XSS on web, because the keys are extractable in the same IndexedDB (S-1). Binding to `signPk` means a leaked secret allows denial of service at most, never a key swap (P-B3). No library release needed. |
 | D2 | Can a seat be reissued? | **Never.** Leave marks the seat `left`, and it still counts toward 2. | A freed seat lets anyone holding the forwarded link in, and the remaining user would see a "key changed" alarm for what is really a new person (P-C2). |
-| D3 | Identity scope | **One device identity per chat.** `deviceId`, sign/box keys, SPK and OTPs are generated per chat and deleted when the chat ends. | One global identity links a person across burner chats (S-N3). The server already stores prekeys per chat, so the change is client-side. It also makes D1's `signPk` binding unique per chat, and removes the onboarding "Your identity" concept. |
+| D3 | Identity scope | **One device identity per chat.** `deviceId`, sign/box keys, SPK and OTPs are generated per chat and deleted when the chat ends. *(Phase 2: stored as one IndexedDB database per chat, `brnr-e2ee-v2:<chatId>`, plus a `brnr-seats` database, instead of namespaced keys in one store; the library's PrekeyStore lists SPKs/OTPs per store. On create the identity is made in memory and saved once `POST /v1/chats` answers, so there is no `pending` rename.)* | One global identity links a person across burner chats (S-N3). The server already stores prekeys per chat, so the change is client-side. It also makes D1's `signPk` binding unique per chat, and removes the onboarding "Your identity" concept. |
 | D4 | Code format | 12-char **Crockford base32, lowercase** (`0-9a-z` minus `i l o u`): 60 bits. Generated server-side with `SET NX`. Shown as `xxxx xxxx xxxx` using CSS gaps. Input normalises `o→0` and `i/l→1`, strips spaces, `-` and `·`, and rejects `u`. `CHAT_ID_REGEX = /^[0-9a-hjkmnp-tv-z]{12}$/`. | 48-bit hex is weak against a guess-and-take on a *waiting* chat once limits are fixed. Crockford also removes the O/0 and I/1/L confusion (S-2, U-§2). |
 | D5 | Where codes travel | **Only in URL fragments**: `https://brnr.ashwinsathian.com/c#<code>`. On load, read the hash, then `history.replaceState(null,'','/c')`. The chat route is `/chat`, with no id in the URL; the chatId lives in `history.state` + sessionStorage `brnr.chat`. Availability moves to a **POST body**. The JoinPage makes **no network call before the tap**. Add `Referrer-Policy: no-referrer` and HSTS on web. | Codes are in `serve` logs, API logs, Cloudflare, synced history and link unfurlers (S-2, verified log line). Fragments never leave the browser, and with no pre-tap fetch, link previewers can't take a seat. |
 | D6 | Chat lifetime | **Hard cap of 24h from creation.** Seats, messages and prekeys share `EXPIREAT chatEndsAt`, set at create and never extended. The **record** has `EXPIREAT chatEndsAt + 24h`. Any read at or after `chatEndsAt` treats the chat as `ended{expired}`, so a late hello gets "This chat burned", not "No chat with that code". A message's `expiresAt = min(serverNow + ttlSec, chatEndsAt)`. The UI shows "Chat ends at {time}". | A sliding lifetime breaks the "gone within 24 hours" promise. A fixed lifetime also removes the drift between record and roster (P-A4, S-N14). |
@@ -482,28 +482,28 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
 **Goal:** Correct, atomic chat lifecycle; codes that never leak; one identity per chat.
 
 **Tasks:**
-- [ ] **Contracts:** the full v2 wire (component inventory row) and the Crockford `CHAT_ID_REGEX` + `normalizeChatCode`.
+- [x] **Contracts:** the full v2 wire (component inventory row) and the Crockford `CHAT_ID_REGEX` + `normalizeChatCode`.
   - AC: `npm run build:contracts`; API and web typecheck; vitest on `normalizeChatCode`: `"O1L-ab cd·EF"`-style inputs map correctly, `u` is rejected.
-- [ ] **`ChatRecord` → HASH** with per-field `HSET` and `EXPIREAT chatEndsAt` set once. `seats.repo.ts` with the Lua scripts `claim-seat` (returns `REJOIN|CLAIMED|FULL|SEAT_MISMATCH|NOT_SEATED|ENDED`, counts left seats), `touch`, `end-if-absent` and `end-chat`.
+- [x] **`ChatRecord` → HASH** with per-field `HSET` and `EXPIREAT chatEndsAt` set once. `seats.repo.ts` with the Lua scripts `claim-seat` (returns `REJOIN|CLAIMED|FULL|SEAT_MISMATCH|NOT_SEATED|ENDED`, counts left seats), `touch`, `end-if-absent` and `end-chat`.
   - AC (jest on real Redis):
     - 10 concurrent claims from distinct devices → exactly 1 `CLAIMED`, 9 `FULL`;
     - a correct secret with a different `signPk` → `SEAT_MISMATCH`;
     - claiming an existing participantId without a secret → `NOT_SEATED`, seat unchanged;
     - a left seat + a new claimer → `FULL`;
     - `frozen` survives 100 interleaved `absentSince` writes.
-- [ ] **`POST /v1/chats`** (Crockford code via `SET NX`, atomic seat 1) and **`POST /v1/chats/availability`** (body; `not_found|waiting|unavailable`; limits as in API Design).
+- [x] **`POST /v1/chats`** (Crockford code via `SET NX`, atomic seat 1) and **`POST /v1/chats/availability`** (body; `not_found|waiting|unavailable`; limits as in API Design).
   - AC: jest:
     - 201 with a code matching the regex;
     - 11/min → 429;
     - 21 `not_found` lookups/h from one IP → 429;
     - `unavailable` for full, ended and wiped alike.
-- [ ] **Hello rewrite.** Acked; checks before writes (order as in Data Flow); `NOT_READY` for pre-hello events; `ParticipantJoined` only on `CLAIMED`; presence events from `PresenceRegistry` 0↔1 transitions; a second live socket on the same seat → `seat_moved` to the old one; `CLIENT_OUTDATED` replaces the reused `DEVICE_NOT_REGISTERED`.
+- [x] **Hello rewrite.** Acked; checks before writes (order as in Data Flow); `NOT_READY` for pre-hello events; `ParticipantJoined` only on `CLAIMED`; presence events from `PresenceRegistry` 0↔1 transitions; a second live socket on the same seat → `seat_moved` to the old one; `CLIENT_OUTDATED` replaces the reused `DEVICE_NOT_REGISTERED`.
   - AC: jest:
     - hello to an unknown code → `CHAT_NOT_FOUND`, and no Redis keys are written (check `KEYS chat:{id}:*` = 0);
     - hello to an ended chat → `CHAT_ENDED{reason}`;
     - a rejoin emits presence and not `participant_joined`;
     - a send before hello → `NOT_READY` and the socket stays connected.
-- [ ] **Messages.**
+- [x] **Messages.**
   - Server-stamped `createdAt` and `expiresAt = min(now+ttl, chatEndsAt)`; ZSET score = server time.
   - `sync()` returns `{ids (all live), messages (newest 200, chronological), wiped, serverNow}`.
   - `putMessage` refuses when state ≠ open.
@@ -512,7 +512,7 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
     - 120 messages → sync returns 120 ids and the newest 120 messages;
     - a client `createdAt` of 1990 is ignored;
     - a message's `expiresAt` ≤ `chatEndsAt`.
-- [ ] **End, Leave, grace and block.**
+- [x] **End, Leave, grace and block.**
   - `endChat` deletes every chat key and keeps the record 24h with `state=ended`.
   - Leave: acked before disconnect; seat `left`; bundle and OTPs deleted; all seats left → end.
   - Grace: `brnr:grace` ZSET + `setTimeout` + 60 s sweep (`ponytail:` note naming the single-process ceiling).
@@ -524,15 +524,15 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
     - timers cleared (restart) + sweep → ended;
     - two Leaves → ended at once;
     - after Leave, a bundle request for the left seat → `found:false`.
-- [ ] **(D14) Verified reports** on `POST /v1/chats/reports`.
+- [x] **(D14) Verified reports** on `POST /v1/chats/reports`.
   - AC: jest:
     - an altered plaintext → item `verified:false`;
     - a valid disclosure of the other seat's message → `verified:true`;
     - an own message → `senderSeat:"self"`, unverifiable;
     - reporting without a seat → 403.
-- [ ] **Devices.** Drop `deviceName`. Device-record TTL = 24h. Delete `share-link` module and `chat-roster.repo.ts`.
+- [x] **Devices.** Drop `deviceName`. Device-record TTL = 24h. Delete `share-link` module and `chat-roster.repo.ts`.
   - AC: grep `deviceName` in `brnr-web/src` = 0; `share-link` directory absent; jest green.
-- [ ] **(D3) Web per-chat identity.**
+- [x] **(D3) Web per-chat identity.**
   - `ctx(chatId)`. Store keys `identity:<chatId>`, `spk:<chatId>:*`, `otp:<chatId>:*`, `seat:<chatId>`, `pin:<chatId>`.
   - `forgetChat(chatId)` deletes all of them plus the chat's sessions.
   - The startup sweep deletes everything whose `seat.chatEndsAt < now`.
@@ -544,7 +544,7 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
     - `forgetChat(a)` leaves b intact;
     - sweep with a clock past `chatEndsAt` → zero keys for that chat;
     - a `CHAT_NOT_FOUND` response leaves the pin intact.
-- [ ] **Web lifecycle hook** (`useChatSession` rewrite, part 1).
+- [x] **Web lifecycle hook** (`useChatSession` rewrite, part 1).
   - Acked hello and `ready` gating for every emit.
   - Web Lock `brnr-seat:<chatId>` with "This chat is open in another tab. [Use it here]".
   - `seat_moved` → "Moved to another tab".
@@ -559,7 +559,7 @@ Each phase is one PR to main and exits with `npm run check:all` green. The **onl
     - vitest `messageMerge` (8 cases: pending kept, failed kept, absent-from-ids dropped, wiped clears, duplicate by clientMessageId, plaintext preserved, server order, queued kept);
     - vitest queue (flush only on first pin `ok`, serial, cap 20, discard on key change);
     - vitest view-once (no burn while `plaintext===null` or `document.hidden`).
-- [ ] **Web routes.**
+- [x] **Web routes.**
   - `/c` JoinPage per D5.
   - `/chat` with no id in the URL.
   - `ChatRefusal` for `CHAT_NOT_FOUND`, `CHAT_ENDED{reason,by}`, `CHAT_FULL`, `NOT_SEATED`, `SEAT_MISMATCH` and identity change (D9), with copy from Appendix B and focus on the h1.
@@ -856,7 +856,7 @@ None. Every v1 question and every review conflict is resolved in the Decision Lo
 | Full | "This chat already has two people." · [Start a new chat] |
 | Not seated / mismatch | "This chat is tied to the browser you joined it in. Open it there." |
 | Other tab | "This chat is open in another tab." · [Use it here] / "Moved to another tab." |
-| Ended | "This chat burned." (reason line: "Its time ran out." / "You both left." / "Your contact left and the timer ran out.") |
+| Ended | "This chat burned." (reason line: "Its time ran out." / "You both left." / "You were both away for 10 minutes." (absent, session grace; Phase 2) / "Your contact left and the timer ran out.") · blocked: "You blocked this chat" / "Your contact blocked this chat" · "No one can rejoin with this link." |
 | Report | "This sends the messages below to BRNR as readable text. We check that your contact really sent them. Your contact isn't told. We keep reports for 30 days." |
 | Privacy | "No email or phone number. A nickname only if you set one." · "Each chat gets its own keys in this browser; they're deleted when the chat ends." · "Server logs keep chat activity for 2 days, without chat codes." · "Reports are kept for 30 days." · "Encrypted messages stay on our server until they burn: at most 24 hours." |
 | Reconnect | "Back online. Reconnecting to BRNR…" · "Can't reach BRNR. Trying again in {n} s." |
