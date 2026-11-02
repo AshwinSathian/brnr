@@ -1,5 +1,5 @@
 /**
- * Mobile adapter for @brnr/e2ee. Maps chatId → conversationId and runs every encrypt and
+ * Mobile adapter for brnr-e2ee. Maps chatId → conversationId and runs every encrypt and
  * decrypt through the shared flows in @brnr/contracts (withSession underneath).
  *
  * - Identity: one DeviceIdentityKeyPair bound to the registered deviceId. If the deviceId
@@ -35,7 +35,7 @@ import {
   type DeviceIdentityKeyPair,
   type E2ee,
   type MessageV2,
-} from "@brnr/e2ee";
+} from "brnr-e2ee";
 import { rng } from "./prng";
 import { MobileKeyStore, type FileApi, type SecretApi } from "./store";
 

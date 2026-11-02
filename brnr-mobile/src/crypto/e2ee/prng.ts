@@ -1,9 +1,9 @@
 /**
- * Randomness for @brnr/e2ee on React Native (SPEC §19.1, THREATMODEL item 16).
+ * Randomness for brnr-e2ee on React Native (SPEC §19.1, THREATMODEL item 16).
  *
  * - `rng` is passed to createE2ee for the library's own draws.
  * - `installCryptoPolyfill` gives Hermes a globalThis.crypto.getRandomValues backed by
- *   expo-crypto. It must run before @brnr/e2ee or @noble/* is first loaded, because
+ *   expo-crypto. It must run before brnr-e2ee or @noble/* is first loaded, because
  *   @noble/curves probes it once at load to blind secret scalar multiplications. The app
  *   entry (index.js) runs it before anything else.
  *
@@ -11,7 +11,7 @@
  * fallback to a weaker source.
  */
 import * as Crypto from "expo-crypto";
-import type { Rng } from "@brnr/e2ee";
+import type { Rng } from "brnr-e2ee";
 
 const MAX_GET_RANDOM_VALUES = 65536;
 /** expo-crypto's getRandomBytes accepts at most 1,024 bytes per call. */

@@ -1,5 +1,5 @@
 /**
- * Display helpers for the safety number. The 12 five-digit groups come from @brnr/e2ee
+ * Display helpers for the safety number. The 12 five-digit groups come from brnr-e2ee
  * (SPEC §12) and are the value compared across devices. The emoji mnemonic is derived from
  * those digits for an at-a-glance display only; it carries no independent entropy and is
  * never the compared value.

@@ -10,7 +10,7 @@ import {
   type BrnrE2ee,
   type PinnedPeer,
 } from "@brnr/contracts";
-import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "@brnr/e2ee";
+import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "brnr-e2ee";
 import { Crash, MobileKeyStore, REDELIVERY_WINDOW_MS, type CrashPoint, type FileApi, type SecretApi } from "./store";
 
 const CONV = "a1b2c3d4e5f6";
@@ -79,7 +79,7 @@ describe("mobile KeyStore: first contact", () => {
   it("accepts, deletes the OTP after the session is durable, records the replay digest", async () => {
     const [a, b] = [await device("alice"), await device("bob")];
     const m = (await send(a, b, "hello", await b.bundle()))!;
-    expect(await recv(b, a, m)).toEqual({ ok: true, text: "hello", control: false });
+    expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "hello", control: false });
     expect(await b.store.getOtp(m.handshake!.otpId!)).toBeUndefined();
     expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
     expect((await recv(a, b, (await send(b, a, "reply"))!)).ok).toBe(true);

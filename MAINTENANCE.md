@@ -7,7 +7,7 @@
 
 ## Quarterly  
 - Signed prekeys rotate automatically every 7 days (`brnr-contracts/src/e2ee/prekeys.ts`); nothing to do by hand
-- Check for a new `@brnr/e2ee` release; import it with `npm run e2ee:update -- X.Y.Z`, then run `npm run check:all`
+- Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in every workspace that depends on it, run `npm install --ignore-scripts`, then `npm run check:all`
 - Review Redis AOF log size; run `redis-cli BGREWRITEAOF` if large
 
 ## Protocol v2 Roadmap

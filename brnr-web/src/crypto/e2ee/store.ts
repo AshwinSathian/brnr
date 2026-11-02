@@ -1,5 +1,5 @@
 /**
- * IndexedDB KeyStore for @brnr/e2ee (SPEC §10.1, plan §8.3).
+ * IndexedDB KeyStore for brnr-e2ee (SPEC §10.1, plan §8.3).
  *
  * putSession applies the session, its tracker, OTP deletions and replay records in one
  * readwrite transaction, so a crash either keeps everything or nothing. withLock uses
@@ -11,7 +11,7 @@ import type {
   PutSessionOptions,
   SignedPrekeyPair,
   StoredSession,
-} from "@brnr/e2ee";
+} from "brnr-e2ee";
 import type { BrnrKeyStore, PrekeyStore, StoredOtpMeta, StoredSpk } from "@brnr/contracts";
 
 export const DB_NAME = "brnr-e2ee-v2";

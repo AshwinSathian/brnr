@@ -1,14 +1,10 @@
-# Build from the repo root: docker build -f brnr-api/Dockerfile \
-#   --build-arg E2EE_SIGNER_FPS="$(cat /etc/brnr-e2ee/signer-fps)" \
-#   --build-arg E2EE_MIN_VERSION="<deployed @brnr/e2ee version>" .
-# The build fails unless the vendored @brnr/e2ee release verifies (plan §2.2).
+# Build from the repo root: docker build -f brnr-api/Dockerfile .
 
-# ---- Base image: verified vendor, workspace manifests ----
+# ---- Base image: workspace manifests ----
 FROM node:24-bookworm-slim AS base
 
-# openssh-client provides ssh-keygen for e2ee:verify.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-  ca-certificates openssh-client \
+  ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -18,13 +14,6 @@ COPY brnr-api/package.json brnr-api/package.json
 COPY brnr-contracts/package.json brnr-contracts/package.json
 COPY brnr-mobile/package.json brnr-mobile/package.json
 COPY brnr-web/package.json brnr-web/package.json
-COPY vendor/ vendor/
-COPY scripts/e2ee-verify.mjs scripts/e2ee-verify.mjs
-
-ARG E2EE_SIGNER_FPS
-ARG E2EE_MIN_VERSION
-RUN E2EE_SIGNER_FPS="$E2EE_SIGNER_FPS" E2EE_MIN_VERSION="$E2EE_MIN_VERSION" \
-  node scripts/e2ee-verify.mjs
 
 # ---- Development stage ----
 FROM base AS development

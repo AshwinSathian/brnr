@@ -7,7 +7,7 @@ import {
   registerDecorator,
   type ValidationOptions,
 } from "class-validator";
-import type { ReportDisclosureV1 } from "@brnr/e2ee";
+import type { ReportDisclosureV1 } from "brnr-e2ee";
 import { MAX_MESSAGE_BODY_LEN } from "../limits";
 import { SEAT_SECRET_REGEX } from "./chats.dto";
 

@@ -1,5 +1,5 @@
 /**
- * BRNR's caller-side @brnr/e2ee flows, shared by web and mobile so they exist once:
+ * BRNR's caller-side brnr-e2ee flows, shared by web and mobile so they exist once:
  * the SPEC §8.3 receive flow, sending, §8.4 recovery and refresh with the control
  * message, the §8.5 delete path and safety numbers.
  *
@@ -10,7 +10,6 @@
  */
 import {
   E2eeError,
-  SUITES,
   withSession,
   type AssociatedData,
   type DeviceBundleV2,
@@ -20,7 +19,8 @@ import {
   type KeyStore,
   type MessageV2,
   type SessionState,
-} from "@brnr/e2ee";
+  type SuiteId,
+} from "brnr-e2ee";
 
 /** BRNR keeps retired SPK private keys this long (plan §5.5: ≥ 24 h 30 min, use 48 h). */
 export const SPK_RETENTION_MS = 48 * 60 * 60 * 1000;
@@ -90,8 +90,16 @@ export type BrnrE2ee = Readonly<{
   self: DeviceIdentityKeyPair;
 }>;
 
-export function brnrAd(conversationId: string, senderDeviceId: string): AssociatedData {
-  return { conversationId, senderDeviceId, suite: SUITES[0]!, v: 2 };
+/** The AD for one message. Suite v2 also names the recipient device (SPEC §7.4). */
+export function brnrAd(
+  conversationId: string,
+  senderDeviceId: string,
+  recipientDeviceId: string,
+  suite: SuiteId,
+): AssociatedData {
+  return suite === "x25519-xchacha20poly1305-sha256-v2"
+    ? { conversationId, senderDeviceId, recipientDeviceId, suite, v: 2 }
+    : { conversationId, senderDeviceId, suite, v: 2 };
 }
 
 // ── UTF-8 (TextEncoder/TextDecoder where present; Hermes may lack TextDecoder) ──
@@ -140,7 +148,7 @@ export async function receiveMessage(
 ): Promise<ReceiveResult> {
   if (peer.status !== "ok") return { ok: false, code: "PEER_BLOCKED", recovery: false };
   const { e2ee, store, self } = ctx;
-  const expectedAd = brnrAd(conversationId, peer.deviceId);
+  const expectedAd = brnrAd(conversationId, peer.deviceId, self.deviceId, message.suite);
 
   const accept = async (existing: SessionState | null): Promise<SessionState> => {
     const h = message.handshake;
@@ -152,6 +160,7 @@ export async function receiveMessage(
       self,
       // Pinned from a verified bundle, never from the message (SPEC §19.4, F-4).
       expectedPeerBoxPk: peer.boxPk,
+      expectedPeerSignPk: peer.signPk,
       message,
       lookupSpk: (id) => (h && id === h.spkId ? spk : undefined),
       lookupOtp: (id) => (h && id === h.otpId ? otp : undefined),
@@ -264,7 +273,8 @@ export async function sendText(
         if (bundle === null || !bundleMatchesPin(bundle, peer)) return { state: null, tracker: null, result: null };
         s = e2ee.initiateSession({ conversationId, self, peerBundle: bundle });
       }
-      const r = e2ee.encrypt({ state: s, plaintext, ad: brnrAd(conversationId, self.deviceId) });
+      const ad = brnrAd(conversationId, self.deviceId, peer.deviceId, e2ee.inspectSession(s).suite);
+      const r = e2ee.encrypt({ state: s, plaintext, ad });
       return { state: r.state, tracker: null, result: r.message };
     });
   } catch (err) {
@@ -316,7 +326,7 @@ export async function maintainSession(
     return e2ee.encrypt({
       state: s,
       plaintext: utf8Encode(CONTROL_SESSION_REFRESH),
-      ad: brnrAd(conversationId, self.deviceId),
+      ad: brnrAd(conversationId, self.deviceId, peer.deviceId, e2ee.inspectSession(s).suite),
     });
   };
   const fresh = () => {

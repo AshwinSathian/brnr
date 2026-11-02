@@ -10,7 +10,7 @@ import {
   type BrnrE2ee,
   type PinnedPeer,
 } from "@brnr/contracts";
-import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "@brnr/e2ee";
+import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "brnr-e2ee";
 import { describe, expect, it } from "vitest";
 import { Crash, openE2eeDb, WebKeyStore, type CrashPoint } from "./store";
 

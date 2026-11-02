@@ -11,7 +11,7 @@
  *   concurrent publishes never send the same OTP twice.
  * - spkId and otpId come from persisted counters and are never reused.
  */
-import type { DeviceIdentityKeyPair, E2ee, KeyStore, OneTimePrekeyPair, SignedPrekeyPair } from "@brnr/e2ee";
+import type { DeviceIdentityKeyPair, E2ee, KeyStore, OneTimePrekeyPair, SignedPrekeyPair } from "brnr-e2ee";
 import { SPK_RETENTION_MS, SPK_ROTATION_MS } from "./session";
 
 export const OTP_BATCH_SIZE = 20;

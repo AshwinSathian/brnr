@@ -18,7 +18,7 @@ BRNR uses end-to-end encryption implemented in third-party JavaScript libraries,
 | Safety numbers | iterated SHA-512 fingerprint | n/a |
 
 The primitives come from `@noble/curves`, `@noble/ciphers` and `@noble/hashes`, through the
-vendored `@brnr/e2ee` library. Nothing else in the app uses encryption beyond the TLS provided
+`brnr-e2ee` library. Nothing else in the app uses encryption beyond the TLS provided
 by the operating system.
 
 All of it protects the content of messages between the two people in a chat.

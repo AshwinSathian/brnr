@@ -28,10 +28,8 @@
     "verify": "npm run build:contracts && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run build",
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
-    "check:all": "npm run e2ee:verify && npm run test:scripts && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",
-    "e2ee:verify": "node scripts/e2ee-verify.mjs",
-    "e2ee:update": "node scripts/e2ee-update.mjs",
-    "test:scripts": "node --test scripts/e2ee-verify.test.mjs scripts/brnr-logrotate.test.mjs infra/fallback-worker/test/index.test.mjs"
+    "check:all": "npm audit signatures && npm run test:scripts && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",
+    "test:scripts": "node --test scripts/brnr-logrotate.test.mjs infra/fallback-worker/test/index.test.mjs"
   },
   "engines": {
     "node": "24.19.0"

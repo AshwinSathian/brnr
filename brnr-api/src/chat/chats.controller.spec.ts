@@ -4,7 +4,7 @@ import {
   DevicePlatform,
   MessageBodyType,
 } from '@brnr/contracts';
-import { createE2ee, SUITES } from '@brnr/e2ee';
+import { createE2ee } from 'brnr-e2ee';
 import {
   type ExecutionContext,
   type INestApplication,
@@ -249,7 +249,8 @@ describe('ChatsController (real Redis)', () => {
       const ad = {
         conversationId: chatId,
         senderDeviceId: from.deviceId,
-        suite: SUITES[0],
+        recipientDeviceId: to.deviceId,
+        suite: 'x25519-xchacha20poly1305-sha256-v2' as const,
         v: 2 as const,
       };
       const { message } = lib.encrypt({
@@ -271,6 +272,7 @@ describe('ChatsController (real Redis)', () => {
         conversationId: chatId,
         self: to.device,
         expectedPeerBoxPk: from.device.boxPk,
+        expectedPeerSignPk: from.device.signPk,
         message,
         lookupSpk: () => to.spk,
         lookupOtp: () => undefined,

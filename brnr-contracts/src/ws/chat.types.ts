@@ -1,4 +1,4 @@
-import type { DeviceBundleV2 } from "@brnr/e2ee";
+import type { DeviceBundleV2 } from "brnr-e2ee";
 import type { ChatTtlOption } from "../limits";
 import type { ChatId } from "../chat-id";
 
@@ -315,7 +315,7 @@ export function parseBrnrReactionBody(plaintext: string): BrnrReactionPayload | 
   return null;
 }
 
-// ── E2EE protocol v2 (@brnr/e2ee, plan §8.7) ─────────────────────────────────
+// ── E2EE protocol v2 (brnr-e2ee, plan §8.7) ─────────────────────────────────
 
 /** Sent in ClientHello. The server refuses a hello without it (single cutover). */
 export const E2EE_PROTOCOL = 2 as const;

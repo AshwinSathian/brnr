@@ -92,23 +92,22 @@ acceptance decision on the record.
 # BRNR E2EE Security Notes
 
 **BRNR's end-to-end encryption has not had an independent security audit**, and neither has
-the `@brnr/e2ee` library it uses. The library's own SPEC.md, THREATMODEL.md and SECURITY.md
-(private repository `brnr-e2ee`) are the normative description of the protocol.
+the `brnr-e2ee` library it uses. The library's own SPEC.md, THREATMODEL.md and SECURITY.md
+(public repository [AshwinSathian/brnr-e2ee](https://github.com/AshwinSathian/brnr-e2ee)) are the
+normative description of the protocol.
 
-## Protocol (E2EE protocol v2, `@brnr/e2ee` 1.0.0)
+## Protocol (E2EE protocol v2, `brnr-e2ee` 1.1.0)
 
-- **Library.** Every client encrypts with `@brnr/e2ee`, suite
+- **Library.** Every client encrypts with `brnr-e2ee`, suite
   `x25519-xchacha20poly1305-sha256-v1`: X3DH key agreement (4-DH when the responder has a one-time
   prekey, 3-DH otherwise), the Double Ratchet, and Sesame-style management of up to three
   sessions per peer device with routing by session id. Primitives are X25519, Ed25519,
   XChaCha20-Poly1305, HKDF-SHA256, HMAC-SHA256 and SHA-256/512 from `@noble/*`.
-- **Distribution.** The library is vendored as an owner-signed tarball in `vendor/brnr-e2ee/`.
-  `scripts/e2ee-verify.mjs` checks the SSHSIG signature, the sha512 against the signed manifest
-  and the lockfile, the version, a downgrade baseline, and that every allowed signer is pinned
-  outside the repository (`/etc/brnr-e2ee/signer-fps` or `E2EE_SIGNER_FPS`). It runs before
-  every install: `check:all`, the pre-push hook, the setup and deploy scripts (which run a
-  root-owned copy, `/etc/brnr-e2ee/e2ee-verify.mjs`), the Docker build and the EAS pre-install
-  hook. Installs never run lifecycle scripts (`.npmrc` `ignore-scripts=true`).
+- **Distribution.** The library comes from npm, pinned to an exact version in every workspace,
+  with its sha512 in `package-lock.json`. Each release is published from the library's GitHub
+  Actions workflow through npm trusted publishing and carries a provenance attestation; `npm
+  audit signatures` checks it in CI, `check:all` and the setup and deploy scripts. Installs never
+  run lifecycle scripts (`.npmrc` `ignore-scripts=true`).
 - **E2EE only.** The server accepts only protocol-v2 clients (`e2eeProtocol: 2` in the hello)
   and only E2EE message bodies. Clients neither send nor display plaintext. Nothing can be sent
   until the peer has joined and its bundle has been verified and pinned.

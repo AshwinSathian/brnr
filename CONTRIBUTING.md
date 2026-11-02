@@ -51,7 +51,7 @@ cd brnr-mobile && npx expo start
 brnr/                         root workspace (npm workspaces)
 ├── brnr-contracts/           Shared TypeScript types, event names, DTOs
 │   └── src/                  → ws/, rest/, limits.ts, chat-id.ts
-│   └── src/e2ee/             → shared @brnr/e2ee caller flows (receive, send, recovery, delete, prekeys)
+│   └── src/e2ee/             → shared brnr-e2ee caller flows (receive, send, recovery, delete, prekeys)
 ├── brnr-api/                 NestJS 11 backend
 │   └── src/                  → auth/, chat/, devices/, messages/, presence/, push/
 ├── brnr-mobile/              Expo SDK 54 / React Native app
@@ -62,21 +62,22 @@ brnr/                         root workspace (npm workspaces)
 
 **Why four packages?** `@brnr/contracts` is the single source of truth for all types
 shared across the backend and both clients, and it holds the one implementation of the
-caller-side `@brnr/e2ee` flows both clients use (`src/e2ee/`), so web and mobile cannot
-drift into two different security implementations. The protocol itself is the vendored
-`@brnr/e2ee` release in `vendor/brnr-e2ee/`.
+caller-side `brnr-e2ee` flows both clients use (`src/e2ee/`), so web and mobile cannot
+drift into two different security implementations. The protocol itself is the
+[`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) package from npm.
 
 **Installing.** `.npmrc` sets `ignore-scripts=true`, so no lifecycle script runs on install:
 
 ```bash
-npm run e2ee:verify            # signed-release checks (plan §2.2); needs /etc/brnr-e2ee/signer-fps
 npm ci --ignore-scripts
+npm audit signatures           # registry signatures and brnr-e2ee's provenance
 npm run build:contracts        # downstream packages use the compiled dist/
 npx husky                      # install the git hooks (prepare does not run)
 ```
 
 Rebuild contracts whenever `brnr-contracts/src/` changes. To take a new library release:
-`npm run e2ee:update -- X.Y.Z` (downloads, verifies, vendors and installs; it commits nothing).
+bump the exact `brnr-e2ee` version in each workspace's `package.json`, run
+`npm install --ignore-scripts`, read the library's CHANGELOG, then `npm run check:all`.
 
 ---
 
@@ -119,8 +120,8 @@ if the message doesn't match the pattern.
 
 GitHub Actions is manual-only and Dependabot is off, so these run locally. Confirm all of the following:
 
-- [ ] `npm run check:all` exits 0 (this runs everything below plus `e2ee:verify`, the
-      verifier tests and the licence audit; the pre-push hook runs it too)
+- [ ] `npm run check:all` exits 0 (this runs everything below plus `npm audit signatures`,
+      the script tests and the licence audit; the pre-push hook runs it too)
 - [ ] `npm -w @brnr/contracts run build` exits 0
 - [ ] `cd brnr-api && npx tsc --noEmit` exits 0
 - [ ] `cd brnr-api && npm run lint` exits 0
@@ -173,7 +174,7 @@ These are hard constraints, not guidelines:
 - **Never send data** to third-party analytics or crash reporting services without explicit
   approval. BRNR ships no error-tracking SDK (Sentry and GlitchTip were removed).
 - All new Redis keys **must** have an explicit TTL (`EX` option). Never store without expiry.
-- `vendor/brnr-e2ee/`, `scripts/e2ee-verify.mjs`, `brnr-contracts/src/e2ee/` and each
+- The `brnr-e2ee` version pin, `brnr-contracts/src/e2ee/` and each
   client's adapter and KeyStore (`brnr-mobile/src/crypto/`, `brnr-web/src/crypto/`) are the
   highest-trust code in the project. Changes there
   require a security review comment explaining why the change is safe.

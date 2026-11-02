@@ -1,4 +1,4 @@
-import { createE2ee } from '@brnr/e2ee';
+import { createE2ee } from 'brnr-e2ee';
 import { brnrSafetyNumber } from '@brnr/contracts';
 import { describe, it, expect } from 'vitest';
 import { formatSafetyCode, formatSafetyEmojis, SAFETY_EMOJI_SET, safetyCodeFromGroups } from './safetyCode';
