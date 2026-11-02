@@ -1,5 +1,5 @@
 /**
- * Web adapter for @brnr/e2ee. Maps chatId → conversationId and runs every encrypt and
+ * Web adapter for brnr-e2ee. Maps chatId → conversationId and runs every encrypt and
  * decrypt through the shared flows in @brnr/contracts (withSession underneath).
  *
  * Identity is per chat (D3): each chat gets its own device identity, prekeys, sessions and
@@ -37,7 +37,7 @@ import {
   type DeviceIdentityKeyPair,
   type E2ee,
   type MessageV2,
-} from "@brnr/e2ee";
+} from "brnr-e2ee";
 import { DB_NAME, openE2eeDb, WebKeyStore } from "./store";
 
 const IDENTITY_KEY = "identity";

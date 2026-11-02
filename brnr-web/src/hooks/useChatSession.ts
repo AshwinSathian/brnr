@@ -33,7 +33,7 @@ import {
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
 } from "@brnr/contracts";
-import type { MessageV2 } from "@brnr/e2ee";
+import type { MessageV2 } from "brnr-e2ee";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";

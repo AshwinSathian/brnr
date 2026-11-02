@@ -15,12 +15,12 @@ engagement.
 ## In scope (updated 2026-10-22 for E2EE protocol v2)
 
 BRNR no longer has its own protocol implementation. The scope is now two parts, which can be
-one engagement under NDA (both repositories are private):
+one engagement under NDA (BRNR's repository is private; the library is open source):
 
-1. **`@brnr/e2ee` 1.0.0** (private repository `brnr-e2ee`): its SPEC.md, THREATMODEL.md and
+1. **`brnr-e2ee` 1.1.0** ([AshwinSathian/brnr-e2ee](https://github.com/AshwinSathian/brnr-e2ee)): its SPEC.md, THREATMODEL.md and
    source: X3DH, the Double Ratchet, Sesame-style session routing and recovery, signed bundles
    and device lists, safety numbers, the device-link ceremony, report disclosure, the release
-   signing process (`scripts/release.mjs`, `release/allowed_signers`) and the test vectors.
+   workflow (`.github/workflows/release.yml`, npm trusted publishing) and the test vectors.
 2. **BRNR's use of it**, against the library's consumer responsibilities (SPEC §19):
    - shared caller flows: `brnr-contracts/src/e2ee/` (receive and conflict flow, send,
      recovery/refresh and control message, delete path, TOFU pin transitions, prekey lifecycle);
@@ -31,7 +31,7 @@ one engagement under NDA (both repositories are private):
      mobile RNG and WebCrypto polyfill (`prng.ts`, `polyfill.ts`, `index.js`);
    - server trust boundary: `brnr-api/src/chat/e2ee.ts` and `chat.gateway.ts` (v2-only hello,
      bundle verification on upload, OTP pool, canonical-body and AD checks);
-   - supply chain: `vendor/brnr-e2ee/` and `scripts/e2ee-verify.mjs` on every install path;
+   - supply chain: the exact `brnr-e2ee` pin, the lockfile and `npm audit signatures` on every install path;
    - device revocation (`brnr-api/src/devices/`) and its interaction with the hello check.
 
 ## Out of scope
@@ -45,13 +45,13 @@ one engagement under NDA (both repositories are private):
 
 1. Written findings report, categorized by severity, cross-referenced to the specific file/function.
 2. Confirmation (or refutation) that the 2026-07-12 audit's 19 findings stay closed after the
-   move to `@brnr/e2ee`, and that BRNR meets every SPEC §19 consumer responsibility.
+   move to `brnr-e2ee`, and that BRNR meets every SPEC §19 consumer responsibility.
 3. Any new findings from independent review, with proposed remediations.
-4. A statement on whether `@brnr/e2ee`'s design and implementation are fit for production.
+4. A statement on whether `brnr-e2ee`'s design and implementation are fit for production.
 
 ## Reference material for the vendor
 
-- This repository at the merge of `sec/e2ee-v2-cutover`, and `brnr-e2ee` at tag `v1.0.0`.
+- This repository at the merge of `sec/e2ee-v2-cutover`, and `brnr-e2ee` at tag `v1.1.0`.
 - `SECURITY.md` — current security posture, trust model, and the dated decision log for every open
   question the original audit raised.
 - The original audit findings register and the RFC that scoped remediation work (both referenced

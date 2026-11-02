@@ -1,7 +1,7 @@
 # BRNR Web
 
 React 19 / Vite PWA — browser client for BRNR. Same product as
-[`brnr-mobile`](../brnr-mobile/), same `@brnr/e2ee` protocol and shared flows,
+[`brnr-mobile`](../brnr-mobile/), same `brnr-e2ee` protocol and shared flows,
 different platform.
 
 ## What this app does
@@ -9,8 +9,8 @@ different platform.
 - **Create or join a burner chat** by entering a 12-character chat code — random or
   user-chosen
 - **Real-time encrypted messaging** over Socket.IO
-- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet (`@brnr/e2ee`,
-  vendored and signature-checked) — the server cannot read your
+- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet ([`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee),
+  from npm with provenance) — the server cannot read your
   messages
 - **Installable PWA** — offline fallback page, update-available prompt, precached
   static assets (Workbox via `vite-plugin-pwa`)

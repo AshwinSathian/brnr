@@ -28,7 +28,7 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "@brnr/e2ee": "file:../vendor/brnr-e2ee/brnr-e2ee-1.0.0.tgz",
+    "brnr-e2ee": "1.1.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1"
   },

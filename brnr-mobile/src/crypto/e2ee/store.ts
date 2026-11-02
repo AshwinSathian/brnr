@@ -1,5 +1,5 @@
 /**
- * Mobile KeyStore for @brnr/e2ee (SPEC §10.1, plan §8.3). There are no transactions, so it
+ * Mobile KeyStore for brnr-e2ee (SPEC §10.1, plan §8.3). There are no transactions, so it
  * follows the non-transactional order of SPEC §10.1 and plan C2/R3-5:
  *
  * 1. Session + tracker go into a two-slot encrypted file per (peer, conversation). A write
@@ -19,7 +19,7 @@
  * (messages lost, never keys leaked), and the version-aware tombstone sweep keeps an OTP
  * whenever the session it belongs to might not be durable (plan R3-8, R4-5).
  */
-import type { OneTimePrekeyPair, PutSessionOptions, SignedPrekeyPair, StoredSession } from "@brnr/e2ee";
+import type { OneTimePrekeyPair, PutSessionOptions, SignedPrekeyPair, StoredSession } from "brnr-e2ee";
 import {
   utf8DecodeStrict,
   utf8Encode,

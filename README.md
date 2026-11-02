@@ -10,7 +10,7 @@ BRNR is an end-to-end encrypted ephemeral messaging app. Chats are identified by
 
 ## Protocol
 
-BRNR encrypts with `@brnr/e2ee` 1.0.0, a private library vendored as an owner-signed tarball in [`vendor/brnr-e2ee/`](vendor/brnr-e2ee/) and checked by `npm run e2ee:verify` before every install:
+BRNR encrypts with [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 1.1.0, an open-source (MIT) library installed from npm. The version is pinned exactly, the lockfile pins its hash, and `npm audit signatures` checks its provenance attestation:
 
 1. **X3DH** with separate Ed25519 and X25519 device keys: 4-DH when the responder still has a one-time prekey, 3-DH otherwise.
 2. **The Double Ratchet** with XChaCha20-Poly1305, HKDF-SHA256 and HMAC-SHA256: forward secrecy per message and recovery after compromise at the next DH step. Up to three sessions per peer device, routed by session id, with rate-limited recovery.
@@ -19,7 +19,7 @@ BRNR encrypts with `@brnr/e2ee` 1.0.0, a private library vendored as an owner-si
 
 Both clients share one caller-side implementation of the library's flows in [`brnr-contracts/src/e2ee/`](brnr-contracts/src/e2ee/). The server accepts only protocol-v2 clients and only canonical E2EE bodies; there is no plaintext path.
 
-**What this does *not* claim:** neither BRNR nor `@brnr/e2ee` has had an independent security audit (scope: [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md)). Without comparing safety numbers, a first-contact MITM is possible. The server sees metadata (who is in which chat, timing, size buckets). Details in [SECURITY.md](SECURITY.md).
+**What this does *not* claim:** neither BRNR nor `brnr-e2ee` has had an independent security audit (scope: [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md)). Without comparing safety numbers, a first-contact MITM is possible. The server sees metadata (who is in which chat, timing, size buckets). Details in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -43,7 +43,7 @@ flowchart TD
         WUI --> WREST
     end
 
-    subgraph Crypto["@brnr/e2ee (vendored, signed)"]
+    subgraph Crypto["brnr-e2ee (npm, provenance)"]
         E2EE[X3DH + Double Ratchet\nXChaCha20-Poly1305 · HKDF-SHA256]
     end
 
@@ -124,7 +124,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for physical-device setup and Cloudflare Tu
 - **Expo Go** or a development build for the mobile app
 
 ```bash
-npm run e2ee:verify && npm ci --ignore-scripts && npm run build:contracts && npx husky
+npm ci --ignore-scripts && npm run build:contracts && npx husky
 cp brnr-api/.env.example brnr-api/.env  # edit secrets
 npm -w brnr-api run start:dev           # API on :3000
 cd brnr-mobile && npx expo start        # Expo dev server
@@ -139,7 +139,6 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 | Package | Description |
 |---|---|
 | [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, DTOs, event names, route constants; source of truth |
-| [`vendor/brnr-e2ee`](vendor/brnr-e2ee/) | Signed `@brnr/e2ee` release (X3DH, Double Ratchet, sessions, safety numbers); verified by `scripts/e2ee-verify.mjs` |
 | [`brnr-api`](brnr-api/) | NestJS 11 backend: REST auth/devices, Socket.IO chat gateway, Redis |
 | [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android |
 | [`brnr-web`](brnr-web/) | React 19 / Vite PWA: browser client |
@@ -154,7 +153,7 @@ npx turbo run build lint typecheck test
 
 Checks run locally: build, lint, typecheck, and test across all four workspaces (contracts, api, mobile, web). GitHub Actions is manual-only (`workflow_dispatch`).
 
-`npm run check:all` is the full local gate: `e2ee:verify`, the verifier tests, contracts, api, mobile, web and the licence audit.
+`npm run check:all` is the full local gate: `npm audit signatures`, the script tests, contracts, api, mobile, web and the licence audit.
 
 ---
 

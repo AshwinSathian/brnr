@@ -3,7 +3,7 @@ jest.mock("expo-crypto", () => ({
   getRandomBytes: (n: number) => new Uint8Array(require("crypto").randomBytes(n)),
 }));
 
-import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "@brnr/e2ee";
+import { createE2ee, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "brnr-e2ee";
 import {
   acknowledgePeerIdentityChange,
   CHAT_IDLE_DELETE_MS,
@@ -62,7 +62,7 @@ function peer(deviceId = "alice-dev") {
       const r = lib.encrypt({
         state,
         plaintext: new TextEncoder().encode(text),
-        ad: { conversationId: CHAT, senderDeviceId: as.deviceId, suite: SUITES[0]!, v: 2 },
+        ad: { conversationId: CHAT, senderDeviceId: as.deviceId, recipientDeviceId: to.deviceId, suite: "x25519-xchacha20poly1305-sha256-v2" as const, v: 2 },
       });
       state = r.state;
       return r.message;

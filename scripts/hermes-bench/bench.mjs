@@ -1,5 +1,5 @@
 import { rnd } from "./poly.mjs";
-import { createE2ee, SUITES } from "@brnr/e2ee";
+import { createE2ee, SUITES } from "brnr-e2ee";
 
 const log = typeof print === "function" ? print : console.log;
 let t = Date.parse("2026-10-22T10:00:00.000Z");
@@ -9,9 +9,10 @@ const enc = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const A = e.generateDeviceIdentity("alice-dev"), B = e.generateDeviceIdentity("bob-dev");
 const spk = e.generateSignedPrekey(B, 1);
 const otps = e.generateOneTimePrekeys(1, 2);
-const ad = (d) => ({ conversationId: C, senderDeviceId: d.deviceId, suite: SUITES[0], v: 2 });
+// Suite v2 (SUITES[0]) names the recipient in the AD.
+const ad = (d) => ({ conversationId: C, senderDeviceId: d.deviceId, recipientDeviceId: (d === A ? B : A).deviceId, suite: SUITES[0], v: 2 });
 const bundle = (otp) => ({ ...e.buildDeviceBundle({ device: B, spk }), otp: { otpId: otp.otpId, pk: otp.pk } });
-const accept = (m, existing) => e.acceptSession({ conversationId: C, self: B, expectedPeerBoxPk: A.boxPk, message: m,
+const accept = (m, existing) => e.acceptSession({ conversationId: C, self: B, expectedPeerBoxPk: A.boxPk, expectedPeerSignPk: A.signPk, message: m,
   lookupSpk: () => spk, lookupOtp: (id) => otps.find((o) => o.otpId === id), seenHandshake: () => false, ...(existing ? { existing } : {}) });
 // Establish.
 let a = e.initiateSession({ conversationId: C, self: A, peerBundle: bundle(otps[0]) });

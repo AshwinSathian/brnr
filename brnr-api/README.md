@@ -216,7 +216,7 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 
 ## E2EE overview
 
-BRNR uses E2EE protocol v2: `@brnr/e2ee` 1.0.0 (X3DH, 4-DH when a one-time prekey is available, feeding a Double Ratchet with XChaCha20-Poly1305), vendored and signature-checked in [`../vendor/brnr-e2ee/`](../vendor/brnr-e2ee/). The server uses the library only to check bundles and message format; it never decrypts.
+BRNR uses E2EE protocol v2: [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 1.1.0 (X3DH, 4-DH when a one-time prekey is available, feeding a Double Ratchet with XChaCha20-Poly1305), installed from npm with a provenance attestation. The server uses the library only to check bundles and message format; it never decrypts.
 
 1. On `server_hello`, each client publishes its signed prekey bundle and requests its peer's bundle over the `/chat` gateway.
 2. The server runs the library's strict parse and `verifyDeviceBundle` on every uploaded bundle (hello and publish), requires it to name the authenticated device and carry no OTP, and rejects anything else with `BAD_PAYLOAD`.

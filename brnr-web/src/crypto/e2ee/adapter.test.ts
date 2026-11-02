@@ -1,6 +1,6 @@
-// The web adapter (index.ts) as Bob, against Alice built directly on @brnr/e2ee.
+// The web adapter (index.ts) as Bob, against Alice built directly on brnr-e2ee.
 import "fake-indexeddb/auto";
-import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "@brnr/e2ee";
+import { createE2ee, SUITES, type DeviceBundleV2, type DeviceIdentityKeyPair, type MessageV2, type SessionState } from "brnr-e2ee";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chatDbName,
@@ -42,13 +42,13 @@ function peer(deviceId = "alice-dev") {
   const spk = lib.generateSignedPrekey(self, 1);
   const bundle = lib.buildDeviceBundle({ device: self, spk });
   let state: SessionState | null = null;
-  const ad = { conversationId: CHAT, senderDeviceId: self.deviceId, suite: SUITES[0]!, v: 2 as const };
+  const ad = { conversationId: CHAT, senderDeviceId: self.deviceId, suite: "x25519-xchacha20poly1305-sha256-v2" as const, v: 2 as const };
   return {
     self,
     bundle,
     send(to: DeviceBundleV2, text: string, as: DeviceIdentityKeyPair = self): MessageV2 {
       state ??= lib.initiateSession({ conversationId: CHAT, self: as, peerBundle: to });
-      const r = lib.encrypt({ state, plaintext: new TextEncoder().encode(text), ad: { ...ad, senderDeviceId: as.deviceId } });
+      const r = lib.encrypt({ state, plaintext: new TextEncoder().encode(text), ad: { ...ad, senderDeviceId: as.deviceId, recipientDeviceId: to.deviceId } });
       state = r.state;
       return r.message;
     },
@@ -195,7 +195,13 @@ describe("web adapter", () => {
     const body = (await encryptOutgoing(CHAT, "hi"))!;
     expect(lib.canonicalJson(lib.parseMessage(body))).toBe(body);
     const m = lib.parseMessage(body);
-    expect(m.ad).toEqual({ conversationId: CHAT, senderDeviceId: await getDeviceId(CHAT), suite: SUITES[0], v: 2 });
+    expect(m.ad).toEqual({
+      conversationId: CHAT,
+      senderDeviceId: await getDeviceId(CHAT),
+      recipientDeviceId: alice.self.deviceId,
+      suite: SUITES[0],
+      v: 2,
+    });
     const control = alice.send(await bobBundle(), '{"_brnrControl":"session-refresh"}');
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(control), live)).toEqual({ kind: "control" });
   });

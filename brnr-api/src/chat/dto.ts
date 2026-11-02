@@ -73,7 +73,7 @@ export class ClientHelloDto {
 
   @ApiProperty({
     description:
-      'The chat-scoped @brnr/e2ee DeviceBundleV2 without an OTP; its deviceId is the participantId. Parsed strictly and signature-checked.',
+      'The chat-scoped brnr-e2ee DeviceBundleV2 without an OTP; its deviceId is the participantId. Parsed strictly and signature-checked.',
     type: Object,
   })
   @IsObject()
@@ -123,7 +123,7 @@ export class SendMessageDto {
 
   @ApiProperty({
     description:
-      `Message body: the canonical JSON of one @brnr/e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes). ` +
+      `Message body: the canonical JSON of one brnr-e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes). ` +
       'bodyType must be e2ee; plaintext bodies are refused.',
     minLength: 1,
     maxLength: MAX_E2EE_BODY_BYTES,
@@ -201,7 +201,7 @@ class PrekeyBundlePayloadDto {
 
   @ApiProperty({
     description:
-      '@brnr/e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
+      'brnr-e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
     type: Object,
   })
   @IsObject()

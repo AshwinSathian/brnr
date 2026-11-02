@@ -3,9 +3,9 @@ import {
   type OneTimePrekeyPublic,
   type PublishedDeviceBundle,
 } from '@brnr/contracts';
-import { createE2ee, isE2eeError, LIMITS } from '@brnr/e2ee';
+import { createE2ee, isE2eeError, LIMITS } from 'brnr-e2ee';
 
-/** The server's @brnr/e2ee instance: bundle checks and canonical message checks only. */
+/** The server's brnr-e2ee instance: bundle checks and canonical message checks only. */
 export const e2ee = createE2ee();
 
 const MAX_ID = LIMITS.MAX_INT;

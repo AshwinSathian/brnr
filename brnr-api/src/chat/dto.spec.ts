@@ -153,7 +153,7 @@ describe('Participant id validation', () => {
     }
   });
 
-  // Bundle contents are checked by @brnr/e2ee in the gateway, not by class-validator.
+  // Bundle contents are checked by brnr-e2ee in the gateway, not by class-validator.
   it('accepts a v2 prekey publish envelope and rejects v1', async () => {
     const payload = {
       v: 2,

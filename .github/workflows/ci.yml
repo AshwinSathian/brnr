@@ -33,13 +33,11 @@ jobs:
         with:
           node-version-file: ".nvmrc"
 
-      - name: Verify the vendored @brnr/e2ee release (plan §2.2)
-        env:
-          E2EE_SIGNER_FPS: ${{ secrets.E2EE_SIGNER_FPS }}
-        run: npm run e2ee:verify
-
       - name: Install (no lifecycle scripts)
         run: npm ci --ignore-scripts
+
+      - name: Verify registry signatures and provenance
+        run: npm audit signatures
 
       - name: Build shared packages
         run: npm run build:contracts

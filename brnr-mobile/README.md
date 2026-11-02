@@ -6,7 +6,7 @@ Expo-managed React Native app for BRNR. iOS and Android.
 
 - **Create or join a burner chat** by entering a 12-character chat code — random or user-chosen
 - **Real-time encrypted messaging** over Socket.IO
-- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet (`@brnr/e2ee`, vendored and signature-checked) — the server cannot read your messages
+- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet ([`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee), from npm with provenance) — the server cannot read your messages
 - **Ephemeral by design** — messages expire after 24 hours; panic-wipe clears everything instantly for both participants
 - **Screen capture protection** — while a chat is open, the app requests the OS to block screenshots and recording
 - **Cinder theme** — warm charcoal background (#0D0B0A), ember orange accents (#FF5C3A), Plus Jakarta Sans typeface
@@ -102,7 +102,7 @@ The code input performs a debounced availability check (400 ms) against the serv
 
 ### End-to-end encryption
 
-Once both participants connect and exchange signed prekey bundles, an X3DH-style handshake bootstraps a Double Ratchet session (`@brnr/e2ee`) and all subsequent messages are encrypted client-side. The server stores ciphertext only. Encryption status is visible in the chat header. See the root [README's Protocol section](../README.md#protocol) and [SECURITY.md](../SECURITY.md) for details.
+Once both participants connect and exchange signed prekey bundles, an X3DH-style handshake bootstraps a Double Ratchet session (`brnr-e2ee`) and all subsequent messages are encrypted client-side. The server stores ciphertext only. Encryption status is visible in the chat header. See the root [README's Protocol section](../README.md#protocol) and [SECURITY.md](../SECURITY.md) for details.
 
 ### Panic wipe
 
@@ -253,10 +253,8 @@ npm -w brnr-mobile start -- --clear
 
 ## E2EE build requirements
 
-- EAS runs `eas-build-pre-install` → `scripts/e2ee-verify.mjs`, which needs `ssh-keygen` and two
-  EAS environment variables: `E2EE_SIGNER_FPS` (the pinned signer fingerprints) and
-  `E2EE_MIN_VERSION` (the `@brnr/e2ee` version currently shipped; EAS has no git history for the
-  downgrade check). `eas-build-post-install` builds `@brnr/contracts`.
+- `brnr-e2ee` installs from npm like any other dependency, pinned by version and lockfile hash.
+  `eas-build-post-install` builds `@brnr/contracts`.
 - v2 needs native code (backup-exclusion module, Android data-extraction rules), so it ships as a
   binary with `runtimeVersion` 2.0.0, never as an update to an older binary.
 

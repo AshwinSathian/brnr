@@ -4,7 +4,7 @@ import {
   DevicePlatform,
   MAX_E2EE_BODY_BYTES,
 } from '@brnr/contracts';
-import { createE2ee, LIMITS, SUITES } from '@brnr/e2ee';
+import { createE2ee, LIMITS } from 'brnr-e2ee';
 import { randomBytes } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { AppLogger } from '../common/logger/logger.service';
@@ -47,7 +47,8 @@ function e2eeBody(chatId: string, from: Member, to: Member): string {
     ad: {
       conversationId: chatId,
       senderDeviceId: from.deviceId,
-      suite: SUITES[0],
+      recipientDeviceId: to.deviceId,
+      suite: 'x25519-xchacha20poly1305-sha256-v2' as const,
       v: 2,
     },
   });
