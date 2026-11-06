@@ -1,3 +1,30 @@
+import type {
+  AckError,
+  ChatEndedPayload,
+  ClientHelloAck,
+  ClientHelloPayload,
+  DeleteEnvelope,
+  DeleteMessagePayload,
+  ErrorPayload,
+  LeavePayload,
+  MessageBurnPayload,
+  MessageEnvelope,
+  MessageSeenPayloadV1,
+  NicknameUpdatedPayload,
+  OneTimePrekeysPublishPayloadV2,
+  PanicWipePayload,
+  ParticipantJoinedPayload,
+  ParticipantLeftPayload,
+  PrekeyBundlePublishPayloadV2,
+  PrekeyBundleRequestPayload,
+  PrekeyBundleResponsePayloadV2,
+  PresencePayload,
+  SendMessageAck,
+  SendMessagePayload,
+  SetNicknamePayload,
+  TypingPayload,
+} from "./chat.types";
+
 /**
  * WebSocket event names for BRNR.
  *
@@ -47,3 +74,42 @@ export const ChatEvents = {
 } as const;
 
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];
+
+// ── Typed event maps (CQ-14) ─────────────────────────────────────────────────
+// For socket.io's Socket<ServerToClientEvents, ClientToServerEvents>, so a payload change
+// breaks the build instead of the runtime.
+/** The ack of an acked event that returns nothing but success. */
+export type OkAck = Readonly<{ ok: true }> | AckError;
+
+export interface ServerToClientEvents {
+  [ChatEvents.MessageCreated]: (e: MessageEnvelope) => void;
+  [ChatEvents.MessageDeleted]: (e: DeleteEnvelope) => void;
+  [ChatEvents.Error]: (e: ErrorPayload) => void;
+  [ChatEvents.PrekeyBundleResponse]: (e: PrekeyBundleResponsePayloadV2) => void;
+  [ChatEvents.PrekeyBundleRequest]: (e: PrekeyBundleRequestPayload) => void;
+  [ChatEvents.ParticipantJoined]: (e: ParticipantJoinedPayload) => void;
+  [ChatEvents.Presence]: (e: PresencePayload) => void;
+  [ChatEvents.ParticipantLeft]: (e: ParticipantLeftPayload) => void;
+  [ChatEvents.Ended]: (e: ChatEndedPayload) => void;
+  [ChatEvents.SeatMoved]: (e: Record<string, never>) => void;
+  [ChatEvents.NicknameUpdated]: (e: NicknameUpdatedPayload) => void;
+  [ChatEvents.TypingStart]: (e: TypingPayload) => void;
+  [ChatEvents.TypingStop]: (e: TypingPayload) => void;
+  [ChatEvents.MessageSeen]: (e: MessageSeenPayloadV1) => void;
+}
+
+export interface ClientToServerEvents {
+  [ChatEvents.ClientHello]: (p: ClientHelloPayload, ack: (a: ClientHelloAck) => void) => void;
+  [ChatEvents.SendMessage]: (p: SendMessagePayload, ack: (a: SendMessageAck) => void) => void;
+  [ChatEvents.DeleteMessage]: (p: DeleteMessagePayload, ack: (a: OkAck) => void) => void;
+  [ChatEvents.PanicWipe]: (p: PanicWipePayload, ack: (a: OkAck) => void) => void;
+  [ChatEvents.Leave]: (p: LeavePayload, ack: (a: OkAck) => void) => void;
+  [ChatEvents.MessageBurn]: (p: MessageBurnPayload, ack: (a: OkAck) => void) => void;
+  [ChatEvents.PrekeyBundlePublish]: (p: PrekeyBundlePublishPayloadV2) => void;
+  [ChatEvents.PrekeyBundleRequest]: (p: PrekeyBundleRequestPayload) => void;
+  [ChatEvents.OneTimePrekeysPublish]: (p: OneTimePrekeysPublishPayloadV2) => void;
+  [ChatEvents.TypingStart]: (p: TypingPayload) => void;
+  [ChatEvents.TypingStop]: (p: TypingPayload) => void;
+  [ChatEvents.MessageSeen]: (p: MessageSeenPayloadV1) => void;
+  [ChatEvents.SetNickname]: (p: SetNicknamePayload) => void;
+}

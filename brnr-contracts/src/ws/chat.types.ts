@@ -130,6 +130,8 @@ export type HelloOk = Readonly<{
   chatTtl: ChatTtlOption;
   /** Epoch ms. The chat ends then, whatever happens (D6). */
   chatEndsAt: number;
+  /** One-time prekeys the server still holds for this seat, so the client can top up (COR-6). */
+  otpCount: number;
 }>;
 
 export type HelloErrorCode =
@@ -234,6 +236,11 @@ export type PrekeyBundleRequestPayload = Readonly<{
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
   targetParticipantId: ParticipantId;
+  /**
+   * Server to client only: the target's OTP pool size. Relayed when the pool runs low, so
+   * the target tops it up (COR-6).
+   */
+  remainingOtpCount?: number;
 }>;
 
 /**

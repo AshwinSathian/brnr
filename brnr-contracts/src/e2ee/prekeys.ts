@@ -76,9 +76,10 @@ export async function currentSpk(
 /**
  * Brings the prekeys up to date for one chat and returns the SPK to publish plus the OTPs to
  * upload to that chat's pool now. A new batch is generated when fewer than OTP_WATERMARK OTPs
- * published to this chat can still be in its pool. The returned OTPs are already marked
- * uploaded (to this chat); run under one lock per device. If the publish is lost they expire
- * unused.
+ * published to this chat can still be in its pool. `serverCount`, when the server told us its
+ * pool size, caps that estimate: the server pops OTPs for every bundle request, which this
+ * device never sees. The returned OTPs are already marked uploaded (to this chat); run under
+ * one lock per device. If the publish is lost they expire unused.
  */
 export async function refreshPrekeys(
   e2ee: E2ee,
@@ -86,11 +87,13 @@ export async function refreshPrekeys(
   store: PrekeyStore,
   chatId: string,
   now = Date.now(),
+  serverCount?: number,
 ): Promise<{ spk: SignedPrekeyPair; unpublishedOtps: OneTimePrekeyPair[] }> {
   const spk = await currentSpk(e2ee, device, store, now);
-  const live = (await store.listOtps()).filter(
+  const uploaded = (await store.listOtps()).filter(
     (o) => o.chatId === chatId && o.uploadedAt !== null && now - o.uploadedAt < OTP_POOL_MAX_AGE_MS,
   ).length;
+  const live = Math.min(uploaded, serverCount ?? Infinity);
   if (live >= OTP_WATERMARK) return { spk, unpublishedOtps: [] };
   const count = Math.min(OTP_BATCH_SIZE, MAX_OTPS_PER_PUBLISH);
   const fresh = e2ee.generateOneTimePrekeys(await store.reserveIds("otp", count), count);
