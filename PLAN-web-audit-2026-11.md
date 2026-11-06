@@ -29,7 +29,8 @@
 
 - [ ] Cloudflare dashboard → Web Analytics → turn off automatic beacon injection for `brnr.ashwinsathian.com` (WQ-5/UX-23). Restores Best Practices 100 and makes the Privacy page true.
 - [ ] Cloudflare WAF rate-limit rule on both BRNR hostnames (SEC-4, pairs with the Worker change in Phase H).
-- [ ] Install the Redis LaunchAgent written in Phase R (`launchctl bootstrap gui/$UID …`).
+- [ ] **Soon — Redis LaunchAgent (Phase R).** BRNR Redis on 6380 is running as a hand-started copy, so a reboot before this step leaves the API without Redis (site shows the fallback page). Run `bash infra/redis/install.sh` from the repo root. It writes `~/Library/LaunchAgents/com.brnr.redis.plist`, stops the hand-started copy (SIGTERM, drops current chats), and runs `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.brnr.redis.plist`. Passwords are kept, so `brnr-api/.env` stays valid. Verify: `launchctl print gui/$(id -u)/com.brnr.redis | grep state` → `running`; `curl -s http://127.0.0.1:3000/v1/health` → `"redis":"ok"` (node-redis reconnects by itself; if not, `pm2 restart brnr-api`).
+- [ ] Optional (Phase R): `tmutil addexclusion ~/.brnr/redis` before Time Machine is ever configured (nothing is persisted there today; belt and braces).
 - [ ] iPhone check of the status-bar style and keyboard/composer behaviour (WQ-9, UX-4) after Phase 5.
 
 ---
@@ -51,10 +52,10 @@ Ship-blockers that need no product decisions. Do first; the service-worker items
 
 ## Phase R — Runtime: dedicated Redis, releases, monitoring (~1.5d)
 
-- [ ] **Dedicated Redis** (O3; SEC-2, SEC-1 blast radius, TO-14/15). `infra/redis/brnr-redis.conf` (port 6380, bind 127.0.0.1, `save ""`, `appendonly no`, `maxmemory 256mb`, `maxmemory-policy noeviction`, `requirepass` from `~/.brnr/redis.pass`), LaunchAgent plist `com.brnr.redis`, `scripts/server-setup.sh` entry. API `REDIS_URL` → 6380. Tests use db 15 on the same instance, never production. Cut-over: stop API → point → start → delete `brnr:*` from the shared instance → `BGREWRITEAOF` + `BGSAVE` there so old BRNR data leaves its files. Document in SECURITY.md.
-- [ ] **Burner repo bounded** (SEC-6): burners in Redis with TTL (or a capped LRU) so a restart doesn't reject live tokens and memory doesn't grow.
-- [ ] **Releases + rollback** (TO-3): build into `releases/<sha>/`, atomically swap a `current` symlink, PM2 serves `current`; keep the last 5; `scripts/rollback.sh`. Commit sha in `/v1/health` and a `<meta name="brnr-build">`.
-- [ ] **Monitoring** (TO-10): watchdog also polls `/v1/health` and the web origin and sends a macOS notification on failure.
+- [x] **Dedicated Redis** *(cut over 2026-11-07; LaunchAgent install is an owner step)* (O3; SEC-2, SEC-1 blast radius, TO-14/15). `infra/redis/brnr-redis.conf` (port 6380, bind 127.0.0.1, `save ""`, `appendonly no`, `maxmemory 256mb`, `maxmemory-policy noeviction`, `requirepass` from `~/.brnr/redis.pass`), LaunchAgent plist `com.brnr.redis`, `scripts/server-setup.sh` entry. API `REDIS_URL` → 6380. Tests use db 15 on the same instance, never production. Cut-over: stop API → point → start → delete `brnr:*` from the shared instance → `BGREWRITEAOF` + `BGSAVE` there so old BRNR data leaves its files. Document in SECURITY.md.
+- [x] **Burner repo bounded** *(deleted; the JWT is the proof)* (SEC-6): burners in Redis with TTL (or a capped LRU) so a restart doesn't reject live tokens and memory doesn't grow.
+- [x] **Releases + rollback** (TO-3): build into `releases/<sha>/`, atomically swap a `current` symlink, PM2 serves `current`; keep the last 5; `scripts/rollback.sh`. Commit sha in `/v1/health` and a `<meta name="brnr-build">`.
+- [x] **Monitoring** (TO-10): watchdog also polls `/v1/health` and the web origin and sends a macOS notification on failure.
 
 ## Phase S — Session core rewrite (~5d) (O4)
 
