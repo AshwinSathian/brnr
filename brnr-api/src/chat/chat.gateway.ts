@@ -21,6 +21,8 @@ import {
   DeleteCapabilityErrorCode,
   E2EE_PROTOCOL,
   type OneTimePrekeyPublic,
+  OTP_WATERMARK,
+  type PrekeyBundleRequestPayload,
   type PrekeyBundleResponsePayloadV2,
   MessageBodyType,
 } from '@brnr/contracts';
@@ -159,6 +161,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     // Grace timers live in this process; the sweep catches what a restart dropped.
     this.sweepTimer = setInterval(() => void this.sweepGrace(), GRACE_SWEEP_MS);
     this.sweepTimer.unref?.();
+    void this.markOrphanedChatsAbsent();
   }
 
   onModuleDestroy(): void {
@@ -211,6 +214,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       if (!client.data.chatId)
         this.disconnectWithReason(client, 'hello_timeout');
     }, HELLO_TIMEOUT_MS);
+    helloTimeout.unref?.();
     client.once('disconnect', () => clearTimeout(helloTimeout));
 
     return this.wsAllow(client, WS_CONNECT, {
@@ -312,6 +316,29 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
     if (await this.endChat(chatId, 'absent', '', absentSince))
       await this.notifyEnded(chatId, { reason: 'absent' });
+  }
+
+  /**
+   * Boot: a restart drops every socket without a disconnect, so no session chat would start
+   * its grace. Mark each one nobody is connected to as absent now; a returning hello clears
+   * it, and the sweep ends the rest (COR-13).
+   * ponytail: presence is in-process, so this is only right with one API process (PM2 runs
+   * one); a shared presence store if the API ever scales out.
+   */
+  async markOrphanedChatsAbsent(): Promise<void> {
+    try {
+      for (const chatId of await this.seats.openSessionChats()) {
+        if (this.presence.chatSocketCount(chatId) > 0) continue;
+        await this.startGrace(chatId);
+        // A hello that landed meanwhile already touched the record: undo the stamp.
+        if (this.presence.chatSocketCount(chatId) > 0)
+          await this.seats.touch(chatId);
+      }
+    } catch (err) {
+      this.logger.warn('grace_boot_failed', {
+        error: err instanceof Error ? err.message : 'unknown',
+      });
+    }
   }
 
   /** Ends session chats whose grace ran out while no timer was armed (restart). */
@@ -609,9 +636,10 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       old.disconnect(true);
     }
 
-    const [roster, sync] = await Promise.all([
+    const [roster, sync, otpCount] = await Promise.all([
       this.roster(dto.chatId),
       this.store.sync(dto.chatId),
+      this.otpRepo.count(dto.chatId, participantId),
     ]);
     const self = roster.find((p) => p.participantId === participantId)!;
     reply({
@@ -621,6 +649,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       sync,
       chatTtl: record.ttlOption,
       chatEndsAt: record.chatEndsAt,
+      otpCount,
     });
     this.logger.log('ws_hello_ok', {
       chatId: dto.chatId,
@@ -707,7 +736,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         },
         { deleteTokenHash: dto.deleteTokenHash },
       );
-      client.to(chatRoom(dto.chatId)).emit(ChatEvents.MessageCreated, env);
+      // A resend of a stored message: the room already has it (COR-7).
+      if (!env.duplicate)
+        client.to(chatRoom(dto.chatId)).emit(ChatEvents.MessageCreated, env);
       reply({
         ok: true,
         messageId: env.messageId,
@@ -801,16 +832,25 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
     if (dto.chatId !== seat.chatId)
       return this.refuse(client, 'BAD_CHAT_CONTEXT', ack);
-    const tomb = await this.store.burnMessage(
-      dto.chatId,
-      dto.messageId,
-      seat.participantId,
-    );
-    if (tomb)
-      this.server
-        .to(chatRoom(dto.chatId))
-        .emit(ChatEvents.MessageDeleted, tomb);
-    ack?.({ ok: true });
+    try {
+      const tomb = await this.store.burnMessage(
+        dto.chatId,
+        dto.messageId,
+        seat.participantId,
+      );
+      if (tomb)
+        this.server
+          .to(chatRoom(dto.chatId))
+          .emit(ChatEvents.MessageDeleted, tomb);
+      ack?.({ ok: true });
+    } catch (err) {
+      this.logger.error(
+        'ws_burn_failed',
+        err instanceof Error ? err.stack : undefined,
+        { chatId: dto.chatId },
+      );
+      this.refuse(client, 'INTERNAL', ack);
+    }
   }
 
   // ── Wipe and Leave ─────────────────────────────────────────────────────────
@@ -859,8 +899,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const seat = this.seated(client, ack);
     if (!seat) return;
-    const remaining = await this.seats.leave(seat.chatId, seat.participantId);
-    await this.dropPrekeys(seat.chatId, seat.participantId);
+    let remaining: number;
+    try {
+      remaining = await this.seats.leave(seat.chatId, seat.participantId);
+      await this.dropPrekeys(seat.chatId, seat.participantId);
+    } catch (err) {
+      this.logger.error(
+        'ws_leave_failed',
+        err instanceof Error ? err.stack : undefined,
+        { chatId: seat.chatId },
+      );
+      return this.refuse(client, 'INTERNAL', ack);
+    }
     ack?.({ ok: true });
     if (remaining >= 0) {
       const left: ParticipantLeftPayload = {
@@ -918,10 +968,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     // A write racing the chat's end would outlive it.
     if (!(await this.seats.isOpen(seat.chatId))) return;
     await this.prekeyRepo.upsert(dto.chatId, dto.participantId, bundle);
-    // Prefer to answer a waiter once OTPs exist, so it gets a 4-DH bundle; OTPs normally
-    // follow this publish, and onOneTimePrekeysPublish delivers then.
-    if ((await this.otpRepo.count(dto.chatId, dto.participantId)) > 0)
-      await this.deliverToWaiter(dto.chatId, dto.participantId);
+    // Clients publish OTPs first, so a waiter usually gets a 4-DH bundle; with an empty pool
+    // it still gets one (3-DH), never nothing (COR-6).
+    await this.deliverToWaiter(dto.chatId, dto.participantId);
   }
 
   @SubscribeMessage(ChatEvents.OneTimePrekeysPublish)
@@ -1003,14 +1052,35 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         dto.chatId,
         dto.targetParticipantId,
         dto.requesterParticipantId,
+        client.data.chatEndsAt ?? Date.now(),
       );
-      for (const sid of this.presence.socketIds(
-        dto.chatId,
-        dto.targetParticipantId,
-      ))
-        this.server.to(sid).emit(ChatEvents.PrekeyBundleRequest, dto);
+      // Rebuilt without any count: only the server's own counts are relayed.
+      this.askToPublish({
+        v: 1,
+        chatId: dto.chatId,
+        requesterParticipantId: dto.requesterParticipantId,
+        targetParticipantId: dto.targetParticipantId,
+      });
     }
     client.emit(ChatEvents.PrekeyBundleResponse, response);
+  }
+
+  /** Relays a bundle request to the target's sockets: they publish (and top up OTPs). */
+  private askToPublish(req: PrekeyBundleRequestPayload): void {
+    const payload: PrekeyBundleRequestPayload = {
+      v: 1,
+      chatId: req.chatId,
+      requesterParticipantId: req.requesterParticipantId,
+      targetParticipantId: req.targetParticipantId,
+      ...(req.remainingOtpCount !== undefined
+        ? { remainingOtpCount: req.remainingOtpCount }
+        : {}),
+    };
+    for (const sid of this.presence.socketIds(
+      req.chatId,
+      req.targetParticipantId,
+    ))
+      this.server.to(sid).emit(ChatEvents.PrekeyBundleRequest, payload);
   }
 
   /**
@@ -1029,6 +1099,22 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         : null;
     const otp = stored ? await this.otpRepo.popOne(chatId, target) : null;
     if (stored && !otp) this.metrics.e2eeOpkMissingTotal.inc();
+    const remainingOtpCount = stored
+      ? await this.otpRepo.count(chatId, target)
+      : 0;
+    // The target never sees pops, so it can't tell its pool is draining: tell it (COR-6),
+    // once on crossing the watermark and once when empty, not on every pop.
+    if (
+      otp &&
+      (remainingOtpCount === OTP_WATERMARK - 1 || remainingOtpCount === 0)
+    )
+      this.askToPublish({
+        v: 1,
+        chatId,
+        requesterParticipantId: requester,
+        targetParticipantId: target,
+        remainingOtpCount,
+      });
     return {
       v: 2,
       chatId,
@@ -1043,7 +1129,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
             },
           }
         : {}),
-      remainingOtpCount: stored ? await this.otpRepo.count(chatId, target) : 0,
+      remainingOtpCount,
     };
   }
 

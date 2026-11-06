@@ -492,6 +492,42 @@ describe('ChatGateway (real Redis)', () => {
       expect((await h.store.sync(chatId)).ids).toEqual([r.messageId]);
     });
 
+    it('stores a resend with the same clientMessageId once and acks the first copy (COR-7)', async () => {
+      const { chatId, creator, joiner, a, b } = await h.pairedChat();
+      const clientMessageId = crypto.randomUUID();
+      const acks: any[] = [];
+      for (let i = 0; i < 2; i++)
+        await h.gateway.onSendMessage(
+          a,
+          {
+            chatId,
+            clientMessageId,
+            bodyType: 'e2ee',
+            body: e2eeBody(chatId, creator, joiner),
+          },
+          (r: unknown) => acks.push(r),
+        );
+      expect(acks[0]).toMatchObject({ ok: true });
+      expect(acks[1]).toMatchObject({
+        ok: true,
+        messageId: acks[0].messageId,
+        createdAt: acks[0].createdAt,
+        expiresAt: acks[0].expiresAt,
+      });
+      expect(b.events(ChatEvents.MessageCreated)).toHaveLength(1);
+      expect((await h.store.sync(chatId)).ids).toEqual([acks[0].messageId]);
+      // The dedupe record expires with its message, so the hash can't outgrow the chat cap.
+      const sentKey = (await h.keys()).find((k) => k.endsWith(':sent'))!;
+      const [ttl] = await h.redis.raw.sendCommand<number[]>([
+        'HPEXPIRETIME',
+        sentKey,
+        'FIELDS',
+        '1',
+        `${creator.deviceId}:${clientMessageId}`,
+      ]);
+      expect(ttl).toBe(Date.parse(acks[0].expiresAt));
+    });
+
     it('refuses a client createdAt (the 1990 case): the server owns time', async () => {
       const { chatId, creator, joiner, a } = await h.pairedChat();
       const ack = jest.fn();
@@ -611,6 +647,24 @@ describe('ChatGateway (real Redis)', () => {
       });
     });
 
+    it('acks INTERNAL when Leave or a burn hits a Redis error (COR-13)', async () => {
+      const { chatId, a } = await h.pairedChat();
+      jest.spyOn(h.seats, 'leave').mockRejectedValueOnce(new Error('down'));
+      jest
+        .spyOn(h.store, 'burnMessage')
+        .mockRejectedValueOnce(new Error('down'));
+      const leave = jest.fn();
+      const burn = jest.fn();
+      await h.gateway.onLeave(a, leave);
+      await h.gateway.onMessageBurn(
+        a,
+        { chatId, messageId: crypto.randomUUID() },
+        burn,
+      );
+      expect(leave).toHaveBeenCalledWith({ ok: false, code: 'INTERNAL' });
+      expect(burn).toHaveBeenCalledWith({ ok: false, code: 'INTERNAL' });
+    });
+
     it('serves no bundle for a seat that left', async () => {
       const { chatId, creator, joiner, a, b } = await h.pairedChat();
       await h.gateway.onPrekeyBundlePublish(b, {
@@ -684,6 +738,27 @@ describe('ChatGateway (real Redis)', () => {
       });
     });
 
+    it('on boot, starts grace for open session chats nobody is connected to (COR-13)', async () => {
+      h = await harness();
+      const idle = await h.createChat('session');
+      const timed = await h.createChat('1h');
+      const away = await h.createChat('session');
+      const since = await h.seats.markAbsent(
+        away.chatId,
+        600_000,
+        Date.now() - 60_000,
+      );
+      await h.gateway.markOrphanedChatsAbsent();
+      expect((await h.seats.getRecord(idle.chatId))!.absentSince).toEqual(
+        expect.any(Number),
+      );
+      expect(
+        (await h.seats.getRecord(timed.chatId))!.absentSince,
+      ).toBeUndefined();
+      // An earlier stamp is kept: a restart never extends grace.
+      expect((await h.seats.getRecord(away.chatId))!.absentSince).toBe(since);
+    });
+
     it('never starts grace for a timed chat', async () => {
       h = await harness();
       const { chatId, a, b } = await h.pairedChat('1h');
@@ -734,7 +809,7 @@ describe('ChatGateway (real Redis)', () => {
       ).not.toThrow();
     });
 
-    it('pushes a bundle requested before it existed, once, when OTPs land', async () => {
+    it('pushes a bundle requested before it existed, once, when it lands (COR-1)', async () => {
       const { chatId, creator, joiner, a, b } = await h.pairedChat();
       await h.gateway.onPrekeyBundleRequest(a, {
         v: 1,
@@ -743,31 +818,94 @@ describe('ChatGateway (real Redis)', () => {
         targetParticipantId: joiner.deviceId,
       });
       expect(b.events(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: joiner.bundle,
-      });
       expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(1); // the not-found
-      const [o1, o2] = lib.generateOneTimePrekeys(1, 2);
+      // The client publishes OTPs first, so the waiter gets a 4-DH bundle.
+      const [o1] = lib.generateOneTimePrekeys(1, 1);
       await h.gateway.onOneTimePrekeysPublish(b, {
         v: 2,
         chatId,
         participantId: joiner.deviceId,
         otps: [{ otpId: o1.otpId, pk: o1.pk }],
       });
+      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(1);
+      const publish = {
+        v: 2 as const,
+        chatId,
+        participantId: joiner.deviceId,
+        bundle: joiner.bundle,
+      };
+      await h.gateway.onPrekeyBundlePublish(b, publish);
       expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toMatchObject({
         found: true,
         bundle: { otp: { otpId: o1.otpId } },
+      });
+      await h.gateway.onPrekeyBundlePublish(b, publish);
+      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(2);
+    });
+
+    it('keeps a waiter until the chat ends, and answers it with no OTPs left (COR-1, COR-6)', async () => {
+      const { chatId, creator, joiner, a, b } = await h.pairedChat();
+      await h.gateway.onPrekeyBundleRequest(a, {
+        v: 1,
+        chatId,
+        requesterParticipantId: creator.deviceId,
+        targetParticipantId: joiner.deviceId,
+      });
+      const waiter = (await h.keys()).find((k) => k.includes('prekey_waiter'))!;
+      const { chatEndsAt } = (await h.seats.getRecord(chatId))!;
+      const ttl = await h.redis.raw.pTTL(waiter);
+      expect(Math.abs(Date.now() + ttl - chatEndsAt)).toBeLessThan(5_000);
+      await h.gateway.onPrekeyBundlePublish(b, {
+        v: 2,
+        chatId,
+        participantId: joiner.deviceId,
+        bundle: joiner.bundle,
+      });
+      const r = a.events(ChatEvents.PrekeyBundleResponse).at(-1);
+      expect(r).toMatchObject({ found: true, remainingOtpCount: 0 });
+      expect(r.bundle.otp).toBeUndefined();
+    });
+
+    it('asks the target to top up when a pop leaves its pool low, with the count (COR-6)', async () => {
+      const { chatId, creator, joiner, a, b } = await h.pairedChat();
+      await h.gateway.onPrekeyBundlePublish(b, {
+        v: 2,
+        chatId,
+        participantId: joiner.deviceId,
+        bundle: joiner.bundle,
       });
       await h.gateway.onOneTimePrekeysPublish(b, {
         v: 2,
         chatId,
         participantId: joiner.deviceId,
-        otps: [{ otpId: o2.otpId, pk: o2.pk }],
+        otps: lib
+          .generateOneTimePrekeys(1, 6)
+          .map((o) => ({ otpId: o.otpId, pk: o.pk })),
       });
-      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(2);
+      const request = () =>
+        h.gateway.onPrekeyBundleRequest(a, {
+          v: 1,
+          chatId,
+          requesterParticipantId: creator.deviceId,
+          targetParticipantId: joiner.deviceId,
+        });
+      await request(); // 5 left: not low yet
+      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([]);
+      await request(); // 4 left
+      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([
+        {
+          v: 1,
+          chatId,
+          requesterParticipantId: creator.deviceId,
+          targetParticipantId: joiner.deviceId,
+          remainingOtpCount: 4,
+        },
+      ]);
+      await request(); // 3 left: already told
+      expect(b.events(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
+      // The hello tells a reconnecting seat its own pool size too.
+      const ack = await h.hello(h.socket(), chatId, joiner);
+      expect(ack.otpCount).toBe(3);
     });
 
     it('rejects a bundle with a bad signature, for another device, with an OTP, or v1', async () => {

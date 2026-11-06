@@ -234,9 +234,34 @@ export class SeatsRepo {
       k.seats,
       k.nick,
       k.msgs,
+      k.sent,
       ...ids.map((id) => k.msg(id)),
     ]);
     return participants;
+  }
+
+  /**
+   * Every open session chat, for the boot pass that restarts lost grace timers (COR-13).
+   * ponytail: SCANs every chat record; an index set of session chats if they ever number in
+   * the tens of thousands.
+   */
+  async openSessionChats(): Promise<string[]> {
+    const probe = this.keys('*').record;
+    const [head, tail] = probe.split('*');
+    const out: string[] = [];
+    for await (const batch of this.redis.raw.scanIterator({
+      MATCH: probe,
+      COUNT: 500,
+    }))
+      for (const key of batch) {
+        const [state, ttl] = await this.redis.raw.hmGet(key, [
+          'state',
+          'ttlOption',
+        ]);
+        if (state === 'open' && ttl === 'session')
+          out.push(key.slice(head.length, key.length - tail.length));
+      }
+    return out;
   }
 
   /** Marks the seat left. Active seats remaining, or -1 if it wasn't an active seat. */

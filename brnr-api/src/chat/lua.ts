@@ -46,10 +46,13 @@ redis.call('HDEL', KEYS[1], 'absentSince')
 redis.call('ZREM', KEYS[2], ARGV[1])
 return 1`;
 
-/** KEYS record, grace. ARGV chatId, now, deadline. Session chats only. 1 = grace started. */
+/**
+ * KEYS record, grace. ARGV chatId, now, deadline. Session chats only. 1 = grace started.
+ * An earlier absentSince is kept, so a restart can't extend a grace already running.
+ */
 export const MARK_ABSENT = `
-local r = redis.call('HMGET', KEYS[1], 'state', 'ttlOption')
-if r[1] ~= 'open' or r[2] ~= 'session' then return 0 end
+local r = redis.call('HMGET', KEYS[1], 'state', 'ttlOption', 'absentSince')
+if r[1] ~= 'open' or r[2] ~= 'session' or r[3] then return 0 end
 redis.call('HSET', KEYS[1], 'absentSince', ARGV[2])
 redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
 return 1`;
@@ -83,17 +86,29 @@ end
 return active`;
 
 /**
- * KEYS record, msgs, msg. ARGV storedJson, createdAtMs, expiresAtMs, messageId, now, maxMessages, ttlMs.
- * Stores a message only while the chat is open (N2) and holds fewer than maxMessages.
- * 1 = stored, 0 = chat not open, -1 = chat full.
+ * KEYS record, msgs, msg, sent. ARGV storedJson, createdAtMs, expiresAtMs, messageId, now,
+ * maxMessages, ttlMs, sentField, sentJson. Stores a message only while the chat is open (N2)
+ * and holds fewer than maxMessages. A sentField ("sender:clientMessageId") seen before returns
+ * the first copy's sentJson instead, so a resend never stores twice (COR-7).
+ * 1 = stored, 0 = chat not open, -1 = chat full, string = duplicate.
  */
 export const PUT_MESSAGE = `
 local r = redis.call('HMGET', KEYS[1], 'state', 'chatEndsAt')
 if r[1] ~= 'open' or tonumber(r[2]) <= tonumber(ARGV[5]) then return 0 end
+if ARGV[8] ~= '' then
+  local dup = redis.call('HGET', KEYS[4], ARGV[8])
+  if dup then return dup end
+end
 -- Index scores are createdAt: with a timer (ARGV[7] ms), anything older has expired.
 if tonumber(ARGV[7]) > 0 then redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', '(' .. (tonumber(ARGV[5]) - tonumber(ARGV[7]))) end
 if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[6]) then return -1 end
 redis.call('SET', KEYS[3], ARGV[1], 'PXAT', ARGV[3])
 redis.call('ZADD', KEYS[2], ARGV[2], ARGV[4])
 redis.call('PEXPIREAT', KEYS[2], r[2])
+if ARGV[8] ~= '' then
+  redis.call('HSET', KEYS[4], ARGV[8], ARGV[9])
+  -- Each record lives as long as its message, so the hash stays bounded like the index.
+  redis.call('HPEXPIREAT', KEYS[4], ARGV[3], 'FIELDS', 1, ARGV[8])
+  redis.call('PEXPIREAT', KEYS[4], r[2])
+end
 return 1`;

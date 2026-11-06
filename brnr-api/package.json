@@ -10,9 +10,9 @@
   "scripts": {
     "build": "node ../scripts/release.mjs api",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
+    "start": "nest start -p tsconfig.dev.json",
+    "start:dev": "nest start -p tsconfig.dev.json --watch",
+    "start:debug": "nest start -p tsconfig.dev.json --debug --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --passWithNoTests",

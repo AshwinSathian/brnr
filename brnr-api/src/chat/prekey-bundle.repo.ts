@@ -5,8 +5,6 @@ import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 
 export const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
-/** How long a request that found no bundle waits for the target to publish one. */
-export const BUNDLE_WAITER_TTL_SEC = 120;
 
 type StoredPrekey = {
   bundle: PublishedDeviceBundle;
@@ -54,15 +52,21 @@ export class PrekeyBundleRepo {
     return this.redis.getJson<StoredPrekey>(key);
   }
 
-  /** Remembers that `requester` asked for `target`'s bundle before one existed. */
+  /**
+   * Remembers that `requester` asked for `target`'s bundle before one existed, until the
+   * chat ends: the target may come back much later (COR-1).
+   */
   async markWaiting(
     chatId: string,
     target: ParticipantId,
     requester: ParticipantId,
+    untilMs: number,
   ): Promise<void> {
-    await this.redis.set(waiterKey(this.prefix(), chatId, target), requester, {
-      ex: BUNDLE_WAITER_TTL_SEC,
-    });
+    await this.redis.raw.set(
+      waiterKey(this.prefix(), chatId, target),
+      requester,
+      { PXAT: untilMs },
+    );
   }
 
   /** Returns and clears the participant waiting for `target`'s bundle, if any. */

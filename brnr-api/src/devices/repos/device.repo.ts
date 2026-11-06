@@ -1,7 +1,6 @@
 import { DevicePlatform } from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'node:crypto';
 import { AppLogger } from '../../common/logger/logger.service';
 import type { Env } from '../../config/env.schema';
 import { RedisService } from '../../redis/redis.service';
@@ -10,12 +9,6 @@ export type DeviceRecord = {
   userId: string; // UUID
   deviceId: string; // UUID
   platform: DevicePlatform;
-  /**
-   * Optional (v1): users can deny push permissions.
-   * Privacy: never log token, and never require it for identity binding.
-   */
-  token?: string;
-  wakeToken?: string;
   /** L-1: once true, this device's ClientHellos are rejected (DEVICE_NOT_REGISTERED). */
   revoked?: boolean;
   revokedAt?: Date;
@@ -24,73 +17,38 @@ export type DeviceRecord = {
   lastSeenAt: Date;
 };
 
-export type PushTargetRecord = {
-  platform: DevicePlatform;
-  token: string; // never log
-  wakeToken: string; // never log
-};
+type DeviceInput = Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>;
 
 export abstract class DeviceRepo {
-  abstract upsert(
-    input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
-  ): Promise<void>;
+  abstract upsert(input: DeviceInput): Promise<void>;
 
   abstract getByUserDevice(
     userId: string,
     deviceId: string,
   ): Promise<DeviceRecord | null>;
 
-  abstract getPushTarget(
-    userId: string,
-    deviceId: string,
-  ): Promise<PushTargetRecord | null>;
-
   /** L-1: marks a device revoked. Idempotent — revoking an already-revoked or unknown device is a no-op. */
   abstract revoke(userId: string, deviceId: string): Promise<void>;
 }
 
-function mintWakeToken(): string {
-  return randomBytes(32).toString('base64url');
-}
-
+/** Tests only. */
 @Injectable()
 export class InMemoryDeviceRepo implements DeviceRepo {
   private readonly byKey = new Map<string, DeviceRecord>();
 
-  upsert(
-    input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
-  ): Promise<void> {
+  upsert(input: DeviceInput): Promise<void> {
     const key = `${input.userId}:${input.deviceId}`;
     const now = new Date();
-
     const existing = this.byKey.get(key);
-    if (!existing) {
-      this.byKey.set(key, {
-        ...input,
-        createdAt: now,
-        updatedAt: now,
-        lastSeenAt: now,
-      });
-      return Promise.resolve();
-    }
-
-    // If caller didn't provide a token/deviceName/wakeToken, keep prior values.
-    const nextToken =
-      typeof input.token === 'string' ? input.token : existing.token;
-    const nextWakeToken =
-      typeof input.wakeToken === 'string'
-        ? input.wakeToken
-        : existing.wakeToken;
-
     this.byKey.set(key, {
       ...existing,
-      platform: input.platform,
-      token: nextToken,
-      wakeToken: nextWakeToken,
+      ...input,
+      revoked: input.revoked ?? existing?.revoked,
+      revokedAt: input.revokedAt ?? existing?.revokedAt,
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastSeenAt: now,
     });
-
     return Promise.resolve();
   }
 
@@ -98,47 +56,13 @@ export class InMemoryDeviceRepo implements DeviceRepo {
     userId: string,
     deviceId: string,
   ): Promise<DeviceRecord | null> {
-    const key = `${userId}:${deviceId}`;
-    return Promise.resolve(this.byKey.get(key) ?? null);
-  }
-
-  getPushTarget(
-    userId: string,
-    deviceId: string,
-  ): Promise<PushTargetRecord | null> {
-    const key = `${userId}:${deviceId}`;
-    const rec = this.byKey.get(key);
-    if (!rec?.token) return Promise.resolve(null);
-
-    let wakeToken = rec.wakeToken;
-    if (!wakeToken) {
-      wakeToken = mintWakeToken();
-      this.byKey.set(key, {
-        ...rec,
-        wakeToken,
-        updatedAt: new Date(),
-      });
-    }
-
-    return Promise.resolve({
-      platform: rec.platform,
-      token: rec.token,
-      wakeToken,
-    });
+    return Promise.resolve(this.byKey.get(`${userId}:${deviceId}`) ?? null);
   }
 
   revoke(userId: string, deviceId: string): Promise<void> {
-    const key = `${userId}:${deviceId}`;
-    const rec = this.byKey.get(key);
+    const rec = this.byKey.get(`${userId}:${deviceId}`);
     if (!rec) return Promise.resolve();
-    const now = new Date();
-    this.byKey.set(key, {
-      ...rec,
-      revoked: true,
-      revokedAt: now,
-      updatedAt: now,
-    });
-    return Promise.resolve();
+    return this.upsert({ ...rec, revoked: true, revokedAt: new Date() });
   }
 }
 
@@ -146,8 +70,6 @@ type StoredDeviceRecord = {
   userId: string;
   deviceId: string;
   platform: DevicePlatform;
-  token?: string;
-  wakeToken?: string;
   revoked?: boolean;
   revokedAtMs?: number;
   createdAtMs: number;
@@ -167,54 +89,38 @@ export class RedisDeviceRepo implements DeviceRepo {
     private readonly logger: AppLogger,
   ) {}
 
-  async upsert(
-    input: Omit<DeviceRecord, 'createdAt' | 'updatedAt' | 'lastSeenAt'>,
-  ): Promise<void> {
-    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
-    const key = devKey(prefix, input.userId, input.deviceId);
+  private key(userId: string, deviceId: string): string {
+    return devKey(
+      this.config.get('REDIS_KEY_PREFIX', { infer: true }),
+      userId,
+      deviceId,
+    );
+  }
 
+  async upsert(input: DeviceInput): Promise<void> {
+    const key = this.key(input.userId, input.deviceId);
     const nowMs = Date.now();
     const existing = await this.redis.getJson<StoredDeviceRecord>(key);
-
-    const createdAtMs = existing?.createdAtMs ?? nowMs;
-    const nextToken =
-      typeof input.token === 'string' ? input.token : existing?.token;
-    const nextWakeToken =
-      typeof input.wakeToken === 'string'
-        ? input.wakeToken
-        : existing?.wakeToken;
-
-    const nextRevoked =
-      typeof input.revoked === 'boolean' ? input.revoked : existing?.revoked;
-    const nextRevokedAtMs = input.revokedAt
-      ? input.revokedAt.getTime()
-      : existing?.revokedAtMs;
 
     const stored: StoredDeviceRecord = {
       userId: input.userId,
       deviceId: input.deviceId,
       platform: input.platform,
-      token: nextToken,
-      wakeToken: nextWakeToken,
-      revoked: nextRevoked,
-      revokedAtMs: nextRevokedAtMs,
-      createdAtMs,
+      revoked: input.revoked ?? existing?.revoked,
+      revokedAtMs: input.revokedAt?.getTime() ?? existing?.revokedAtMs,
+      createdAtMs: existing?.createdAtMs ?? nowMs,
       updatedAtMs: nowMs,
       lastSeenAtMs: nowMs,
     };
 
     // Web devices are chat-scoped (D3), and no chat outlives 24 h.
     const ttlSec = 86_400;
-
     this.logger.debug('redis device upsert', {
       userId: input.userId,
       deviceId: input.deviceId,
       platform: input.platform,
-      hasToken: Boolean(nextToken),
-      hasWakeToken: Boolean(nextWakeToken),
       ttlSec,
     });
-
     await this.redis.setJsonEx(key, ttlSec, stored);
   }
 
@@ -222,18 +128,14 @@ export class RedisDeviceRepo implements DeviceRepo {
     userId: string,
     deviceId: string,
   ): Promise<DeviceRecord | null> {
-    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
-    const key = devKey(prefix, userId, deviceId);
-
-    const stored = await this.redis.getJson<StoredDeviceRecord>(key);
+    const stored = await this.redis.getJson<StoredDeviceRecord>(
+      this.key(userId, deviceId),
+    );
     if (!stored) return null;
-
     return {
       userId: stored.userId,
       deviceId: stored.deviceId,
       platform: stored.platform,
-      token: stored.token,
-      wakeToken: stored.wakeToken,
       revoked: stored.revoked,
       revokedAt: stored.revokedAtMs ? new Date(stored.revokedAtMs) : undefined,
       createdAt: new Date(stored.createdAtMs),
@@ -242,44 +144,14 @@ export class RedisDeviceRepo implements DeviceRepo {
     };
   }
 
-  async getPushTarget(
-    userId: string,
-    deviceId: string,
-  ): Promise<PushTargetRecord | null> {
-    const rec = await this.getByUserDevice(userId, deviceId);
-    if (!rec?.token) return null;
-
-    let wakeToken = rec.wakeToken;
-    if (!wakeToken) {
-      wakeToken = mintWakeToken();
-      await this.upsert({
-        userId,
-        deviceId,
-        platform: rec.platform,
-        token: rec.token,
-        wakeToken,
-      });
-    }
-
-    return {
-      platform: rec.platform,
-      token: rec.token,
-      wakeToken,
-    };
-  }
-
   async revoke(userId: string, deviceId: string): Promise<void> {
     const rec = await this.getByUserDevice(userId, deviceId);
     if (!rec) return;
-
     this.logger.log('device revoked', { userId, deviceId });
-
     await this.upsert({
       userId,
       deviceId,
       platform: rec.platform,
-      token: rec.token,
-      wakeToken: rec.wakeToken,
       revoked: true,
       revokedAt: new Date(),
     });

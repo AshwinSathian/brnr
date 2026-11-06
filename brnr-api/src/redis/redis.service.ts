@@ -26,6 +26,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
+    // Idempotent: a second init (a test module reusing this instance) would orphan a socket.
+    if (this.isConnected) return;
     const url = this.config.get('REDIS_URL', { infer: true });
 
     this.client = createClient({ url });
@@ -179,16 +181,19 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   /** PING — returns true if Redis responds within ~1 s. */
   async ping(): Promise<boolean> {
     if (!this.isConnected) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const response = await Promise.race([
         this.client.ping(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('ping timeout')), 1000),
-        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('ping timeout')), 1000);
+        }),
       ]);
       return response === 'PONG';
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

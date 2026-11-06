@@ -1,6 +1,5 @@
 import { BrnrDeviceRegisterRequestDto } from '@brnr/contracts';
 import { Injectable } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import { DeviceRepo } from './repos/device.repo';
 
@@ -14,21 +13,16 @@ export class DevicesService {
   async register(
     userId: string,
     dto: BrnrDeviceRegisterRequestDto,
-  ): Promise<{ ok: true; wakeToken: string }> {
-    const existing = await this.repo.getByUserDevice(userId, dto.deviceId);
-    const wakeToken =
-      existing?.wakeToken ?? randomBytes(32).toString('base64url');
-
+  ): Promise<{ ok: true }> {
     this.logger.log(`device registered/updated platform=${dto.platform}`);
 
     await this.repo.upsert({
       userId,
       deviceId: dto.deviceId,
       platform: dto.platform,
-      wakeToken,
     });
 
-    return { ok: true, wakeToken };
+    return { ok: true };
   }
 
   /**

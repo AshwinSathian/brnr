@@ -18,6 +18,11 @@ export const SYNC_MAX_MESSAGES = 200;
 /** A chat holds at most this many live messages (bounds Redis per chat). */
 export const CHAT_MAX_MESSAGES = 500;
 
+type SentRecord = Pick<
+  MessageEnvelope,
+  'messageId' | 'createdAt' | 'expiresAt'
+>;
+
 type StoredMessageRecord = Readonly<{
   envelope: MessageEnvelope;
   deleteTokenHash?: string;
@@ -100,14 +105,16 @@ export class MessageStoreService {
 
   /**
    * Stamps createdAt = now and expiresAt = min(now + ttlSec, chatEndsAt) (D6; ttlSec 0 means
-   * the chat's end), and stores the message if the chat is still open.
+   * the chat's end), and stores the message if the chat is still open. A resend with a
+   * clientMessageId this sender already used stores nothing and returns the first copy's ids
+   * with `duplicate` (COR-7).
    */
   async putMessage(
     message: NewMessage,
     chat: Readonly<{ ttlSec: number; chatEndsAt: number }>,
     opts?: Readonly<{ deleteTokenHash?: string }>,
     now = Date.now(),
-  ): Promise<MessageEnvelope> {
+  ): Promise<MessageEnvelope & { duplicate?: true }> {
     const expiresAtMs =
       chat.ttlSec > 0
         ? Math.min(now + chat.ttlSec * 1000, chat.chatEndsAt)
@@ -122,9 +129,14 @@ export class MessageStoreService {
       deleteTokenHash: opts?.deleteTokenHash,
     };
     const k = this.keys(message.chatId);
+    const sent: SentRecord = {
+      messageId: envelope.messageId,
+      createdAt: envelope.createdAt,
+      expiresAt: envelope.expiresAt,
+    };
     const ok = await this.redis.eval(
       PUT_MESSAGE,
-      [k.record, k.msgs, k.msg(message.messageId)],
+      [k.record, k.msgs, k.msg(message.messageId), k.sent],
       [
         JSON.stringify(stored),
         String(now),
@@ -133,8 +145,18 @@ export class MessageStoreService {
         String(now),
         String(CHAT_MAX_MESSAGES),
         String(chat.ttlSec * 1000),
+        message.clientMessageId
+          ? `${message.senderDeviceId}:${message.clientMessageId}`
+          : '',
+        JSON.stringify(sent),
       ],
     );
+    if (typeof ok === 'string')
+      return {
+        ...envelope,
+        ...(JSON.parse(ok) as SentRecord),
+        duplicate: true,
+      };
     if (Number(ok) === -1) throw new ChatClosedError('RATE_LIMITED');
     if (Number(ok) !== 1) throw new ChatClosedError();
     return envelope;

@@ -26,7 +26,7 @@ export class DevicesController {
   @ApiOperation({
     summary: 'Register a device',
     description:
-      'Registers a new device for push notifications and sets the initial E2EE key bundle.',
+      'Registers a chat-scoped device for the calling burner, so its ClientHello is accepted.',
   })
   @ApiResponse({
     status: 201,
@@ -34,10 +34,6 @@ export class DevicesController {
     schema: {
       properties: {
         ok: { type: 'boolean', enum: [true] },
-        wakeToken: {
-          type: 'string',
-          description: 'Opaque token for wake push validation.',
-        },
       },
       required: ['ok'],
     },

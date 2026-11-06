@@ -13,6 +13,8 @@ export function chatKeys(prefixRaw: string, chatId: string) {
     nick: `${chat}:nick`,
     /** ZSET messageId by server createdAt (ms). */
     msgs: `${chat}:msgs`,
+    /** HASH <senderDeviceId>:<clientMessageId> → {messageId, createdAt, expiresAt}: resends store once (COR-7). */
+    sent: `${chat}:sent`,
     msg: (messageId: string) => `${p}msg:${chatId}:${messageId}`,
   };
 }
