@@ -97,14 +97,14 @@ Fold in, each with a vitest table or a failing test first:
 
 ## Phase 5 — Message list, accessibility, mobile (~4d) (L5 + O5/O6)
 
-- [ ] **Message list rebuild** (CQ-1, CQ-3): memoised bubbles with stable id-based actions; one shared Menu at log level; one shared IntersectionObserver. Fixes the view-once timer restart (CQ-1).
-- [ ] L5 log semantics (A11Y-1/2/3): `role=log` list, sender text, state text, receipts exposed as text (A11Y-5).
-- [ ] **Tap-to-select on touch** (O5, UX-7): tap selects, action bar above composer; keyboard/pointer users keep the "Message actions" button + Shift+F10.
-- [ ] L5 typing indicator in status region, also in an empty chat (A11Y-4). Connectivity: one source of truth across header + banner; delete the dead `daily-limit` state (web `useConnectivity`/`ConnectivityBanner`, Worker limit copy and branches) left by Phase H SEC-4; announce transitions only, no ticking countdown in the live region, "Back online" (A11Y-6). Copied/Link copied announced (A11Y-12); counter announces at thresholds only (A11Y-14).
-- [ ] View-once: timer starts on first reveal, burn announced (A11Y-13). Disabled reasons as visible helper text (A11Y-15). Dialog initial focus on a control (A11Y-16). Privacy link in-app (A11Y-17). Fieldset without redundant role (A11Y-18). Single native code input (L5, A11Y-11). `[tabindex="-1"]:focus{outline:none}` (UX-9). Quieter composer focus (UX-8). Compact view-once banner (UX-20).
-- [ ] **Discreet mode + quick exit** (O6, UX-17): setting; messages blurred until pressed; blur on `visibilitychange` hidden; Esc-Esc → `location.replace('/')` with history cleared.
-- [ ] **Mobile** (UX-4, CQ-19): `interactive-widget=resizes-content`, drop the `scrollTo` hack and UA sniff; landscape safe areas. 320-px header on two rows max (A11Y-9).
-- [ ] AC: axe 0 on Chat (waiting, paired, receipts), keyboard-only full flow in e2e with axe in the a11y spec (TO-9).
+- [x] **Message list rebuild** (CQ-1, CQ-3): memoised bubbles with stable id-based actions; one shared Menu at log level; one shared IntersectionObserver. Fixes the view-once timer restart (CQ-1).
+- [x] L5 log semantics (A11Y-1/2/3): `role=log` list, sender text, state text, receipts exposed as text (A11Y-5).
+- [x] **Tap-to-select on touch** (O5, UX-7): tap selects, action bar above composer; keyboard/pointer users keep the "Message actions" button + Shift+F10.
+- [x] L5 typing indicator in status region, also in an empty chat (A11Y-4). Connectivity: one source of truth across header + banner; delete the dead `daily-limit` state (web `useConnectivity`/`ConnectivityBanner`, Worker limit copy and branches) left by Phase H SEC-4; announce transitions only, no ticking countdown in the live region, "Back online" (A11Y-6). Copied/Link copied announced (A11Y-12); counter announces at thresholds only (A11Y-14).
+- [x] View-once: timer starts on first reveal, burn announced (A11Y-13). Disabled reasons as visible helper text (A11Y-15). Dialog initial focus on a control (A11Y-16). Privacy link in-app (A11Y-17). Fieldset without redundant role (A11Y-18). Single native code input (L5, A11Y-11). `[tabindex="-1"]:focus{outline:none}` (UX-9). Quieter composer focus (UX-8). Compact view-once banner (UX-20).
+- [x] **Discreet mode + quick exit** (O6, UX-17): setting; messages blurred until pressed; blur on `visibilitychange` hidden; Esc-Esc → `location.replace('/')` with history cleared.
+- [x] *(iPhone check stays an owner step)* **Mobile** (UX-4, CQ-19): `interactive-widget=resizes-content`, drop the `scrollTo` hack and UA sniff; landscape safe areas. 320-px header on two rows max (A11Y-9).
+- [x] AC: axe 0 on Chat (waiting, paired, receipts), keyboard-only full flow in e2e with axe in the a11y spec (TO-9).
 
 ## Phase 6 — Copy, claims, metadata (~1.5d) (L6)
 
