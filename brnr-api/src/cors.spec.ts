@@ -7,4 +7,12 @@ describe('corsOptions', () => {
       maxAge: 600,
     });
   });
+
+  it('lets test browsers name their own IP only outside production', () => {
+    expect(corsOptions([], true).allowedHeaders).toEqual([
+      'Content-Type',
+      'Authorization',
+    ]);
+    expect(corsOptions([], false).allowedHeaders).toContain('CF-Connecting-IP');
+  });
 });
