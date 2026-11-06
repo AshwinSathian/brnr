@@ -99,6 +99,8 @@ PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2
 - **Never run `npm -w brnr-api run build` mid-work either.** It switches `brnr-api/dist` to a new release, which PM2 loads on its next restart. Undo with `scripts/rollback.sh api`.
 - **`git push` runs `npm run check:all`** (lint, tests, typecheck). It no longer builds `brnr-api/dist`: build the API explicitly when you deploy (`npm -w brnr-api run build && pm2 restart brnr-api`).
 
+- **`nest start` / `start:dev` build into `brnr-api/dist-dev`** (`tsconfig.dev.json`), never `dist`: `dist` is the symlink to the live release, and Nest deletes its outDir on start. On this machine the production API owns :3000, so give a dev API another `PORT`.
+
 ### Local test stack
 
 The test API uses db 15 of BRNR's Redis (127.0.0.1:6380; production is db 0), on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.

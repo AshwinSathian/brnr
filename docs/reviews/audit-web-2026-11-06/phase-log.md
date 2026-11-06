@@ -94,3 +94,54 @@
 - `nest start`/`start:dev` still write over `brnr-api/dist` (deleteOutDir), which replaces the live link. Give dev its own outDir in Phase S or 8.
 - `scripts/server-setup.sh` step 12 still writes an unused `.git/hooks/pre-push` (husky's `core.hooksPath` wins); delete it in Phase 8.
 - Next: Phase S. Deploys now go through releases: `npm -w brnr-api run build` and `npm -w brnr-web run build` as before; undo with `scripts/rollback.sh`.
+
+## Phase S — Session core rewrite (2026-11-07)
+
+**Done**
+- `brnr-web/src/chat/`: `state.ts` (pure reducer + selectors, vitest table), `session.ts` (`ChatSession` class: typed socket, hello/ack, decrypt queue, outbox, seat lock, timers; `subscribe`/`getSnapshot`; one-off events go to `onNotice`, CQ-9), `useChatSession.ts` (a 25-line `useSyncExternalStore` wrapper). The 1049-line `hooks/useChatSession.ts` is gone. `peerJoinedAt` and `lastErrorCode` left the state (CQ-9).
+- COR-1: the client asks for the contact's bundle when it has no ok pin or something waits on it: on hello, on Presence online, and on the 60 s tick. Server waiters live until `chatEndsAt` (were 120 s); a bundle publish always answers a waiter; clients publish OTPs before the bundle so waiters get 4-DH.
+- COR-2: sends read the session's own synchronous store.
+- COR-3: an encrypt that throws → Not sent + Retry; a decrypt that throws → a `retrying` row ("Couldn't read this message. Trying again…") retried on the tick and on keys; any throw after the hello ack drops the socket, so Try again and the 5 s revive work.
+- COR-4: recovery controls are kept (with their cmid) until acked and resent after the next hello or tick.
+- COR-6: `HelloOk.otpCount` and a server relay at watermark−1 and 0 (`remainingOtpCount`) feed `refreshPrekeys(…, serverCount)`. A pinned chat no longer pops an OTP on every hello (safety number comes from the pin).
+- COR-7: `PUT_MESSAGE` dedupes on `sender:clientMessageId` in `chat:{id}:sent` (each field expires with its message, `HPEXPIREAT`); a resend returns the first copy and isn't re-broadcast. A lost ack keeps the message "Sending…", forces a resync, and what didn't land is re-queued and resent with the same cmid. Delete while in flight deletes for both once the ack or the sync shows it landed.
+- COR-5: every key-DB connection closes on `versionchange`; `forgetChat` marks the seat `forgotten` (secret cleared), waits for the delete (2 s, then `FORGET_BLOCKED`), deletes the seat last; the sweep finishes forgotten seats. Reads open with `create:false`, so a late read never recreates `brnr-e2ee-v2:<code>`.
+- COR-8: live `Ended` and the `chatEndsAt` timer forget the chat. The sweep runs at boot, every 5 min and on tab return, judged on the seat's stored server skew, with a two-local-day ceiling.
+- COR-9: view-once burns are persisted until the server acks; offline burns go after the next hello; a resync never shows them.
+- COR-10: hidden ids (message ids and our hidden sends' cmids) live in the chat's IndexedDB (`local` key), not sessionStorage.
+- COR-11: seat transactions resolve on commit; seat updates are one read-modify-write transaction; `NO_CHAT_IDENTITY` → `not_seated` and the stray seat is forgotten; the identity refusal goes through `stop()` (lock released).
+- COR-12/CQ-18: reactions are one per person, optimistic, rolled back on failure; the reaction row is hidden while not connected.
+- COR-13: `onLeave`/`onMessageBurn` ack `INTERNAL` on Redis errors; on boot, open session chats with no sockets start grace (`MARK_ABSENT` keeps an earlier stamp).
+- SEC-7: `forgetOpenChat` clears `sessionStorage['brnr.chat']` and `history.state.usr` on wipe, leave, block, Ended and expiry.
+- CQ-12/13/14/20: typed `ServerToClientEvents`/`ClientToServerEvents` in contracts; hello bundle built per connect; `DecryptedMessage`, duplicate `ConnectionStatus`, `onShareCode`, `preferencesStore.reset`, `formatSafetyEmojis`, the `normalizeChatCode` re-export and the device repo's push `token`/`wakeToken`/`getPushTarget` deleted; `clearTokens`/`TOAST_MIN_MS`/`ToastKind` un-exported; crash injection moved to a test subclass; `req` shared; ChatHeader's copied timer cleared on unmount.
+- Carry-overs: jest's "worker failed to exit" was `RedisService.onModuleInit` running twice on a shared `useValue` instance (orphaned client); init is now idempotent, and the hello timeout is `unref`ed and the ping timer cleared. `nest start`/`start:dev` build into `brnr-api/dist-dev` (`tsconfig.dev.json`).
+- Web `npm test` runs coverage with an 85 % line floor on `src/chat/**` (`@vitest/coverage-v8@5.0.5`).
+
+**Deviations**
+- COR-7 "Unknown" state: shown as the existing in-flight state with a new "Sending…" label until the resync settles it, not a separate status. The resync makes it short-lived, and a second state would only duplicate it.
+- COR-1 server: waiters are kept until `chatEndsAt` and answered on any publish; the hello itself doesn't answer waiters (the post-hello publish does, a moment later).
+- COR-6: no `wantOtp` request flag; the client simply stops requesting bundles it doesn't need, and the server tells the target its pool size.
+- The client no longer fetches the peer bundle on every hello when a pin exists, so a key change (D9) is detected on the next fetch (a pending decrypt or `needBundle`), not at once. Decrypt and encrypt already refuse anything but the pinned device, and D1's `signPk` binding stops an honest server from serving new keys.
+- Reactions are not persisted (plaintext at rest); they vanish after a reload like message text.
+- `resetForTests` stays exported (test seam; tree-shaken from the build).
+- Pre-existing bug fixed on the way: a sync message deleted before its decrypt finished came back (late upsert); synced and retried decrypts now only update existing rows.
+
+**AC evidence**
+- `npm run check:all` exit 0: API jest 118/118 (no worker-exit warning), web vitest 329/329, scripts 25/25, licenses ok.
+- Coverage `src/chat/**`: lines 97.32 % (655/673); `state.ts` 100 %, `session.ts` 98.8 %.
+- New jest: cmid dedupe + field expiry, Leave/burn INTERNAL, boot grace (and stamp kept), waiter TTL = chatEndsAt, 3-DH answer with an empty pool, low-pool relay at 4 then not at 3, `HelloOk.otpCount`.
+- New vitest: adapter COR-5 ×3, COR-6, COR-8 ×3, COR-10, COR-11; 28 reducer cases; 55 session cases (one per COR item, notices, refusals, lock steal, timers).
+- e2e on `serve` + serve.json copy on :4175, API :3200 as `brnr-test` db 15: mocked 89/89, `09-lifecycle` 10/10 (5.1 min), on the final build.
+
+**Review findings**
+- Fixed (UI): in-flight messages invisible and not covered by the Back/unload warning; failed-hello toasts every 5 s; view-once re-queued after a drop and "can't wait for your contact to join" shown with a contact present; storage-error rows used the keys copy and never retried; reaction taps that silently failed offline; safety number missing while messages waited.
+- Fixed (security): unbounded server skew kept chats on disk (two-local-day sweep ceiling; clamp later dropped, see below); `sent` hash unbounded in timed chats (`HPEXPIREAT`); low-pool relay on every pop; hidden-id cap 500 → 1000; single-process note on the boot pass.
+- Fixed (correctness): control resends got new cmids and could be double-sent; one-day cap mixed local and server time; a reconnect while encrypting turned a send into Not sent; stale-run flags and a `persistLocal` before load; boot grace race with a hello; relay forwarded a client count.
+- Fixed (re-review): the ±1 day skew clamp ended chats at once on a clock >1 day fast (dropped); `retrying` stuck after a crypto failure; view-once requeued when dropped mid-encrypt; `helloNotice` not reset; a finishing old run cleared the new run's flush flags; Back dialog copy now "may not be sent".
+- Rejected: none. Accepted: key-change detection waits for a bundle fetch (above).
+
+**Follow-ups**
+- Owner: Cloudflare Browser Cache TTL overrides origin `no-cache` on `/sw.js` and `/robots.txt` (`max-age=14400` even on a MISS), so it never expires on its own: set "Respect Existing Headers"; then Lighthouse on `/`, `/start`, `/privacy` (Phase H carry-over, now Phase 8).
+- Phase 3: `roomPhase` as a selector in `chat/state.ts`; the joined notice becomes a log row.
+- Phase 5: "Sending…"/"Couldn't read…" semantics with the message-log rework (A11Y-5); shared message Menu (CQ-3); CQ-1 `useEffectEvent` in the bubble (onBurn is now stable).
+- Phase 8: `scripts/server-setup.sh` step 12 pre-push hook; TO-6/TO-9.

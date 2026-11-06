@@ -31,6 +31,7 @@
 - [ ] Cloudflare WAF rate-limit rule on both BRNR hostnames (SEC-4, pairs with the Worker change in Phase H).
 - [x] *(done by the owner 2026-11-07: `state = running` under launchd, API reconnected by itself)* **Redis LaunchAgent (Phase R).** BRNR Redis on 6380 is running as a hand-started copy, so a reboot before this step leaves the API without Redis (site shows the fallback page). Run `bash infra/redis/install.sh` from the repo root. It writes `~/Library/LaunchAgents/com.brnr.redis.plist`, stops the hand-started copy (SIGTERM, drops current chats), and runs `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.brnr.redis.plist`. Passwords are kept, so `brnr-api/.env` stays valid. Verify: `launchctl print gui/$(id -u)/com.brnr.redis | grep state` → `running`; `curl -s http://127.0.0.1:3000/v1/health` → `"redis":"ok"` (node-redis reconnects by itself; if not, `pm2 restart brnr-api`).
 - [ ] Optional (Phase R): `tmutil addexclusion ~/.brnr/redis` before Time Machine is ever configured (nothing is persisted there today; belt and braces).
+- [ ] **Cloudflare Browser Cache TTL (found in Phase S).** The origin sends `Cache-Control: no-cache` for `/sw.js` and `/robots.txt`, but the edge answers `cache-control: max-age=14400` even on a fresh MISS (`curl -sI "https://brnr.ashwinsathian.com/sw.js?x=$RANDOM"`), so the "old edge copy expires" note from Phase H never comes true: it is a zone override. Dashboard → Caching → Configuration → **Browser Cache TTL → Respect Existing Headers** (or a Cache Rule for `brnr.ashwinsathian.com` with "Browser TTL: Respect origin"). Verify: `curl -sI https://brnr.ashwinsathian.com/sw.js | grep -i cache-control` → `no-cache`. Then re-run Lighthouse on `/`, `/start`, `/privacy`.
 - [ ] iPhone check of the status-bar style and keyboard/composer behaviour (WQ-9, UX-4) after Phase 5.
 
 ---
@@ -65,17 +66,17 @@ Target layout in `brnr-web/src/chat/`:
 - `useChatSession.ts` — ~40-line `useSyncExternalStore` wrapper with slice selectors.
 
 Fold in, each with a vitest table or a failing test first:
-- [ ] COR-1 re-request the contact's bundle on presence-online, on the maintenance tick and when the queue is non-empty; server keeps pending requests until the seat publishes.
-- [ ] COR-2 send from the session's own message store, not React state.
-- [ ] COR-3 every non-E2EE error surfaces: encrypt failure → Not sent + Retry; decrypt throw → "Couldn't decrypt" row; post-ack throw → error state whose Try again works.
-- [ ] COR-4 recovery control message retried on failure. COR-6 top up OTPs from the server's count. CQ-20 rebuild the hello bundle per connect.
-- [ ] COR-5 `forgetChat` closes own connections, listens for `versionchange`, reports `blocked`, retries; never recreate a DB after forget. COR-8 delete ended chats on `ended`, sweep on a timer using server time. COR-11 seat writes await commit; claim + identity update atomic; release lock on identity change.
-- [ ] COR-7 server dedupes on `clientMessageId`; ack timeout → "Unknown" state that sync resolves.
-- [ ] COR-9 queue offline view-once burns. COR-10 hidden ids in IndexedDB per chat. COR-12/CQ-18 reactions optimistic with rollback, no duplicate chips.
-- [ ] COR-13 server Leave/MessageBurn error handling; grace timers rebuilt on boot.
-- [ ] SEC-7 panic wipe/Leave/Block also clear sessionStorage and `history.state`.
-- [ ] CQ-12/13 dead code and duplicate helpers gone, incl. the device repo's push `token`/`getPushTarget` (dead since Phase H).
-- [ ] AC: `chat/` ≥ 85 % line coverage; `09-lifecycle` 10/10; mocked e2e green.
+- [x] COR-1 re-request the contact's bundle on presence-online, on the maintenance tick and when the queue is non-empty; server keeps pending requests until the seat publishes.
+- [x] COR-2 send from the session's own message store, not React state.
+- [x] COR-3 every non-E2EE error surfaces: encrypt failure → Not sent + Retry; decrypt throw → "Couldn't decrypt" row; post-ack throw → error state whose Try again works.
+- [x] COR-4 recovery control message retried on failure. COR-6 top up OTPs from the server's count. CQ-20 rebuild the hello bundle per connect.
+- [x] COR-5 `forgetChat` closes own connections, listens for `versionchange`, reports `blocked`, retries; never recreate a DB after forget. COR-8 delete ended chats on `ended`, sweep on a timer using server time. COR-11 seat writes await commit; claim + identity update atomic; release lock on identity change.
+- [x] COR-7 server dedupes on `clientMessageId`; ack timeout → "Unknown" state that sync resolves. *(shown as "Sending…" until the resync settles it; see phase log)*
+- [x] COR-9 queue offline view-once burns. COR-10 hidden ids in IndexedDB per chat. COR-12/CQ-18 reactions optimistic with rollback, no duplicate chips.
+- [x] COR-13 server Leave/MessageBurn error handling; grace timers rebuilt on boot.
+- [x] SEC-7 panic wipe/Leave/Block also clear sessionStorage and `history.state`.
+- [x] CQ-12/13 dead code and duplicate helpers gone, incl. the device repo's push `token`/`getPushTarget` (dead since Phase H).
+- [x] AC: `chat/` ≥ 85 % line coverage; `09-lifecycle` 10/10; mocked e2e green.
 
 ## Phase 3 — Boot, Start, invite, room phase (~4d) (L3 + O5/O6)
 
