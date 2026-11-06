@@ -526,6 +526,13 @@ describe('ChatGateway (real Redis)', () => {
         `${creator.deviceId}:${clientMessageId}`,
       ]);
       expect(ttl).toBe(Date.parse(acks[0].expiresAt));
+      // Deleting the message drops its record too: delete-and-resend can't grow the hash.
+      await h.gateway.onDeleteMessage(
+        a,
+        { chatId, messageId: acks[0].messageId },
+        jest.fn(),
+      );
+      expect(await h.redis.raw.hLen(sentKey)).toBe(0);
     });
 
     it('refuses a client createdAt (the 1990 case): the server owns time', async () => {

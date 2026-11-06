@@ -26,6 +26,8 @@ type SentRecord = Pick<
 type StoredMessageRecord = Readonly<{
   envelope: MessageEnvelope;
   deleteTokenHash?: string;
+  /** Its field in the chat's `sent` hash, removed with the message so deletes can't grow it. */
+  sentField?: string;
 }>;
 
 /** The chat ended (CHAT_ENDED) or holds CHAT_MAX_MESSAGES already (RATE_LIMITED). */
@@ -124,9 +126,13 @@ export class MessageStoreService {
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(expiresAtMs).toISOString(),
     };
+    const sentField = message.clientMessageId
+      ? `${message.senderDeviceId}:${message.clientMessageId}`
+      : '';
     const stored: StoredMessageRecord = {
       envelope,
       deleteTokenHash: opts?.deleteTokenHash,
+      ...(sentField ? { sentField } : {}),
     };
     const k = this.keys(message.chatId);
     const sent: SentRecord = {
@@ -145,9 +151,7 @@ export class MessageStoreService {
         String(now),
         String(CHAT_MAX_MESSAGES),
         String(chat.ttlSec * 1000),
-        message.clientMessageId
-          ? `${message.senderDeviceId}:${message.clientMessageId}`
-          : '',
+        sentField,
         JSON.stringify(sent),
       ],
     );
@@ -178,13 +182,18 @@ export class MessageStoreService {
     return (await this.getStored(chatId, messageId))?.envelope ?? null;
   }
 
-  private async remove(chatId: string, messageId: string): Promise<void> {
+  private async remove(
+    chatId: string,
+    messageId: string,
+    sentField?: string,
+  ): Promise<void> {
     const k = this.keys(chatId);
-    await this.redis.raw
+    const tx = this.redis.raw
       .multi()
       .del(k.msg(messageId))
-      .zRem(k.msgs, messageId)
-      .exec();
+      .zRem(k.msgs, messageId);
+    if (sentField) tx.hDel(k.sent, sentField);
+    await tx.exec();
   }
 
   /** The sender (by delete token, or by device when it sent none) deletes for both. */
@@ -202,7 +211,7 @@ export class MessageStoreService {
     } else if (stored.envelope.senderDeviceId !== auth.requesterDeviceId) {
       throw new DeleteForbiddenError();
     }
-    await this.remove(chatId, messageId);
+    await this.remove(chatId, messageId, stored.sentField);
     return {
       chatId,
       messageId,
@@ -223,7 +232,7 @@ export class MessageStoreService {
       stored.envelope.senderDeviceId === requesterDeviceId
     )
       return null;
-    await this.remove(chatId, messageId);
+    await this.remove(chatId, messageId, stored.sentField);
     return {
       chatId,
       messageId,

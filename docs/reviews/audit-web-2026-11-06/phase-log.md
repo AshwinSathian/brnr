@@ -140,6 +140,7 @@
 - Fixed (security): unbounded server skew kept chats on disk (two-local-day sweep ceiling; clamp later dropped, see below); `sent` hash unbounded in timed chats (`HPEXPIREAT`); low-pool relay on every pop; hidden-id cap 500 → 1000; single-process note on the boot pass.
 - Fixed (correctness): control resends got new cmids and could be double-sent; one-day cap mixed local and server time; a reconnect while encrypting turned a send into Not sent; stale-run flags and a `persistLocal` before load; boot grace race with a hello; relay forwarded a client count.
 - Fixed (re-review): the ±1 day skew clamp ended chats at once on a clock >1 day fast (dropped); `retrying` stuck after a crypto failure; view-once requeued when dropped mid-encrypt; `helloNotice` not reset; a finishing old run cleared the new run's flush flags; Back dialog copy now "may not be sent".
+- Fixed (post-push automated security review): a deleted or burned message kept its `sent` field until expiry, so delete-and-resend could grow the hash past the 500 cap; the record now carries its `sentField` and `remove()` deletes it. API redeployed.
 - Rejected: none. Accepted: key-change detection waits for a bundle fetch (above).
 
 **Follow-ups**
