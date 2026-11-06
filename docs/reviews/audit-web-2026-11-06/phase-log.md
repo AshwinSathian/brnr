@@ -89,7 +89,7 @@
   - Swagger plugin docs gap (non-production only).
 
 **Follow-ups**
-- Owner: install the Redis LaunchAgent soon (`bash infra/redis/install.sh`); optionally `tmutil addexclusion ~/.brnr/redis`.
+- Owner: Redis LaunchAgent installed 2026-11-07 (`com.brnr.redis` running, pid parent launchd; `/v1/health` redis ok without an API restart). Optional: `tmutil addexclusion ~/.brnr/redis`.
 - Jest prints "A worker process has failed to exit gracefully" (an open handle); look at it in Phase S's test work.
 - `nest start`/`start:dev` still write over `brnr-api/dist` (deleteOutDir), which replaces the live link. Give dev its own outDir in Phase S or 8.
 - `scripts/server-setup.sh` step 12 still writes an unused `.git/hooks/pre-push` (husky's `core.hooksPath` wins); delete it in Phase 8.
