@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { corsOptions } from './cors';
 import { AppLogger } from './common/logger/logger.service';
 
 async function bootstrap() {
@@ -74,12 +75,7 @@ async function bootstrap() {
     );
   }
 
-  app.enableCors({
-    origin: allowedOrigins,
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  });
+  app.enableCors(corsOptions(allowedOrigins));
 
   app.useGlobalPipes(
     new ValidationPipe({
