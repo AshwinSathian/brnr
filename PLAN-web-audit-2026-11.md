@@ -89,11 +89,11 @@ Fold in, each with a vitest table or a failing test first:
 
 ## Phase 4 — Safety, destructive actions, reports (~3d) (L4)
 
-- [ ] L4 items as written (SafetyNumberDialog, D9, D22, Wipe/Block/Leave dialogs, Report UI) — collapse the triple confirm to one (CQ-16, UX-21).
-- [ ] **Safety numbers** (UX-16): digits first, Copy, QR show + scan (BarcodeDetector where present); no 3+1 wrapping (A11Y-10). Short committed phrase → separate RFC on the brnr-e2ee track.
-- [ ] **Undo delete-for-both** (O6, UX-6): 5 s Undo toast before the event is sent.
-- [ ] **Nickname sanitising** (SEC-9): strip bidi/zero-width/control chars on both server and render; render nickname in a visually separate element from status.
-- [ ] Report not styled as destructive (UX-19).
+- [x] *(report preview: the contact's messages only; D9 e2e via session tests; see phase log)* L4 items as written (SafetyNumberDialog, D9, D22, Wipe/Block/Leave dialogs, Report UI) — collapse the triple confirm to one (CQ-16, UX-21).
+- [x] *(short phrase: docs/rfc-safety-phrase.md)* **Safety numbers** (UX-16): digits first, Copy, QR show + scan (BarcodeDetector where present); no 3+1 wrapping (A11Y-10). Short committed phrase → separate RFC on the brnr-e2ee track.
+- [x] **Undo delete-for-both** (O6, UX-6): 5 s Undo toast before the event is sent.
+- [x] **Nickname sanitising** (SEC-9): strip bidi/zero-width/control chars on both server and render; render nickname in a visually separate element from status.
+- [x] Report not styled as destructive (UX-19).
 
 ## Phase 5 — Message list, accessibility, mobile (~4d) (L5 + O5/O6)
 
