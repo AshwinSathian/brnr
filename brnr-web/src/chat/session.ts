@@ -142,6 +142,10 @@ export class ChatSession {
   /** Refused, ended or moved: nothing reconnects. */
   private stopped = false;
   private seat: SeatRecord | null = null;
+  /** Our first claim hasn't been seen through a hello ack yet (the joiner's row, L3). */
+  private claimPending = false;
+  /** The last hello ack had no contact: one in the next means they joined while we were away. */
+  private syncedWithoutPeer = false;
   private selfId: ParticipantId | null = null;
   /** serverNow − Date.now() from the last ack, for expiry timers. */
   private skew = 0;
@@ -259,6 +263,8 @@ export class ChatSession {
     this.ready = false;
     this.stopped = false;
     this.seat = null;
+    this.claimPending = false;
+    this.syncedWithoutPeer = false;
     this.selfId = null;
     this.plaintext = new Map();
     this.pendingDecrypt = new Map();
@@ -321,6 +327,7 @@ export class ChatSession {
     if (!seat || seat.forgotten) return this.stop({ kind: "not_seated" });
     if (seat.closed) return this.stop({ kind: "identity" });
     this.seat = seat;
+    this.claimPending = !seat.claimed;
 
     if (!this.releaseLock) {
       const onLost = () => {
@@ -412,8 +419,10 @@ export class ChatSession {
 
     socket.on(ChatEvents.ParticipantJoined, (p) =>
       afterAck(() => {
+        this.syncedWithoutPeer = false;
+        const first = !this.state.joined;
         this.dispatch({ t: "joined", participant: p.participant });
-        this.notice({ kind: "peer_joined" });
+        if (first) this.notice({ kind: "peer_joined" });
         void this.publishPrekeys().catch(() => undefined);
         this.requestPeerBundle(p.participant.participantId);
       }),
@@ -557,6 +566,17 @@ export class ChatSession {
     );
     const visible = ack.sync.messages.filter((m) => !this.isHidden(m) && !landedDeletes.includes(m));
     const early = this.early.splice(0);
+    // The joined moment (L3), anchored before this sync's messages. Our claim: the joiner's
+    // row, even if an earlier claim ack was lost to a reconnect. A contact who took the seat
+    // while our socket was down: the creator's row and notice, which the live
+    // ParticipantJoined never reached. The sync below then sets their real presence.
+    if (this.claimPending && peer) this.dispatch({ t: "arrived" });
+    else if (this.syncedWithoutPeer && peer?.state === "active" && !this.state.joined) {
+      this.dispatch({ t: "joined", participant: peer });
+      this.notice({ kind: "peer_joined" });
+    }
+    this.claimPending = false;
+    this.syncedWithoutPeer = !peer;
     this.dispatch({
       t: "synced",
       peer,

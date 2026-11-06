@@ -13,14 +13,14 @@ test.describe("Accessibility & Responsiveness", () => {
     await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
   });
 
-  test("chat code input has aria-label", async ({ page }) => {
+  test("the join field has a visible label", async ({ page }) => {
     await goToStart(page);
-    await expect(page.locator('input[aria-label="Chat code"]')).toBeVisible();
+    await expect(page.getByLabel("Have a code or link?")).toBeVisible();
   });
 
-  test("join chat button accessible by name", async ({ page }) => {
+  test("join button accessible by name", async ({ page }) => {
     await goToStart(page);
-    await expect(page.getByRole("button", { name: "Join chat" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join", exact: true })).toBeVisible();
   });
 
   test("send message button has aria-label", async ({ page }) => {
@@ -40,7 +40,8 @@ test.describe("Accessibility & Responsiveness", () => {
 
   test("TTL options are at least 44px tall (touch target)", async ({ page }) => {
     await goToStart(page);
-    const labels = ["1 hour", "4 hours", "24 hours", "This session"];
+    await page.getByRole("button", { name: "Change" }).click();
+    const labels = ["1 hour", "4 hours", "24 hours", "Until you both leave"];
     for (const label of labels) {
       const chip = page.locator("label.radio-chip").filter({ hasText: new RegExp(`^${label}$`) });
       const box = await chip.boundingBox();

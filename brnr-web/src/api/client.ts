@@ -98,7 +98,34 @@ async function request<T>(opts: RequestOptions, accessToken: string | null): Pro
   return (text ? JSON.parse(text) : null) as T;
 }
 
-const statusOf = (e: unknown) => (e as { status?: number }).status;
+const statusOf = (e: unknown) => (e as { status?: number } | null)?.status;
+
+/** Why an API call failed, in words a person can act on (UX-11): rate limited, or unreachable. */
+export function apiErrorKind(e: unknown): "busy" | "offline" {
+  return statusOf(e) === 429 ? "busy" : "offline";
+}
+
+/** Waits before the 2nd and 3rd burner mint. */
+const MINT_BACKOFF_MS = [1_000, 3_000];
+
+/**
+ * Sign-in is lazy (WQ-4): the first action that needs the API mints the burner. A dropped
+ * connection or a 502/503/504 is tried twice more; anything else is not.
+ */
+async function mintBurner(): Promise<BrnrBurnerResponseDto> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request<BrnrBurnerResponseDto>({ method: "POST", path: "auth/burner" }, null);
+    } catch (e) {
+      const status = statusOf(e);
+      // Each try costs one of the IP's 5 mints a minute: only gateway errors and quick drops
+      // (fetch's TypeError) retry. A 15 s timeout doesn't: three would hold the spinner ~50 s.
+      const retry = status === undefined ? e instanceof TypeError : [502, 503, 504].includes(status);
+      if (attempt >= MINT_BACKOFF_MS.length || !retry) throw e;
+      await new Promise((r) => setTimeout(r, MINT_BACKOFF_MS[attempt]));
+    }
+  }
+}
 
 function remember(userId: string, deviceId: string): void {
   registered.add(`${userId}:${deviceId}`);
@@ -152,7 +179,7 @@ async function renew(): Promise<string> {
       s = null;
     }
   }
-  s ??= save(await request<BrnrBurnerResponseDto>({ method: "POST", path: "auth/burner" }, null));
+  s ??= save(await mintBurner());
   return s.accessToken;
 }
 
@@ -169,11 +196,6 @@ export function getFreshAccessToken(): Promise<string> {
     renewing = null;
   });
   return renewing;
-}
-
-/** Boot: make sure this tab has a usable burner identity. */
-export async function ensureAuth(): Promise<void> {
-  await getFreshAccessToken();
 }
 
 export async function apiRequest<T>(opts: RequestOptions): Promise<T> {

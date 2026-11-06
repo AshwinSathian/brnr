@@ -1,30 +1,33 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
+import type { ChatTtlOption } from "@brnr/contracts";
 import { Button } from "../components/ui/Button";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
-import { normalizeChatCode } from "@brnr/contracts";
-import { formatChatCode } from "../lib/chatCode";
+import { formatChatCode, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
+import { burnLine } from "../lib/ttlCopy";
+
+type Invite = { code: string; ttl: ChatTtlOption | null };
 
 /**
- * `/c#<code>`, the share link (D5). The code is read from the fragment, which never leaves
- * the browser, and the URL becomes `/c` at once. Nothing touches the network before the tap,
- * so a link previewer can't take the seat.
+ * `/c#<code>.<ttl>`, the invite page (D5, UX-10). The code and timer come from the fragment,
+ * which never leaves the browser, and the URL becomes `/c` at once. Nothing touches the
+ * network before the tap, so a link previewer can't take the seat. The timer is the
+ * creator's claim, shown as-is; the server's is the one that counts.
  */
 export function JoinPage(): React.ReactElement {
   const location = useLocation();
   const navigate = useNavigate();
-  const code = useMemo(
-    () => normalizeChatCode(location.hash.slice(1)) ?? (location.state as { code?: string } | null)?.code ?? null,
+  const invite = useMemo<Invite | null>(
+    () => (location.hash ? parseInvite(location.hash) : null) ?? (location.state as { invite?: Invite } | null)?.invite ?? null,
     [location.hash, location.state],
   );
-  const [joining, setJoining] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const code = invite?.code ?? null;
 
   useEffect(() => {
-    if (location.hash) navigate("/c", { replace: true, state: { code } });
-  }, [location.hash, code, navigate]);
+    if (location.hash) navigate("/c", { replace: true, state: { invite } });
+  }, [location.hash, invite, navigate]);
 
   // This browser already holds a seat here (local check only): go straight in.
   useEffect(() => {
@@ -41,6 +44,7 @@ export function JoinPage(): React.ReactElement {
   if (!code) {
     return (
       <main className="center-screen">
+        <title>Join chat · BRNR</title>
         <h1 className="ended-title">This link has no chat code.</h1>
         <p className="body-text ended-body">Ask your contact to send it again.</p>
         <Button onClick={() => navigate("/", { replace: true })}>Start a new chat</Button>
@@ -48,12 +52,29 @@ export function JoinPage(): React.ReactElement {
     );
   }
 
+  // A new invite pasted into this tab starts clean (no old error or spinner).
+  return <InviteBody key={code} code={code} ttl={invite?.ttl ?? null} />;
+}
+
+function InviteBody({ code, ttl }: Invite): React.ReactElement {
+  const navigate = useNavigate();
+  const [joining, setJoining] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <main className="center-screen">
-      <p className="wordmark" aria-hidden="true">BRNR</p>
-      <h1 className="ended-title">Join chat</h1>
-      <p className="mono start-code">{formatChatCode(code)}</p>
-      <p className="body-text ended-body">You're joining a chat for two. Messages are end-to-end encrypted.</p>
+    <main className="center-screen invite">
+      <title>Join chat · BRNR</title>
+      <p className="wordmark" aria-hidden="true" translate="no">BRNR</p>
+      <h1 className="ended-title">Someone invited you to a burner chat</h1>
+      <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
+      <ul className="invite-facts body-text">
+        <li>Only one person can join with this link. They may have written to you already.</li>
+        <li>
+          {ttl
+            ? `Your contact's link says: ${burnLine(ttl).replace(/^./, (c) => c.toLowerCase())}`
+            : "Messages burn within 24 hours."}
+        </li>
+        <li>No app or account needed. Messages are end-to-end encrypted.</li>
+      </ul>
       <Button
         icon={<ArrowRight size={18} className="icon-dir" />}
         iconEnd
@@ -71,11 +92,13 @@ export function JoinPage(): React.ReactElement {
           );
         }}
       >
-        Join chat
+        Join this chat
       </Button>
       <p className="error-text" role="alert">
         {failed ? "Couldn't join. This browser may not allow storage here. Try again." : ""}
       </p>
+      {/* replace: the /c entry would otherwise keep the code in history state (SEC-7). */}
+      <Link to="/privacy" replace className="settings-link">How BRNR handles your data</Link>
     </main>
   );
 }

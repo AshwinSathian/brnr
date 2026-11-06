@@ -259,6 +259,67 @@ describe("connect", () => {
     expect(sock.sent(ChatEvents.ClientHello).map((h) => h.intent)).toEqual(["claim", "rejoin"]);
   });
 
+  it("a claim that finds the creator there adds the joiner's row once; a rejoin adds none", async () => {
+    e2.getSeat.mockResolvedValueOnce({ chatId: CHAT, secret: "sec", chatEndsAt: ENDS, createdAt: Date.now(), claimed: false });
+    e2.getSeat.mockResolvedValue({ chatId: CHAT, secret: "sec", chatEndsAt: ENDS, createdAt: Date.now(), claimed: true });
+    await open();
+    expect(st().joined).toMatchObject({ by: "you" });
+    const first = st().joined;
+    sock.disconnect().connect();
+    await tick();
+    expect(st().joined).toBe(first);
+  });
+
+  it("a contact who joined while our socket was down still gets the creator's row and notice", async () => {
+    let n = 0;
+    respond = server({ [ChatEvents.ClientHello]: () => (++n === 1 ? helloOk({ roster: [{ participantId: ME, state: "active", online: true }] }) : helloOk()) });
+    await open();
+    const notices: string[] = [];
+    s.onNotice((x) => notices.push(x.kind));
+    expect(st().joined).toBeNull();
+    sock.disconnect().connect();
+    await tick();
+    expect(st().joined).toMatchObject({ by: "contact" });
+    expect(notices).toEqual(["peer_joined"]);
+    // The roster's presence wins over the join's "online".
+    expect(st().peer).toMatchObject({ online: true });
+    sock.fire(ChatEvents.ParticipantJoined, { chatId: CHAT, participant: peer() });
+    await tick();
+    expect(notices).toEqual(["peer_joined"]);
+    sock.disconnect().connect();
+    await tick();
+    expect(notices).toEqual(["peer_joined"]);
+  });
+
+  for (const [name, state, online, row] of [
+    ["joined and went offline while we were away: a row, and they stay offline", "active", false, true],
+    ["joined and left while we were away: no row, no notice", "left", false, false],
+  ] as const) {
+    it(`a contact who ${name}`, async () => {
+      let n = 0;
+      respond = server({
+        [ChatEvents.ClientHello]: () =>
+          ++n === 1
+            ? helloOk({ roster: [{ participantId: ME, state: "active", online: true }] })
+            : helloOk({ roster: [{ participantId: ME, state: "active", online: true }, peer(state, online)] }),
+      });
+      await open();
+      const notices: string[] = [];
+      s.onNotice((x) => notices.push(x.kind));
+      sock.disconnect().connect();
+      await tick();
+      expect(st().peer).toMatchObject({ online: false, state });
+      expect(!!st().joined).toBe(row);
+      expect(notices).toEqual(row ? ["peer_joined"] : []);
+    });
+  }
+
+  it("a rejoin with the contact already there adds no row", async () => {
+    await open();
+    expect(st().peer).not.toBeNull();
+    expect(st().joined).toBeNull();
+  });
+
   it("retries an expired token and an unregistered device once each", async () => {
     let n = 0;
     respond = server({ [ChatEvents.ClientHello]: () => (++n === 1 ? { ok: false, code: "UNAUTHENTICATED" } : n === 2 ? { ok: false, code: "DEVICE_NOT_REGISTERED" } : helloOk()) });
@@ -448,6 +509,8 @@ describe("keys (COR-1, COR-6)", () => {
     await tick();
     expect(notices).toEqual(["peer_joined"]);
     expect(st().peer).toMatchObject({ participantId: THEM, online: true });
+    // L3: the joined moment is a row in the log, not a toast.
+    expect(st().joined).toMatchObject({ by: "contact", sent: 0 });
     expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
   });
 

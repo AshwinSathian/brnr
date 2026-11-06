@@ -1,7 +1,7 @@
 import type { ChatParticipantPayload, MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../lib/messageMerge";
-import { hasQueue, initialState, isWaiting, reactionsFor, reduce, type Action, type ChatState } from "./state";
+import { hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
 
 const ME = "me-device-000000";
 const THEM = "them-device-00000";
@@ -73,6 +73,22 @@ describe("chat reducer", () => {
       expect(s.peer).toEqual({ participantId: THEM, online: true, state: "active" });
       expect(s.peerNickname).toBe("Sam");
     }],
+    ["joined adds the joined row, counting our messages that will go (L3)",
+      base({ messages: [unsent("c1", { queued: true }), unsent("c2", { queued: true }), unsent("c3", { sendFailed: true }), { ...env("x"), plaintext: "t" }] }),
+      [{ t: "joined", participant: them }],
+      (s) => expect(s.joined).toEqual({ after: "x", sent: 2, by: "contact" })],
+    ["the joined row is anchored to the last message by cmid, which survives the send", base({ messages: [unsent("c1", { queued: true })] }),
+      [{ t: "joined", participant: them }, { t: "patch", cmid: "c1", patch: { messageId: "m-server", queued: false } }],
+      (s) => expect(s.joined?.after).toBe("c1")],
+    ["the anchor moves to the previous message when its own goes",
+      base({ messages: [msg("a"), msg("b")], joined: { after: "b", sent: 2, by: "contact" } }),
+      [{ t: "remove", messageId: "b" }], (s) => expect(s.joined?.after).toBe("a")],
+    ["the anchor goes to the top when nothing before it is left",
+      base({ messages: [msg("a")], joined: { after: "a", sent: 1, by: "contact" } }),
+      [{ t: "deleted", messageId: "a" }], (s) => expect(s.joined?.after).toBeNull()],
+    ["arrived adds the joiner's row", base(), [{ t: "arrived" }], (s) => expect(s.joined).toEqual({ after: null, sent: 0, by: "you" })],
+    ["a second joined keeps the first row", base(), [{ t: "joined", participant: them }, { t: "add", msg: msg("a") }, { t: "joined", participant: them }],
+      (s) => expect(s.joined?.after).toBeNull()],
     ["presence of the peer going offline stops typing", base({ peer: { participantId: THEM, online: true, state: "active" }, isPeerTyping: true }),
       [{ t: "presence", participantId: THEM, online: false }], (s) => expect(s).toMatchObject({ peer: { online: false }, isPeerTyping: false })],
     ["presence of someone else is ignored", base(), [{ t: "presence", participantId: "x", online: true }], (s) => expect(s.peer).toBeNull()],
@@ -117,6 +133,40 @@ describe("chat reducer", () => {
     const s = base({ messages: [msg("a")] });
     expect(reduce(s, { t: "expire", serverNow: t0 })).toBe(s);
     expect(reduce(s, { t: "typing", on: false })).toBe(s);
+  });
+
+  const peer = (online: boolean, state: "active" | "left" = "active") => ({ participantId: THEM, online, state });
+  const phases: Array<[string, Partial<ChatState>, RoomPhase]> = [
+    ["first connect", { status: "connecting" }, "reconnecting"],
+    ["connected, nobody else", { status: "connected" }, "waiting"],
+    ["connected, contact here", { status: "connected", peer: peer(true) }, "paired"],
+    ["contact offline", { status: "connected", peer: peer(false) }, "contactAway"],
+    ["contact left", { status: "connected", peer: peer(false, "left") }, "contactLeft"],
+    ["contact left while we are offline", { status: "disconnected", peer: peer(false, "left") }, "contactLeft"],
+    ["socket dropped while paired", { status: "disconnected", peer: peer(true) }, "reconnecting"],
+    ["socket dropped while waiting", { status: "disconnected" }, "reconnecting"],
+    ["can't reach BRNR", { status: "error", peer: peer(true) }, "reconnecting"],
+    ["connecting again after a drop", { status: "connecting", peer: peer(false) }, "reconnecting"],
+    ["ended by a refusal", { status: "disconnected", refusal: { kind: "ended", reason: "expired", by: null } }, "ended"],
+    ["refused while connected", { status: "connected", peer: peer(true), refusal: { kind: "moved" } }, "ended"],
+    ["outdated", { status: "disconnected", outdated: true }, "ended"],
+    ["left beats a stale refusal-free offline", { status: "error", peer: peer(false, "left") }, "contactLeft"],
+  ];
+  for (const [name, over, want] of phases) it(`roomPhase: ${name} → ${want}`, () => expect(roomPhase(base(over))).toBe(want));
+
+  it("roomPhase is the same as isWaiting for waiting", () => {
+    for (const [, over] of phases) expect(roomPhase(base(over)) === "waiting").toBe(isWaiting(base(over)));
+  });
+
+  it("tabTitle per phase, unread count first and never the code", () => {
+    expect(tabTitle("waiting", 0)).toBe("Waiting · BRNR");
+    expect(tabTitle("paired", 0)).toBe("Contact joined · BRNR");
+    expect(tabTitle("contactAway", 0)).toBe("Contact joined · BRNR");
+    expect(tabTitle("contactLeft", 0)).toBe("Contact left · BRNR");
+    expect(tabTitle("reconnecting", 0)).toBe("Chat · BRNR");
+    expect(tabTitle("ended", 0)).toBe("Chat ended · BRNR");
+    expect(tabTitle("paired", 3)).toBe("(3) BRNR");
+    expect(tabTitle("ended", 3)).toBe("Chat ended · BRNR");
   });
 
   it("selectors", () => {

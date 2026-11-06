@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { X } from "lucide-react";
 import "./index.css";
 import "./ui.css";
-import { ensureAuth } from "./api/client";
 import { sweepEndedChats } from "./crypto/e2ee";
 import { StartPage } from "./pages/StartPage";
 import { ChatPage } from "./pages/ChatPage";
@@ -40,19 +39,38 @@ function ThemeApplier(): null {
   return null;
 }
 
-type BootState = "loading" | "ready" | "error";
-
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 
-function AppRoutes(): React.ReactElement {
-  const [boot, setBoot] = useState<BootState>("loading");
-
+/**
+ * After an in-app navigation, focus lands on the new page's h1 (A11Y-7), unless the page
+ * already put it somewhere (the composer, a refusal heading). The first load keeps the
+ * browser's own focus.
+ */
+function RouteFocus(): null {
+  const { pathname } = useLocation();
+  // The first path, not a first-run flag: StrictMode runs effects twice on mount.
+  const initial = useRef<string | null>(pathname);
   useEffect(() => {
-    ensureAuth()
-      .then(() => setBoot("ready"))
-      .catch(() => setBoot("error"));
-  }, []);
+    if (pathname === initial.current) return;
+    initial.current = null;
+    const t = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      const h1 = document.querySelector<HTMLElement>("main h1") ?? document.querySelector<HTMLElement>("h1");
+      if (!h1) return;
+      if (!h1.hasAttribute("tabindex")) h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(t);
+  }, [pathname]);
+  return null;
+}
 
+/**
+ * Every route renders at once (WQ-4): sign-in happens on the first action that needs the API,
+ * so / and /privacy never call it and Start paints without waiting on the network.
+ */
+function AppRoutes(): React.ReactElement {
   // Chats past their end leave nothing in this browser (D17): at startup, every few minutes
   // and on return to the tab, so a PWA left open sweeps too (COR-8). Local only: no network.
   useEffect(() => {
@@ -66,25 +84,6 @@ function AppRoutes(): React.ReactElement {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
-
-  if (boot === "loading") {
-    return (
-      <main className="center-screen" aria-busy="true">
-        <h1 className="wordmark">BRNR</h1>
-        <span className="spinner boot-spinner" aria-hidden="true" />
-      </main>
-    );
-  }
-
-  if (boot === "error") {
-    return (
-      <main className="center-screen">
-        <h1 className="dialog-title">Can't reach BRNR.</h1>
-        <p className="helper">Check your connection and try again.</p>
-        <Button onClick={() => window.location.reload()}>Try again</Button>
-      </main>
-    );
-  }
 
   return (
     <Routes>
@@ -133,6 +132,7 @@ export function App(): React.ReactElement {
   return (
     <BrowserRouter>
       <ThemeApplier />
+      <RouteFocus />
       <AppRoutes />
       <UpdateBanner />
     </BrowserRouter>

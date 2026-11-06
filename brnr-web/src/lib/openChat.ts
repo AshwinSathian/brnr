@@ -34,6 +34,6 @@ export function forgetOpenChat(chatId: ChatId): void {
   } catch {
     // storage blocked: nothing was written either
   }
-  const st = history.state as { usr?: { chatId?: unknown; code?: unknown } } | null;
-  if (st?.usr?.chatId === chatId || st?.usr?.code === chatId) history.replaceState({ ...st, usr: null }, "");
+  const st = history.state as { usr?: { chatId?: unknown; invite?: { code?: unknown } } } | null;
+  if (st?.usr?.chatId === chatId || st?.usr?.invite?.code === chatId) history.replaceState({ ...st, usr: null }, "");
 }

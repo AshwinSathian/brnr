@@ -24,6 +24,8 @@ export default defineConfig({
         // SPA routing: serve index.html for all navigations the SW intercepts
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/],
+        // Focuses the tab when someone clicks the join notification (O6).
+        importScripts: ["/sw-notify.js"],
         // Clean old caches on activate
         cleanupOutdatedCaches: true,
         // Claim clients immediately after activation

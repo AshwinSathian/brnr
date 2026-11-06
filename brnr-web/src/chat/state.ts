@@ -37,6 +37,12 @@ export type ChatState = Readonly<{
   refusal: Refusal | null;
   /** A refreshed BRNR is loading (CLIENT_OUTDATED). */
   outdated: boolean;
+  /**
+   * The moment the other seat filled, shown as a row in the log (L3). It sits after the
+   * message keyed `after` (log order, not clocks: queued sends get server times later), or
+   * first when null. `sent` counts our messages that go to them; `by` is who arrived.
+   */
+  joined: Readonly<{ after: string | null; sent: number; by: "contact" | "you" }> | null;
 }>;
 
 export const initialState = (): ChatState => ({
@@ -54,6 +60,7 @@ export const initialState = (): ChatState => ({
   peerNickname: null,
   refusal: null,
   outdated: false,
+  joined: null,
 });
 
 export type Action =
@@ -81,6 +88,8 @@ export type Action =
   /** Server-time now: delivered messages past expiresAt go (D6). */
   | Readonly<{ t: "expire"; serverNow: number }>
   | Readonly<{ t: "joined"; participant: ChatParticipantPayload }>
+  /** Our claim found the creator there: the joiner's side of the joined moment. */
+  | Readonly<{ t: "arrived" }>
   | Readonly<{ t: "presence"; participantId: ParticipantId; online: boolean }>
   | Readonly<{ t: "left"; participantId: ParticipantId }>
   | Readonly<{ t: "typing"; on: boolean }>
@@ -94,6 +103,22 @@ export type Action =
   /** The tab leaves the chat. `clear` drops every message (ended, wiped); identity discards the queue. */
   | Readonly<{ t: "end"; refusal: Refusal | null; clear?: boolean }>
   | Readonly<{ t: "outdated" }>;
+
+/** A message's key that survives its send: our cmid, else the server id. */
+export const messageKey = (m: Pick<ChatMessage, "clientMessageId" | "messageId">) => m.clientMessageId ?? m.messageId;
+const lastKey = (ms: ReadonlyArray<ChatMessage>) => (ms.length ? messageKey(ms[ms.length - 1]) : null);
+
+/** Fewer messages; the joined row's anchor moves to the nearest earlier one that's left. */
+function withMessages(s: ChatState, messages: ChatMessage[]): ChatState {
+  const j = s.joined;
+  if (!j?.after) return { ...s, messages };
+  const kept = new Set(messages.map(messageKey));
+  if (kept.has(j.after)) return { ...s, messages };
+  const i = s.messages.findIndex((m) => messageKey(m) === j.after);
+  let after: string | null = null;
+  for (let k = i - 1; k >= 0 && after === null; k--) if (kept.has(messageKey(s.messages[k]))) after = messageKey(s.messages[k]);
+  return { ...s, messages, joined: { ...j, after } };
+}
 
 const peerOf = (p: ChatParticipantPayload): Peer => ({ participantId: p.participantId, online: p.online, state: p.state });
 
@@ -138,24 +163,35 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return { ...s, messages };
     }
     case "remove":
-      return { ...s, messages: s.messages.filter((m) => m.messageId !== a.messageId) };
+      return withMessages(s, s.messages.filter((m) => m.messageId !== a.messageId));
     case "deleted":
-      return {
-        ...s,
-        messages: s.messages.flatMap((m) =>
+      return withMessages(
+        s,
+        s.messages.flatMap((m) =>
           m.messageId !== a.messageId
             ? [m]
             : m.senderDeviceId === s.selfId && m.burnAfterReading
               ? [{ ...m, burned: true }]
               : [],
         ),
-      };
+      );
     case "expire": {
       const messages = s.messages.filter((m) => isUnsent(m) || !m.expiresAt || Date.parse(m.expiresAt) > a.serverNow);
-      return messages.length === s.messages.length ? s : { ...s, messages };
+      return messages.length === s.messages.length ? s : withMessages(s, messages);
     }
     case "joined":
-      return { ...s, peer: { ...peerOf(a.participant), online: true }, peerNickname: a.participant.nickname ?? null };
+      return {
+        ...s,
+        peer: { ...peerOf(a.participant), online: true },
+        peerNickname: a.participant.nickname ?? null,
+        joined: s.joined ?? {
+          after: lastKey(s.messages),
+          sent: s.messages.filter((m) => m.senderDeviceId === s.selfId && !m.sendFailed).length,
+          by: "contact",
+        },
+      };
+    case "arrived":
+      return s.joined ? s : { ...s, joined: { after: lastKey(s.messages), sent: 0, by: "you" } };
     case "presence":
       if (s.peer?.participantId !== a.participantId) return s;
       return { ...s, peer: { ...s.peer, online: a.online }, ...(a.online ? {} : { isPeerTyping: false }) };
@@ -207,8 +243,37 @@ export function reduce(s: ChatState, a: Action): ChatState {
 
 // ── Selectors ────────────────────────────────────────────────────────────────
 
+/** Who is here and what happens next (L3), for the header, the title and the composer. */
+export type RoomPhase = "waiting" | "paired" | "contactAway" | "contactLeft" | "reconnecting" | "ended";
+
+export function roomPhase(s: ChatState): RoomPhase {
+  if (s.refusal || s.outdated) return "ended";
+  // Leaving is final (D2), so it holds even while our own socket is down.
+  if (s.peer?.state === "left") return "contactLeft";
+  if (s.status !== "connected") return "reconnecting";
+  if (!s.peer) return "waiting";
+  return s.peer.online ? "paired" : "contactAway";
+}
+
 /** Connected, and no one has claimed the other seat yet. */
-export const isWaiting = (s: ChatState) => s.status === "connected" && !s.peer;
+export const isWaiting = (s: ChatState) => roomPhase(s) === "waiting";
+
+/** The tab title (L3, WQ-14): never the code; unread messages first while the tab is hidden. */
+export function tabTitle(phase: RoomPhase, unread: number): string {
+  if (phase === "ended") return "Chat ended · BRNR";
+  if (unread > 0) return `(${unread}) BRNR`;
+  switch (phase) {
+    case "waiting":
+      return "Waiting · BRNR";
+    case "paired":
+    case "contactAway":
+      return "Contact joined · BRNR";
+    case "contactLeft":
+      return "Contact left · BRNR";
+    case "reconnecting":
+      return "Chat · BRNR";
+  }
+}
 
 /** Messages that live only in this tab until they're sent: queued, or in flight. */
 export const hasQueue = (s: ChatState) => s.messages.some((m) => m.queued || m.pending);

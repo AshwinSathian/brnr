@@ -168,3 +168,70 @@ describe("apiRequest", () => {
     expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
   });
 });
+
+describe("lazy sign-in (WQ-4, UX-11)", () => {
+  it("retries a burner mint that fails on the network or a 5xx, with backoff", async () => {
+    vi.useFakeTimers();
+    let fails = 2;
+    const base = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/auth/burner") && fails-- > 0) {
+        calls.push({ path: "auth/burner", body: undefined, auth: null });
+        if (fails === 1) throw new TypeError("Failed to fetch");
+        return json(503, {});
+      }
+      return base(url, init);
+    });
+    const { getFreshAccessToken } = await import("./client");
+    const token = getFreshAccessToken();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await token).toBe("access-user-new-1");
+    expect(calls.map((c) => c.path)).toEqual(["auth/burner", "auth/burner", "auth/burner"]);
+    vi.useRealTimers();
+  });
+
+  it("does not retry a 429, and says it was rate limited", async () => {
+    const base = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/auth/burner")) {
+        calls.push({ path: "auth/burner", body: undefined, auth: null });
+        return json(429, {});
+      }
+      return base(url, init);
+    });
+    const { getFreshAccessToken, apiErrorKind } = await import("./client");
+    const err = await getFreshAccessToken().catch((e: unknown) => e);
+    expect(apiErrorKind(err)).toBe("busy");
+    expect(calls).toHaveLength(1);
+    expect(apiErrorKind(new TypeError("Failed to fetch"))).toBe("offline");
+    expect(apiErrorKind(Object.assign(new Error("HTTP_503"), { status: 503 }))).toBe("offline");
+  });
+
+  it("gives up after three tries", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", async () => {
+      calls.push({ path: "auth/burner", body: undefined, auth: null });
+      return json(502, {});
+    });
+    const { getFreshAccessToken } = await import("./client");
+    const token = getFreshAccessToken().catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await token).toMatchObject({ status: 502 });
+    expect(calls).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
+  it("does not retry a timeout or a 500", async () => {
+    for (const fail of [() => Promise.reject(new DOMException("t", "TimeoutError")), async () => json(500, {})]) {
+      calls = [];
+      vi.resetModules();
+      vi.stubGlobal("fetch", async () => {
+        calls.push({ path: "auth/burner", body: undefined, auth: null });
+        return fail();
+      });
+      const { getFreshAccessToken } = await import("./client");
+      await getFreshAccessToken().catch(() => undefined);
+      expect(calls).toHaveLength(1);
+    }
+  });
+});

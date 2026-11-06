@@ -6,7 +6,7 @@ import { PREFS_KEY } from "./helpers";
 // Never against production.
 test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
 
-const status = (p: Page) => p.getByText(/^(Encrypted|Connected|Connecting…|Disconnected|Can't reach BRNR)$/).first();
+const status = (p: Page) => p.locator(".chat-header-phase");
 
 /** What left the browser: every request URL without its fragment (D5 audit). */
 const seen: string[] = [];
@@ -14,7 +14,7 @@ const contexts: BrowserContext[] = [];
 let ipSeq = 0;
 
 async function openPage(browser: Browser): Promise<Page> {
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
   contexts.push(ctx);
   ctx.on("request", (r) => seen.push(r.url().split("#")[0]));
   // Each context is its own client: the test API, like production behind cloudflared, trusts
@@ -26,6 +26,12 @@ async function openPage(browser: Browser): Promise<Page> {
   await ctx.addInitScript((key: string) => {
     localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
   }, PREFS_KEY);
+  // Headless Chromium reports notifications "denied" whatever the context grants: stand in a
+  // granted permission so the opt-in path runs. Showing still goes through the real worker.
+  await ctx.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" });
+    Notification.requestPermission = async () => "granted";
+  });
   return ctx.newPage();
 }
 
@@ -43,21 +49,21 @@ const codeOf = async (p: Page) => (await p.locator(".chat-header-code").textCont
 async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
-  if (ttl) await p1.getByRole("radio", { name: ttl, exact: true }).check();
+  if (ttl) {
+    await p1.getByRole("button", { name: "Change" }).click();
+    await p1.getByRole("radio", { name: ttl, exact: true }).check();
+  }
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(p1).toHaveURL(/\/chat$/);
-  await expect(status(p1)).toHaveText(/Connected|Encrypted/, { timeout: 15_000 });
-  await expect(p1.getByLabel("Message input")).toHaveAttribute(
-    "placeholder",
-    "Write now. It sends to whoever joins with your link first.",
-  );
+  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "Write the first message…");
   return [p1, await codeOf(p1)];
 }
 
 /** Opens the share link and taps Join. */
 async function join(p: Page, code: string): Promise<void> {
   await p.goto(`/c#${code}`);
-  await p.getByRole("button", { name: "Join chat" }).click();
+  await p.getByRole("button", { name: "Join this chat" }).click();
   await expect(p).toHaveURL(/\/chat$/);
 }
 
@@ -109,6 +115,90 @@ test("create, join, message both ways; the contact closes the tab and comes back
   auditUrls(code);
 });
 
+test("the waiting room pins the code card, then the joined row lands on both sides (L3, O6)", async ({ browser }) => {
+  const [p1, code] = await create(browser);
+  const groups = code.match(/.{4}/g)!.join(" ");
+  await expect(p1).toHaveTitle("Waiting · BRNR");
+  // Opt in to the join notification; record what the page shows.
+  await p1.evaluate(() => {
+    const w = window as unknown as { __notes: string[] };
+    w.__notes = [];
+    const orig = ServiceWorkerRegistration.prototype.showNotification;
+    ServiceWorkerRegistration.prototype.showNotification = function (title: string, o?: NotificationOptions) {
+      w.__notes.push(`${title}|${o?.body ?? ""}`);
+      return orig.call(this, title, o);
+    };
+  });
+  for (const t of ["first queued", "second queued"]) {
+    await p1.getByLabel("Message input").fill(t);
+    await p1.getByLabel("Message input").press("Enter");
+  }
+  const card = p1.getByRole("region", { name: "Your code" });
+  await expect(card).toBeVisible();
+  await expect(card.locator("[data-code]")).toHaveText(groups);
+  expect(await card.locator("[data-code]").evaluate((el) => getComputedStyle(el).userSelect)).not.toBe("none");
+  // The QR stays hidden until asked for, at every width.
+  await expect(card.getByRole("img", { name: "QR code of the invite link" })).toBeHidden();
+  await card.getByRole("button", { name: "Show QR code" }).click();
+  await expect(card.getByRole("img", { name: "QR code of the invite link" })).toBeVisible();
+  await expect(card.getByText("The first person to join with this link gets the seat.", { exact: false })).toBeVisible();
+  await card.getByRole("button", { name: "Share link" }).click();
+  await expect(p1.getByText("Link copied")).toBeVisible();
+  expect(await p1.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(p1.url()).origin}/c#${code}.24h`);
+  await card.getByRole("button", { name: "Tell me when they join" }).click();
+  await expect(card.getByText("We'll tell you when they join.", { exact: false })).toBeVisible();
+  // Nothing on an idle chat page loops forever.
+  expect(
+    await p1.evaluate(() => [...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationIterationCount === "infinite").length),
+  ).toBe(0);
+
+  // The creator's tab is in the background when the contact arrives.
+  const hide = (p: Page, hidden: boolean) =>
+    p.evaluate((h) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await hide(p1, true);
+  const p2 = await openPage(browser);
+  await join(p2, code);
+  const joinedAt = Date.now();
+  await expect(p1.locator(".joined-row")).toContainText("Your contact is here. 2 messages sent.", { timeout: 3_000 });
+  await expect(p2.locator(".joined-row")).toContainText("You joined the chat.", { timeout: 3_000 });
+  expect(Date.now() - joinedAt).toBeLessThan(3_000);
+  await expect(p1.locator(".joined-row s")).toHaveText(groups);
+  await expect(card).toHaveCount(0);
+  await expect(p1.getByText("Your contact joined", { exact: true })).toHaveCount(0); // no toast (UX-24)
+  await expect.poll(() => p1.evaluate(() => (window as unknown as { __notes: string[] }).__notes)).toEqual([
+    "Your contact joined|Your chat is ready.",
+  ]);
+  await expect(p2.getByText("second queued")).toBeVisible({ timeout: 10_000 });
+  await p2.getByLabel("Message input").fill("hello while hidden");
+  await p2.getByLabel("Message input").press("Enter");
+  await expect(p1).toHaveTitle("(1) BRNR", { timeout: 10_000 });
+  await hide(p1, false);
+  await expect(p1).toHaveTitle("Contact joined · BRNR");
+  await expect(status(p1)).toHaveText("Encrypted");
+
+  await p1.getByRole("button", { name: "Compare safety numbers" }).click();
+  await expect(p1.getByRole("dialog", { name: "Safety number" })).toBeVisible();
+  auditUrls(code);
+});
+
+test("the code card stays through a reconnect and never hides the composer on a short screen (L3)", async ({ browser }) => {
+  const [p1, code] = await create(browser);
+  const card = p1.getByRole("region", { name: "Your code" });
+  await p1.context().setOffline(true);
+  await expect(status(p1)).not.toHaveText("Waiting for your contact", { timeout: 30_000 });
+  await expect(card).toBeVisible();
+  await p1.context().setOffline(false);
+  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  // Landscape phone height, QR open.
+  await p1.setViewportSize({ width: 844, height: 390 });
+  await card.getByRole("button", { name: "Show QR code" }).click();
+  await expect(p1.getByLabel("Message input")).toBeInViewport();
+  auditUrls(code);
+});
+
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
   const [p1, , code] = await startPair(browser);
   const tab2 = await p1.context().newPage();
@@ -141,19 +231,19 @@ test("a typo code finds nothing, and opening a link without tapping takes no sea
 
   const p2 = await openPage(browser);
   await p2.goto("/");
-  await p2.locator('input[aria-label="Chat code"]').fill(typo);
-  await p2.getByRole("button", { name: "Join chat" }).click();
+  await p2.getByLabel("Have a code or link?").fill(typo);
+  await p2.getByRole("button", { name: "Join", exact: true }).click();
   await expect(p2.getByText("No chat with that code. Check it with your contact.")).toBeVisible();
 
   // Someone opens the link but never taps Join.
   const lurker = await openPage(browser);
   await lurker.goto(`/c#${code}`);
-  await expect(lurker.getByRole("button", { name: "Join chat" })).toBeVisible();
+  await expect(lurker.getByRole("button", { name: "Join this chat" })).toBeVisible();
   await lurker.waitForTimeout(1_000);
 
   // The seat is still free: the real contact joins from the code field.
-  await p2.locator('input[aria-label="Chat code"]').fill(code);
-  await p2.getByRole("button", { name: "Join chat" }).click();
+  await p2.getByLabel("Have a code or link?").fill(code);
+  await p2.getByRole("button", { name: "Join", exact: true }).click();
   await expect(p2).toHaveURL(/\/chat$/);
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
   auditUrls(code);
@@ -197,7 +287,7 @@ test("a message deleted while the contact was offline is gone when they reconnec
 });
 
 test("a session chat ends after its grace period with nobody there (D7, SESSION_GRACE_SEC=5)", async ({ browser }) => {
-  const [p1, p2, code] = await startPair(browser, "This session");
+  const [p1, p2, code] = await startPair(browser, "Until you both leave");
   await send(p1, p2, "short-lived");
   const ctx1 = p1.context();
   await p1.close();

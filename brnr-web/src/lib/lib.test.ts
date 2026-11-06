@@ -1,7 +1,10 @@
 import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import { normalizeChatCode } from "@brnr/contracts";
-import { chatLink, formatChatCode } from "./chatCode";
+import { chatLink, formatChatCode, parseInvite } from "./chatCode";
+import { shareLink } from "./share";
+import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
+import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
 import { refusalFor, refusalForgetsChat } from "./refusal";
 import { canFlush, discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
@@ -169,6 +172,76 @@ describe("chat codes (D4, D5)", () => {
   });
   it("shows the code lowercase in three groups and links by fragment", () => {
     expect(formatChatCode("a1b2c3d4e5f6")).toBe("a1b2 c3d4 e5f6");
-    expect(chatLink("a1b2c3d4e5f6", "https://brnr.example")).toBe("https://brnr.example/c#a1b2c3d4e5f6");
+    expect(chatLink("a1b2c3d4e5f6", null, "https://brnr.example")).toBe("https://brnr.example/c#a1b2c3d4e5f6");
+  });
+});
+
+describe("invite links (UX-10)", () => {
+  it("carries the timer after the code in the fragment", () => {
+    expect(chatLink("4vm6kbk6hk55", "24h", "https://x.test")).toBe("https://x.test/c#4vm6kbk6hk55.24h");
+    expect(chatLink("4vm6kbk6hk55", null, "https://x.test")).toBe("https://x.test/c#4vm6kbk6hk55");
+  });
+
+  const cases: Array<[string, ReturnType<typeof parseInvite>]> = [
+    ["https://brnr.ashwinsathian.com/c#4vm6kbk6hk55.24h", { code: "4vm6kbk6hk55", ttl: "24h" }],
+    ["https://brnr.ashwinsathian.com/c#4VM6-KBK6-HK55.session", { code: "4vm6kbk6hk55", ttl: "session" }],
+    ["4vm6kbk6hk55.1h", { code: "4vm6kbk6hk55", ttl: "1h" }],
+    ["4vm6 kbk6 hk55", { code: "4vm6kbk6hk55", ttl: null }],
+    ["#4vm6kbk6hk55.forever", { code: "4vm6kbk6hk55", ttl: null }],
+    ["4vm6kbk6hk5u", null],
+    ["", null],
+  ];
+  for (const [input, want] of cases) it(`parseInvite(${JSON.stringify(input)})`, () => expect(parseInvite(input)).toEqual(want));
+});
+
+describe("ttlCopy", () => {
+  it("one line per timer", () => {
+    expect(TTL_LABEL).toEqual({ "1h": "1 hour", "4h": "4 hours", "24h": "24 hours", session: "Until you both leave" });
+    expect(burnLine("1h")).toBe("Messages burn 1 hour after they're sent.");
+    expect(burnLine("4h")).toBe("Messages burn 4 hours after they're sent.");
+    expect(burnLine("24h")).toBe("Messages burn 24 hours after they're sent.");
+    expect(burnLine("session")).toBe("Gone 10 minutes after you've both left, or 24 hours after it starts.");
+    expect(burnLine("session", "at 14:02")).toBe("Gone 10 minutes after you've both left, or when the chat ends at 14:02.");
+  });
+
+  it("endsAtLabel: a time today, 'tomorrow' after midnight", () => {
+    const now = new Date(2026, 10, 7, 9, 0).getTime();
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const today = new Date(2026, 10, 7, 21, 30);
+    const tomorrow = new Date(2026, 10, 8, 8, 15);
+    expect(endsAtLabel(today.getTime(), now)).toBe(`at ${time(today)}`);
+    expect(endsAtLabel(tomorrow.getTime(), now)).toBe(`tomorrow at ${time(tomorrow)}`);
+  });
+});
+
+describe("shareLink", () => {
+  const stub = (share?: (d: ShareData) => Promise<void>, write?: (t: string) => Promise<void>) =>
+    vi.stubGlobal("navigator", { share, clipboard: write ? { writeText: write } : undefined });
+
+  it("Web Share first", async () => {
+    const share = vi.fn(async () => undefined);
+    stub(share);
+    expect(await shareLink("https://x/c#a")).toBe("shared");
+    expect(share).toHaveBeenCalledWith({ title: "Join my BRNR chat", url: "https://x/c#a" });
+  });
+  it("a dismissed share sheet is not an error and copies nothing", async () => {
+    const write = vi.fn(async () => undefined);
+    stub(async () => Promise.reject(new DOMException("x", "AbortError")), write);
+    expect(await shareLink("u")).toBe("cancelled");
+    expect(write).not.toHaveBeenCalled();
+  });
+  it("no Web Share, or it fails: the clipboard", async () => {
+    const write = vi.fn(async () => undefined);
+    stub(undefined, write);
+    expect(await shareLink("u")).toBe("copied");
+    stub(async () => Promise.reject(new DOMException("x", "NotAllowedError")), write);
+    expect(await shareLink("u")).toBe("copied");
+  });
+  it("nothing works: the caller selects the text", async () => {
+    stub(undefined, async () => Promise.reject(new Error("denied")));
+    expect(await shareLink("u")).toBe("failed");
+    stub(undefined, undefined);
+    expect(await shareLink("u")).toBe("failed");
+    vi.unstubAllGlobals();
   });
 });

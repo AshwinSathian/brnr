@@ -43,7 +43,7 @@
       ]
     },
     {
-      "source": "{sw.js,registerSW.js,manifest.json,robots.txt}",
+      "source": "{sw.js,sw-notify.js,registerSW.js,manifest.json,robots.txt}",
       "headers": [
         {
           "key": "Cache-Control",

@@ -67,9 +67,7 @@ test.describe("Settings Drawer", () => {
   });
 
   test("Privacy Policy link visible", async ({ page }) => {
-    await expect(
-      page.locator("a[href*='privacy']").or(page.locator("text=Privacy")).first()
-    ).toBeVisible({ timeout: 4000 });
+    await expect(page.getByRole("dialog", { name: "Settings" }).locator("a[href*='privacy']")).toBeVisible({ timeout: 4000 });
   });
 
   test("has no Reset onboarding or Report a concern rows", async ({ page }) => {

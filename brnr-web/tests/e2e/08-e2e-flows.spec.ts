@@ -13,8 +13,8 @@ test.describe("E2E Flows", () => {
 
   test("join via code input: fill code → join → chat", async ({ page }) => {
     await goToStart(page);
-    await page.locator('input[aria-label="Chat code"]').fill(randomChatId());
-    await page.getByRole("button", { name: "Join chat" }).click();
+    await page.getByLabel("Have a code or link?").fill(randomChatId());
+    await page.getByRole("button", { name: "Join", exact: true }).click();
     await expect(page).toHaveURL(/\/chat$/, { timeout: 5000 });
   });
 
@@ -33,17 +33,11 @@ test.describe("E2E Flows", () => {
   test("paste into code input fills correctly", async ({ page }) => {
     await goToStart(page);
     const chatId = randomChatId();
-    const codeInput = page.locator('input[aria-label="Chat code"]');
+    const codeInput = page.getByLabel("Have a code or link?");
     await codeInput.focus();
-    await page.evaluate((id) => {
-      const input = document.querySelector('input[aria-label="Chat code"]') as HTMLInputElement;
-      if (!input) return;
-      const dt = new DataTransfer();
-      dt.setData("text", id);
-      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
-    }, chatId);
-    await page.waitForTimeout(300);
-    expect(await codeInput.inputValue()).toBe(chatId);
+    // A real paste goes through the native field: the link lands as typed, lowercase.
+    await page.keyboard.insertText(`https://brnr.ashwinsathian.com/c#${chatId.toUpperCase()}.1h`);
+    expect(await codeInput.inputValue()).toBe(`https://brnr.ashwinsathian.com/c#${chatId}.1h`);
   });
 
 });

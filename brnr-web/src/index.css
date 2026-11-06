@@ -201,6 +201,11 @@ img, svg {
   outline-offset: 2px;
 }
 
+/* Headings focused after a route change (A11Y-7) need no ring (UX-9). */
+h1[tabindex="-1"]:focus, p[tabindex="-1"]:focus { outline: none; }
+
+[hidden] { display: none !important; }
+
 /* ── Scrollbar ─────────────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }

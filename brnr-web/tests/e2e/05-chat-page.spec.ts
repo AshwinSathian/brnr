@@ -14,7 +14,10 @@ test.describe("Chat Page", () => {
 
   test("Chat code displayed as lowercase groups in header", async ({ page }) => {
     const groups = chatId.match(/.{4}/g)!.join(" ");
-    await expect(page.locator(".chat-header-code")).toHaveText(groups);
+    const h1 = page.getByRole("heading", { level: 1 });
+    await expect(h1).toHaveText(groups);
+    await expect(h1).toHaveAccessibleName(`Chat ${groups}`);
+    await expect(page.getByRole("main")).toHaveCount(1);
   });
 
 
@@ -73,17 +76,16 @@ test.describe("Chat Page", () => {
     expect(seats).toBe(1);
   });
 
-  test("Connection status shown in header", async ({ page }) => {
-    // Status transitions: disconnected → connecting → connected
-    const status = page
-      .locator("text=Connecting").or(
-        page.locator("text=Connected").or(
-          page.locator("text=Disconnected").or(
-            page.locator("[style*='status']")
-          )
-        )
-      ).first();
-    await expect(status).toBeVisible({ timeout: 8000 });
+  test("the phase line has an icon and words (L3)", async ({ page }) => {
+    // The fake token can't open a socket: the phase is reconnecting.
+    const phase = page.locator(".chat-header-phase");
+    await expect(phase).toHaveText(/^(Connecting…|Reconnecting…)$/, { timeout: 8000 });
+    await expect(phase.locator("svg")).toHaveCount(1);
+  });
+
+  test("no emoji safety chips, no peer dot and no 'Connected' (L3)", async ({ page }) => {
+    await expect(page.getByText("Connected", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".status-dot, .safety-emoji")).toHaveCount(0);
   });
 
   test("URL never contains the code (D5)", async ({ page }) => {

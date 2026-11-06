@@ -4,10 +4,15 @@ import { Shield, Flame, Ban, ArrowDown, ArrowLeft } from "lucide-react";
 import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
 import type { ReportCategory } from "@brnr/contracts";
 import type { ReportPreviewItem } from "../chat/session";
-import { hasQueue, isWaiting, reactionsFor, type ChatMessage } from "../chat/state";
+import { hasQueue, messageKey, reactionsFor, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
 import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
 import { currentChatId } from "../lib/openChat";
+import { chatLink } from "../lib/chatCode";
+import { copyText, shareLink } from "../lib/share";
+import { alertJoined, askToNotify, clearJoinAlert, initialNotifyState, type NotifyState } from "../lib/joinAlert";
+import { CodeCard } from "../components/chat/CodeCard";
+import { JoinedRow, joinedText } from "../components/chat/JoinedRow";
 import { ChatRefusal } from "./ChatRefusal";
 import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
@@ -78,6 +83,50 @@ function buildRenderList(messages: ChatMessage[], myDeviceId: string): Renderabl
 
 function DateSeparator({ label }: { label: string }): React.ReactElement {
   return <div className="date-sep meta">{label}</div>;
+}
+
+/**
+ * What the status region says (L3): the joined moment once, then the contact's comings and
+ * goings. Our own reconnects are the connectivity banner's (Phase 5).
+ */
+function useRoomAnnouncement(phase: RoomPhase, joined: ChatState["joined"]): string {
+  const [text, setText] = useState("");
+  const prev = useRef({ phase, joined });
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = { phase, joined };
+    if (joined && !p.joined) setText(joinedText(joined));
+    else if (phase !== p.phase) {
+      if (phase === "contactAway") setText("Your contact stepped away.");
+      else if (phase === "contactLeft") setText("Your contact left this chat.");
+      else if (phase === "paired" && p.phase === "contactAway") setText("Your contact is back.");
+    }
+  }, [phase, joined]);
+  return text;
+}
+
+/** The contact's messages that arrived while this tab was hidden, for the title (L3). */
+function useHiddenUnread(messages: ChatMessage[], selfId: string): number {
+  const theirs = messages.filter((m) => m.senderDeviceId !== selfId);
+  const theirsRef = useRef(theirs);
+  theirsRef.current = theirs;
+  /** Their message ids already on screen when the tab went out of sight. */
+  const [base, setBase] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const on = () => {
+      if (document.visibilityState === "hidden") setBase(new Set(theirsRef.current.map((m) => m.messageId)));
+      else {
+        setBase(null);
+        clearJoinAlert();
+      }
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => {
+      document.removeEventListener("visibilitychange", on);
+      clearJoinAlert(); // left the chat page, or the chat ended
+    };
+  }, []);
+  return base === null ? 0 : theirs.filter((m) => !base.has(m.messageId)).length;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -155,12 +204,18 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     if (nearBottom) setJumpVisible(false);
   }, []);
 
-  // One-off notices from the session are events, not state (CQ-9).
+  const [notify, setNotify] = useState<NotifyState>(initialNotifyState);
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+
+  // One-off notices from the session are events, not state (CQ-9). The join itself is a log
+  // row (L3, UX-24); a hidden tab that opted in also gets a notification (O6).
   useEffect(
     () =>
       session.onNotice((n) => {
-        if (n.kind === "peer_joined") showToast({ message: "Your contact joined", kind: "success" });
-        else if (n.kind === "rate_limited")
+        if (n.kind === "peer_joined") {
+          if (notifyRef.current === "on") void alertJoined();
+        } else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
         else
           showToast({ message: "Can't reach BRNR. Check your connection, then tap Try again.", kind: "error", duration: 6000 });
@@ -267,15 +322,52 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       });
   }, [blockStep, blockCurrentChat, showToast]);
 
+  const handleShare = useCallback(() => {
+    void shareLink(chatLink(chatId, state.chatTtl)).then((r) => {
+      if (r === "copied") showToast({ message: "Link copied", kind: "success" });
+      else if (r === "failed") {
+        // Neither Web Share nor the clipboard: select the code for a manual copy.
+        const el = document.querySelector("[data-code]") ?? document.querySelector(".chat-header-code");
+        if (el) window.getSelection()?.selectAllChildren(el);
+        showToast({ message: "Couldn't copy. The code is selected: copy it by hand.", kind: "error" });
+      }
+    });
+  }, [chatId, state.chatTtl, showToast]);
+
+  const handleCopyCode = useCallback(() => {
+    void copyText(chatId).then((r) =>
+      showToast(r === "copied" ? { message: "Code copied", kind: "success" } : { message: "Couldn't copy the code.", kind: "error" }),
+    );
+  }, [chatId, showToast]);
+
+  const handleNotify = useCallback(() => {
+    void askToNotify().then(setNotify);
+  }, []);
+
   const myDeviceId = state.selfId ?? "";
+  const phase = roomPhase(state);
   /** Connected and no one has claimed the other seat yet. */
-  const waiting = isWaiting(state);
+  const waiting = phase === "waiting";
+  const unread = useHiddenUnread(state.messages, myDeviceId);
+  const announcement = useRoomAnnouncement(phase, state.joined);
   const { hiddenCount, rest } = useMemo(() => splitUnreadable(state.messages), [state.messages]);
   const renderList = useMemo(() => buildRenderList(rest, myDeviceId), [rest, myDeviceId]);
+  /** The joined row goes right after the message that was last when they joined. */
+  const joinedIndex = useMemo(() => {
+    if (!state.joined) return -1;
+    const after = state.joined.after;
+    if (after === null) return 0;
+    const i = renderList.findIndex((r) => messageKey(r.msg) === after);
+    return i < 0 ? 0 : i + 1;
+  }, [renderList, state.joined]);
+  const joinedRow = state.joined && (
+    <JoinedRow joined={state.joined} chatId={chatId} onCompare={() => setSafetyOpen(true)} />
+  );
 
   if (state.outdated) {
     return (
       <main className="center-screen" aria-busy="true">
+        <title>BRNR</title>
         <h1 className="ended-title">BRNR updated. Reloading…</h1>
       </main>
     );
@@ -283,40 +375,63 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   if (state.refusal) {
     return (
+      <>
+      <title>{state.refusal.kind === "other_tab" || state.refusal.kind === "moved" ? "Chat · BRNR" : tabTitle("ended", 0)}</title>
       <ChatRefusal
         refusal={state.refusal}
         onStartNew={() => navigate("/", { replace: true })}
         onTakeOver={takeOver}
       />
+      </>
     );
   }
 
   return (
     <>
+      <title>{tabTitle(phase, unread)}</title>
       <div className="chat-page">
-        {/* Centered chat column — fills viewport, only messages scroll */}
-        <div className="chat-column">
+        {/* Centered chat column: fills the viewport, only messages scroll */}
+        <main className="chat-column">
           <ChatHeader
             chatId={chatId}
+            phase={phase}
             status={state.status}
-            onLeave={handleBack}
+            encrypted={!!state.peerSafetyGroups}
+            onBack={handleBack}
+            onShare={handleShare}
+            onCopyCode={handleCopyCode}
             onPanicWipe={handlePanicWipe}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
             onReport={handleReport}
             onBlock={handleBlock}
-            safetyGroups={state.peerSafetyGroups}
             chatTtl={state.chatTtl}
+            endsAt={state.chatEndsAt}
             peerNickname={state.peerNickname}
             menuTriggerRef={menuTriggerRef}
           />
 
           <ConnectivityBanner suspect={state.status === "error"} onRetry={retryConnection} />
 
-          {/* Messages — only this region scrolls */}
+          {/* Pinned until the other seat fills, through reconnects too (a QR mid-scan stays). */}
+          {!state.peer && state.chatTtl !== null && (
+            <CodeCard
+              chatId={chatId}
+              chatTtl={state.chatTtl}
+              onShare={handleShare}
+              onCopyCode={handleCopyCode}
+              notify={notify}
+              onNotify={handleNotify}
+            />
+          )}
+
+          {/* The joined moment, for screen readers (L3). */}
+          <p className="sr-only" role="status">{announcement}</p>
+
+          {/* Messages: only this region scrolls */}
           <div ref={listRef} onScroll={handleScroll} className="chat-log">
             {state.messages.length === 0 ? (
-              <EmptyState chatId={chatId} waiting={waiting} />
+              joinedRow ?? (!waiting && <EmptyState />)
             ) : (
               <>
                 {hiddenCount > 0 && (
@@ -326,8 +441,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                       : `${hiddenCount} earlier messages can't be shown in this tab.`}
                   </p>
                 )}
-                {renderList.map(({ msg, mine, isFirst, isLast, showTime, showDate }) => (
+                {renderList.map(({ msg, mine, isFirst, isLast, showTime, showDate }, i) => (
                   <React.Fragment key={msg.messageId}>
+                    {i === joinedIndex && joinedRow}
                     {showDate && <DateSeparator label={showDate} />}
                     <MessageBubble
                       msg={msg}
@@ -349,6 +465,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                     />
                   </React.Fragment>
                 ))}
+                {joinedIndex === renderList.length && joinedRow}
                 <TypingIndicator visible={state.isPeerTyping} />
                 <div ref={messagesEndRef} />
               </>
@@ -379,11 +496,11 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               state.peer?.state === "left"
                 ? "Your contact left this chat"
                 : waiting
-                  ? "Write now. It sends to whoever joins with your link first."
+                  ? "Write the first message…"
                   : undefined
             }
           />
-        </div>
+        </main>
       </div>
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -483,7 +600,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <p className="body-text">
             {state.peerSafetyGroups
               ? "Compare these digits with your contact over a call or in person. If they match, nobody is sitting in the middle."
-              : "Your safety number appears once your contact joins and your keys are exchanged."}
+              : "Your safety number appears once your keys are exchanged, a few seconds after your contact joins."}
           </p>
           {state.peerSafetyGroups && (
             <div className="info-block info-block-col">

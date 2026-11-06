@@ -129,13 +129,22 @@ test.describe("Primitives", () => {
     await page.getByRole("button", { name: "More options" }).click();
     const menu = page.getByRole("menu", { name: "More options" });
     await expect(menu).toBeVisible();
-    const info = page.getByRole("button", { name: "What happens when this chat burns?" });
-    await info.click();
+    const back = page.getByRole("button", { name: "Back to start" });
+    await back.click();
     await expect(menu).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeHidden();
+    await expect(page).toHaveURL(/\/chat$/);
     // The next click works normally.
-    await info.click();
-    await expect(page.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeVisible();
+    await back.click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("Menu: arrowing through items shows the focus ring", async ({ page }) => {
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
+    expect(outline).toBe("solid");
   });
 
   test("Menu: clicking the trigger again closes it", async ({ page }) => {
@@ -176,8 +185,9 @@ test.describe("Primitives", () => {
 
   test("Backdrop click closes a dialog", async ({ page }) => {
     await goToChat(page);
-    await page.getByRole("button", { name: "What happens when this chat burns?" }).click();
-    const dialog = page.getByRole("dialog", { name: "What happens when this chat burns?" });
+    await page.getByRole("button", { name: "More options" }).click();
+    await page.getByRole("menuitem", { name: "Safety number" }).click();
+    const dialog = page.getByRole("dialog", { name: "Safety number" });
     await expect(dialog).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(dialog).toBeHidden();
@@ -201,7 +211,8 @@ test.describe("Primitives", () => {
   test("RadioGroup: native radios stay visible under forced colours", async ({ page }) => {
     await page.emulateMedia({ forcedColors: "active" });
     await goToStart(page);
-    const radios = page.getByRole("radiogroup", { name: "Messages expire after" }).getByRole("radio");
+    await page.getByRole("button", { name: "Change" }).click();
+    const radios = page.getByRole("radiogroup", { name: "Messages burn after" }).getByRole("radio");
     await expect(radios).toHaveCount(4);
     for (const r of await radios.all()) {
       await expect(r).toBeVisible();
@@ -209,7 +220,7 @@ test.describe("Primitives", () => {
       expect(box!.width).toBeGreaterThan(10);
     }
     await page.getByRole("radio", { name: "1 hour" }).check();
-    await expect(page.getByText("Our server burns each message 1 hour after it's sent")).toBeVisible();
+    await expect(page.getByText("Messages burn 1 hour after they're sent.")).toBeVisible();
   });
 
   test("forced colours: focus ring uses a system colour", async ({ page }) => {

@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 export function PrivacyPage(): React.ReactElement {
   return (
     <main className="doc-page">
+      <title>Privacy · BRNR</title>
       <div className="doc">
         <header className="doc-head">
           <a href="/" className="wordmark doc-wordmark">BRNR</a>

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockChatAvailability } from "./helpers";
+import { goToStart, mockAuth, mockChatAvailability, PREFS_KEY } from "./helpers";
 
 test.describe("Start Page", () => {
   test.beforeEach(async ({ page }) => {
@@ -10,45 +10,39 @@ test.describe("Start Page", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("BRNR");
   });
 
-  test("renders tagline", async ({ page }) => {
-    await expect(page.locator("text=No accounts. End-to-end encrypted. Messages gone within 24 hours.")).toBeVisible();
+  test("says the other person needs no app or account (UX-2)", async ({ page }) => {
+    await expect(page.getByText("They don't need an app or an account.", { exact: false })).toBeVisible();
   });
 
-  test("settings button opens settings drawer", async ({ page }) => {
-    await page.getByRole("button", { name: "Settings" }).click();
-    await expect(
-      page.locator("text=Appearance").or(page.locator("text=APPEARANCE")).first()
-    ).toBeVisible({ timeout: 4000 });
-  });
-
-  test("all 4 TTL options visible", async ({ page }) => {
-    for (const label of ["1 hour", "4 hours", "24 hours", "This session"]) {
+  test("leads with one action; the timer sits behind Change (O5, UX-1)", async ({ page }) => {
+    const start = page.getByRole("button", { name: "Start a chat" });
+    await expect(start).toBeVisible();
+    await expect(page.getByText("Messages burn 24 hours after they're sent.")).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    const change = page.getByRole("button", { name: "Change" });
+    await expect(change).toHaveAttribute("aria-expanded", "false");
+    await change.click();
+    await expect(page.getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+    for (const label of ["1 hour", "4 hours", "24 hours", "Until you both leave"]) {
       await expect(page.getByRole("radio", { name: label, exact: true })).toBeVisible();
     }
   });
 
-  test("TTL 1 hour shows correct description on click", async ({ page }) => {
-    await page.getByRole("radio", { name: "1 hour" }).check();
-    await expect(page.locator("text=Our server burns each message 1 hour after it's sent")).toBeVisible();
-  });
-
-  test("TTL 4 hours shows correct description on click", async ({ page }) => {
-    await page.getByRole("radio", { name: "4 hours", exact: true }).check();
-    await expect(page.locator("text=Our server burns each message 4 hours after it's sent")).toBeVisible();
-  });
-
-  test("TTL 24 hours shows correct description on click", async ({ page }) => {
-    await page.getByRole("radio", { name: "24 hours" }).check();
-    await expect(page.locator("text=Our server burns each message 24 hours after it's sent")).toBeVisible();
-  });
-
-  test("TTL This session shows correct description on click", async ({ page }) => {
-    await page.getByRole("radio", { name: "This session" }).check();
-    await expect(page.locator("text=Gone 10 minutes after you've both left, or 24 hours after it started.")).toBeVisible();
-  });
+  for (const [label, line] of [
+    ["1 hour", "Messages burn 1 hour after they're sent."],
+    ["4 hours", "Messages burn 4 hours after they're sent."],
+    ["Until you both leave", "Gone 10 minutes after you've both left, or 24 hours after it starts."],
+  ] as const) {
+    test(`the ${label} timer says what it does`, async ({ page }) => {
+      await page.getByRole("button", { name: "Change" }).click();
+      await page.getByRole("radio", { name: label, exact: true }).check();
+      await expect(page.getByText(line)).toBeVisible();
+    });
+  }
 
   test("Start a chat creates the chat on the server and opens /chat, code not in the URL", async ({ page }) => {
     const created = page.waitForRequest((r) => r.url().endsWith("/v1/chats") && r.method() === "POST");
+    await page.getByRole("button", { name: "Change" }).click();
     await page.getByRole("radio", { name: "1 hour" }).check();
     await page.getByRole("button", { name: "Start a chat" }).click();
     const body = (await created).postDataJSON() as Record<string, string>;
@@ -60,56 +54,39 @@ test.describe("Start Page", () => {
     await expect(page.locator('[aria-label="Message input"]')).toBeVisible();
   });
 
-  test("the waiting chat shows the code lowercase in three groups", async ({ page }) => {
+  test("the chat shows the code lowercase in three groups", async ({ page }) => {
     await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.locator("p, span, div").filter({ hasText: /^[0-9a-z]{4} [0-9a-z]{4} [0-9a-z]{4}$/ }).first()).toBeVisible();
+    await expect(page.locator(".chat-header-code")).toHaveText(/^[0-9a-z]{4} [0-9a-z]{4} [0-9a-z]{4}$/);
   });
 
-  test("'Or join with a code' divider and label visible", async ({ page }) => {
-    await expect(page.locator("text=Or join with a code")).toBeVisible();
-    await expect(page.locator("label", { hasText: /chat code/i })).toBeVisible();
+  test("one join field, labelled, for a code or a link", async ({ page }) => {
+    await expect(page.getByLabel("Have a code or link?")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join", exact: true })).toBeVisible();
   });
 
-  test("Join chat with no code says what a code is", async ({ page }) => {
-    await page.getByRole("button", { name: "Join chat" }).click();
-    await expect(page.getByText("Codes are 12 characters, letters and numbers.")).toBeVisible();
+  test("Join with nothing says what a code is, in a status region", async ({ page }) => {
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const status = page.locator("#join-error");
+    await expect(status).toHaveAttribute("role", "status");
+    await expect(status).toHaveText("That isn't a BRNR code or link. Codes are 12 letters and numbers.");
+    await expect(page.getByLabel("Have a code or link?")).toHaveAttribute("aria-invalid", "true");
   });
 
-  test("Code input accepts 12 alphanumeric characters", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("abc123def456");
-    await expect(codeInput).toHaveValue("abc123def456");
+  test("the field shows what was typed in lowercase (UX-12)", async ({ page }) => {
+    const field = page.getByLabel("Have a code or link?");
+    await field.fill("ABC1 23DE F456");
+    await expect(field).toHaveValue("abc1 23de f456");
+    expect(await field.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
   });
 
-  test("Code input downcases, and reads O as 0 and I or L as 1", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("ABC123DEF456");
-    expect(await codeInput.inputValue()).toBe("abc123def456");
-    await codeInput.fill("OIL0-abcd-ef23");
-    expect(await codeInput.inputValue()).toBe("0110abcdef23");
-  });
-
-  test("Code input strips non-alphanumeric chars", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("abc!@#def456");
-    const val = await codeInput.inputValue();
-    expect(val).toMatch(/^[a-z0-9]+$/);
-  });
-
-  test("Code input caps at 12 characters", async ({ page }) => {
-    const codeInput = page.locator('input[aria-label="Chat code"]');
-    await codeInput.fill("abc123def456789");
-    expect(await codeInput.inputValue()).toBe("abc123def456");
-  });
-
-  test("checks availability only on submit, with the code in the body", async ({ page }) => {
+  test("checks availability only on submit, with the code in the body; a pasted link works", async ({ page }) => {
     const urls: string[] = [];
     page.on("request", (r) => urls.push(r.url()));
-    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
+    await page.getByLabel("Have a code or link?").fill("https://brnr.ashwinsathian.com/c#aabbccddeeff.4h");
     await page.waitForTimeout(500);
     expect(urls.filter((u) => u.includes("availability"))).toEqual([]);
     const req = page.waitForRequest("**/v1/chats/availability");
-    await page.getByRole("button", { name: "Join chat" }).click();
+    await page.getByLabel("Have a code or link?").press("Enter");
     expect((await req).postDataJSON()).toEqual({ code: "aabbccddeeff" });
     await expect(page).toHaveURL(/\/chat$/);
     expect(urls.some((u) => u.includes("aabbccddeeff"))).toBe(false);
@@ -117,20 +94,70 @@ test.describe("Start Page", () => {
 
   test("a typo code says no chat has it", async ({ page }) => {
     await mockChatAvailability(page, "not_found");
-    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
-    await page.getByRole("button", { name: "Join chat" }).click();
+    await page.getByLabel("Have a code or link?").fill("aabbccddeeff");
+    await page.getByRole("button", { name: "Join", exact: true }).click();
     await expect(page.getByText("No chat with that code. Check it with your contact.")).toBeVisible();
     await expect(page).not.toHaveURL(/\/chat$/);
   });
 
   test("a full or ended chat says so", async ({ page }) => {
     await mockChatAvailability(page, "unavailable");
-    await page.locator('input[aria-label="Chat code"]').fill("aabbccddeeff");
-    await page.getByRole("button", { name: "Join chat" }).click();
+    await page.getByLabel("Have a code or link?").fill("aabbccddeeff");
+    await page.getByRole("button", { name: "Join", exact: true }).click();
     await expect(page.getByText("That chat already has two people, or it has ended.")).toBeVisible();
   });
 
-  test("Footer copy visible", async ({ page }) => {
-    await expect(page.locator("text=Create a chat, share the code, start talking.")).toBeVisible();
+  test("What our server sees, in a disclosure", async ({ page }) => {
+    await page.getByText("What our server sees").click();
+    await expect(page.getByText("Your messages, encrypted.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Your nickname, if you set one.")).toBeVisible();
+  });
+});
+
+test.describe("Boot without sign-in (WQ-4)", () => {
+  for (const path of ["/", "/privacy"]) {
+    test(`${path} renders without calling the API`, async ({ page }) => {
+      const api: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().includes("/v1/")) api.push(r.url());
+      });
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForTimeout(1000);
+      expect(api).toEqual([]);
+    });
+  }
+
+  test("a busy API (429) gets its own words, and the page stays usable", async ({ page }) => {
+    await page.route("**/v1/auth/burner", (r) => r.fulfill({ status: 429, body: "{}" }));
+    await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ themeMode: "dark" })), PREFS_KEY);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.getByText("BRNR is busy right now. Try again in a minute.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start a chat" })).toBeEnabled();
+  });
+
+  test("an unreachable API says check your connection, after retrying", async ({ page }) => {
+    let tries = 0;
+    await page.route("**/v1/auth/burner", (r) => {
+      tries++;
+      return r.abort("connectionrefused");
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.getByText("Couldn't start a chat. Check your connection, then try again.")).toBeVisible({ timeout: 10_000 });
+    expect(tries).toBe(3);
+  });
+
+  test("signs in on the first action, then creates the chat", async ({ page }) => {
+    await mockAuth(page);
+    const order: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/v1/") && r.method() === "POST") order.push(new URL(r.url()).pathname);
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page).toHaveURL(/\/chat$/);
+    expect(order.slice(0, 2)).toEqual(["/v1/auth/burner", "/v1/chats"]);
   });
 });

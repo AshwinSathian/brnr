@@ -39,17 +39,48 @@ test.describe("Routing & Deep Links", () => {
     const urls: string[] = [];
     page.on("request", (r) => urls.push(r.url()));
     await page.goto(`/c#${id.toUpperCase()}`);
-    await expect(page.getByRole("button", { name: "Join chat" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
     await expect(page).toHaveURL(/\/c$/);
     expect(page.url()).not.toContain(id);
     await expect(page.getByText(`${id.slice(0, 4)} ${id.slice(4, 8)} ${id.slice(8)}`)).toBeVisible();
     await page.waitForTimeout(500);
-    expect(urls.filter((u) => u.includes("/v1/") && !u.includes("/auth/"))).toEqual([]);
+    expect(urls.filter((u) => u.includes("/v1/"))).toEqual([]);
     expect(urls.some((u) => u.includes(id))).toBe(false);
 
-    await page.getByRole("button", { name: "Join chat" }).click();
+    await page.getByRole("button", { name: "Join this chat" }).click();
     await expect(page).toHaveURL(/\/chat$/);
     expect(page.url()).not.toContain(id);
+  });
+
+  test("the invite page explains itself and shows the timer from the link, with no request before the tap (UX-10)", async ({ page }) => {
+    await goToStart(page);
+    const id = randomChatId();
+    const reqs: Array<{ url: string; type: string }> = [];
+    page.on("request", (r) => reqs.push({ url: r.url(), type: r.resourceType() }));
+    await page.goto(`/c#${id}.4h`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Someone invited you to a burner chat");
+    await expect(page.getByText("Your contact's link says: messages burn 4 hours after they're sent.")).toBeVisible();
+    await expect(page.getByText("Only one person can join with this link.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "How BRNR handles your data" })).toBeVisible();
+    await expect(page).toHaveTitle("Join chat · BRNR");
+    await page.waitForTimeout(1500);
+    // The page load itself fetches the app's own files; the app fetches nothing.
+    const calls = reqs.filter((r) => ["fetch", "xhr", "websocket", "eventsource"].includes(r.type) || r.url.includes("/v1/"));
+    expect(calls).toEqual([]);
+    expect(reqs.some((r) => r.url.includes(id))).toBe(false);
+    // An unknown timer in the fragment is not shown.
+    await page.goto(`/c#${id}.forever`);
+    await expect(page.getByText("Messages burn within 24 hours.")).toBeVisible();
+  });
+
+  test("each route has its own title, and focus moves to the new page's h1 (A11Y-7, WQ-14)", async ({ page }) => {
+    await goToStart(page);
+    await expect(page).toHaveTitle("BRNR: burner chats for two");
+    await page.goto(`/c#${randomChatId()}`);
+    await page.getByRole("link", { name: "How BRNR handles your data" }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page).toHaveTitle("Privacy · BRNR");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   });
 
   test("/c with no code or a bad one says the link has no code", async ({ page }) => {
