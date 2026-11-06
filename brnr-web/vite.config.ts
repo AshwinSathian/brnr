@@ -3,6 +3,9 @@ import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+// index.html stamps <meta name="brnr-build">; scripts/release.mjs sets the release id.
+process.env.VITE_BUILD_ID ??= "dev";
+
 export default defineConfig({
   plugins: [
     react(),

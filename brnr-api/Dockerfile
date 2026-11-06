@@ -35,7 +35,8 @@ FROM base AS build
 RUN npm ci --ignore-scripts -w brnr-api -w @brnr/contracts
 COPY brnr-api ./brnr-api
 COPY brnr-contracts ./brnr-contracts
-RUN npm run build:contracts && npm run build -w brnr-api
+# Plain tsc into dist: the image has no git and no releases (scripts/release.mjs is for the host).
+RUN npm run build:contracts && npm -w brnr-api exec -- tsc -p tsconfig.build.json
 
 # ---- Production dependencies only ----
 FROM base AS deps

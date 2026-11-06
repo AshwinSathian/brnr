@@ -2,12 +2,14 @@ import { Controller, Get, HttpCode, HttpStatus, Res } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { BUILD_ID } from '../build-id';
 import { RedisService } from '../redis/redis.service';
 
 type CheckResult = 'ok' | 'fail';
 
 type HealthResponse = Readonly<{
   status: 'ok' | 'degraded';
+  build: string;
   checks: { redis: CheckResult };
 }>;
 
@@ -35,9 +37,13 @@ export class HealthController {
 
     if (!redisOk) {
       res.status(HttpStatus.SERVICE_UNAVAILABLE);
-      return { status: 'degraded', checks: { redis: redisCheck } };
+      return {
+        status: 'degraded',
+        build: BUILD_ID,
+        checks: { redis: redisCheck },
+      };
     }
 
-    return { status: 'ok', checks: { redis: redisCheck } };
+    return { status: 'ok', build: BUILD_ID, checks: { redis: redisCheck } };
   }
 }
