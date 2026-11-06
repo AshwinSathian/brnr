@@ -1,0 +1,130 @@
+# RFC: BRNR web — full audit (2026-11-06) merged with the open loupe phases
+
+> Status: APPROVED FOR EXECUTION (owner decisions 2026-11-06 below).
+> Supersedes the open Phases 3–8 of `PLAN-web-loupe-remediation.md`. That plan's Decisions D1–D24, Appendices A–C and the Appendix D execution protocol still apply unless this file says otherwise. Its open items are carried here, marked `(L3)`…`(L8)`.
+>
+> **Sources** — seven parallel audits, each verified against code or the live site, in `docs/reviews/audit-web-2026-11-06/`:
+> `security.md` (SEC-n), `correctness.md` (COR-n), `code-quality.md` (CQ-n), `web-quality.md` (WQ-n, Lighthouse), `a11y.md` (A11Y-n, axe + keyboard), `ux.md` (UX-n), `tests-ops.md` (TO-n).
+> Skills used: owasp-security, best-practices, vercel-react-best-practices, vite, ponytail-audit, tech-debt, web-quality-audit, performance, core-web-vitals, web-perf, accessibility, accessibility-review, web-design-guidelines, design-taste-frontend, ux-copy, vitest, testing-strategy.
+
+## Baseline (2026-11-06, main @ a8a66e8)
+
+- Lighthouse (live): Perf 96–100, A11y 100, Best Practices 92 (Cloudflare beacon blocked by CSP), SEO 91. Mobile LCP 2.5–2.7 s, gated by the boot sign-in call.
+- axe: 0 violations on every route except Chat (3–4 rules: no `<main>`/`<h1>`, `aria-prohibited-attr` on receipts).
+- Tests: web vitest 236/236 (20.5 % line coverage; `useChatSession` 0 %), API jest 105/105 (71.7 %). CI red (brnr-mobile).
+
+## Owner decisions (2026-11-06)
+
+- **O1** Audit, then merge into one plan (this file). Fix and deploy per phase, on `main`, as before.
+- **O2** Scope: web plus the API surface it uses, plus infra (headers, Worker, Redis, PM2).
+- **O3** Dedicated BRNR Redis on `127.0.0.1:6380`: persistence off, `maxmemory 256mb`, `noeviction`, `requirepass`. Purge BRNR keys from the shared instance after cut-over. The owner installs the LaunchAgent once.
+- **O4** Rewrite `useChatSession` as a tested `ChatSession` class + pure reducer **before** the room-phase work.
+- **O5** UX: one-action Start page (replaces the L5 timer radio group on Start); tap-to-select message actions on touch (keyboard "Message actions" button kept); visible burn on every bubble + header countdown; new tagline (drop "Two people. One code. Gone within a day.").
+- **O6** New features: discreet mode + quick exit; Undo for delete-for-both; QR + real invite page; opt-in join notification.
+
+## Owner-only steps (cannot be done from a session)
+
+- [ ] Cloudflare dashboard → Web Analytics → turn off automatic beacon injection for `brnr.ashwinsathian.com` (WQ-5/UX-23). Restores Best Practices 100 and makes the Privacy page true.
+- [ ] Cloudflare WAF rate-limit rule on both BRNR hostnames (SEC-4, pairs with the Worker change in Phase H).
+- [ ] Install the Redis LaunchAgent written in Phase R (`launchctl bootstrap gui/$UID …`).
+- [ ] iPhone check of the status-bar style and keyboard/composer behaviour (WQ-9, UX-4) after Phase 5.
+
+---
+
+## Phase H — Hotfix and delivery hygiene (~1.5d)
+
+Ship-blockers that need no product decisions. Do first; the service-worker items can strand users on an old client or white-screen them on the next deploy.
+
+- [ ] **`/metrics` loopback-only** (SEC-3, TO-1). Reject non-loopback peers or any request carrying `cf-connecting-ip`. AC: `curl https://brnr-api.ashwinsathian.com/metrics` → 404; local curl → 200.
+- [ ] **`serve.json` caching and rewrites** (WQ-1/2/3). `no-cache` for `/`, `*.html`, `sw.js`, `manifest.webmanifest`, `registerSW.js`; `public, max-age=31536000, immutable` for `/assets/**`; drop `serve -s` and rewrite only extension-less paths to `index.html`. Unknown `/assets/x.js` → 404. Stop serving `serve.json` itself; delete `_redirects` and `wrangler.toml` leftovers (WQ-15). AC: curl headers per path; `/assets/missing.js` → 404.
+- [ ] **Update flow** (WQ-6, CQ-8, A11Y note). Use `updateSW(true)` from `registerSW`; one code path shared with the `CLIENT_OUTDATED` recovery; handle an installing worker. Delete dead `runtimeCaching` rules and empty `onOfflineReady` (CQ-7).
+- [ ] **Chunks and precache** (CQ-4, CQ-6, WQ-10/11/12). Fix the `crypto` chunk test to `brnr-e2ee|@noble|zod`; latin-only font subsets, woff2 only, preload the two used weights; compress icons (oxipng or 256-colour) and exclude `icon-source*.svg`. AC: precache ≤ 750 KiB; `index-*.js` ≤ 130 kB.
+- [ ] **`robots.txt` + noindex** (WQ-8): real file; `noindex` meta on `/start`, `/c`, `/chat`.
+- [ ] **Device token cap** (SEC-1): `@MaxLength(512)` on `token`, and drop it for `platform: web`. **OTP pool cap** (SEC-5): server refuses publishes past 100 stored OTPs per seat. jest for both.
+- [ ] **Worker never self-DoSes** (SEC-4): at the daily cap, pass through to origin instead of 503.
+- [ ] **Headers** (SEC-10): `Cross-Origin-Opener-Policy: same-origin`, `form-action 'none'` in CSP; remove `localhost` origins from production CORS/WS allowlists (TO-16).
+- [ ] **Deploy safety** (TO-2): `verify` runs `typecheck` for the API, not `nest build`; pre-push never writes `brnr-api/dist`. Playwright default base URL → `:4175` (TO-8). CI: filter out brnr-mobile, add a Redis service (TO-4). `serve` pinned as a brnr-web devDependency and run from `node_modules/.bin` (SEC-8). `npm update` within ranges for zod/multer (TO-13). Fix or delete `test/app.e2e-spec.ts` (TO-7). DEVELOPMENT.md drift (TO-17).
+- [ ] Exit: Lighthouse re-run on `/`, `/start`, `/privacy`; deploy; curl checks.
+
+## Phase R — Runtime: dedicated Redis, releases, monitoring (~1.5d)
+
+- [ ] **Dedicated Redis** (O3; SEC-2, SEC-1 blast radius, TO-14/15). `infra/redis/brnr-redis.conf` (port 6380, bind 127.0.0.1, `save ""`, `appendonly no`, `maxmemory 256mb`, `maxmemory-policy noeviction`, `requirepass` from `~/.brnr/redis.pass`), LaunchAgent plist `com.brnr.redis`, `scripts/server-setup.sh` entry. API `REDIS_URL` → 6380. Tests use db 15 on the same instance, never production. Cut-over: stop API → point → start → delete `brnr:*` from the shared instance → `BGREWRITEAOF` + `BGSAVE` there so old BRNR data leaves its files. Document in SECURITY.md.
+- [ ] **Burner repo bounded** (SEC-6): burners in Redis with TTL (or a capped LRU) so a restart doesn't reject live tokens and memory doesn't grow.
+- [ ] **Releases + rollback** (TO-3): build into `releases/<sha>/`, atomically swap a `current` symlink, PM2 serves `current`; keep the last 5; `scripts/rollback.sh`. Commit sha in `/v1/health` and a `<meta name="brnr-build">`.
+- [ ] **Monitoring** (TO-10): watchdog also polls `/v1/health` and the web origin and sends a macOS notification on failure.
+
+## Phase S — Session core rewrite (~5d) (O4)
+
+Target layout in `brnr-web/src/chat/`:
+- `state.ts` — pure reducer: messages, roster, presence, room phase (L3 `roomPhase` becomes a selector), errors as **events** not state (CQ-9).
+- `session.ts` — `ChatSession` class: socket (typed event maps from contracts, CQ-14), hello/ack, E2EE pipeline, outbox, tab lock, timers; `subscribe/getSnapshot`.
+- `useChatSession.ts` — ~40-line `useSyncExternalStore` wrapper with slice selectors.
+
+Fold in, each with a vitest table or a failing test first:
+- [ ] COR-1 re-request the contact's bundle on presence-online, on the maintenance tick and when the queue is non-empty; server keeps pending requests until the seat publishes.
+- [ ] COR-2 send from the session's own message store, not React state.
+- [ ] COR-3 every non-E2EE error surfaces: encrypt failure → Not sent + Retry; decrypt throw → "Couldn't decrypt" row; post-ack throw → error state whose Try again works.
+- [ ] COR-4 recovery control message retried on failure. COR-6 top up OTPs from the server's count. CQ-20 rebuild the hello bundle per connect.
+- [ ] COR-5 `forgetChat` closes own connections, listens for `versionchange`, reports `blocked`, retries; never recreate a DB after forget. COR-8 delete ended chats on `ended`, sweep on a timer using server time. COR-11 seat writes await commit; claim + identity update atomic; release lock on identity change.
+- [ ] COR-7 server dedupes on `clientMessageId`; ack timeout → "Unknown" state that sync resolves.
+- [ ] COR-9 queue offline view-once burns. COR-10 hidden ids in IndexedDB per chat. COR-12/CQ-18 reactions optimistic with rollback, no duplicate chips.
+- [ ] COR-13 server Leave/MessageBurn error handling; grace timers rebuilt on boot.
+- [ ] SEC-7 panic wipe/Leave/Block also clear sessionStorage and `history.state`.
+- [ ] CQ-12/13 dead code and duplicate helpers gone.
+- [ ] AC: `chat/` ≥ 85 % line coverage; `09-lifecycle` 10/10; mocked e2e green.
+
+## Phase 3 — Boot, Start, invite, room phase (~4d) (L3 + O5/O6)
+
+- [ ] **Boot without auth** (WQ-4, UX-11): render every route immediately; sign in lazily on the first API action with retry/backoff and a clear inline error. `/` and `/privacy` never call the API. CORS `Access-Control-Max-Age: 600`. AC: mobile LCP < 2.0 s.
+- [ ] **One-action Start** (O5, UX-1/2): hero "Start a chat"; "Burns after 24 hours · Change" disclosure; one join field accepting a code or a pasted link; "They don't need an app or an account."; short "What our server sees" list.
+- [ ] **Code card** (L3 CodeCard, UX-3/15): pinned while waiting; QR code (O6) for phone handoff (dependency-free generator or a tiny vetted lib, decide in session); permanent "first person to open this gets the seat" warning; struck through once used. Short waiting placeholder.
+- [ ] **Invite page** (O6, UX-10): what BRNR is, the timer (carried in the fragment), "only one person can join", one Join action. Nothing hits the network before the tap.
+- [ ] **Joined moment** (L3): log row with Compare; replaces the toast (UX-24). **Join notification** (O6, UX-14): opt-in Notification API + `navigator.setAppBadge`; `ponytail:` only works while the tab is alive (no push; push was deleted in Phase 2).
+- [ ] Tab title (L3) via React 19 `<title>`, per route (WQ-14, A11Y-7); focus moves to `h1` on navigation. Header per Appendix C. Chat has `<main>` + `<h1>` (A11Y-8, UX-18). UX-12 one code case everywhere.
+
+## Phase 4 — Safety, destructive actions, reports (~3d) (L4)
+
+- [ ] L4 items as written (SafetyNumberDialog, D9, D22, Wipe/Block/Leave dialogs, Report UI) — collapse the triple confirm to one (CQ-16, UX-21).
+- [ ] **Safety numbers** (UX-16): digits first, Copy, QR show + scan (BarcodeDetector where present); no 3+1 wrapping (A11Y-10). Short committed phrase → separate RFC on the brnr-e2ee track.
+- [ ] **Undo delete-for-both** (O6, UX-6): 5 s Undo toast before the event is sent.
+- [ ] **Nickname sanitising** (SEC-9): strip bidi/zero-width/control chars on both server and render; render nickname in a visually separate element from status.
+- [ ] Report not styled as destructive (UX-19).
+
+## Phase 5 — Message list, accessibility, mobile (~4d) (L5 + O5/O6)
+
+- [ ] **Message list rebuild** (CQ-1, CQ-3): memoised bubbles with stable id-based actions; one shared Menu at log level; one shared IntersectionObserver. Fixes the view-once timer restart (CQ-1).
+- [ ] L5 log semantics (A11Y-1/2/3): `role=log` list, sender text, state text, receipts exposed as text (A11Y-5).
+- [ ] **Tap-to-select on touch** (O5, UX-7): tap selects, action bar above composer; keyboard/pointer users keep the "Message actions" button + Shift+F10.
+- [ ] L5 typing indicator in status region, also in an empty chat (A11Y-4). Connectivity: one source of truth across header + banner, announce transitions only, no ticking countdown in the live region, "Back online" (A11Y-6). Copied/Link copied announced (A11Y-12); counter announces at thresholds only (A11Y-14).
+- [ ] View-once: timer starts on first reveal, burn announced (A11Y-13). Disabled reasons as visible helper text (A11Y-15). Dialog initial focus on a control (A11Y-16). Privacy link in-app (A11Y-17). Fieldset without redundant role (A11Y-18). Single native code input (L5, A11Y-11). `[tabindex="-1"]:focus{outline:none}` (UX-9). Quieter composer focus (UX-8). Compact view-once banner (UX-20).
+- [ ] **Discreet mode + quick exit** (O6, UX-17): setting; messages blurred until pressed; blur on `visibilitychange` hidden; Esc-Esc → `location.replace('/')` with history cleared.
+- [ ] **Mobile** (UX-4, CQ-19): `interactive-widget=resizes-content`, drop the `scrollTo` hack and UA sniff; landscape safe areas. 320-px header on two rows max (A11Y-9).
+- [ ] AC: axe 0 on Chat (waiting, paired, receipts), keyboard-only full flow in e2e with axe in the a11y spec (TO-9).
+
+## Phase 6 — Copy, claims, metadata (~1.5d) (L6)
+
+- [ ] L6 items (`ttlCopy`, Appendix B, manifest keys). New tagline (O5) written with copywriting + humanizing-writing; no three-fragment pattern.
+- [ ] Burn explainer per real timer; what can't be stopped (screenshots, photos); "Not independently audited" (UX-13).
+- [ ] `translate="no"` on wordmark, codes, digits (UX-22). OG/Twitter meta + `og:image` for invite previews, without the code (WQ-7). Manifest: light/dark colours, screenshots, precached (WQ-13); SVG favicon with outlined "B".
+
+## Phase 7 — Ash & Ember finish + visible burn (~2.5d) (L7 + O5)
+
+- [ ] L7 items (expiry as material, 600 ms burn moment, accent allowlist, tell greps, design-system docs).
+- [ ] **Visible burn** (O5, UX-5): header countdown to chat end; burn-down glyph with a text equivalent on every bubble, both sides; works without colour.
+
+## Phase 8 — Return path, tooling, close-out (~2d) (L8)
+
+- [ ] L8 return list from local seats (uses COR-8 cleanup).
+- [ ] Lint/TS strictness (CQ-11, TO-11/12): react-hooks recommended, `typescript-eslint` type-checked (`no-floating-promises`), jsx-a11y, `--max-warnings 0`; API `strict: true`; typecheck e2e + configs; web `noUncheckedIndexedAccess`.
+- [ ] Tests (TO-5/6/9): API refresh-token, device and JWT-strategy specs; replace fixed e2e sleeps; `forbidOnly` always.
+- [ ] Full re-verification: Lighthouse, axe sweep, `09-lifecycle`, production curl/lsof checks.
+
+## Out of scope / deferred
+
+- zod → `zod/mini` inside brnr-e2ee (CQ-5): next brnr-e2ee release, separate repo.
+- Lazy routes (CQ-17): only after Phase 3 boot work; measure first.
+- brnr-mobile: out of scope (unchanged).
+
+## Execution
+
+Follow Appendix D of `PLAN-web-loupe-remediation.md`, with this file as "the plan" and `docs/reviews/audit-web-2026-11-06/phase-log.md` as the phase log. Order: H → R → S → 3 → 4 → 5 → 6 → 7 → 8.

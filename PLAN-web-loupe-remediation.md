@@ -1,4 +1,5 @@
 # RFC: BRNR web — loupe remediation (v2, adversarially reviewed)
+> **Superseded (2026-11-06):** open Phases 3–8 now live in `PLAN-web-audit-2026-11.md`. Decisions, appendices and Appendix D still apply.
 > Status: APPROVED FOR EXECUTION. All open questions are resolved; see the Decision Log.
 > Scale: Epic
 > Target start: 2026-10-28
