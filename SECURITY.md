@@ -175,6 +175,22 @@ normative description of the protocol.
 - **First contact** is still trust on first use: without comparing safety numbers, a server
   that substitutes keys before the first pin is not detected.
 
+## Server storage (Redis)
+
+- **BRNR has its own Redis** (`infra/redis/`, decided 2026-11-06 as O3, SEC-2/TO-15): `127.0.0.1:6380`
+  only, password required (`~/.brnr/redis/auth.conf`, mode 600), ACL users that cannot run
+  `@dangerous` commands (SAVE, BGSAVE, CONFIG, FLUSH*, SHUTDOWN), `maxmemory 256mb` with
+  `noeviction`, and **no persistence** (`save ""`, `appendonly no`). Nothing BRNR stores reaches
+  disk or Time Machine. When a key is deleted or expires, it is gone. A Redis restart drops every
+  chat, seat and token; clients see `CHAT_NOT_FOUND` and start a new chat. For a 24-hour burner
+  that is the right trade.
+- Production uses db 0 as user `default`. The jest specs and the local test stack use db 15 as
+  user `brnr-test`, which can only touch `brnr-jest:*` and `brnr-e2e:*` keys; `realRedis` also
+  refuses any db but 15.
+- Until 2026-11-07, BRNR shared the machine's Homebrew Redis on 6379 (AOF + RDB, no password).
+  After the cut-over, its `brnr*` keys were deleted and its AOF and RDB rewritten, so no copy of
+  old BRNR data is left in that instance's files. Older Time Machine snapshots may still hold copies.
+
 ## Device revocation
 - An authenticated user can revoke one of their own devices
   (`POST /devices/revoke`, `brnr-api/src/devices/`). Revocation is idempotent and scoped to the

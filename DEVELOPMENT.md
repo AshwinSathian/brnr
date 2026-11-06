@@ -94,14 +94,14 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 
 PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2 API on `127.0.0.1:3000` is production too. So:
 
-- **Never run `npm -w brnr-web run build` mid-work.** It replaces the live site instantly. Build `dist` only to deploy.
+- **Never run `npm -w brnr-web run build` mid-work.** It builds a release into `brnr-web/releases/` and switches `dist` to it, so the live site changes on the next request. Build only to deploy; undo with `scripts/rollback.sh web`.
 - **Never point tests at :3000 or :4174.** Both are production.
-- **Never run `npm -w brnr-api run build` mid-work either.** It rewrites `brnr-api/dist`, which PM2 loads on its next restart.
+- **Never run `npm -w brnr-api run build` mid-work either.** It switches `brnr-api/dist` to a new release, which PM2 loads on its next restart. Undo with `scripts/rollback.sh api`.
 - **`git push` runs `npm run check:all`** (lint, tests, typecheck). It no longer builds `brnr-api/dist`: build the API explicitly when you deploy (`npm -w brnr-api run build && pm2 restart brnr-api`).
 
 ### Local test stack
 
-The test API shares the machine's Redis with production, so it runs on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.
+The test API uses db 15 of BRNR's Redis (127.0.0.1:6380; production is db 0), on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.
 
 ```bash
 # 1. Contracts, then the API into dist-e2e (not dist)
@@ -112,7 +112,7 @@ rm -rf dist-e2e && npx tsc -p tsconfig.build.json --outDir dist-e2e --tsBuildInf
 # 2. Start it: short token TTL, separate Redis namespace, throwaway secrets
 R() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
 JWT_ACCESS_SECRET=$(R) JWT_REFRESH_SECRET=$(R) REPORT_BUNDLE_ENCRYPTION_KEY=$(R) \
-PORT=3200 REDIS_URL=redis://127.0.0.1:6379 REDIS_KEY_PREFIX=brnr-e2e: \
+PORT=3200 REDIS_URL="redis://brnr-test:$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf)@127.0.0.1:6380/15" REDIS_KEY_PREFIX=brnr-e2e: \
 JWT_ACCESS_TTL_SEC=60 SESSION_GRACE_SEC=5 NODE_ENV=development \
 ALLOWED_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
 ALLOWED_WS_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
@@ -132,7 +132,7 @@ sleep 60
 E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/09-lifecycle.spec.ts --project=chromium
 ```
 
-The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle.spec.ts` gives each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so it no longer exhausts that budget; the mocked specs still share one IP. Its Lua and REST specs run on the machine's Redis under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL). Clean its Redis keys with `redis-cli --scan --pattern 'brnr-e2e:*' | xargs redis-cli del`.
+The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle.spec.ts` gives each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so it no longer exhausts that budget; the mocked specs still share one IP. The jest Lua and REST specs run on db 15 of the same instance under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL; any db but 15 is refused). Both connect as the `brnr-test` Redis user, which can only touch `brnr-jest:*` and `brnr-e2e:*` keys. Clean the test stack's keys with `export REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf); redis-cli -p 6380 --user brnr-test -n 15 --scan --pattern 'brnr-e2e:*' | xargs redis-cli -p 6380 --user brnr-test -n 15 del`.
 
 ### Production on this machine
 

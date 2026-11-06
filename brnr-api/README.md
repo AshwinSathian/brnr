@@ -272,7 +272,7 @@ The API is currently hosted from a local Mac using **PM2** (process manager) + *
 
 | Layer | Tool | Notes |
 |---|---|---|
-| Redis | Homebrew `brew services` | Already auto-starts on login |
+| Redis | BRNR's own instance, `com.brnr.redis` LaunchAgent (`infra/redis/install.sh`) | 127.0.0.1:6380, password, no persistence |
 | API process | PM2 | Auto-restarts on crash; resumes on login via launchd |
 | Internet exposure | Cloudflare Tunnel (`cloudflared`) | Free, no bandwidth limits, native WebSocket/Socket.IO support, Cloudflare DDoS protection, no open firewall ports |
 
@@ -366,11 +366,14 @@ Stored in `~/.cloudflared/`:
 
 ### Redis not running
 
-Typical symptoms: API boot error `ECONNREFUSED 127.0.0.1:6379`.
+Typical symptoms: API boot error `ECONNREFUSED 127.0.0.1:6380` (production) or `:6379` (local dev).
 
 ```bash
-redis-cli PING                  # should return PONG
-brew services restart redis     # restart if using Homebrew
+# Production (BRNR's own Redis)
+REDISCLI_AUTH=$(awk '$2=="default"{print substr($4,2)}' ~/.brnr/redis/auth.conf) redis-cli -p 6380 PING
+launchctl kickstart -k gui/$(id -u)/com.brnr.redis   # restart (drops every chat: no persistence)
+# Local dev
+redis-cli PING && brew services restart redis
 ```
 
 ### API not responding

@@ -11,7 +11,7 @@
 #   2.  Homebrew — install if absent
 #   3.  NVM + Node.js (.nvmrc) — install if absent, pin to .nvmrc version
 #   4.  PM2 — install globally if absent
-#   5.  Redis — install via Homebrew, enable as a login service
+#   5.  Redis — BRNR's own instance on 127.0.0.1:6380 (infra/redis/install.sh)
 #   6.  npm workspace dependencies — npm ci from repo root
 #   7.  .env file — copy from .env.example; generate secrets; prompt for missing
 #   8.  Build — contracts + NestJS (brnr-api)
@@ -161,20 +161,10 @@ else
   brew install redis
 fi
 
-if brew services list | grep -qE "^redis\s+started"; then
-  success "Redis service already running."
-else
-  info "Starting Redis as a login service..."
-  brew services start redis
-  success "Redis started."
-fi
-
-# Quick connectivity test
-if redis-cli ping &>/dev/null; then
-  success "Redis responds to PING."
-else
-  warn "Redis did not respond. Check: brew services list | grep redis"
-fi
+# BRNR's own instance (O3/SEC-2): 127.0.0.1:6380, password, no RDB/AOF, 256 MB noeviction.
+# Not the shared Homebrew service on 6379, which persists to disk.
+bash "$REPO_ROOT/infra/redis/install.sh" || die "BRNR Redis did not start (see ~/.brnr/logs/redis.log)."
+REDIS_PASS="$(awk '$1=="user" && $2=="default" {print substr($4,2)}' "$BRNR_HOME/redis/auth.conf")"
 
 # ── Step 6: npm workspace dependencies ───────────────────────────────────────
 step "6/13  npm workspace install"
@@ -219,6 +209,15 @@ else
   success ".env written with fresh JWT secrets."
   warn "Review $ENV_FILE and fill in any remaining values (FCM, APNs, etc.) before enabling push."
 fi
+
+# The API's Redis is the BRNR instance, db 0 (db 15 is for tests).
+# The password goes through the environment, never argv (ps would show it).
+(umask 077; REDIS_URL_VALUE="redis://:${REDIS_PASS}@127.0.0.1:6380/0" \
+  awk '/^REDIS_URL=/ {print "REDIS_URL=" ENVIRON["REDIS_URL_VALUE"]; next} {print}' \
+  "$ENV_FILE" > "$ENV_FILE.next")
+chmod 600 "$ENV_FILE.next" "$ENV_FILE"
+mv "$ENV_FILE.next" "$ENV_FILE"
+success "REDIS_URL points at the BRNR Redis (127.0.0.1:6380/0)."
 
 # Validate required keys are present
 for key in JWT_ACCESS_SECRET JWT_REFRESH_SECRET REDIS_URL; do
@@ -271,6 +270,8 @@ PM2="$NODE_BIN/pm2"
 ECOSYSTEM_API="$HOME/Documents/Personal/brnr/brnr-api/ecosystem.config.js"
 ECOSYSTEM_WEB="$HOME/Documents/Personal/brnr/brnr-web/ecosystem.config.cjs"
 POLL_INTERVAL=10
+PROBE_EVERY=6  # polls: outside-in health probe about once a minute
+PROBE="$HOME/.brnr/brnr-probe.sh"
 PING_TIMEOUT_SEC=5
 CMD_TIMEOUT_SEC=45
 
@@ -370,9 +371,15 @@ sleep 5
 ensure_brnr || true
 
 CONSECUTIVE_FAILURES=0
+POLLS=0
 
 while true; do
   sleep "$POLL_INTERVAL"
+
+  POLLS=$((POLLS + 1))
+  if ((POLLS % PROBE_EVERY == 0)) && [ -x "$PROBE" ]; then
+    with_timeout 30 "$PROBE" || true
+  fi
 
   if ping_pm2; then
     CONSECUTIVE_FAILURES=0
@@ -455,8 +462,8 @@ else
   echo "Status  : NOT running"
 fi
 echo "Last log: \$(tail -1 ~/.brnr/logs/pm2-startup.out.log 2>/dev/null || echo no log)"
-echo; hr; echo " Redis"; hr
-redis-cli ping
+echo; hr; echo " Redis (BRNR, :6380)"; hr
+REDISCLI_AUTH="\$(awk '\$2=="default"{print substr(\$4,2)}' ~/.brnr/redis/auth.conf)" redis-cli -p 6380 ping
 echo; hr; echo " API Health (local)"; hr
 curl -s --max-time 5 http://127.0.0.1:3000/v1/health || echo "unreachable"
 echo; hr; echo " Web Health (local)"; hr
@@ -535,6 +542,9 @@ fi
 # Copied to ~/.brnr because launchd agents can't reliably read ~/Documents.
 cp "$REPO_ROOT/scripts/brnr-logrotate.sh" "$BRNR_HOME/brnr-logrotate.sh"
 chmod +x "$BRNR_HOME/brnr-logrotate.sh"
+# Outside-in probe the watchdog runs every minute (macOS notification when BRNR is down).
+cp "$REPO_ROOT/scripts/brnr-probe.sh" "$BRNR_HOME/brnr-probe.sh"
+chmod +x "$BRNR_HOME/brnr-probe.sh"
 ROTATE_PLIST="$HOME/Library/LaunchAgents/com.brnr.logrotate.plist"
 launchctl unload "$ROTATE_PLIST" 2>/dev/null || true
 cat > "$ROTATE_PLIST" <<ROTATE_EOF
@@ -642,10 +652,10 @@ else
 fi
 
 # Redis
-if redis-cli ping &>/dev/null; then
-  success "Redis: PONG"
+if [[ "$(REDISCLI_AUTH="$REDIS_PASS" redis-cli -p 6380 ping 2>/dev/null)" == PONG ]]; then
+  success "Redis (BRNR, :6380): PONG"
 else
-  warn "Redis did not respond — check: brew services list | grep redis"
+  warn "BRNR Redis did not respond — check: launchctl list com.brnr.redis; ~/.brnr/logs/redis.log"
 fi
 
 # ── Cloudflare tunnel notice ──────────────────────────────────────────────────

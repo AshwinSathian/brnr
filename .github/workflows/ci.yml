@@ -27,6 +27,7 @@ jobs:
       JWT_ACCESS_SECRET: ci-access-secret-placeholder-aaaaaaaaaaaaa
       JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-bbbbbbbbbbbbb
       REDIS_URL: redis://localhost:6379
+      REDIS_TEST_URL: redis://localhost:6379/15
       PUSH_ENABLED: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

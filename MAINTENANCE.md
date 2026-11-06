@@ -8,7 +8,18 @@
 ## Quarterly  
 - Signed prekeys rotate automatically every 7 days (`brnr-contracts/src/e2ee/prekeys.ts`); nothing to do by hand
 - Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in every workspace that depends on it, run `npm install --ignore-scripts`, then `npm run check:all`
-- Review Redis AOF log size; run `redis-cli BGREWRITEAOF` if large
+
+## Operations (Phase R)
+- BRNR Redis: `REDISCLI_AUTH=$(awk '$2=="default"{print substr($4,2)}' ~/.brnr/redis/auth.conf) redis-cli -p 6380 ping`.
+  It does not persist, so it needs no AOF/RDB care. A restart (or `bash infra/redis/install.sh`) drops every chat.
+  `INFO memory` → `used_memory_human` should stay far below 256 MB; at the cap, writes fail rather than evict.
+- Releases: `npm -w brnr-web run build` / `npm -w brnr-api run build` build into `brnr-<app>/releases/<stamp>-<sha>/`
+  and switch `dist` to it (the newest 5 are kept). The live id is in `/v1/health` (`build`) and in
+  `<meta name="brnr-build">` on the web app.
+- Rollback: `scripts/rollback.sh web` or `scripts/rollback.sh api` (one release back; pass an id from
+  `ls brnr-<app>/releases` to pick one). It does not roll back `node_modules` or `brnr-contracts/dist`.
+- Alerts: the PM2 watchdog runs `~/.brnr/brnr-probe.sh` every minute against the public API health
+  and web URLs. Three failures in a row post a macOS notification; recovery posts another.
 
 ## Protocol v2 Roadmap
 - Forward secrecy improvement: delete ratchet state after N messages without reply
