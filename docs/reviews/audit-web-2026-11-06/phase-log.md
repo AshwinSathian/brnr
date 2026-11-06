@@ -132,6 +132,8 @@
 - New jest: cmid dedupe + field expiry, Leave/burn INTERNAL, boot grace (and stamp kept), waiter TTL = chatEndsAt, 3-DH answer with an empty pool, low-pool relay at 4 then not at 3, `HelloOk.otpCount`.
 - New vitest: adapter COR-5 ×3, COR-6, COR-8 ×3, COR-10, COR-11; 28 reducer cases; 55 session cases (one per COR item, notices, refusals, lock steal, timers).
 - e2e on `serve` + serve.json copy on :4175, API :3200 as `brnr-test` db 15: mocked 89/89, `09-lifecycle` 10/10 (5.1 min), on the final build.
+- Production: `/v1/health` → `{"status":"ok","build":"20261106T210910-941e36e","checks":{"redis":"ok"}}`; web `<meta name="brnr-build" content="20261106T210924-941e36e">`; `/` `no-cache` + HSTS + COOP + CSP; `/metrics` 404; `/assets/missing.js` 404; listeners 3000/4174/6380 on 127.0.0.1 only; PM2 brnr-api/brnr-web online.
+- Two-browser smoke on https://brnr.ashwinsathian.com (390 light creator, 1440 dark joiner): a message written before the join arrived on join; both directions delivered; the joiner went offline and back and its next message arrived; header "Encrypted" with the safety emoji from the pin; no "Sending…" left; the only console error was the deliberate offline socket. Screenshots in `.playwright-mcp/phase-S/`.
 
 **Review findings**
 - Fixed (UI): in-flight messages invisible and not covered by the Back/unload warning; failed-hello toasts every 5 s; view-once re-queued after a drop and "can't wait for your contact to join" shown with a contact present; storage-error rows used the keys copy and never retried; reaction taps that silently failed offline; safety number missing while messages waited.
