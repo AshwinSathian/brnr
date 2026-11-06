@@ -3,7 +3,6 @@ import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AppLogger } from '../common/logger/logger.service';
 import { InMemoryRefreshTokenRepo } from './repos/refresh-token.repo';
-import { BurnerUserRepo } from './repos/burner-user.repo';
 import { AuthService } from './auth.service';
 import { ConfigService } from '@nestjs/config';
 
@@ -29,20 +28,9 @@ function buildService() {
     debug: jest.fn(),
   } as unknown as AppLogger;
 
-  const users = {
-    create: jest.fn(),
-    exists: jest.fn().mockReturnValue(true),
-  } as unknown as BurnerUserRepo;
-
   const refreshTokens = new InMemoryRefreshTokenRepo();
 
-  const service = new AuthService(
-    jwtService,
-    config,
-    logger,
-    users,
-    refreshTokens,
-  );
+  const service = new AuthService(jwtService, config, logger, refreshTokens);
 
   return { service, refreshTokens, logger };
 }
@@ -110,5 +98,16 @@ describe('AuthService refresh token family tracking', () => {
     await expect(
       service.refresh({ refreshToken: expiredToken }),
     ).rejects.toThrow(UnauthorizedException);
+  });
+});
+
+describe('AuthService.getMe', () => {
+  it('trusts the verified token, so a restart does not log anyone out (SEC-6)', async () => {
+    const before = buildService().service;
+    const burner = await before.createBurner();
+    const afterRestart = buildService().service;
+    expect(afterRestart.getMe(burner.userId)).toEqual({
+      userId: burner.userId,
+    });
   });
 });

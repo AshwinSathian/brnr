@@ -10,7 +10,6 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'crypto';
 import { AppLogger } from '../common/logger/logger.service';
-import { BurnerUserRepo } from './repos/burner-user.repo';
 import { RefreshTokenRepo } from './repos/refresh-token.repo';
 
 type IssueTokensResult = {
@@ -28,14 +27,11 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly logger: AppLogger,
-    private readonly users: BurnerUserRepo,
     private readonly refreshTokens: RefreshTokenRepo,
   ) {}
 
   async createBurner(): Promise<BrnrBurnerResponseDto> {
     const userId = randomUUID();
-
-    this.users.create({ userId, createdAt: new Date() });
 
     const issued = this.issueTokens(userId);
 
@@ -140,10 +136,9 @@ export class AuthService {
     };
   }
 
+  // The guard already verified the access token: it is the proof of identity.
   getMe(userId: string): { userId: string } {
-    if (!userId || !this.users.exists(userId)) {
-      throw new UnauthorizedException();
-    }
+    if (!userId) throw new UnauthorizedException();
     return { userId };
   }
 

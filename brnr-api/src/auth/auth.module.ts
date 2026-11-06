@@ -6,10 +6,6 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import {
-  BurnerUserRepo,
-  InMemoryBurnerUserRepo,
-} from './repos/burner-user.repo';
-import {
   RedisRefreshTokenRepo,
   RefreshTokenRepo,
 } from './repos/refresh-token.repo';
@@ -24,10 +20,6 @@ import {
   providers: [
     AuthService,
     JwtStrategy,
-    {
-      provide: BurnerUserRepo,
-      useClass: InMemoryBurnerUserRepo,
-    },
     {
       provide: RefreshTokenRepo,
       useClass: RedisRefreshTokenRepo,
