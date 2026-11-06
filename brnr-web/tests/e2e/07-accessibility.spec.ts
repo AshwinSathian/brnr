@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { goToStart, goToChat } from "./helpers";
 
 test.describe("Accessibility & Responsiveness", () => {
@@ -91,5 +92,80 @@ test.describe("Accessibility & Responsiveness", () => {
     // No horizontal overflow on mobile
     const bodyWidth = await page.evaluate(() => document.body.scrollWidth);
     expect(bodyWidth).toBeLessThanOrEqual(393 + 2);
+  });
+});
+
+test.describe("axe sweep (TO-9, L5)", () => {
+  const scan = async (page: import("@playwright/test").Page, include?: string) => {
+    // Contrast is measured on the settled page, not mid fade-in.
+    await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== "running" || x.effect?.getTiming().iterations === Infinity));
+    const b = new AxeBuilder({ page });
+    if (include) b.include(include);
+    return (await b.analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  };
+
+  test("Start, Start with an error, the timer and server lists open", async ({ page }) => {
+    await goToStart(page);
+    expect(await scan(page)).toEqual([]);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    await page.getByRole("button", { name: "Change" }).click();
+    await page.getByText("What our server sees").click();
+    expect(await scan(page)).toEqual([]);
+  });
+
+  test("invite page and Privacy", async ({ page }) => {
+    await goToStart(page);
+    await page.goto("/c#0123456789ab.1h");
+    expect(await scan(page)).toEqual([]);
+    await page.goto("/privacy");
+    expect(await scan(page)).toEqual([]);
+  });
+
+  test("Chat (not connected) with a queued message, and each dialog it opens", async ({ page }) => {
+    await goToChat(page);
+    await page.getByLabel("Message input").fill("queued for the axe");
+    await page.getByLabel("Message input").press("Enter");
+    expect(await scan(page)).toEqual([]);
+    for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Block chat", "Wipe chat"]) {
+      await page.getByRole("button", { name: "More options" }).click();
+      await page.getByRole("menuitem", { name: item }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      expect(await scan(page), item).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  });
+
+  test("dialogs focus a control, never the scrolling sheet (A11Y-16)", async ({ page }) => {
+    await goToChat(page);
+    for (const item of ["Settings", "Report"]) {
+      await page.getByRole("button", { name: "More options" }).click();
+      await page.getByRole("menuitem", { name: item }).click();
+      const tag = await page.evaluate(() => document.activeElement?.tagName);
+      expect(["BUTTON", "INPUT", "TEXTAREA", "H2"]).toContain(tag);
+      await page.keyboard.press("Escape");
+    }
+  });
+});
+
+test.describe("reflow and forced colours (L5)", () => {
+  test("at 320 px a 300-character unbroken message, the header and the safety dialog don't scroll sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await goToChat(page);
+    await page.getByLabel("Message input").fill("x".repeat(300));
+    await page.getByLabel("Message input").press("Enter");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    // The actions stay on the code's row (A11Y-9).
+    const tops = await page.locator(".chat-header > button").evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+    expect(tops).toBe(1);
+  });
+
+  test("forced colours: every bubble keeps a border, a failed one is dashed", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await goToChat(page);
+    await page.getByLabel("Message input").fill("bordered");
+    await page.getByLabel("Message input").press("Enter");
+    const style = await page.locator(".bubble").first().evaluate((el) => getComputedStyle(el).borderStyle);
+    expect(style).not.toBe("none");
   });
 });

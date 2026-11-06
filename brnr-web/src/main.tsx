@@ -13,3 +13,8 @@ createRoot(root).render(
 );
 
 registerServiceWorker();
+
+// A page restored from the back/forward cache could still hold a chat in memory: start fresh.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && location.pathname === "/chat") location.reload();
+});

@@ -18,6 +18,8 @@ import {
   Share2,
   Shield,
   ShieldCheck,
+  WifiOff,
+  DoorOpen,
 } from "lucide-react";
 import { sanitizeNickname, type ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../lib/chatCode";
@@ -30,6 +32,8 @@ type Props = {
   chatId: string;
   phase: RoomPhase;
   status: ConnectionStatus;
+  /** This device has no network: the header says so, like the banner (one source, A11Y-6). */
+  offline: boolean;
   /** The contact's keys are pinned: messages are end-to-end encrypted to them. */
   encrypted: boolean;
   onBack: () => void;
@@ -41,6 +45,7 @@ type Props = {
   onReport: () => void;
   onBlock: () => void;
   onLeave: () => void;
+  onQuickExit: () => void;
   /** The person marked the safety numbers as matching (L4). */
   verified: boolean;
   /** The chat's message timer, once the server has said; null until then. */
@@ -53,7 +58,7 @@ type Props = {
 };
 
 /** The phase line (L3, Appendix B): an icon and words, never colour alone. */
-function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolean): [React.ReactNode, string] {
+function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolean, offline: boolean): [React.ReactNode, string] {
   switch (phase) {
     case "waiting":
       return [<Hourglass size={12} />, "Waiting for your contact"];
@@ -65,6 +70,7 @@ function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolea
       return [<LogOut size={12} />, "Your contact left this chat"];
     case "reconnecting":
     case "ended":
+      if (offline) return [<WifiOff size={12} />, "Offline"];
       return [<RefreshCw size={12} />, status === "connecting" ? "Connecting…" : "Reconnecting…"];
   }
 }
@@ -73,6 +79,7 @@ export function ChatHeader({
   chatId,
   phase,
   status,
+  offline,
   encrypted,
   onBack,
   onShare,
@@ -83,6 +90,7 @@ export function ChatHeader({
   onReport,
   onBlock,
   onLeave,
+  onQuickExit,
   verified,
   chatTtl,
   endsAt,
@@ -92,8 +100,10 @@ export function ChatHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const [explainerOpen, setExplainerOpen] = useState(false);
-  const [icon, label] = phaseLine(phase, status, encrypted);
+  const [icon, label] = phaseLine(phase, status, encrypted, offline);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
+  // A narrow header shows just the time (A11Y-9); the full phrase stays in the name.
+  const endsShort = endsAt === null ? "" : new Date(endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
 
   return (
@@ -116,7 +126,8 @@ export function ChatHeader({
             {ends && (
               <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={() => setExplainerOpen(true)}>
                 <Flame size={12} aria-hidden="true" />
-                Ends {ends}
+                Ends <span className="chip-long">{ends}</span>
+                <span className="chip-short" aria-hidden="true">{endsShort}</span>
               </button>
             )}
             {encrypted && (
@@ -157,6 +168,7 @@ export function ChatHeader({
           <MoreVertical size={18} aria-hidden="true" />
         </button>
         <Menu id={menuId} label="More options" open={menuOpen} onOpenChange={setMenuOpen} anchorRef={menuTriggerRef}>
+          <MenuItem icon={<DoorOpen size={16} />} onSelect={onQuickExit}>Quick exit</MenuItem>
           <MenuItem icon={<Copy size={16} />} onSelect={onCopyCode}>Copy code</MenuItem>
           <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
           <MenuItem icon={<Settings size={16} />} onSelect={onOpenSettings}>Settings</MenuItem>

@@ -3,6 +3,8 @@ export type ThemeMode = "dark" | "light" | "system";
 export type Preferences = {
   themeMode: ThemeMode;
   showReadReceipts: boolean;
+  /** Discreet mode (O6, UX-17): messages blurred until pressed; the app blurs when hidden. */
+  discreet: boolean;
 };
 
 const STORAGE_KEY = "brnr.web.prefs";
@@ -10,6 +12,7 @@ const STORAGE_KEY = "brnr.web.prefs";
 const DEFAULTS: Preferences = {
   themeMode: "system",
   showReadReceipts: true,
+  discreet: false,
 };
 
 function load(): Preferences {

@@ -980,6 +980,46 @@ describe("view once (COR-9)", () => {
     expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: ["v"], burns: [], deletes: [] });
   });
 
+  it("CQ-1, A11Y-13: the 2 s starts on reveal, in the session, so no re-render can restart it", async () => {
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const notices: string[] = [];
+    s.onNotice((n) => notices.push(n.kind));
+    sock.fire(ChatEvents.MessageCreated, env("v", { burnAfterReading: true }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().messages.map((m) => m.messageId)).toEqual(["v"]);
+    await vi.advanceTimersByTimeAsync(5_000); // shown, not revealed: nothing burns
+    expect(sock.sent(ChatEvents.MessageBurn)).toEqual([]);
+    s.revealViewOnce("v");
+    expect(st().revealed).toEqual(new Set(["v"]));
+    // Final from the tap: on disk before the 2 s, so a reload can't bring it back.
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ burns: ["v"] }));
+    // The contact keeps typing: state changes every 300 ms.
+    for (let i = 0; i < 6; i++) {
+      sock.fire(i % 2 ? ChatEvents.TypingStop : ChatEvents.TypingStart, { chatId: CHAT });
+      await vi.advanceTimersByTimeAsync(300);
+    }
+    s.revealViewOnce("v"); // a second tap doesn't restart it
+    await vi.advanceTimersByTimeAsync(1_999 - 1_800);
+    expect(sock.sent(ChatEvents.MessageBurn)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sock.sent(ChatEvents.MessageBurn)).toEqual([{ chatId: CHAT, messageId: "v" }]);
+    expect(st().messages).toEqual([]);
+    expect(notices).toContain("burned");
+    s.revealViewOnce("nope");
+    s.revealViewOnce("v");
+  });
+
+  it("leaving the page during the countdown burns at once; a view-once message is never reportable", async () => {
+    await open();
+    sock.fire(ChatEvents.MessageCreated, env("v", { burnAfterReading: true }));
+    await tick();
+    expect(s.getReportableMessages()).toEqual([]);
+    s.revealViewOnce("v");
+    dispose();
+    expect(sock.sent(ChatEvents.MessageBurn)).toEqual([{ chatId: CHAT, messageId: "v" }]);
+  });
+
   it("our view-once message shows Burned when the contact opens it", async () => {
     e2.loadLocal.mockResolvedValue({ hidden: [], burns: ["other"] });
     await open();

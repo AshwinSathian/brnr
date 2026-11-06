@@ -44,7 +44,13 @@ export function Dialog({
     if (open && !el.open) {
       opener.current = document.activeElement as HTMLElement | null;
       el.showModal();
-      el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+      // A control first, never the scrolling sheet (A11Y-16): data-autofocus, else Close, else the title.
+      const target =
+        el.querySelector<HTMLElement>("[data-autofocus]") ??
+        el.querySelector<HTMLElement>('button[aria-label="Close"]') ??
+        el.querySelector<HTMLElement>(".dialog-title");
+      if (target?.classList.contains("dialog-title")) target.tabIndex = -1;
+      target?.focus();
     } else if (!open && el.open) {
       el.close();
     }

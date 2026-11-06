@@ -202,7 +202,7 @@ img, svg {
 }
 
 /* Headings focused after a route change (A11Y-7) need no ring (UX-9). */
-h1[tabindex="-1"]:focus, p[tabindex="-1"]:focus { outline: none; }
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, p[tabindex="-1"]:focus, .bubble[tabindex="-1"]:focus { outline: none; }
 
 [hidden] { display: none !important; }
 

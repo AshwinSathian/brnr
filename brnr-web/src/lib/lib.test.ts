@@ -8,7 +8,6 @@ import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
 import { refusalFor, refusalForgetsChat } from "./refusal";
 import { canFlush, discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
-import { viewOnceCanStart } from "./viewOnce";
 
 const ME = "me-device";
 const THEM = "them-device";
@@ -130,15 +129,6 @@ describe("pre-join queue (D8)", () => {
     const out = discardQueue([local("q", "queued"), shown(env("a", 1))]);
     expect(out[0]).toMatchObject({ queued: false, sendFailed: true });
     expect(out[1].sendFailed).toBeUndefined();
-  });
-});
-
-describe("view once (D13)", () => {
-  it("never starts for unreadable, hidden or mostly off-screen bubbles", () => {
-    expect(viewOnceCanStart({ plaintext: null, visibleRatio: 1, hidden: false })).toBe(false);
-    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 1, hidden: true })).toBe(false);
-    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 0.4, hidden: false })).toBe(false);
-    expect(viewOnceCanStart({ plaintext: "x", visibleRatio: 0.5, hidden: false })).toBe(true);
   });
 });
 

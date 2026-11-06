@@ -1,9 +1,10 @@
 import React, { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { Moon, Sun, Monitor, ExternalLink } from "lucide-react";
+import { Moon, Sun, Monitor, ChevronRight } from "lucide-react";
 import { NICKNAME_MAX_LEN } from "@brnr/contracts";
 import { Dialog } from "../ui/Dialog";
 import { Toggle } from "../ui/Toggle";
+import { usePreferences } from "../../hooks/usePreferences";
 import { RadioGroup } from "../ui/RadioGroup";
 import type { ThemeMode } from "../../state/preferences";
 
@@ -47,6 +48,7 @@ export function SettingsDrawer({
   myNickname,
   onSetNickname,
 }: Props): React.ReactElement {
+  const { prefs, setDiscreet } = usePreferences();
   const [nicknameDraft, setNicknameDraft] = useState(myNickname ?? "");
   const nickId = useId();
   const nickHelpId = useId();
@@ -68,6 +70,12 @@ export function SettingsDrawer({
             onChange={onReadReceiptsChange}
             label="Read receipts"
             description="Send yours and see when they read your messages"
+          />
+          <Toggle
+            checked={prefs.discreet}
+            onChange={setDiscreet}
+            label="Discreet mode"
+            description="Message text stays blurred until you press or hover it, and BRNR blurs when you switch away."
           />
         </Section>
 
@@ -97,12 +105,19 @@ export function SettingsDrawer({
           </Section>
         )}
 
+        <Section title="Quick exit">
+          <p className="helper">
+            In a chat, press Esc twice (or choose Quick exit in ⋮) to jump to the start page. The chat stays open;
+            you need its code to come back.
+          </p>
+        </Section>
+
         <Section title="About">
           <p className="toggle-label">BRNR</p>
           <p className="helper">Burner chats for two. No accounts.</p>
           <Link to="/privacy" className="settings-link">
-            <ExternalLink size={16} aria-hidden="true" />
             Privacy policy
+            <ChevronRight size={16} className="icon-dir" aria-hidden="true" />
           </Link>
         </Section>
 

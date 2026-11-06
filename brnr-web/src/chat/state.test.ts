@@ -1,7 +1,7 @@
 import type { ChatParticipantPayload, MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../lib/messageMerge";
-import { hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
+import { connectionNote, hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
 
 const ME = "me-device-000000";
 const THEM = "them-device-00000";
@@ -175,4 +175,17 @@ describe("chat reducer", () => {
     expect(hasQueue(base({ messages: [unsent("c", { queued: true })] }))).toBe(true);
     expect(hasQueue(base())).toBe(false);
   });
+});
+
+describe("connectionNote (A11Y-6): transitions only, never a ticking countdown", () => {
+  const cases: Array<[string, Parameters<typeof connectionNote>[0], Parameters<typeof connectionNote>[1], string | null]> = [
+    ["going offline", { offline: false, status: "connected", everConnected: true }, { offline: true, status: "error", everConnected: true }, "You're offline."],
+    ["back online", { offline: true, status: "error", everConnected: true }, { offline: false, status: "error", everConnected: true }, "Back online. Reconnecting to BRNR…"],
+    ["reconnected", { offline: false, status: "connecting", everConnected: true }, { offline: false, status: "connected", everConnected: true }, "Reconnected."],
+    ["the first connect is not news", { offline: false, status: "connecting", everConnected: false }, { offline: false, status: "connected", everConnected: false }, null],
+    ["nothing changed", { offline: true, status: "error", everConnected: true }, { offline: true, status: "error", everConnected: true }, null],
+    ["the server stops answering while we're online", { offline: false, status: "connected", everConnected: true }, { offline: false, status: "error", everConnected: true }, "Can't reach BRNR. Trying again."],
+    ["a socket drop is the banner's, not a shout", { offline: false, status: "connected", everConnected: true }, { offline: false, status: "disconnected", everConnected: true }, null],
+  ];
+  for (const [name, prev, next, want] of cases) it(name, () => expect(connectionNote(prev, next)).toBe(want));
 });

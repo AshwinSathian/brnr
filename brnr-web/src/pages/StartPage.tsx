@@ -45,13 +45,13 @@ export function StartPage(): React.ReactElement {
     setChecking(true);
     setCodeError("");
     try {
-      if (await getSeat(id)) return openChat(navigate, id, { replace: false });
+      if (await getSeat(id)) return openChat(navigate, id);
       const status = await checkChatAvailability(id);
       if (status === "not_found") setCodeError("No chat with that code. Check it with your contact.");
       else if (status === "unavailable") setCodeError("That chat already has two people, or it has ended.");
       else {
         await ensureSeat(id);
-        openChat(navigate, id, { replace: false });
+        openChat(navigate, id);
       }
     } catch (err) {
       setCodeError(apiErrorKind(err) === "busy" ? BUSY : "Couldn't check that code. Check your connection, then try again.");

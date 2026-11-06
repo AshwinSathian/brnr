@@ -9,6 +9,7 @@ export function usePreferences(): {
   prefs: Preferences;
   setTheme: (mode: ThemeMode) => void;
   setShowReadReceipts: (v: boolean) => void;
+  setDiscreet: (v: boolean) => void;
 } {
   const prefs = useSyncExternalStore(
     preferencesStore.subscribe,
@@ -24,9 +25,14 @@ export function usePreferences(): {
     preferencesStore.set("showReadReceipts", v);
   }, []);
 
+  const setDiscreet = useCallback((v: boolean) => {
+    preferencesStore.set("discreet", v);
+  }, []);
+
   return {
     prefs,
     setTheme,
     setShowReadReceipts,
+    setDiscreet,
   };
 }

@@ -196,9 +196,9 @@ test.describe("Primitives", () => {
   test("Toggle: exactly one switch per toggle, label and keyboard work", async ({ page }) => {
     await goToStart(page);
     await page.getByRole("button", { name: "Settings" }).click();
-    const sw = page.getByRole("switch");
+    await expect(page.getByRole("switch")).toHaveCount(2); // Read receipts, Discreet mode
+    const sw = page.getByRole("switch", { name: "Read receipts" });
     await expect(sw).toHaveCount(1);
-    await expect(sw).toHaveAccessibleName("Read receipts");
     await expect(sw).toBeChecked();
     await sw.focus();
     await page.keyboard.press("Space");
@@ -212,7 +212,7 @@ test.describe("Primitives", () => {
     await page.emulateMedia({ forcedColors: "active" });
     await goToStart(page);
     await page.getByRole("button", { name: "Change" }).click();
-    const radios = page.getByRole("radiogroup", { name: "Messages burn after" }).getByRole("radio");
+    const radios = page.getByRole("group", { name: "Messages burn after" }).getByRole("radio");
     await expect(radios).toHaveCount(4);
     for (const r of await radios.all()) {
       await expect(r).toBeVisible();

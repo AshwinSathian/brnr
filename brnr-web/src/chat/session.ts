@@ -60,6 +60,7 @@ import { forgetOpenChat } from "../lib/openChat";
 import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
 import { canFlush, flushSerially, queueRefusal } from "../lib/sendQueue";
 import { updateAndReload } from "../lib/swUpdate";
+import { VIEW_ONCE_MS } from "../lib/viewOnce";
 import { initialState, reduce, type Action, type ChatState } from "./state";
 
 /** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
@@ -91,7 +92,9 @@ export type Notice =
   | Readonly<{ kind: "peer_joined" }>
   | Readonly<{ kind: "unreachable" }>
   /** A delete for both past its Undo window waits for the connection to come back. */
-  | Readonly<{ kind: "delete_queued" }>;
+  | Readonly<{ kind: "delete_queued" }>
+  /** A view-once message we revealed just burned. */
+  | Readonly<{ kind: "burned" }>;
 
 /** How long a delete for both waits for Undo before it leaves the browser (O6, UX-6). */
 export const UNDO_DELETE_MS = 5_000;
@@ -194,6 +197,8 @@ export class ChatSession {
   /** cmid → its latest send attempt, so a stale attempt's result can't overwrite a newer one. */
   private attempts = new Map<string, number>();
   private heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Revealed view-once messages counting down (D13): here, not in a component, so no render restarts them (CQ-1). */
+  private viewOnceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Deletes for both past their Undo window that the server hasn't acked (kept like burns). */
   private deletes = new Set<string>();
   private lastBundleRequest = new Map<string, number>();
@@ -248,7 +253,10 @@ export class ChatSession {
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     // Closing or reloading the tab doesn't undo a delete (O6): send what's held while the socket is up.
-    const pagehide = () => void this.flushHeld();
+    const pagehide = () => {
+      void this.flushHeld();
+      this.flushReveals();
+    };
     window.addEventListener("pagehide", pagehide);
     const maintainTimer = setInterval(() => {
       if (this.ready) this.retryPending();
@@ -267,8 +275,9 @@ export class ChatSession {
   }
 
   dispose(): void {
-    // Leaving the page doesn't undo a delete: send what's held now.
+    // Leaving the page doesn't undo a delete or a reveal: send what's held now.
     void this.flushHeld();
+    this.flushReveals();
     this.gen++;
     this.ready = false;
     this.socket?.disconnect();
@@ -277,6 +286,8 @@ export class ChatSession {
     this.releaseLock = null;
     for (const c of this.cleanups.splice(0)) c();
     for (const t of [this.expiryTimer, this.endTimer, this.typingTimer, this.reviveTimer]) if (t) clearTimeout(t);
+    for (const t of this.viewOnceTimers.values()) clearTimeout(t);
+    this.viewOnceTimers.clear();
     this.expiryTimer = this.endTimer = this.typingTimer = this.reviveTimer = null;
   }
 
@@ -304,6 +315,8 @@ export class ChatSession {
     for (const t of this.heldTimers.values()) clearTimeout(t);
     this.heldTimers = new Map();
     this.deletes = new Set();
+    for (const t of this.viewOnceTimers.values()) clearTimeout(t);
+    this.viewOnceTimers = new Map();
     this.attempts = new Map();
     this.lastBundleRequest = new Map();
   }
@@ -327,6 +340,11 @@ export class ChatSession {
     }
     if (this.heldTimers.size && !opts.clear) this.persistLocal();
     this.heldTimers.clear();
+    // A clearing stop forgets the chat: nothing to burn. Any other burns what was revealed.
+    if (opts.clear) {
+      for (const t of this.viewOnceTimers.values()) clearTimeout(t);
+      this.viewOnceTimers.clear();
+    } else this.flushReveals();
     this.stopped = true;
     this.ready = false;
     this.socket?.disconnect();
@@ -604,7 +622,9 @@ export class ChatSession {
     const landedDeletes = ack.sync.messages.filter(
       (m) => m.senderDeviceId === selfId && m.clientMessageId && this.deleteOnAck.has(m.clientMessageId),
     );
-    const visible = ack.sync.messages.filter((m) => !this.isHidden(m) && !landedDeletes.includes(m));
+    const visible = ack.sync.messages.filter(
+      (m) => (!this.isHidden(m) || this.viewOnceTimers.has(m.messageId)) && !landedDeletes.includes(m),
+    );
     const early = this.early.splice(0);
     // The joined moment (L3), anchored before this sync's messages. Our claim: the joiner's
     // row, even if an earlier claim ack was lost to a reconnect. A contact who took the seat
@@ -623,7 +643,8 @@ export class ChatSession {
       self: ack.self,
       chatTtl: ack.chatTtl,
       chatEndsAt: ack.chatEndsAt,
-      sync: { ids: ack.sync.ids.filter((id) => !this.burns.has(id)), messages: visible },
+      // A revealed view-once message still counting down stays for its 2 s.
+      sync: { ids: ack.sync.ids.filter((id) => !this.burns.has(id) || this.viewOnceTimers.has(id)), messages: visible },
       plaintextOf: (e) => this.plaintext.get(cacheKey(e))?.text ?? null,
     });
     this.scheduleEnd(ack.chatEndsAt);
@@ -641,7 +662,7 @@ export class ChatSession {
 
     await this.publishPrekeys(ack.otpCount);
     if (peer?.state === "active") await this.ensurePeerBundle(true);
-    for (const id of this.burns) void this.sendBurn(id);
+    for (const id of this.burns) if (!this.viewOnceTimers.has(id)) void this.sendBurn(id);
     for (const id of this.deletes) void this.sendDelete(id);
     await this.flushControls();
     await this.flushQueue();
@@ -1183,6 +1204,8 @@ export class ChatSession {
     const selfId = this.selfId;
     let list = this.state.messages.flatMap((m) => {
       if (isUnsent(m) || m.senderDeviceId === selfId || m.plaintext === null || this.state.held.has(m.messageId)) return [];
+      // A view-once message is never shown in a report (it would be read without burning).
+      if (m.burnAfterReading) return [];
       return this.plaintext.get(cacheKey(m))?.messageKey !== undefined ? [{ ...m, plaintext: m.plaintext }] : [];
     });
     if (upTo) {
@@ -1240,9 +1263,11 @@ export class ChatSession {
     this.typingTimer = setTimeout(this.typingStop, TYPING_STOP_DEBOUNCE_MS);
   };
 
-  sendReadReceipt = (messageId: string): void => {
-    if (!this.ready) return;
-    this.socket?.emit(ChatEvents.MessageSeen, { chatId: this.chatId, messageId, seenAt: new Date().toISOString() });
+  /** False when it couldn't go (not connected): the caller tries again later. */
+  sendReadReceipt = (messageId: string): boolean => {
+    if (!this.ready || !this.socket) return false;
+    this.socket.emit(ChatEvents.MessageSeen, { chatId: this.chatId, messageId, seenAt: new Date().toISOString() });
+    return true;
   };
 
   private async sendBurn(messageId: string): Promise<void> {
@@ -1256,11 +1281,45 @@ export class ChatSession {
   }
 
   /**
+   * "Tap to reveal" on a received view-once message (D13, A11Y-13): the text shows, and the
+   * 2 s count starts now, once. Before that nothing counts, so a screen-reader or magnifier
+   * user is never raced.
+   */
+  revealViewOnce = (messageId: string): void => {
+    const m = this.state.messages.find((x) => x.messageId === messageId);
+    if (!m?.burnAfterReading || m.senderDeviceId === this.selfId || m.plaintext === null) return;
+    if (this.viewOnceTimers.has(messageId)) return;
+    // The burn is final from the tap: kept on disk now, so a reload, close or quick exit in
+    // the next 2 s can't bring it back (it goes to the server after the next hello).
+    this.burns.add(messageId);
+    this.persistLocal();
+    this.dispatch({ t: "reveal", messageId });
+    this.viewOnceTimers.set(
+      messageId,
+      setTimeout(() => {
+        this.viewOnceTimers.delete(messageId);
+        this.burnMessage(messageId);
+        this.notice({ kind: "burned" });
+      }, VIEW_ONCE_MS),
+    );
+  };
+
+  /** Revealed messages still counting down burn now (leaving the page, a stop that keeps the screen). */
+  private flushReveals(): void {
+    for (const [id, t] of this.viewOnceTimers) {
+      clearTimeout(t);
+      this.burnMessage(id);
+    }
+    this.viewOnceTimers.clear();
+  }
+
+  /**
    * View once: the recipient's BRNR deletes it on the server, and here. Offline, the burn
    * waits for the next hello, and a resync never shows the message again (COR-9).
    */
   burnMessage = (messageId: string): void => {
     this.burns.add(messageId);
+    this.plaintext.forEach((_, k) => k.endsWith(`|${messageId}`) && this.plaintext.delete(k));
     this.persistLocal();
     this.dispatch({ t: "remove", messageId });
     void this.sendBurn(messageId);

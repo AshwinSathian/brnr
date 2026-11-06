@@ -1,4 +1,9 @@
-import React, { useRef, useState, useEffect, useCallback } from "react";
+import React, { useRef, useState, useEffect, useCallback, useId } from "react";
+
+/** The last threshold the count has reached: 20, 10 or 0, else null. */
+function remainingThreshold(left: number): 20 | 10 | 0 | null {
+  return left <= 0 ? 0 : left <= 10 ? 10 : left <= 20 ? 20 : null;
+}
 import { Send, Flame } from "lucide-react";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 
@@ -11,6 +16,9 @@ type Props = {
   /** View once can't wait in the pre-join queue (D8), so it is off until the contact is here. */
   viewOnceDisabled?: boolean;
 };
+
+/** Touch screens get no autofocus: it would pop the keyboard over the log (CQ-19). */
+const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 
 const COUNTER_WARNING_THRESHOLD = 80;
 const MAX_ROWS = 5;
@@ -30,7 +38,21 @@ export function Composer({
     if (viewOnceDisabled) setBurnMode(false);
   }, [viewOnceDisabled]);
   const [focused, setFocused] = useState(false);
+  const [whyNoViewOnce, setWhyNoViewOnce] = useState(false);
+  useEffect(() => {
+    if (!viewOnceDisabled) setWhyNoViewOnce(false);
+  }, [viewOnceDisabled]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const reasonId = useId();
+  // The counter speaks only when it crosses 20, 10 and 0 (A11Y-14), with the real count then.
+  const [said, setSaid] = useState("");
+  const lastStep = useRef<number | null>(null);
+  useEffect(() => {
+    const left = MAX_MESSAGE_LEN - text.length;
+    const step = remainingThreshold(left);
+    if (step !== lastStep.current) setSaid(step === null ? "" : `${left} characters left`);
+    lastStep.current = step;
+  }, [text]);
 
   const remaining = MAX_MESSAGE_LEN - text.length;
   const canSend = text.trim().length > 0 && !disabled;
@@ -75,36 +97,38 @@ export function Composer({
     }
   }
 
-  const isMobile =
-    typeof window !== "undefined" &&
-    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-
   return (
     <div className="composer">
       {burnMode && (
-        <div className="banner">
-          <Flame size={14} className="banner-icon" aria-hidden="true" />
-          <span>View once: their BRNR deletes it 2 seconds after it shows on their screen. They could still screenshot it.</span>
+        // Compact (UX-20): one line, and the field itself shows the armed state.
+        <p className="viewonce-hint helper">
+          <Flame size={14} aria-hidden="true" />
+          <span>View once: gone 2 s after they reveal it. They could still screenshot it.</span>
           <button type="button" className="link-btn" onClick={() => setBurnMode(false)}>
             Cancel
           </button>
-        </div>
+        </p>
       )}
+      <p className="helper viewonce-hint" role="status">
+        {viewOnceDisabled && whyNoViewOnce ? "View once works after your contact joins." : ""}
+      </p>
 
       <div className="composer-row">
         <button
           type="button"
           className="icon-btn viewonce-btn"
-          onClick={() => setBurnMode((v) => !v)}
-          title={viewOnceDisabled ? "View once works after your contact joins" : "View once"}
+          onClick={() => (viewOnceDisabled ? setWhyNoViewOnce(true) : setBurnMode((v) => !v))}
           aria-label="View once"
           aria-pressed={burnMode}
-          disabled={viewOnceDisabled}
+          // Focusable while unavailable, with its reason (A11Y-15).
+          aria-disabled={viewOnceDisabled || undefined}
+          aria-describedby={viewOnceDisabled ? reasonId : undefined}
         >
           <Flame size={18} aria-hidden="true" />
         </button>
 
-        <div className="composer-field">
+        <span id={reasonId} className="sr-only">View once works after your contact joins.</span>
+        <div className="composer-field" data-armed={burnMode || undefined}>
           <textarea
             ref={textareaRef}
             className="composer-input"
@@ -114,19 +138,20 @@ export function Composer({
             onFocus={() => setFocused(true)}
             onBlur={() => { setFocused(false); onTypingStop?.(); }}
             disabled={disabled}
-            placeholder={placeholder}
+            placeholder={burnMode ? "View once message…" : placeholder}
             rows={1}
-            autoFocus={!isMobile}
+            autoFocus={!coarse}
             style={showCounter ? { paddingInlineEnd: "3rem" } : undefined}
             aria-label="Message input"
           />
           {showCounter && (
-            <span className={`composer-counter num${remaining <= 20 ? " composer-counter-low" : ""}`} aria-live="polite">
+            <span className={`composer-counter num${remaining <= 20 ? " composer-counter-low" : ""}`} aria-hidden="true">
               {remaining <= 20 ? `${remaining} left` : remaining}
             </span>
           )}
         </div>
 
+        <span className="sr-only" role="status">{said}</span>
         <button
           type="button"
           className="send-btn"

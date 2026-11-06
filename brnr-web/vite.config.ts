@@ -38,6 +38,8 @@ export default defineConfig({
       },
     }),
   ],
+  // VITE_PROFILE=1: a measuring build (React Profiler counts bubble renders); never deployed.
+  resolve: process.env.VITE_PROFILE === "1" ? { alias: { "react-dom/client": "react-dom/profiling" } } : {},
   build: {
     // Browser floor (DEVELOPMENT.md): Popover API, light-dark(), <dialog>, Web Locks.
     target: ["chrome123", "edge123", "safari17.5", "firefox125"],

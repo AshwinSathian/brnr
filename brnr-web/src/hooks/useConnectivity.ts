@@ -5,34 +5,31 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * - "offline": this device has no connection (navigator.onLine is false);
  * - "server-down": the edge Worker answered for BRNR because the machine behind it is off;
  * - "degraded": BRNR answered but said it is unwell (e.g. its database is down);
- * - "daily-limit": the shared free-plan request allowance is spent until midnight UTC;
  * - "unreachable": nothing answered at all (DNS, captive portal, flaky network).
  * null means BRNR answered.
  */
-export type Connectivity = "offline" | "server-down" | "degraded" | "daily-limit" | "unreachable" | null;
+export type Connectivity = "offline" | "server-down" | "degraded" | "unreachable" | null;
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const STATUS_URL = `${API_BASE}/__brnr/status`;
 const FIRST_WAIT_S = 15;
 const MAX_WAIT_S = 120;
 
-type Status = { up?: boolean; reason?: string; reopensAt?: string };
+type Status = { up?: boolean; reason?: string };
 
 /** Asks the edge Worker (in front of the API) whether BRNR is answering. */
-export async function probeConnectivity(): Promise<{ state: Connectivity; reopensAt: string | null }> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return { state: "offline", reopensAt: null };
+export async function probeConnectivity(): Promise<Connectivity> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
   try {
     const res = await fetch(STATUS_URL, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     const s = (await res.json()) as Status;
-    if (s.up) return { state: null, reopensAt: null };
-    if (s.reason === "daily-limit") return { state: "daily-limit", reopensAt: s.reopensAt ?? null };
-    if (s.reason === "degraded") return { state: "degraded", reopensAt: null };
-    return { state: "server-down", reopensAt: null };
+    if (s.up) return null;
+    return s.reason === "degraded" ? "degraded" : "server-down";
   } catch {
     // No answer and no JSON: either the network or something before the Worker failed. A
     // non-JSON page (dev server, captive portal) is not evidence that BRNR is down.
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return { state: "offline", reopensAt: null };
-    return { state: "unreachable", reopensAt: null };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
+    return "unreachable";
   }
 }
 
@@ -42,13 +39,12 @@ export async function probeConnectivity(): Promise<{ state: Connectivity; reopen
  */
 export function useConnectivity(suspect: boolean): {
   state: Connectivity;
-  reopensAt: string | null;
   secondsToNextCheck: number | null;
   checking: boolean;
   checkNow: () => void;
 } {
-  const [state, setState] = useState<Connectivity>(null);
-  const [reopensAt, setReopensAt] = useState<string | null>(null);
+  // Already offline when the page loads: no "offline" event will come.
+  const [state, setState] = useState<Connectivity>(() => (typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : null));
   const [checking, setChecking] = useState(false);
   const [next, setNext] = useState<number | null>(null);
   const waitRef = useRef(FIRST_WAIT_S);
@@ -60,17 +56,10 @@ export function useConnectivity(suspect: boolean): {
     const r = await probeConnectivity();
     if (id !== runRef.current) return;
     setChecking(false);
-    setState(r.state);
-    setReopensAt(r.reopensAt);
-    if (r.state === null) {
+    setState(r);
+    if (r === null) {
       waitRef.current = FIRST_WAIT_S;
       setNext(null);
-      return;
-    }
-    if (r.state === "daily-limit") {
-      // Check again once the allowance resets, with a little slack for clock skew.
-      const ms = r.reopensAt ? Date.parse(r.reopensAt) - Date.now() : NaN;
-      setNext(Number.isFinite(ms) && ms > 0 ? Math.ceil(ms / 1000) + 30 : MAX_WAIT_S);
       return;
     }
     setNext(waitRef.current);
@@ -121,5 +110,5 @@ export function useConnectivity(suspect: boolean): {
     };
   }, [checkNow]);
 
-  return { state, reopensAt, secondsToNextCheck: next, checking, checkNow };
+  return { state, secondsToNextCheck: next, checking, checkNow };
 }

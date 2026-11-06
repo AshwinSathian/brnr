@@ -42,6 +42,31 @@ function ThemeApplier(): null {
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 
 /**
+ * Discreet mode (O6, UX-17): `data-discreet` blurs message text until pressed (CSS), and
+ * `data-away` blurs the whole app while the tab is hidden, which also keeps it out of most
+ * task-switcher snapshots.
+ */
+function DiscreetApplier(): null {
+  const { prefs } = usePreferences();
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!prefs.discreet) {
+      delete root.dataset.discreet;
+      delete root.dataset.away;
+      return;
+    }
+    root.dataset.discreet = "";
+    const away = () => {
+      if (document.visibilityState === "hidden") root.dataset.away = "";
+      else delete root.dataset.away;
+    };
+    document.addEventListener("visibilitychange", away);
+    return () => document.removeEventListener("visibilitychange", away);
+  }, [prefs.discreet]);
+  return null;
+}
+
+/**
  * After an in-app navigation, focus lands on the new page's h1 (A11Y-7), unless the page
  * already put it somewhere (the composer, a refusal heading). The first load keeps the
  * browser's own focus.
@@ -132,6 +157,7 @@ export function App(): React.ReactElement {
   return (
     <BrowserRouter>
       <ThemeApplier />
+      <DiscreetApplier />
       <RouteFocus />
       <AppRoutes />
       <UpdateBanner />

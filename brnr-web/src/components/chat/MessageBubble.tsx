@@ -1,37 +1,37 @@
-import React, { useEffect, useId, useRef, useState } from "react";
-import { Check, CheckCheck, Copy, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
-import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import React, { memo, useEffect, useRef } from "react";
+import { AlertCircle, Check, CheckCheck, Eye, Flame, Lock, MoreHorizontal } from "lucide-react";
 import { MessageBodyType, sanitizeNickname } from "@brnr/contracts";
 import type { ChatMessage } from "../../chat/state";
-import { VIEW_ONCE_MS, viewOnceCanStart } from "../../lib/viewOnce";
-
-const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
+import { RenderCount } from "../../lib/renderCount";
 
 type Props = {
   msg: ChatMessage;
   mine: boolean;
-  isFirst?: boolean;  // first message in a same-sender group
-  isLast?: boolean;   // last message in a same-sender group (show tail + time)
-  showTime?: boolean; // explicit override — defaults to isLast
-  peerSeenMessageId: string | null;
-  onDelete?: (messageId: string) => void;
-  /** Send a Not sent message again. */
-  onRetry?: (clientMessageId: string) => void;
-  /** No contact yet: queued messages wait for them to join (D8). */
-  waitingForContact?: boolean;
-  /** Report this (received) message. */
-  onReport?: (messageId: string) => void;
-  onBurn?: (messageId: string) => void;
-  onReadReceipt?: (messageId: string) => void;
+  /** First / last of a same-sender run: spacing and the tail. */
+  isFirst: boolean;
+  isLast: boolean;
+  /** Our message the contact has seen last (receipts on). */
+  seen: boolean;
   showReadReceipts: boolean;
-  reactions?: string[];
-  onReact?: (emoji: string) => void;
-  /** Chat-scoped nickname the sender set for themselves, shown above the first bubble of a peer's group. */
-  senderNickname?: string | null;
+  /** No contact yet: queued messages wait for them to join (D8). */
+  waitingForContact: boolean;
+  /** One chip per person; the same array while unchanged, so memo holds. */
+  reactions: ReadonlyArray<string>;
+  senderNickname: string | null;
+  /** Received view once: revealed, so the text shows and its 2 s run. */
+  revealed: boolean;
+  selected: boolean;
+  /** Stable callbacks, keyed by id (CQ-3): a bubble re-renders only when its own data changes. */
+  onRetry: (clientMessageId: string) => void;
+  onDeleteUnsent: (messageId: string) => void;
+  onReveal: (messageId: string) => void;
+  onOpenActions: (messageId: string, anchor: HTMLElement) => void;
+  onSelect: (messageId: string) => void;
+  /** The list's shared IntersectionObserver (read receipts). */
+  observe: (el: HTMLElement | null) => void;
 };
 
-/** 18px corners with a 5px tail on the sender's side; logical, so RTL mirrors it. */
-function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProperties {
+function radius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProperties {
   const B = 18;
   const T = 5;
   return mine
@@ -39,184 +39,84 @@ function bubbleRadius(mine: boolean, isFirst: boolean, isLast: boolean): React.C
     : { borderRadius: B, borderStartStartRadius: isFirst ? B : T, borderEndStartRadius: isLast ? T : B };
 }
 
-/** The buttons that pressed this unmount with it; keep keyboard focus somewhere useful. */
-function focusComposer(): void {
-  document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
-}
+const focusComposer = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function ReadReceipt({
-  messageId,
-  peerSeenMessageId,
-}: {
-  messageId: string;
-  peerSeenMessageId: string | null;
-}): React.ReactElement {
-  const seen = peerSeenMessageId === messageId;
-  return (
-    <span className="meta receipt" aria-label={seen ? "Seen" : "Sent"}>
-      {seen ? <CheckCheck size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
-    </span>
-  );
-}
-
-export function MessageBubble({
+/** One message as a list item of the log (L5, A11Y-1/2/3). */
+function Bubble({
   msg,
   mine,
-  isFirst = true,
-  isLast = true,
-  showTime,
-  peerSeenMessageId,
-  onDelete,
-  onRetry,
-  waitingForContact = false,
-  onReport,
-  onBurn,
-  onReadReceipt,
+  isFirst,
+  isLast,
+  seen,
   showReadReceipts,
+  waitingForContact,
   reactions,
-  onReact,
-  senderNickname = null,
-}: Props): React.ReactElement | null {
-  const shouldShowTime = showTime ?? isLast;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuId = useId();
-  const textId = useId();
-  const bubbleRef = useRef<HTMLDivElement>(null);
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const pressing = useRef(false);
-  const hasCalledReceipt = useRef(false);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // View once (D13): the 2 s timer runs only while the text is readable, at least half
-  // the bubble is on screen and the page is visible.
-  useEffect(() => {
-    if (!msg.burnAfterReading || mine || msg.plaintext === null) return;
-    const el = bubbleRef.current;
-    if (!el) return;
-    let ratio = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const check = () => {
-      const go = viewOnceCanStart({ plaintext: msg.plaintext, visibleRatio: ratio, hidden: document.hidden });
-      if (go && !timer) timer = setTimeout(() => onBurn?.(msg.messageId), VIEW_ONCE_MS);
-      if (!go && timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        ratio = entry.intersectionRatio;
-        check();
-      },
-      { threshold: [0, 0.5, 1] },
-    );
-    obs.observe(el);
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      obs.disconnect();
-      document.removeEventListener("visibilitychange", check);
-      if (timer) clearTimeout(timer);
-    };
-  }, [msg.burnAfterReading, msg.plaintext, mine, msg.messageId, onBurn]);
-
-  // Send read receipt when bubble enters view
-  useEffect(() => {
-    if (mine || hasCalledReceipt.current || !onReadReceipt) return;
-    const el = bubbleRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !hasCalledReceipt.current) {
-          hasCalledReceipt.current = true;
-          onReadReceipt(msg.messageId);
-          obs.disconnect();
-        }
-      },
-      { threshold: 0.5 },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [mine, msg.messageId, onReadReceipt]);
-
-  // Clear long-press timer on unmount
-  useEffect(() => {
-    return () => {
-      if (longPressTimer.current) clearTimeout(longPressTimer.current);
-    };
-  }, []);
-
-  const displayText = msg.plaintext ?? null;
+  senderNickname,
+  revealed,
+  selected,
+  onRetry,
+  onDeleteUnsent,
+  onReveal,
+  onOpenActions,
+  onSelect,
+  observe,
+}: Props): React.ReactElement {
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
   const queued = !!msg.queued && mine;
-  const decryptFailed = msg.plaintext === null && msg.bodyType === MessageBodyType.E2EE;
+  const unreadable = msg.plaintext === null && msg.bodyType === MessageBodyType.E2EE;
+  const hiddenViewOnce = !mine && !!msg.burnAfterReading && !revealed && !unreadable;
+  const text = hiddenViewOnce ? null : msg.plaintext;
+  const nick = !mine && isFirst && senderNickname ? sanitizeNickname(senderNickname) : "";
+  // After "reveal" the button is gone: focus goes to the text, not to <body> (2.4.3).
+  const bubble = useRef<HTMLDivElement>(null);
+  const wasHidden = useRef(hiddenViewOnce);
+  useEffect(() => {
+    if (wasHidden.current && !hiddenViewOnce && (!document.activeElement || document.activeElement === document.body)) bubble.current?.focus();
+    wasHidden.current = hiddenViewOnce;
+  }, [hiddenViewOnce]);
 
-  const radius = bubbleRadius(mine, isFirst, isLast);
-  const canDelete = mine && !!onDelete;
-  const canReport = !mine && !!onReport;
-  const hasMenu = !!onReact || !!displayText || canDelete || canReport;
-
-  // Open only after the press ends: a popover shown while a finger or button is down is
-  // light-dismissed by the release, and the release could land on an item.
-  const openMenu = () => {
-    if (!hasMenu) return;
-    const show = () => setTimeout(() => setMenuOpen(true), 0);
-    if (!pressing.current) return show();
-    const done = () => {
-      window.removeEventListener("pointerup", done);
-      window.removeEventListener("pointercancel", done);
-      show();
-    };
-    window.addEventListener("pointerup", done);
-    window.addEventListener("pointercancel", done);
-  };
-
-  const handleLongPress = {
-    onPointerDown: () => {
-      pressing.current = true;
-      const release = () => {
-        pressing.current = false;
-        window.removeEventListener("pointerup", release, true);
-        window.removeEventListener("pointercancel", release, true);
-      };
-      window.addEventListener("pointerup", release, true);
-      window.addEventListener("pointercancel", release, true);
-      longPressTimer.current = setTimeout(openMenu, 500);
-    },
-    onPointerCancel: () => {
-      if (longPressTimer.current) {
-        clearTimeout(longPressTimer.current);
-        longPressTimer.current = null;
-      }
-    },
-    onPointerUp: () => {
-      if (longPressTimer.current) {
-        clearTimeout(longPressTimer.current);
-        longPressTimer.current = null;
-      }
-    },
-    onPointerLeave: () => {
-      if (longPressTimer.current) {
-        clearTimeout(longPressTimer.current);
-        longPressTimer.current = null;
-      }
-    },
-  };
+  // The state, in words (A11Y-3, A11Y-5): what a sighted person reads from the meta line.
+  const state = failed
+    ? "Not sent."
+    : queued
+      ? waitingForContact
+        ? "Sends when they join."
+        : "Waiting to send."
+      : pending
+        ? "Sending…"
+        : "";
 
   return (
-    <div
-      ref={bubbleRef}
-      className={`msg ${mine ? "msg-mine" : "msg-theirs"}`}
-      style={{ marginBlockStart: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)" }}
+    <RenderCount id={msg.messageId}>
+    <li
+      ref={mine ? undefined : observe}
+      data-id={msg.messageId}
+      data-revealed={revealed || undefined}
+      // Our own messages, their receipts and reactions aren't news: only additions from the
+      // contact are announced (A11Y-2).
+      aria-live={mine ? "off" : undefined}
+      className={`msg ${mine ? "msg-mine" : "msg-theirs"}${isFirst ? " msg-first" : ""}`}
+      data-selected={selected || undefined}
+      onContextMenu={(e) => {
+        if (text === null && !mine) return;
+        e.preventDefault();
+        onOpenActions(msg.messageId, e.currentTarget.querySelector<HTMLElement>(".bubble") ?? e.currentTarget);
+      }}
+      onKeyDown={(e) => {
+        // Shift+F10 and the ContextMenu key open the actions for the message in focus.
+        if (hiddenViewOnce) return;
+        if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+          e.preventDefault();
+          onOpenActions(msg.messageId, e.currentTarget.querySelector<HTMLElement>(".bubble") ?? e.currentTarget);
+        }
+      }}
     >
-      {!mine && isFirst && senderNickname && sanitizeNickname(senderNickname) && (
-        <div className="meta msg-nick" dir="auto">
-          {sanitizeNickname(senderNickname)}
+      <span className="sr-only">{mine ? "You: " : nick ? `Your contact (says they're ${nick}): ` : "Your contact: "}</span>
+      {nick && (
+        <div className="meta msg-nick" dir="auto" aria-hidden="true">
+          {nick}
         </div>
       )}
       {msg.burnAfterReading && (
@@ -225,45 +125,47 @@ export function MessageBubble({
           {!mine ? "View once" : msg.burned ? "Burned" : "Not opened yet"}
         </div>
       )}
-
       <div
-        ref={anchorRef}
-        onContextMenu={(e) => {
-          if (!hasMenu) return;
-          e.preventDefault();
-          openMenu();
+        className={["bubble", mine ? "bubble-mine" : "bubble-theirs", unreadable && "bubble-unreadable", failed && "bubble-failed"]
+          .filter(Boolean)
+          .join(" ")}
+        ref={bubble}
+        tabIndex={revealed ? -1 : undefined}
+        style={radius(mine, isFirst, isLast)}
+        dir="auto"
+        // Touch: a tap selects (O5, UX-7); the action bar above the composer takes over.
+        onPointerUp={(e) => {
+          if (e.pointerType === "touch" && !hiddenViewOnce) onSelect(msg.messageId);
         }}
-        {...handleLongPress}
-        className={[
-          "bubble",
-          mine ? "bubble-mine" : "bubble-theirs",
-          decryptFailed && "bubble-unreadable",
-          failed && "bubble-failed",
-        ].filter(Boolean).join(" ")}
-        style={radius}
       >
-        {decryptFailed && (
+        {unreadable && (
           <span className="msg-inline">
             <Lock size={14} aria-hidden="true" />
             {msg.retrying ? "Couldn't read this message. Trying again…" : "Can't read this yet. Waiting for keys…"}
           </span>
         )}
-        {!decryptFailed && displayText && <span id={textId}>{displayText}</span>}
+        {hiddenViewOnce && (
+          <button type="button" className="link-btn viewonce-reveal" onClick={() => onReveal(msg.messageId)}>
+            <Eye size={16} aria-hidden="true" />
+            Show message. It burns 2 seconds after.
+          </button>
+        )}
+        {text !== null && !unreadable && <span className="msg-text">{text}</span>}
+        {state && <span className="sr-only"> {state}</span>}
       </div>
 
       {failed && (
-        <span className="error-text msg-inline msg-failed">
+        <span className="error-text msg-inline msg-failed" aria-hidden={false}>
           <AlertCircle size={12} aria-hidden="true" />
           {msg.failReason === "view_once"
             ? "Not sent. View once can't wait for your contact to join."
             : msg.failReason === "full"
               ? "Not sent. Up to 20 messages can wait for your contact."
               : "Not sent"}
-          {onRetry && msg.clientMessageId && msg.failReason !== "view_once" && (
+          {msg.clientMessageId && msg.failReason !== "view_once" && (
             <button
               type="button"
               className="link-btn"
-              aria-describedby={textId}
               onClick={() => {
                 onRetry(msg.clientMessageId!);
                 focusComposer();
@@ -272,83 +174,59 @@ export function MessageBubble({
               Retry
             </button>
           )}
-          {onDelete && (
-            <button
-              type="button"
-              className="link-btn"
-              aria-describedby={textId}
-              onClick={() => {
-                onDelete(msg.messageId);
-                focusComposer();
-              }}
-            >
-              Delete
-            </button>
-          )}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              onDeleteUnsent(msg.messageId);
+              focusComposer();
+            }}
+          >
+            Delete
+          </button>
         </span>
       )}
-      {queued && <span className="meta msg-inline">{waitingForContact ? "Sends when they join" : "Waiting to send"}</span>}
-      {pending && <span className="meta msg-inline">Sending…</span>}
+      {(queued || pending) && (
+        <span className="meta msg-inline" aria-hidden="true">
+          {pending ? "Sending…" : waitingForContact ? "Sends when they join" : "Waiting to send"}
+        </span>
+      )}
 
-      {reactions && reactions.length > 0 && (
-        <div className="msg-reactions">
+      {reactions.length > 0 && (
+        <div className="msg-reactions" aria-live="off">
+          <span className="sr-only">Reactions: </span>
           {reactions.map((emoji, i) => (
-            <span key={i} className="reaction-chip">{emoji}</span>
+            <span key={i} className="reaction-chip">
+              {emoji}
+            </span>
           ))}
         </div>
       )}
 
-      {shouldShowTime && (
-        <div className="msg-meta">
-          <span className="meta num">{formatTime(msg.createdAt)}</span>
-          {showReadReceipts && mine && !pending && !queued && !failed && (
-            <ReadReceipt messageId={msg.messageId} peerSeenMessageId={peerSeenMessageId} />
-          )}
-        </div>
-      )}
-
-      {hasMenu && (
-        <Menu
-          id={menuId}
-          label="Message actions"
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          anchorRef={anchorRef}
-          align={mine ? "end" : "start"}
-        >
-          {onReact && (
-            <div className="menu-reactions" role="group" aria-label="Reactions">
-              {REACTION_EMOJIS.map((emoji) => (
-                <MenuItem
-                  key={emoji}
-                  className="menu-reaction"
-                  aria-label={`React with ${emoji}`}
-                  onSelect={() => onReact(emoji)}
-                >
-                  {emoji}
-                </MenuItem>
-              ))}
-            </div>
-          )}
-          {displayText && (
-            <MenuItem icon={<Copy size={16} />} onSelect={() => void navigator.clipboard.writeText(displayText)}>
-              Copy text
-            </MenuItem>
-          )}
-          {(canDelete || canReport) && <MenuSeparator />}
-          {/* Report isn't destructive (UX-19); the destructive item comes last. */}
-          {canReport && (
-            <MenuItem icon={<Flag size={16} />} onSelect={() => onReport!(msg.messageId)}>
-              Report
-            </MenuItem>
-          )}
-          {canDelete && (
-            <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => onDelete!(msg.messageId)}>
-              Delete for both
-            </MenuItem>
-          )}
-        </Menu>
-      )}
-    </div>
+      <div className="msg-meta" aria-live="off">
+        {isLast && <span className="meta num">{time(msg.createdAt)}</span>}
+        {isLast && showReadReceipts && mine && !failed && (
+          // Text, not an aria-label on a span (A11Y-5); mounted once, then only its text changes.
+          <span className="meta receipt">
+            {pending || queued ? null : seen ? <CheckCheck size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
+            <span className="sr-only">{pending || queued ? "" : seen ? "Seen" : "Sent"}</span>
+          </span>
+        )}
+        {!hiddenViewOnce && (text !== null || mine) && (
+          <button
+            type="button"
+            className="msg-actions-btn"
+            aria-haspopup="menu"
+            aria-label="Message actions"
+            onClick={(e) => onOpenActions(msg.messageId, e.currentTarget)}
+          >
+            <MoreHorizontal size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </li>
+    </RenderCount>
   );
 }
+
+export const MessageBubble = memo(Bubble);

@@ -5,22 +5,25 @@ import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
 import { endsAtLabel } from "../lib/ttlCopy";
 import type { ReportCategory } from "@brnr/contracts";
 import { UNDO_DELETE_MS, type ReportPreviewItem } from "../chat/session";
-import { hasQueue, messageKey, reactionsFor, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
+import { connectionNote, hasQueue, messageKey, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
 import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
 import { currentChatId } from "../lib/openChat";
+import { DOUBLE_ESC_MS, quickExit } from "../lib/quickExit";
+import { coarsePointer } from "../lib/pointer";
 import { chatLink } from "../lib/chatCode";
 import { copyText, shareLink } from "../lib/share";
 import { alertJoined, askToNotify, clearJoinAlert, initialNotifyState, type NotifyState } from "../lib/joinAlert";
 import { CodeCard } from "../components/chat/CodeCard";
-import { JoinedRow, joinedText } from "../components/chat/JoinedRow";
+import { JoinedRow } from "../components/chat/JoinedRow";
 import { ChatRefusal } from "./ChatRefusal";
-import { MessageBubble } from "../components/chat/MessageBubble";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
+import { MessageActionBar, MessageList } from "../components/chat/MessageList";
 import { EmptyState } from "../components/chat/EmptyState";
 import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
+import { useConnectivity } from "../hooks/useConnectivity";
 import { ReportModal } from "../components/ReportModal";
 import { Dialog } from "../components/ui/Dialog";
 import { Button } from "../components/ui/Button";
@@ -28,82 +31,42 @@ import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { ToastContainer, useToast } from "../components/ui/Toast";
 import { usePreferences } from "../hooks/usePreferences";
 
-// ── Message grouping ────────────────────────────────────────────────────────
-
-const GROUP_GAP_MS = 2 * 60 * 1000; // 2 min = same visual group
-
-type RenderableMsg = {
-  msg: ChatMessage;
-  mine: boolean;
-  isFirst: boolean;
-  isLast: boolean;
-  showTime: boolean;
-  showDate?: string;
-};
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function formatDateLabel(d: Date): string {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (isSameDay(d, today)) return "Today";
-  if (isSameDay(d, yesterday)) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
-}
-
-function buildRenderList(messages: ChatMessage[], myDeviceId: string): RenderableMsg[] {
-  return messages.map((msg, i) => {
-    const mine = msg.senderDeviceId === myDeviceId;
-    const prev = messages[i - 1];
-    const next = messages[i + 1];
-
-    const tMs = new Date(msg.createdAt).getTime();
-    const prevSame = !!prev && prev.senderDeviceId === msg.senderDeviceId &&
-      tMs - new Date(prev.createdAt).getTime() < GROUP_GAP_MS;
-    const nextSame = !!next && next.senderDeviceId === msg.senderDeviceId &&
-      new Date(next.createdAt).getTime() - tMs < GROUP_GAP_MS;
-
-    const isFirst = !prevSame;
-    const isLast  = !nextSame;
-
-    const showDate =
-      i === 0 || !isSameDay(new Date(msg.createdAt), new Date(messages[i - 1].createdAt))
-        ? formatDateLabel(new Date(msg.createdAt))
-        : undefined;
-
-    return { msg, mine, isFirst, isLast, showTime: isLast, showDate };
-  });
-}
-
-function DateSeparator({ label }: { label: string }): React.ReactElement {
-  return <div className="date-sep meta">{label}</div>;
-}
-
 /**
- * What the status region says (L3): the joined moment once, then the contact's comings and
- * goings. Our own reconnects are the connectivity banner's (Phase 5).
+ * What the status region says (L3): the contact's comings and goings. The joined moment is in
+ * the log, which announces it; our own reconnects have their own region (A11Y-6).
  */
-function useRoomAnnouncement(phase: RoomPhase, joined: ChatState["joined"]): string {
+function useRoomAnnouncement(phase: RoomPhase): string {
   const [text, setText] = useState("");
-  const prev = useRef({ phase, joined });
+  const prev = useRef({ phase });
   useEffect(() => {
     const p = prev.current;
-    prev.current = { phase, joined };
-    if (joined && !p.joined) setText(joinedText(joined));
-    else if (phase !== p.phase) {
+    prev.current = { phase };
+    // The joined row is in the log, which announces it; this region has the comings and goings.
+    if (phase !== p.phase) {
       if (phase === "contactAway") setText("Your contact stepped away.");
       else if (phase === "contactLeft") setText("Your contact left this chat.");
       else if (phase === "paired" && p.phase === "contactAway") setText("Your contact is back.");
     }
-  }, [phase, joined]);
+  }, [phase]);
   return text;
+}
+
+/** The connection status region's words: transitions only (A11Y-6). */
+function useConnectionNote(offline: boolean, status: ChatState["status"]): string {
+  const [note, setNote] = useState("");
+  const prev = useRef({ offline, status, everConnected: false });
+  useEffect(() => {
+    const p = prev.current;
+    const next = { offline, status, everConnected: p.everConnected || p.status === "connected" };
+    const n = connectionNote(p, next);
+    if (n) {
+      // Clear first, so the same words twice in a row are announced twice.
+      setNote("");
+      requestAnimationFrame(() => setNote(n));
+    }
+    prev.current = { ...next, everConnected: next.everConnected || status === "connected" };
+  }, [offline, status]);
+  return note;
 }
 
 /** The contact's messages that arrived while this tab was hidden, for the title (L3). */
@@ -162,7 +125,6 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     typingStart,
     typingStop,
     sendReadReceipt,
-    burnMessage,
     getReportableMessages,
     sendReport,
     blockCurrentChat,
@@ -213,7 +175,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       session.onNotice((n) => {
         if (n.kind === "peer_joined") {
           if (notifyRef.current === "on") void alertJoined();
-        } else if (n.kind === "delete_queued")
+        } else if (n.kind === "burned") {
+          showToast({ message: "View-once message burned", kind: "info" });
+          // Its text had focus: keep the keyboard user's place.
+          if ((!document.activeElement || document.activeElement === document.body) && !coarsePointer())
+            document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
+        }
+        else if (n.kind === "delete_queued")
           showToast({ message: "Deleted here. It goes for your contact when you're back online.", kind: "info", duration: 6000 });
         else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
@@ -223,23 +191,40 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     [session, showToast],
   );
 
-  // D8: Visual viewport resize handler for mobile keyboard cover fix
+  // The keyboard (UX-4, CQ-19): Chromium resizes the layout itself (interactive-widget in
+  // index.html); iOS Safari doesn't, so the page takes the visual viewport's height.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const handler = () => {
-      window.scrollTo(0, 0);
+    const fit = () => document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+    fit();
+    vv.addEventListener("resize", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      document.documentElement.style.removeProperty("--vvh");
     };
-    vv.addEventListener("resize", handler);
-    return () => vv.removeEventListener("resize", handler);
+  }, []);
+
+  // Quick exit (O6): Esc twice, with no dialog or menu open.
+  useEffect(() => {
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || e.defaultPrevented) return;
+      if (document.querySelector("dialog[open], [popover]:popover-open")) return;
+      if (e.timeStamp - last < DOUBLE_ESC_MS) quickExit();
+      last = e.timeStamp;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // D22: back goes to Start and keeps the seat. Queued messages live only in this page (D8),
   // so leaving with any asks first.
   const [queueWarnOpen, setQueueWarnOpen] = useState(false);
   const handleBack = useCallback(() => {
+    // replace: a tab never keeps more than one chat entry in its history (quick exit, SEC-7).
     if (hasQueue(state)) setQueueWarnOpen(true);
-    else navigate("/");
+    else navigate("/", { replace: true });
   }, [navigate, state]);
 
   const online = state.status === "connected";
@@ -349,22 +334,39 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   }, []);
 
   const myDeviceId = state.selfId ?? "";
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const toggleSelect = useCallback((id: string) => setSelectedId((cur) => (cur === id ? null : id)), []);
+  const selected = selectedId ? state.messages.find((m) => m.messageId === selectedId && !state.held.has(m.messageId)) : undefined;
+  const messageActions = useMemo(
+    () => ({
+      onReact: state.status === "connected" ? sendReaction : null,
+      onCopy: (text: string) =>
+        void copyText(text).then((r) => showToast(r === "copied" ? { message: "Copied", kind: "success" } : { message: "Couldn't copy it.", kind: "error" })),
+      onReport: handleReportMessage,
+      onDelete: handleDelete,
+    }),
+    [state.status, sendReaction, showToast, handleReportMessage, handleDelete],
+  );
   const phase = roomPhase(state);
   /** Connected and no one has claimed the other seat yet. */
   const waiting = phase === "waiting";
   const unread = useHiddenUnread(state.messages, myDeviceId);
-  const announcement = useRoomAnnouncement(phase, state.joined);
+  // One source for "can we talk to BRNR" across the header, the banner and the status region (A11Y-6).
+  const suspect = state.status === "error";
+  const conn = useConnectivity(suspect);
+  const connNote = useConnectionNote(conn.state === "offline", state.status);
+  const announcement = useRoomAnnouncement(phase);
   const { hiddenCount, rest } = useMemo(
     () => splitUnreadable(state.held.size ? state.messages.filter((m) => !state.held.has(m.messageId)) : state.messages),
     [state.messages, state.held],
   );
-  const renderList = useMemo(() => buildRenderList(rest, myDeviceId), [rest, myDeviceId]);
+  const renderList = rest;
   /** The joined row goes right after the message that was last when they joined. */
   const joinedIndex = useMemo(() => {
     if (!state.joined) return -1;
     const after = state.joined.after;
     if (after === null) return 0;
-    const i = renderList.findIndex((r) => messageKey(r.msg) === after);
+    const i = renderList.findIndex((m) => messageKey(m) === after);
     return i < 0 ? 0 : i + 1;
   }, [renderList, state.joined]);
   const joinedRow = state.joined && (
@@ -403,12 +405,14 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             chatId={chatId}
             phase={phase}
             status={state.status}
+            offline={conn.state === "offline"}
             encrypted={!!state.peerSafetyGroups}
             onBack={handleBack}
             onShare={handleShare}
             onCopyCode={handleCopyCode}
             onPanicWipe={openWipe}
             onLeave={() => setConfirm("leave")}
+            onQuickExit={quickExit}
             verified={state.verified}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
@@ -420,7 +424,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             menuTriggerRef={menuTriggerRef}
           />
 
-          <ConnectivityBanner suspect={state.status === "error"} onRetry={retryConnection} />
+          <ConnectivityBanner suspect={suspect} {...conn} onRetry={retryConnection} />
+          <p className="sr-only" role="status">{connNote}</p>
 
           {/* Pinned until the other seat fills, through reconnects too (a QR mid-scan stays). */}
           {!state.peer && state.chatTtl !== null && (
@@ -437,49 +442,44 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           {/* The joined moment, for screen readers (L3). */}
           <p className="sr-only" role="status">{announcement}</p>
 
-          {/* Messages: only this region scrolls */}
-          <div ref={listRef} onScroll={handleScroll} className="chat-log">
-            {state.messages.length === 0 ? (
-              joinedRow ?? (!waiting && <EmptyState />)
+          {/* Messages: only this region scrolls. role=log announces additions only (A11Y-2). */}
+          <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions">
+            {state.messages.length === 0 && !joinedRow ? (
+              !waiting && <EmptyState />
             ) : (
+              <MessageList
+                messages={rest}
+                selfId={myDeviceId}
+                hiddenCount={hiddenCount}
+                peerSeenMessageId={state.peerSeenMessageId}
+                showReadReceipts={prefs.showReadReceipts}
+                waiting={waiting}
+                reactions={state.reactions}
+                revealed={state.revealed}
+                peerNickname={state.peerNickname}
+                selectedId={selectedId}
+                joinedRow={joinedRow}
+                joinedIndex={joinedIndex}
+                actions={messageActions}
+                onRetry={retryMessage}
+                onDeleteUnsent={deleteMessage}
+                onReveal={session.revealViewOnce}
+                onSelect={toggleSelect}
+                onReadReceipt={prefs.showReadReceipts && online ? sendReadReceipt : null}
+              />
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Outside the log, mounted always (A11Y-4): typing shows in an empty chat too. */}
+          <p className="typing-status meta" role="status">
+            {state.isPeerTyping && (
               <>
-                {hiddenCount > 0 && (
-                  <p className="meta date-sep">
-                    {hiddenCount === 1
-                      ? "1 earlier message can't be shown in this tab."
-                      : `${hiddenCount} earlier messages can't be shown in this tab.`}
-                  </p>
-                )}
-                {renderList.map(({ msg, mine, isFirst, isLast, showTime, showDate }, i) => (
-                  <React.Fragment key={msg.messageId}>
-                    {i === joinedIndex && joinedRow}
-                    {showDate && <DateSeparator label={showDate} />}
-                    <MessageBubble
-                      msg={msg}
-                      mine={mine}
-                      isFirst={isFirst}
-                      isLast={isLast}
-                      showTime={showTime}
-                      peerSeenMessageId={state.peerSeenMessageId}
-                      onDelete={handleDelete}
-                      onRetry={retryMessage}
-                      waitingForContact={waiting}
-                      onBurn={burnMessage}
-                      onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
-                      showReadReceipts={prefs.showReadReceipts}
-                      reactions={reactionsFor(state, msg.messageId)}
-                      onReact={state.status === "connected" ? (emoji) => sendReaction(emoji, msg.messageId) : undefined}
-                      onReport={handleReportMessage}
-                      senderNickname={mine ? null : state.peerNickname}
-                    />
-                  </React.Fragment>
-                ))}
-                {joinedIndex === renderList.length && joinedRow}
-                <TypingIndicator visible={state.isPeerTyping} />
-                <div ref={messagesEndRef} />
+                <TypingIndicator />
+                Your contact is typing
               </>
             )}
-          </div>
+          </p>
 
           {jumpVisible && (
             <button
@@ -493,6 +493,20 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               <ArrowDown size={14} aria-hidden="true" />
               New messages
             </button>
+          )}
+
+          {selected && (
+            <MessageActionBar
+              message={selected}
+              mine={selected.senderDeviceId === myDeviceId}
+              revealed={state.revealed.has(selected.messageId)}
+              actions={messageActions}
+              onDone={() => {
+                setSelectedId(null);
+                // Not on touch: focusing the field would pop the keyboard over the log (CQ-19).
+                if (!coarsePointer()) document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
+              }}
+            />
           )}
 
           <Composer
@@ -534,7 +548,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <Button variant="secondary" block data-autofocus onClick={() => setQueueWarnOpen(false)}>
             Stay
           </Button>
-          <Button variant="danger" block icon={<ArrowLeft size={16} className="icon-dir" />} onClick={() => navigate("/")}>
+          <Button variant="danger" block icon={<ArrowLeft size={16} className="icon-dir" />} onClick={() => navigate("/", { replace: true })}>
             Go back
           </Button>
         </div>

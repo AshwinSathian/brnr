@@ -22,7 +22,7 @@ export function JoinedRow({
   onCompare: () => void;
 }): React.ReactElement {
   return (
-    <div className="joined-row">
+    <li className="joined-row">
       {joined.by === "contact" && (
         <p className="helper joined-code">
           <s className="mono" translate="no">{formatChatCode(chatId)}</s>
@@ -33,6 +33,6 @@ export function JoinedRow({
       <Button variant="secondary" icon={<Shield size={16} />} onClick={onCompare}>
         Compare safety numbers
       </Button>
-    </div>
+    </li>
   );
 }

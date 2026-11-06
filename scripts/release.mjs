@@ -96,7 +96,8 @@ function build(app, pkg, id) {
 
 function buildInto(app, pkg, out, id) {
   const run = (args, env = {}) =>
-    execFileSync("npx", ["--no-install", ...args], { cwd: pkg, stdio: "inherit", env: { ...process.env, ...env } });
+    // A measuring build (VITE_PROFILE) never ships: React's profiler and a render counter.
+    execFileSync("npx", ["--no-install", ...args], { cwd: pkg, stdio: "inherit", env: { ...process.env, VITE_PROFILE: "", ...env } });
   if (app === "web") {
     run(["vite", "build", "--outDir", out, "--emptyOutDir"], { VITE_BUILD_ID: id });
     if (!readFileSync(join(pkg, out, "index.html"), "utf8").includes(`content="${id}"`))

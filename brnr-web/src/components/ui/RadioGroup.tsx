@@ -21,7 +21,7 @@ export function RadioGroup<T extends string>({
 }: Props<T>): React.ReactElement {
   const name = useId();
   return (
-    <fieldset className="radio-group" role="radiogroup">
+    <fieldset className="radio-group">
       <legend className={hideLegend ? "sr-only" : "section-label"}>{legend}</legend>
       <div className="radio-options">
         {options.map((o) => (

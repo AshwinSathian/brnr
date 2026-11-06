@@ -47,6 +47,8 @@ export type ChatState = Readonly<{
   verified: boolean;
   /** Our deletes for both waiting out their 5 s Undo (O6): hidden here, not yet sent. */
   held: ReadonlySet<string>;
+  /** Received view-once messages the person chose to reveal; each burns 2 s later (A11Y-13). */
+  revealed: ReadonlySet<string>;
 }>;
 
 export const initialState = (): ChatState => ({
@@ -67,6 +69,7 @@ export const initialState = (): ChatState => ({
   joined: null,
   verified: false,
   held: new Set(),
+  revealed: new Set(),
 });
 
 export type Action =
@@ -113,7 +116,8 @@ export type Action =
   /** A delete for both starts (on) or ends (off) its Undo window. */
   | Readonly<{ t: "hold"; messageId: string; on: boolean }>
   /** "Clear this screen" (D11): every message here goes; the seat stays. */
-  | Readonly<{ t: "clear" }>;
+  | Readonly<{ t: "clear" }>
+  | Readonly<{ t: "reveal"; messageId: string }>;
 
 /** A message's key that survives its send: our cmid, else the server id. */
 export const messageKey = (m: Pick<ChatMessage, "clientMessageId" | "messageId">) => m.clientMessageId ?? m.messageId;
@@ -237,6 +241,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
       else held.delete(a.messageId);
       return { ...s, held };
     }
+    case "reveal":
+      return s.revealed.has(a.messageId) ? s : { ...s, revealed: new Set(s.revealed).add(a.messageId) };
     case "clear":
       return { ...s, messages: [], held: new Set(), joined: s.joined && { ...s.joined, after: null } };
     case "requeue": {
@@ -304,4 +310,19 @@ export const hasQueue = (s: ChatState) => s.messages.some((m) => m.queued || m.p
 export function reactionsFor(s: ChatState, messageId: string): string[] {
   const m = s.reactions.get(messageId);
   return m ? [...m.values()] : [];
+}
+
+type Conn = Readonly<{ offline: boolean; status: ConnectionStatus; everConnected: boolean }>;
+
+/**
+ * What the connection status region says when the connection changes (A11Y-6): only the
+ * transitions, so a screen reader never hears a countdown or every retry.
+ */
+export function connectionNote(prev: Conn, next: Conn): string | null {
+  if (!prev.offline && next.offline) return "You're offline.";
+  if (prev.offline && !next.offline) return "Back online. Reconnecting to BRNR…";
+  if (prev.status !== "connected" && next.status === "connected" && prev.everConnected) return "Reconnected.";
+  // The server, not the device: the banner explains, this says it once.
+  if (prev.status !== "error" && next.status === "error" && !next.offline) return "Can't reach BRNR. Trying again.";
+  return null;
 }

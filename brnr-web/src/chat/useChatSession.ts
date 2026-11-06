@@ -2,6 +2,7 @@ import type { ChatId } from "@brnr/contracts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChatSession } from "./session";
 import { hasQueue, type ChatState } from "./state";
+import { exiting } from "../lib/quickExit";
 
 /**
  * The chat tab's session (O4): one ChatSession per chat, connected while mounted. Returns the
@@ -18,7 +19,9 @@ export function useChatSession(chatId: ChatId): readonly [ChatState, ChatSession
   const queued = hasQueue(state) || state.held.size > 0;
   useEffect(() => {
     if (!queued) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!exiting) e.preventDefault();
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [queued]);

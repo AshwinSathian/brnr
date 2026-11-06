@@ -111,7 +111,48 @@ test.describe("Chat Page", () => {
     expect(bodyWidth).toBeLessThanOrEqual(viewportWidth + 2);
   });
 
-  test("View once is off until the contact joins (D8)", async ({ page }) => {
-    await expect(page.getByRole("button", { name: "View once" })).toBeDisabled();
+  test("View once is off until the contact joins, and says why when pressed (D8, A11Y-15)", async ({ page }) => {
+    const btn = page.getByRole("button", { name: "View once" });
+    await expect(btn).toHaveAttribute("aria-disabled", "true");
+    await expect(btn).toHaveAccessibleDescription("View once works after your contact joins.");
+    await btn.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("View once works after your contact joins.", { exact: true }).last()).toBeVisible();
+    await expect(btn).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("discreet mode blurs message text until hovered; Esc twice leaves no code behind (O6, UX-17)", async ({ page }) => {
+    await page.getByRole("button", { name: "More options" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("switch", { name: "Discreet mode" }).check();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Message input").fill("secret words");
+    await page.getByLabel("Message input").press("Enter");
+    const text = page.locator(".msg-text", { hasText: "secret words" });
+    await expect(text).toHaveCSS("filter", /blur/);
+    await text.hover();
+    await expect(text).toHaveCSS("filter", "none");
+    await page.mouse.move(0, 0);
+    // Hidden tab: the whole app blurs.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(page.locator("#root")).toHaveCSS("filter", /blur/);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await page.getByLabel("Message input").focus();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("button", { name: "Start a chat" })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("brnr.chat"))).toBeNull();
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(chatId);
+    expect(await page.title()).not.toContain(chatId);
+    await page.goBack().catch(() => undefined);
+    expect(page.url()).not.toContain("/chat");
   });
 });

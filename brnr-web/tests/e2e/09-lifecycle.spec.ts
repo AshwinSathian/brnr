@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { PREFS_KEY } from "./helpers";
 
 // Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
@@ -14,15 +15,15 @@ const contexts: BrowserContext[] = [];
 let ipSeq = 0;
 
 async function openPage(browser: Browser): Promise<Page> {
-  const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+  const ip = `10.9.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
+  // The header reaches the socket's handshake too (routes don't see WebSocket upgrades), so
+  // each context has its own connect budget, as each phone would behind cloudflared.
+  const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders: { "cf-connecting-ip": ip } });
   contexts.push(ctx);
   ctx.on("request", (r) => seen.push(r.url().split("#")[0]));
   // Each context is its own client: the test API, like production behind cloudflared, trusts
   // CF-Connecting-IP from a loopback peer. Otherwise every context shares one IP's limits.
-  const ip = `10.9.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
-  await ctx.route("**/v1/**", (r) =>
-    r.continue({ headers: { ...r.request().headers(), "cf-connecting-ip": ip } }),
-  );
+
   await ctx.addInitScript((key: string) => {
     localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
   }, PREFS_KEY);
@@ -99,7 +100,8 @@ test("create, join, message both ways; the contact closes the tab and comes back
 
   // View once works once the contact is here, with its D13 copy, then off again.
   await p1.getByRole("button", { name: "View once" }).click();
-  await expect(p1.getByText("View once: their BRNR deletes it 2 seconds after it shows on their screen.", { exact: false })).toBeVisible();
+  await expect(p1.getByText("View once: gone 2 s after they reveal it. They could still screenshot it.")).toBeVisible();
+  await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "View once message…");
   await p1.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(p1.getByRole("button", { name: "View once" })).toHaveAttribute("aria-pressed", "false");
 
@@ -200,6 +202,162 @@ test("the code card stays through a reconnect and never hides the composer on a 
   auditUrls(code);
 });
 
+const axe = async (p: Page) => (await new AxeBuilder({ page: p }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.length}`);
+
+test("the log: role=log over a list, sender and state in text, receipts add no child, axe 0 waiting/paired/receipts (L5)", async ({ browser }) => {
+  const [p1, code] = await create(browser);
+  await p1.getByLabel("Message input").fill("before the join");
+  await p1.getByLabel("Message input").press("Enter");
+  expect(await axe(p1)).toEqual([]); // waiting, with a queued message
+  const p2 = await openPage(browser);
+  await join(p2, code);
+  await expect(status(p1)).toHaveText("Encrypted", { timeout: 15_000 });
+  await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
+  await send(p2, p1, "hello from the joiner");
+  const log = p1.getByRole("log", { name: "Messages" });
+  await expect(log.getByRole("list")).toHaveCount(1);
+  await expect(log.getByRole("listitem").filter({ hasText: "hello from the joiner" })).toContainText("Your contact:");
+  await expect(log.getByRole("listitem").filter({ hasText: "before the join" })).toContainText("You:");
+
+  // A receipt arriving changes text in place: no child is added to the list.
+  await p1.evaluate(() => {
+    const w = window as unknown as { __added: number };
+    w.__added = 0;
+    new MutationObserver((ms) => ms.forEach((m) => (w.__added += m.addedNodes.length))).observe(document.querySelector(".msg-list")!, { childList: true });
+  });
+  await send(p1, p2, "seen soon");
+  await expect(p1.locator(".receipt").last()).toContainText("Seen", { timeout: 10_000 });
+  const added = await p1.evaluate(() => (window as unknown as { __added: number }).__added);
+  expect(added).toBe(1); // the message itself, nothing for the receipt
+  // Receipts, times and reactions sit in aria-live="off" parts; our own messages aren't announced.
+  await expect(p1.locator(".msg-mine .msg-meta").last()).toHaveAttribute("aria-live", "off");
+  await expect(p1.locator("li.msg-mine").last()).toHaveAttribute("aria-live", "off");
+  expect(await axe(p1)).toEqual([]); // paired, receipts on
+  expect(await axe(p2)).toEqual([]);
+  auditUrls(code);
+});
+
+test("typing shows in a status region, even before any message (A11Y-4)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await p2.getByLabel("Message input").pressSequentially("hey", { delay: 30 });
+  const typing = p1.locator(".typing-status");
+  await expect(typing).toHaveAttribute("role", "status");
+  await expect(typing).toHaveText("Your contact is typing", { timeout: 5_000 });
+  await p2.getByLabel("Message input").fill("");
+  await expect(typing).toHaveText("", { timeout: 5_000 });
+});
+
+test("view once: tap to reveal, then gone 2 s later on both sides, however much the contact types (CQ-1, A11Y-13)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await p1.getByRole("button", { name: "View once" }).click();
+  await p1.getByLabel("Message input").fill("read me once");
+  await p1.getByLabel("Message input").press("Enter");
+  const reveal = p2.getByRole("button", { name: /Show message/ });
+  await expect(reveal).toBeVisible({ timeout: 10_000 });
+  await expect(p2.getByText("read me once")).toHaveCount(0);
+  await p2.waitForTimeout(3_000); // shown but not revealed: nothing burns
+  await expect(reveal).toBeVisible();
+  // Shift+F10 on the hidden message opens nothing: no Copy or Report before the burn.
+  await reveal.focus();
+  await p2.keyboard.press("Shift+F10");
+  await expect(p2.getByRole("menu", { name: "Message actions" })).toBeHidden();
+  // Nor does a report include it.
+  await p2.getByRole("button", { name: "More options" }).click();
+  await p2.getByRole("menuitem", { name: "Report" }).click();
+  await expect(p2.getByRole("dialog").getByText("read me once")).toHaveCount(0);
+  await p2.keyboard.press("Escape");
+  await reveal.focus();
+  await reveal.press("Enter"); // keyboard works
+  await expect(p2.getByText("read me once")).toBeVisible();
+  // Focus moved to the text, not to <body>.
+  expect(await p2.evaluate(() => document.activeElement?.classList.contains("bubble"))).toBe(true);
+  const t0 = Date.now();
+  // The creator keeps typing, which re-renders p2's page every few hundred ms.
+  for (let i = 0; i < 6; i++) await p1.getByLabel("Message input").pressSequentially("a", { delay: 250 });
+  await expect(p2.getByText("read me once")).toHaveCount(0, { timeout: 5_000 });
+  expect(Date.now() - t0).toBeLessThan(4_000);
+  await expect(p2.getByText("View-once message burned")).toBeVisible();
+  await expect(p1.getByText("Burned", { exact: true })).toBeVisible({ timeout: 10_000 });
+});
+
+test("keyboard only: start, join, send, open the message actions with Shift+F10, react and report (L5, A11Y-1)", async ({ browser }) => {
+  const p1 = await openPage(browser);
+  await p1.goto("/");
+  await p1.keyboard.press("Tab"); // Settings
+  await p1.keyboard.press("Tab"); // Start a chat
+  await expect(p1.getByRole("button", { name: "Start a chat" })).toBeFocused();
+  await p1.keyboard.press("Enter");
+  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  const code = await codeOf(p1);
+  const p2 = await openPage(browser);
+  await p2.goto(`/c#${code}`);
+  await p2.getByRole("button", { name: "Join this chat" }).focus();
+  await p2.keyboard.press("Enter");
+  await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
+  await expect(status(p1)).toHaveText("Encrypted", { timeout: 15_000 });
+  await expect(p2.getByLabel("Message input")).toBeFocused();
+  await p2.keyboard.type("typed with keys");
+  await p2.keyboard.press("Enter");
+  await expect(p1.getByText("typed with keys")).toBeVisible({ timeout: 10_000 });
+
+  // p1 reaches the message's actions by keyboard: Shift+Tab from the composer into the log.
+  await p1.getByLabel("Message input").focus();
+  const actions = p1.getByRole("button", { name: "Message actions" }).last();
+  for (let i = 0; i < 8 && !(await actions.evaluate((el) => el === document.activeElement)); i++) await p1.keyboard.press("Shift+Tab");
+  await expect(actions).toBeFocused();
+  await p1.keyboard.press("Shift+F10");
+  const menu = p1.getByRole("menu", { name: "Message actions" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Report" })).toBeVisible();
+  await p1.keyboard.press("Enter"); // the first reaction
+  await expect(p2.locator(".reaction-chip")).toHaveText("🔥", { timeout: 10_000 });
+  await actions.focus();
+  await p1.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await p1.keyboard.press("End");
+  await expect(menu.getByRole("menuitem", { name: "Report" })).toBeFocused();
+  await p1.keyboard.press("Enter");
+  await expect(p1.getByRole("dialog", { name: "Report this message" })).toBeVisible();
+  await p1.keyboard.press("Escape");
+  // And p2 reaches Delete for both on its own message.
+  await p2.getByRole("button", { name: "Message actions" }).last().focus();
+  await p2.keyboard.press("Enter");
+  await expect(p2.getByRole("menu", { name: "Message actions" })).toBeVisible();
+  await p2.keyboard.press("End");
+  await expect(p2.getByRole("menuitem", { name: "Delete for both" })).toBeFocused();
+  await p2.keyboard.press("Escape");
+});
+
+test("touch: a tap selects a message and its actions sit above the composer (O5, UX-7)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await send(p2, p1, "tap me");
+  // Emulate a touch tap on p1 (desktop context): pointerType "touch" through CDP.
+  const box = (await p1.locator(".bubble", { hasText: "tap me" }).boundingBox())!;
+  const cdp = await p1.context().newCDPSession(p1);
+  for (const type of ["touchStart", "touchEnd"] as const)
+    await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: box.x + 10, y: box.y + 10 }] });
+  const bar = p1.getByRole("group", { name: "Actions for: tap me" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Report" })).toBeVisible();
+  await bar.getByRole("button", { name: "React with 🔥" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(p2.locator(".reaction-chip")).toHaveText("🔥", { timeout: 10_000 });
+});
+
+test("offline then back: announced as transitions, never 'may be blocking', header and banner agree (A11Y-6)", async ({ browser }) => {
+  const [p1] = await startPair(browser);
+  await p1.context().setOffline(true);
+  await expect(status(p1)).toHaveText("Offline", { timeout: 30_000 });
+  await expect(p1.getByTestId("connectivity-banner")).toHaveAttribute("data-state", "offline");
+  const region = p1.getByRole("status").filter({ hasText: /offline|online|Reconnected/ });
+  await expect(region).toHaveText("You're offline.");
+  await expect(p1.getByTestId("connectivity-banner")).not.toHaveAttribute("role", "status");
+  await p1.context().setOffline(false);
+  await expect(status(p1)).toHaveText("Encrypted", { timeout: 45_000 });
+  await expect(p1.getByRole("status").filter({ hasText: /Reconnected|Back online/ })).toBeVisible();
+  await expect(p1.getByText("may be blocking", { exact: false })).toHaveCount(0);
+});
+
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
   const [p1, , code] = await startPair(browser);
   const tab2 = await p1.context().newPage();
@@ -257,7 +415,7 @@ test("messages written before the contact joins arrive in order when they do (D8
     await p1.getByLabel("Message input").fill(t);
     await p1.getByLabel("Message input").press("Enter");
   }
-  await expect(p1.getByText("Sends when they join")).toHaveCount(3);
+  await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(3);
   await p1.waitForTimeout(20_000);
 
   const p2 = await openPage(browser);
@@ -265,7 +423,7 @@ test("messages written before the contact joins arrive in order when they do (D8
   await expect(p2.getByText("queued three")).toBeVisible({ timeout: 20_000 });
   const order = await p2.locator(".bubble").allTextContents();
   expect(order.filter((t) => t.startsWith("queued"))).toEqual(["queued one", "queued two", "queued three"]);
-  await expect(p1.getByText("Sends when they join")).toHaveCount(0);
+  await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(0);
   auditUrls(code);
 });
 

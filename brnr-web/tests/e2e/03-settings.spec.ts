@@ -15,7 +15,7 @@ test.describe("Settings Drawer", () => {
   });
 
   test("drawer shows System, Light, Dark theme radios, System first", async ({ page }) => {
-    const radios = page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio");
+    const radios = page.getByRole("group", { name: "Theme" }).getByRole("radio");
     await expect(radios).toHaveCount(3);
     await expect(radios.nth(0)).toHaveAccessibleName("System");
     await expect(radios.nth(1)).toHaveAccessibleName("Light");
