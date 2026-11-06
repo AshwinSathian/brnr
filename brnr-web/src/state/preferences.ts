@@ -49,10 +49,4 @@ export const preferencesStore = {
     listeners.add(fn);
     return () => listeners.delete(fn);
   },
-
-  reset(): void {
-    _current = { ...DEFAULTS };
-    save(_current);
-    listeners.forEach((fn) => fn(_current));
-  },
 };

@@ -38,10 +38,13 @@ import {
   type E2ee,
   type MessageV2,
 } from "brnr-e2ee";
-import { DB_NAME, openE2eeDb, WebKeyStore } from "./store";
+import { DB_NAME, openE2eeDb, req, WebKeyStore } from "./store";
 
 const IDENTITY_KEY = "identity";
 const PIN_KEY = "pin";
+const LOCAL_KEY = "local";
+/** How long forgetChat waits for other tabs to let go of the chat's database (COR-5). */
+const FORGET_TIMEOUT_MS = 2_000;
 const PREKEY_LOCK = "~prekeys";
 const SEATS_DB = "brnr-seats";
 const SEATS_STORE = "seats";
@@ -62,6 +65,10 @@ export type SeatRecord = Readonly<{
   claimed: boolean;
   /** D9: the contact's keys changed. The seat is spent; only the pin waits for the sweep. */
   closed?: boolean;
+  /** serverNow − Date.now() at the last hello, so the sweep judges chatEndsAt on server time. */
+  skewMs?: number;
+  /** forgetChat started but couldn't finish (another tab held the database): the sweep retries. */
+  forgotten?: boolean;
 }>;
 
 type Ctx = {
@@ -77,13 +84,6 @@ const bundles = new Map<ChatId, { bundle: DeviceBundleV2; at: number }>();
 
 // ── Seats database ───────────────────────────────────────────────────────────
 
-function req<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error ?? new Error("IndexedDB request failed"));
-  });
-}
-
 let seatsDb: Promise<IDBDatabase> | null = null;
 function seats(): Promise<IDBDatabase> {
   seatsDb ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -98,9 +98,32 @@ function seats(): Promise<IDBDatabase> {
   return seatsDb;
 }
 
+/** Resolves once the transaction commits, not when its request succeeds (COR-11). */
 async function seatTx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await seats();
-  return req(fn(db.transaction(SEATS_STORE, mode).objectStore(SEATS_STORE)));
+  const tx = db.transaction(SEATS_STORE, mode);
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+  });
+  const result = await req(fn(tx.objectStore(SEATS_STORE)));
+  await committed;
+  return result;
+}
+
+/** Read-modify-write of one seat in a single transaction, so two updates can't interleave (COR-11). */
+async function updateSeat(chatId: ChatId, fn: (seat: SeatRecord) => SeatRecord | null): Promise<void> {
+  const db = await seats();
+  const tx = db.transaction(SEATS_STORE, "readwrite");
+  const committed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+  });
+  const store = tx.objectStore(SEATS_STORE);
+  const seat = (await req(store.get(chatId))) as SeatRecord | undefined;
+  const next = seat ? fn(seat) : null;
+  if (next && next !== seat) store.put(next, chatId);
+  await committed;
 }
 
 export async function getSeat(chatId: ChatId): Promise<SeatRecord | null> {
@@ -170,17 +193,34 @@ export function ensureSeat(chatId: ChatId): Promise<SeatRecord> {
   });
 }
 
-/** The first hello succeeded: the seat is ours, and the server says when the chat ends. */
-export async function markSeatClaimed(chatId: ChatId, serverEndsAt: number): Promise<void> {
-  const seat = await getSeat(chatId);
-  if (!seat) return;
-  // The server can't make this browser keep a chat past a day, or sweep it early (D6).
-  const chatEndsAt = Math.min(Math.max(serverEndsAt, seat.createdAt), seat.createdAt + DAY_MS + 5 * 60_000);
-  if (!seat.claimed || seat.chatEndsAt !== chatEndsAt) await putSeat({ ...seat, claimed: true, chatEndsAt });
+/**
+ * A hello succeeded: the seat is ours, the server says when the chat ends, and `skewMs`
+ * (serverNow − Date.now()) lets the sweep judge that end on server time (COR-8).
+ */
+export async function markSeatClaimed(chatId: ChatId, serverEndsAt: number, skewMs = 0): Promise<void> {
+  await updateSeat(chatId, (seat) => {
+    if (seat.closed || seat.forgotten) return null;
+    // The server can't make this browser keep a chat past a day, or sweep it early (D6).
+    // Bounds are on server time, like chatEndsAt itself: createdAt is this clock's.
+    const created = seat.createdAt + skewMs;
+    const chatEndsAt = Math.min(Math.max(serverEndsAt, created), created + DAY_MS + 5 * 60_000);
+    // Rewrite only on a real change: a few seconds of skew jitter isn't one.
+    const skewMoved = Math.abs((seat.skewMs ?? 0) - skewMs) > 5_000;
+    if (seat.claimed && seat.chatEndsAt === chatEndsAt && !skewMoved) return null;
+    return { ...seat, claimed: true, chatEndsAt, skewMs };
+  });
 }
 
 async function load(chatId: ChatId): Promise<Ctx> {
-  const store = new WebKeyStore(await openE2eeDb(chatDbName(chatId)));
+  // Never creates the database (COR-5), and drops itself when another tab deletes it.
+  const db = await openE2eeDb(chatDbName(chatId), {
+    create: false,
+    onClose: () => {
+      ctxs.delete(chatId);
+      bundles.delete(chatId);
+    },
+  });
+  const store = new WebKeyStore(db);
   const self = await store.getValue<DeviceIdentityKeyPair>(IDENTITY_KEY);
   if (!self) {
     store.close();
@@ -224,15 +264,37 @@ export async function getDeviceId(chatId: ChatId): Promise<string> {
 
 // ── Deleting a chat ──────────────────────────────────────────────────────────
 
+/**
+ * Resolves once the database is gone. Other tabs close on versionchange; one that doesn't
+ * (an old build) leaves the delete pending, and after FORGET_TIMEOUT_MS this rejects with
+ * FORGET_BLOCKED instead of pretending it worked (COR-5). The pending delete still finishes
+ * once that tab closes.
+ */
 function deleteDb(name: string): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const r = indexedDB.deleteDatabase(name);
-    r.onsuccess = r.onerror = r.onblocked = () => resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    r.onsuccess = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    r.onerror = () => {
+      clearTimeout(timer);
+      reject(r.error ?? new Error("IndexedDB delete failed"));
+    };
+    r.onblocked = () => {
+      timer ??= setTimeout(() => reject(new Error("FORGET_BLOCKED")), FORGET_TIMEOUT_MS);
+    };
   });
 }
 
-/** Deletes everything this browser holds for the chat: identity, keys, sessions, pin and seat. */
+/**
+ * Deletes everything this browser holds for the chat: identity, keys, sessions, pin, hidden
+ * ids and seat. The seat goes last, and is marked `forgotten` first, so a delete that is
+ * blocked or interrupted is finished by the next sweep (COR-5).
+ */
 export async function forgetChat(chatId: ChatId): Promise<void> {
+  await updateSeat(chatId, (seat) => (seat.forgotten ? null : { ...seat, secret: "", forgotten: true }));
   await closeCtx(chatId);
   await deleteDb(chatDbName(chatId));
   await seatTx("readwrite", (s) => s.delete(chatId));
@@ -243,8 +305,7 @@ export async function forgetChat(chatId: ChatId): Promise<void> {
  * continue or rejoin; the pin stays until the sweep, as the record of what changed.
  */
 export async function closeSeat(chatId: ChatId): Promise<void> {
-  const seat = await getSeat(chatId);
-  if (seat) await putSeat({ ...seat, secret: "", closed: true });
+  await updateSeat(chatId, (seat) => ({ ...seat, secret: "", closed: true }));
   try {
     const c = await ctx(chatId);
     for (const { peer, conv } of await c.store.listSessions())
@@ -255,9 +316,39 @@ export async function closeSeat(chatId: ChatId): Promise<void> {
   bundles.delete(chatId);
 }
 
-/** Startup: chats whose end has passed leave nothing behind (D17, N6). */
+/**
+ * Chats whose end has passed (on server time, from the last hello's skew), and forgets that
+ * didn't finish, leave nothing behind (D17, N6, COR-8). Run at startup and on a timer.
+ */
 export async function sweepEndedChats(now = Date.now()): Promise<void> {
-  for (const seat of await listSeats()) if (seat.chatEndsAt <= now) await forgetChat(seat.chatId);
+  for (const seat of await listSeats()) {
+    // Server time decides, but this clock caps it: no chat outlives two local days (D6).
+    const ended = seat.chatEndsAt <= now + (seat.skewMs ?? 0) || now >= seat.createdAt + 2 * DAY_MS;
+    if (!seat.forgotten && !ended) continue;
+    try {
+      await forgetChat(seat.chatId);
+    } catch {
+      // still blocked by another tab: the next sweep tries again
+    }
+  }
+}
+
+// ── Local view state ─────────────────────────────────────────────────────────
+
+/**
+ * Ids a resync must not show again (COR-10): control messages, reactions and our own hidden
+ * sends (by messageId or clientMessageId), plus view-once burns the server hasn't confirmed
+ * (COR-9). In the chat's database, so every tab sees them and they go with the chat.
+ */
+export type LocalView = { hidden: string[]; burns: string[] };
+
+export async function loadLocal(chatId: ChatId): Promise<LocalView> {
+  return (await (await ctx(chatId)).store.getValue<LocalView>(LOCAL_KEY)) ?? { hidden: [], burns: [] };
+}
+
+export async function saveLocal(chatId: ChatId, view: LocalView): Promise<void> {
+  // ponytail: the newest 1000 hidden ids (a hidden send keeps two); a chat holds at most 500 live messages.
+  await (await ctx(chatId)).store.setValue(LOCAL_KEY, { hidden: view.hidden.slice(-1000), burns: view.burns });
 }
 
 // ── Prekeys ──────────────────────────────────────────────────────────────────
@@ -266,13 +357,15 @@ export async function sweepEndedChats(now = Date.now()): Promise<void> {
 export async function prekeyPublishPayloads(
   chatId: ChatId,
   participantId: ParticipantId,
+  /** The server's count of our OTPs, when it told us (hello, or a low-pool request): COR-6. */
+  serverOtpCount?: number,
 ): Promise<{
   bundle: PrekeyBundlePublishPayloadV2;
   otps: OneTimePrekeysPublishPayloadV2 | null;
 }> {
   const c = await ctx(chatId);
   const { spk, unpublishedOtps } = await c.store.withLock(`${PREKEY_LOCK}:${chatId}`, () =>
-    refreshPrekeys(c.e2ee, c.self, c.store, chatId),
+    refreshPrekeys(c.e2ee, c.self, c.store, chatId, Date.now(), serverOtpCount),
   );
   return {
     bundle: { v: 2, chatId, participantId, bundle: c.e2ee.buildDeviceBundle({ device: c.self, spk }) },

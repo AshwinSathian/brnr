@@ -1,7 +1,7 @@
 import { createE2ee } from 'brnr-e2ee';
 import { brnrSafetyNumber } from '@brnr/contracts';
 import { describe, it, expect } from 'vitest';
-import { formatSafetyCode, formatSafetyEmojis, SAFETY_EMOJI_SET, safetyCodeFromGroups } from './safetyCode';
+import { formatSafetyCode, SAFETY_EMOJI_SET, safetyCodeFromGroups } from './safetyCode';
 
 const e2ee = createE2ee();
 const a = e2ee.generateDeviceIdentity('dev-a');
@@ -26,8 +26,7 @@ describe('safety code (SPEC §12, plan §8 step 6a)', () => {
     expect(code.emojis).toEqual(code.digitGroups.slice(0, 6).map((g) => SAFETY_EMOJI_SET[Number(g) % SAFETY_EMOJI_SET.length]));
   });
 
-  it('formats 3 rows of 4 groups and joins emojis with spaces', () => {
+  it('formats 3 rows of 4 groups', () => {
     expect(formatSafetyCode(safetyCodeFromGroups(groups(a, b))).split('\n')).toHaveLength(3);
-    expect(formatSafetyEmojis(['🔥', '❄️', '🌊'])).toBe('🔥 ❄️ 🌊');
   });
 });

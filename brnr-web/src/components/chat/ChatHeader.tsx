@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Ban, Copy, Flag, Share2, Shield, Settings, MoreVertical, Info, Flame, MessageSquare, KeyRound } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
@@ -6,8 +6,7 @@ import { chatLink, formatChatCode } from "../../lib/chatCode";
 import { formatSafetyCode, safetyCodeFromGroups, type SafetyCode } from "../../crypto/safetyCode";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
+import type { ConnectionStatus } from "../../chat/state";
 
 // The chat's timer: how long each message lives on the server after it is sent.
 const TTL_LABEL: Record<ChatTtlOption, { short: string; title: string }> = {
@@ -22,7 +21,6 @@ type Props = {
   status: ConnectionStatus;
   onLeave: () => void;
   onPanicWipe: () => void;
-  onShareCode?: () => void;
   onOpenSettings?: () => void;
   onShowSafety?: () => void;
   onReport?: () => void;
@@ -49,7 +47,6 @@ export function ChatHeader({
   status,
   onLeave,
   onPanicWipe,
-  onShareCode,
   onOpenSettings,
   onShowSafety,
   onReport,
@@ -65,6 +62,15 @@ export function ChatHeader({
   const [safetyCode, setSafetyCode] = useState<SafetyCode | null>(null);
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [burnExplainerOpen, setBurnExplainerOpen] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+  }, []);
+  const flashCopied = () => {
+    setCopied(true);
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopied(false), 2000);
+  };
 
   const ttl = chatTtl ? TTL_LABEL[chatTtl] : null;
 
@@ -81,23 +87,19 @@ export function ChatHeader({
     if (navigator.share) {
       try {
         await navigator.share({ title: "Join my BRNR chat", url });
-        onShareCode?.();
       } catch (err) {
         // AbortError = user dismissed share sheet — not an error
         if (err instanceof Error && err.name !== "AbortError") throw err;
       }
     } else {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-      onShareCode?.();
+      flashCopied();
     }
   }
 
   async function handleCopy() {
     await navigator.clipboard.writeText(chatId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    flashCopied();
   }
 
   return (

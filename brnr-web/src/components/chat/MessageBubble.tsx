@@ -2,13 +2,13 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, CheckCheck, Copy, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBodyType } from "@brnr/contracts";
-import type { DecryptedMessage } from "../../hooks/useChatSession";
+import type { ChatMessage } from "../../chat/state";
 import { VIEW_ONCE_MS, viewOnceCanStart } from "../../lib/viewOnce";
 
 const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
 
 type Props = {
-  msg: DecryptedMessage;
+  msg: ChatMessage;
   mine: boolean;
   isFirst?: boolean;  // first message in a same-sender group
   isLast?: boolean;   // last message in a same-sender group (show tail + time)
@@ -241,7 +241,7 @@ export function MessageBubble({
         {decryptFailed && (
           <span className="msg-inline">
             <Lock size={14} aria-hidden="true" />
-            Can't read this yet. Waiting for keys…
+            {msg.retrying ? "Couldn't read this message. Trying again…" : "Can't read this yet. Waiting for keys…"}
           </span>
         )}
         {!decryptFailed && displayText && <span id={textId}>{displayText}</span>}
@@ -284,6 +284,7 @@ export function MessageBubble({
         </span>
       )}
       {queued && <span className="meta msg-inline">{waitingForContact ? "Sends when they join" : "Waiting to send"}</span>}
+      {pending && <span className="meta msg-inline">Sending…</span>}
 
       {reactions && reactions.length > 0 && (
         <div className="msg-reactions">

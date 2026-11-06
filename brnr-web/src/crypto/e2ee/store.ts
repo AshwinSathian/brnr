@@ -22,16 +22,7 @@ type SessionRow = StoredSession & { peer: string; conv: string };
 type SpkRow = { spk: SignedPrekeyPair; retiredAt: number | null };
 type OtpRow = { otp: OneTimePrekeyPair; uploadedAt: number | null; chatId?: string | null };
 
-/** Test-only crash points, mirroring the library's reference store (test/store.ts). */
-export type CrashPoint = "put:before" | "put:mid-tx" | "put:after" | "deleteOtp:before";
-
-export class Crash extends Error {
-  constructor(readonly point: CrashPoint) {
-    super(`crash at ${point}`);
-  }
-}
-
-function req<T>(r: IDBRequest<T>): Promise<T> {
+export function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error ?? new Error("IndexedDB request failed"));
@@ -46,15 +37,35 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export function openE2eeDb(name = DB_NAME): Promise<IDBDatabase> {
+/**
+ * Opens (or, with `create`, makes) a key database. Every connection closes itself when another
+ * tab deletes the database, so a delete is never blocked by an idle tab (COR-5). Without
+ * `create`, a missing database is never made: a late read after forgetChat can't bring an
+ * empty one back under the chat's name.
+ */
+export function openE2eeDb(
+  name = DB_NAME,
+  opts: { create?: boolean; onClose?: () => void } = {},
+): Promise<IDBDatabase> {
+  const create = opts.create ?? true;
   return new Promise((resolve, reject) => {
     const r = indexedDB.open(name, DB_VERSION);
-    r.onupgradeneeded = () => {
+    r.onupgradeneeded = (e) => {
+      if (!create && e.oldVersion === 0) return r.transaction?.abort();
       const db = r.result;
       for (const s of Object.values(S)) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
     };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error ?? new Error("IndexedDB open failed"));
+    r.onsuccess = () => {
+      const db = r.result;
+      db.onversionchange = () => {
+        db.close();
+        opts.onClose?.();
+      };
+      resolve(db);
+    };
+    r.onerror = () => {
+      reject(!create && r.error?.name === "AbortError" ? new Error("NO_CHAT_IDENTITY") : (r.error ?? new Error("IndexedDB open failed")));
+    };
   });
 }
 
@@ -62,17 +73,13 @@ const sessionKey = (peer: string, conv: string) => `${peer}|${conv}`;
 const replayRange = (spkId: number) => IDBKeyRange.bound([spkId, ""], [spkId, "￿"]);
 
 export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
-  crashAt: CrashPoint | null = null;
   private tabLocks = new Map<string, Promise<unknown>>();
 
   constructor(private readonly db: IDBDatabase) {}
 
-  private crash(p: CrashPoint): void {
-    if (this.crashAt === p) {
-      this.crashAt = null;
-      throw new Crash(p);
-    }
-  }
+  /** A no-op seam where the crash-injection tests stop a write (store.test.ts). */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  protected checkpoint(_point: string, _tx?: IDBTransaction): void {}
 
   private tx(stores: string[], mode: IDBTransactionMode = "readonly"): IDBTransaction {
     return this.db.transaction(stores, mode);
@@ -94,7 +101,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     expectedVersion: number | null,
     opts: PutSessionOptions = {},
   ): Promise<number> {
-    this.crash("put:before");
+    this.checkpoint("put:before");
     const tx = this.tx([S.sessions, S.otps, S.replay, S.spks], "readwrite");
     const committed = done(tx);
     const sessions = tx.objectStore(S.sessions);
@@ -112,12 +119,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
         tracker: opts.tracker ?? cur?.tracker ?? null,
       };
       await req(sessions.put(row, key));
-      if (this.crashAt === "put:mid-tx") {
-        this.crashAt = null;
-        tx.abort();
-        await committed.catch(() => undefined);
-        throw new Crash("put:mid-tx");
-      }
+      this.checkpoint("put:mid-tx", tx);
       for (const id of opts.deleteOtpIds ?? []) await req(tx.objectStore(S.otps).delete(id));
       for (const r of opts.acceptedHandshakes ?? []) {
         // SPEC §10.1: a record for an SPK that is gone has nothing left to protect.
@@ -125,18 +127,16 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
         await req(tx.objectStore(S.replay).put(r.spkId, [r.spkId, r.hsDigest]));
       }
     } catch (err) {
-      if (!(err instanceof Crash)) {
-        try {
-          tx.abort();
-        } catch {
-          // already finished
-        }
-        await committed.catch(() => undefined);
+      try {
+        tx.abort();
+      } catch {
+        // already finished
       }
+      await committed.catch(() => undefined);
       throw err;
     }
     await committed;
-    this.crash("put:after");
+    this.checkpoint("put:after");
     return version;
   }
 
@@ -151,7 +151,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
   }
 
   async deleteOtp(otpId: number): Promise<void> {
-    this.crash("deleteOtp:before");
+    this.checkpoint("deleteOtp:before");
     const tx = this.tx([S.otps], "readwrite");
     tx.objectStore(S.otps).delete(otpId);
     await done(tx);

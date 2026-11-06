@@ -3,7 +3,9 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Shield, Flame, Ban, ArrowDown, ArrowLeft } from "lucide-react";
 import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
 import type { ReportCategory } from "@brnr/contracts";
-import type { DecryptedMessage, ReportPreviewItem } from "../hooks/useChatSession";
+import type { ReportPreviewItem } from "../chat/session";
+import { hasQueue, isWaiting, reactionsFor, type ChatMessage } from "../chat/state";
+import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
 import { currentChatId } from "../lib/openChat";
 import { ChatRefusal } from "./ChatRefusal";
@@ -18,7 +20,6 @@ import { Dialog } from "../components/ui/Dialog";
 import { Button } from "../components/ui/Button";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { ToastContainer, useToast } from "../components/ui/Toast";
-import { useChatSession } from "../hooks/useChatSession";
 import { usePreferences } from "../hooks/usePreferences";
 
 // ── Message grouping ────────────────────────────────────────────────────────
@@ -26,7 +27,7 @@ import { usePreferences } from "../hooks/usePreferences";
 const GROUP_GAP_MS = 2 * 60 * 1000; // 2 min = same visual group
 
 type RenderableMsg = {
-  msg: DecryptedMessage;
+  msg: ChatMessage;
   mine: boolean;
   isFirst: boolean;
   isLast: boolean;
@@ -51,7 +52,7 @@ function formatDateLabel(d: Date): string {
   return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
 }
 
-function buildRenderList(messages: DecryptedMessage[], myDeviceId: string): RenderableMsg[] {
+function buildRenderList(messages: ChatMessage[], myDeviceId: string): RenderableMsg[] {
   return messages.map((msg, i) => {
     const mine = msg.senderDeviceId === myDeviceId;
     const prev = messages[i - 1];
@@ -81,10 +82,6 @@ function DateSeparator({ label }: { label: string }): React.ReactElement {
 
 // ────────────────────────────────────────────────────────────────────────────
 
-// Error code → toast message map (P6)
-const ERROR_TOASTS: Record<string, string> = {
-  RATE_LIMITED: "You're sending too fast. Wait a moment, then try again.",
-};
 
 /** /chat: the code comes from history state or this tab's storage, never the URL (D5). */
 export function ChatPage(): React.ReactElement {
@@ -104,15 +101,14 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
+  const [state, session, takeOver] = useChatSession(chatId);
   const {
-    state,
     sendMessage,
     retryMessage,
     sendReaction,
     deleteMessage,
     panicWipe,
     retryConnection,
-    takeOver,
     typingStart,
     typingStop,
     sendReadReceipt,
@@ -121,7 +117,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     sendReport,
     blockCurrentChat,
     setNickname,
-  } = useChatSession(chatId);
+  } = session;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -159,25 +155,18 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     if (nearBottom) setJumpVisible(false);
   }, []);
 
-  // Participant joined toast
-  useEffect(() => {
-    if (!state.peerJoinedAt) return;
-    showToast({ message: "Your contact joined", kind: "success" });
-  }, [state.peerJoinedAt, showToast]);
-
-  // P6: Error code toasts
-  useEffect(() => {
-    if (!state.lastErrorCode) return;
-    const msg = ERROR_TOASTS[state.lastErrorCode];
-    if (msg) showToast({ message: msg, kind: "error", duration: 5000 });
-    else if (state.status === "error") {
-      showToast({
-        message: "Can't reach BRNR. Check your connection, then tap Try again.",
-        kind: "error",
-        duration: 6000,
-      });
-    }
-  }, [state.lastErrorCode, state.status, showToast]);
+  // One-off notices from the session are events, not state (CQ-9).
+  useEffect(
+    () =>
+      session.onNotice((n) => {
+        if (n.kind === "peer_joined") showToast({ message: "Your contact joined", kind: "success" });
+        else if (n.kind === "rate_limited")
+          showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
+        else
+          showToast({ message: "Can't reach BRNR. Check your connection, then tap Try again.", kind: "error", duration: 6000 });
+      }),
+    [session, showToast],
+  );
 
   // D8: Visual viewport resize handler for mobile keyboard cover fix
   useEffect(() => {
@@ -194,9 +183,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   // so leaving with any asks first.
   const [queueWarnOpen, setQueueWarnOpen] = useState(false);
   const handleBack = useCallback(() => {
-    if (state.messages.some((m) => m.queued)) setQueueWarnOpen(true);
+    if (hasQueue(state)) setQueueWarnOpen(true);
     else navigate("/");
-  }, [navigate, state.messages]);
+  }, [navigate, state]);
 
   const handlePanicWipe = useCallback(() => {
     setWipeStep(0);
@@ -280,7 +269,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   const myDeviceId = state.selfId ?? "";
   /** Connected and no one has claimed the other seat yet. */
-  const waiting = state.status === "connected" && !state.peer;
+  const waiting = isWaiting(state);
   const { hiddenCount, rest } = useMemo(() => splitUnreadable(state.messages), [state.messages]);
   const renderList = useMemo(() => buildRenderList(rest, myDeviceId), [rest, myDeviceId]);
 
@@ -350,11 +339,11 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                       onDelete={deleteMessage}
                       onRetry={retryMessage}
                       waitingForContact={waiting}
-                      onBurn={(id) => burnMessage(id)}
+                      onBurn={burnMessage}
                       onReadReceipt={prefs.showReadReceipts ? sendReadReceipt : undefined}
                       showReadReceipts={prefs.showReadReceipts}
-                      reactions={state.reactions.get(msg.messageId) ?? []}
-                      onReact={(emoji) => sendReaction(emoji, msg.messageId)}
+                      reactions={reactionsFor(state, msg.messageId)}
+                      onReact={state.status === "connected" ? (emoji) => sendReaction(emoji, msg.messageId) : undefined}
                       onReport={handleReportMessage}
                       senderNickname={mine ? null : state.peerNickname}
                     />
@@ -438,7 +427,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
       <Dialog open={queueWarnOpen} onClose={() => setQueueWarnOpen(false)} title="Leave with unsent messages?">
         <p className="body-text">
-          Your unsent messages are kept only on this page. If you go back now, they won't be sent.
+          Your unsent messages are kept only on this page. If you go back now, they may not be sent.
         </p>
         <div className="dialog-actions">
           <Button variant="secondary" block data-autofocus onClick={() => setQueueWarnOpen(false)}>

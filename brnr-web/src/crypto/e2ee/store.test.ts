@@ -12,7 +12,26 @@ import {
 } from "@brnr/contracts";
 import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "brnr-e2ee";
 import { describe, expect, it } from "vitest";
-import { Crash, openE2eeDb, WebKeyStore, type CrashPoint } from "./store";
+import { openE2eeDb, WebKeyStore } from "./store";
+
+/** Crash points mirroring the library's reference store (test/store.ts). */
+type CrashPoint = "put:before" | "put:mid-tx" | "put:after" | "deleteOtp:before";
+
+class Crash extends Error {
+  constructor(readonly point: CrashPoint) {
+    super(`crash at ${point}`);
+  }
+}
+
+class CrashingStore extends WebKeyStore {
+  crashAt: CrashPoint | null = null;
+  protected override checkpoint(point: string, tx?: IDBTransaction): void {
+    if (this.crashAt !== point) return;
+    this.crashAt = null;
+    tx?.abort();
+    throw new Crash(point);
+  }
+}
 
 const CONV = "a1b2c3d4e5f6";
 let dbSeq = 0;
@@ -29,11 +48,11 @@ function clock(start = Date.parse("2026-10-22T10:00:00.000Z")) {
   };
 }
 
-type Dev = BrnrE2ee & { store: WebKeyStore; pin: PinnedPeer; bundle(): Promise<DeviceBundleV2> };
+type Dev = BrnrE2ee & { store: CrashingStore; pin: PinnedPeer; bundle(): Promise<DeviceBundleV2> };
 
 async function device(name: string, c = clock()): Promise<Dev> {
   const e2ee = createE2ee({ now: () => c.now() });
-  const store = new WebKeyStore(await openE2eeDb(`test-${name}-${++dbSeq}`));
+  const store = new CrashingStore(await openE2eeDb(`test-${name}-${++dbSeq}`));
   const self = e2ee.generateDeviceIdentity(`${name}-dev`);
   const pool: Array<{ otpId: number; pk: string }> = [];
   return {

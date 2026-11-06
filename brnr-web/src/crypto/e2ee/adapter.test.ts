@@ -14,12 +14,27 @@ import {
   getSeat,
   helloBundle,
   listSeats,
+  loadLocal,
   markSeatClaimed,
   observePeerBundle,
   prekeyPublishPayloads,
   resetForTests,
+  saveLocal,
   sweepEndedChats,
 } from "./index";
+
+const dbNames = async () => (await indexedDB.databases()).map((d) => d.name);
+/** Another tab's connection to the chat's database; `polite` closes on versionchange. */
+function otherTab(name: string, polite: boolean): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(name);
+    r.onsuccess = () => {
+      if (polite) r.result.onversionchange = () => r.result.close();
+      resolve(r.result);
+    };
+    r.onerror = () => reject(r.error);
+  });
+}
 
 const CHAT = "a1b2c3d4e5f6";
 const ALICE_PID = "aliceParticipant01";
@@ -259,5 +274,76 @@ describe("per-chat identity (D3)", () => {
     expect(await listSeats()).toEqual([]);
     await resetForTests();
     await expect(getDeviceId(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
+  });
+
+  it("COR-5: forgetChat waits for other tabs to close, and only then deletes the seat", async () => {
+    await getDeviceId(CHAT);
+    await otherTab(chatDbName(CHAT), true);
+    await forgetChat(CHAT);
+    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+    expect(await getSeat(CHAT)).toBeNull();
+  });
+
+  it("COR-5: a tab that won't close makes forgetChat fail; the seat stays marked for the sweep", async () => {
+    const stubborn = await otherTab(chatDbName(CHAT), false);
+    await expect(forgetChat(CHAT)).rejects.toThrow("FORGET_BLOCKED");
+    expect(await getSeat(CHAT)).toMatchObject({ forgotten: true });
+    stubborn.close();
+    await sweepEndedChats();
+    expect(await getSeat(CHAT)).toBeNull();
+    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+  }, 10_000);
+
+  it("COR-5: a read after forgetChat never recreates the chat's database", async () => {
+    await forgetChat(CHAT);
+    await expect(getPin(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
+    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+  });
+
+  it("COR-8: the sweep judges chatEndsAt on server time from the last hello", async () => {
+    const end = (await getSeat(CHAT))!.chatEndsAt;
+    // This clock runs a minute fast: server time is a minute behind it.
+    await markSeatClaimed(CHAT, end, -60_000);
+    await sweepEndedChats(end + 30_000);
+    expect(await getSeat(CHAT)).not.toBeNull();
+    await sweepEndedChats(end + 61_000);
+    expect(await getSeat(CHAT)).toBeNull();
+  });
+
+  it("a server skew can't keep a chat past two local days", async () => {
+    const seat = (await getSeat(CHAT))!;
+    await markSeatClaimed(CHAT, seat.chatEndsAt, -10 * 365 * 86_400_000);
+    await sweepEndedChats(seat.createdAt + 2 * 86_400_000);
+    expect(await getSeat(CHAT)).toBeNull();
+  });
+
+  it("the one-day cap is on server time: a slow clock doesn't sweep a live chat early", async () => {
+    const seat = (await getSeat(CHAT))!;
+    const hour = 3_600_000;
+    // This clock runs an hour behind the server; the chat really ends a day after creation.
+    await markSeatClaimed(CHAT, seat.createdAt + hour + 86_400_000, hour);
+    await sweepEndedChats(seat.createdAt + 86_400_000 - hour / 2);
+    expect(await getSeat(CHAT)).not.toBeNull();
+  });
+
+  it("COR-11: a claim racing closeSeat never brings the secret back", async () => {
+    const end = (await getSeat(CHAT))!.chatEndsAt;
+    await Promise.all([markSeatClaimed(CHAT, end - 1000), closeSeat(CHAT)]);
+    expect(await getSeat(CHAT)).toMatchObject({ closed: true, secret: "" });
+  });
+
+  it("COR-10: hidden and burned ids live in the chat's database and go with it", async () => {
+    expect(await loadLocal(CHAT)).toEqual({ hidden: [], burns: [] });
+    await saveLocal(CHAT, { hidden: ["m1", "c1"], burns: ["m2"] });
+    await resetForTests();
+    expect(await loadLocal(CHAT)).toEqual({ hidden: ["m1", "c1"], burns: ["m2"] });
+    await forgetChat(CHAT);
+    await expect(loadLocal(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
+  });
+
+  it("COR-6: a server count below the watermark tops up OTPs the device thinks are live", async () => {
+    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001")).otps?.otps).toHaveLength(20);
+    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001")).otps).toBeNull();
+    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001", 2)).otps?.otps).toHaveLength(20);
   });
 });

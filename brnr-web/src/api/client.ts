@@ -67,7 +67,7 @@ function save(t: BrnrBurnerResponseDto): Session {
   return session;
 }
 
-export function clearTokens(): void {
+function clearTokens(): void {
   session = null;
   write(AUTH_KEY, null);
 }

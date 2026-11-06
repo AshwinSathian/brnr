@@ -5,7 +5,7 @@ import {
   REPORT_NOTE_MAX_LEN,
   type ReportCategory,
 } from "@brnr/contracts";
-import type { ReportPreviewItem } from "../hooks/useChatSession";
+import type { ReportPreviewItem } from "../chat/session";
 import { Dialog } from "./ui/Dialog";
 import { RadioGroup } from "./ui/RadioGroup";
 import { Button } from "./ui/Button";

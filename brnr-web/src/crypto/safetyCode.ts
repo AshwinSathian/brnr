@@ -34,6 +34,3 @@ export function formatSafetyCode(code: SafetyCode): string {
   return rows.join("\n");
 }
 
-export function formatSafetyEmojis(emojis: ReadonlyArray<string>): string {
-  return emojis.join(' ');
-}

@@ -42,15 +42,29 @@ function ThemeApplier(): null {
 
 type BootState = "loading" | "ready" | "error";
 
+const SWEEP_INTERVAL_MS = 5 * 60_000;
+
 function AppRoutes(): React.ReactElement {
   const [boot, setBoot] = useState<BootState>("loading");
 
   useEffect(() => {
-    // Chats past their end leave nothing in this browser (D17). Local only: no network.
-    void sweepEndedChats().catch(() => undefined);
     ensureAuth()
       .then(() => setBoot("ready"))
       .catch(() => setBoot("error"));
+  }, []);
+
+  // Chats past their end leave nothing in this browser (D17): at startup, every few minutes
+  // and on return to the tab, so a PWA left open sweeps too (COR-8). Local only: no network.
+  useEffect(() => {
+    const sweep = () => void sweepEndedChats().catch(() => undefined);
+    const onVisible = () => document.visibilityState === "visible" && sweep();
+    sweep();
+    const t = setInterval(sweep, SWEEP_INTERVAL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   if (boot === "loading") {
@@ -75,6 +89,7 @@ function AppRoutes(): React.ReactElement {
   return (
     <Routes>
       <Route path="/" element={<StartPage />} />
+      {/* An alias kept for old links and the e2e suite. */}
       <Route path="/start" element={<StartPage />} />
       <Route path="/c" element={<JoinPage />} />
       <Route path="/chat" element={<ChatPage />} />

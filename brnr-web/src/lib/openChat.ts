@@ -23,3 +23,17 @@ export function currentChatId(state: unknown): ChatId | null {
     return null;
   }
 }
+
+/**
+ * The chat is gone (wiped, left, blocked, ended): this tab's storage and the current history
+ * entry stop naming its code (SEC-7). Earlier history entries can't be rewritten.
+ */
+export function forgetOpenChat(chatId: ChatId): void {
+  try {
+    if (sessionStorage.getItem(CHAT_KEY) === chatId) sessionStorage.removeItem(CHAT_KEY);
+  } catch {
+    // storage blocked: nothing was written either
+  }
+  const st = history.state as { usr?: { chatId?: unknown; code?: unknown } } | null;
+  if (st?.usr?.chatId === chatId || st?.usr?.code === chatId) history.replaceState({ ...st, usr: null }, "");
+}

@@ -13,6 +13,8 @@ export type ChatMessage = MessageEnvelope & {
   failReason?: "view_once" | "full";
   /** This tab can't read it: decryption failed, or our own message after a reload. */
   unreadable?: boolean;
+  /** Decryption hit a storage error, not a crypto one; it is tried again (COR-3). */
+  retrying?: boolean;
   /** Our view-once message that the contact opened (D13). */
   burned?: boolean;
 };

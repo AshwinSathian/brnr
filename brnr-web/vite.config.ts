@@ -77,5 +77,13 @@ export default defineConfig({
     // (playwright.config.ts) and must not be collected by vitest's default
     // *.spec.ts glob.
     exclude: [...configDefaults.exclude, "tests/e2e/**"],
+    // The session core must stay tested (O4, Phase S AC).
+    coverage: {
+      provider: "v8",
+      include: ["src/chat/**"],
+      exclude: ["**/*.test.ts"],
+      reporter: ["text-summary"],
+      thresholds: { lines: 85 },
+    },
   },
 });

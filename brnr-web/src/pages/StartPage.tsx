@@ -8,7 +8,7 @@ import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability, createChat } from "../api/chats";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
-import { normalizeChatCode } from "../lib/chatCode";
+import { normalizeChatCode } from "@brnr/contracts";
 import { openChat } from "../lib/openChat";
 
 const CODE_LEN = 12;

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle, Info, X } from "lucide-react";
 
-export type ToastKind = "success" | "error" | "info";
+type ToastKind = "success" | "error" | "info";
 
 export type ToastMessage = {
   id: string;
@@ -11,7 +11,7 @@ export type ToastMessage = {
 };
 
 /** Toasts stay at least this long, and longer while hovered or focused. */
-export const TOAST_MIN_MS = 5000;
+const TOAST_MIN_MS = 5000;
 
 const ICONS: Record<ToastKind, React.ReactNode> = {
   success: <CheckCircle size={16} aria-hidden="true" />,

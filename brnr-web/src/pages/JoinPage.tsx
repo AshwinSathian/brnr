@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
-import { formatChatCode, normalizeChatCode } from "../lib/chatCode";
+import { normalizeChatCode } from "@brnr/contracts";
+import { formatChatCode } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 
 /**

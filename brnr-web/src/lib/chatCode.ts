@@ -1,4 +1,4 @@
-import { normalizeChatCode, type ChatId } from "@brnr/contracts";
+import type { ChatId } from "@brnr/contracts";
 
 /** The code in three groups of four, lowercase: `xxxx xxxx xxxx` (D4). */
 export function formatChatCode(code: string): string {
@@ -9,5 +9,3 @@ export function formatChatCode(code: string): string {
 export function chatLink(code: ChatId, origin = window.location.origin): string {
   return `${origin}/c#${code}`;
 }
-
-export { normalizeChatCode };

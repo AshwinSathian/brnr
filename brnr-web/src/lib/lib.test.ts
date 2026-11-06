@@ -1,6 +1,7 @@
 import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
-import { chatLink, formatChatCode, normalizeChatCode } from "./chatCode";
+import { normalizeChatCode } from "@brnr/contracts";
+import { chatLink, formatChatCode } from "./chatCode";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
 import { refusalFor, refusalForgetsChat } from "./refusal";
 import { canFlush, discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
