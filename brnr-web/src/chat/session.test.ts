@@ -132,6 +132,8 @@ const e2 = vi.hoisted(() => ({
   forgetChat: vi.fn(),
   closeSeat: vi.fn(),
   buildDisclosures: vi.fn(),
+  markPinVerified: vi.fn(),
+  pinVerified: vi.fn(),
 }));
 vi.mock("../crypto/e2ee", () => e2);
 
@@ -221,6 +223,7 @@ beforeEach(() => {
   e2.forgetChat.mockResolvedValue(undefined);
   e2.closeSeat.mockResolvedValue(undefined);
   e2.buildDisclosures.mockImplementation((items: unknown[]) => items);
+  e2.pinVerified.mockResolvedValue(false);
 });
 afterEach(() => {
   dispose?.();
@@ -313,6 +316,34 @@ describe("connect", () => {
       expect(notices).toEqual(row ? ["peer_joined"] : []);
     });
   }
+
+  it("L4: the pin's verified mark reaches the state, and Mark verified sets it", async () => {
+    e2.pinVerified.mockResolvedValue(false);
+    await open();
+    expect(st()).toMatchObject({ peerSafetyGroups: ["11111"], verified: false });
+    e2.markPinVerified.mockResolvedValue(true);
+    expect(await s.markVerified()).toBe(true);
+    expect(st().verified).toBe(true);
+    // A failed mark (or a stale read) never takes verified back down; a key change ends the chat (D9).
+    e2.markPinVerified.mockResolvedValue(false);
+    e2.pinVerified.mockResolvedValue(false);
+    expect(await s.markVerified()).toBe(false);
+    expect(st().verified).toBe(true);
+  });
+
+  it("D11: Clear this screen drops every message and queued send here, keeps the seat, and a resync doesn't bring them back", async () => {
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ messages: [env("m1")] }) });
+    await open();
+    s.sendMessage("queued?");
+    await tick();
+    expect(st().messages.length).toBeGreaterThan(0);
+    s.clearScreen();
+    expect(st().messages).toEqual([]);
+    expect(e2.forgetChat).not.toHaveBeenCalled();
+    sock.disconnect().connect();
+    await tick();
+    expect(st().messages).toEqual([]);
+  });
 
   it("a rejoin with the contact already there adds no row", async () => {
     await open();
@@ -648,18 +679,108 @@ describe("sending", () => {
     expect(st().messages).toEqual([]);
   });
 
-  it("delete for both on a delivered message, and nothing while offline", async () => {
+  it("O6, UX-6: delete for both waits 5 s for Undo and emits nothing until then", async () => {
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
+    sock.fire(ChatEvents.MessageCreated, env("m2", { senderDeviceId: ME }));
+    await vi.advanceTimersByTimeAsync(10);
+    s.deleteMessage("m1");
+    // Hidden from view at once, but nothing has left the browser.
+    expect(st().held).toEqual(new Set(["m1"]));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "m1" }]);
+    expect(st().held.size).toBe(0);
+    expect(st().messages.map((m) => m.messageId)).toEqual(["m2"]);
+
+    // Undo inside the window: never sent, back on screen.
+    s.deleteMessage("m2");
+    await vi.advanceTimersByTimeAsync(3_000);
+    s.undoDelete("m2");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sock.sent(ChatEvents.DeleteMessage)).toHaveLength(1);
+    expect(st().held.size).toBe(0);
+    expect(st().messages.map((m) => m.messageId)).toEqual(["m2"]);
+  });
+
+  it("a delete whose window closes offline is final here, kept on disk, and sent after the next hello", async () => {
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const notices: string[] = [];
+    s.onNotice((n) => notices.push(n.kind));
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
+    await vi.advanceTimersByTimeAsync(10);
+    sock.disconnect();
+    s.deleteMessage("m1"); // offline from the start: still held for Undo
+    expect(st().held).toEqual(new Set(["m1"]));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(st().messages).toEqual([]);
+    expect(notices).toContain("delete_queued");
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: ["m1"], hidden: expect.arrayContaining(["m1"]) }));
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([]);
+    sock.connect();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "m1" }]);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: [] }));
+  });
+
+  it("Leave sends a held delete before the seat goes, and a wipe just drops it", async () => {
+    respond = server({ [ChatEvents.Leave]: () => ({ ok: true }) });
     await open();
     sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
     await tick();
     s.deleteMessage("m1");
-    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "m1" }]);
-    sock.fire(ChatEvents.MessageCreated, env("m2", { senderDeviceId: ME }));
+    await s.leaveChat();
+    const order = sock.emitted.map(([ev]) => ev).filter((ev) => ev === ChatEvents.DeleteMessage || ev === ChatEvents.Leave);
+    expect(order).toEqual([ChatEvents.DeleteMessage, ChatEvents.Leave]);
+  });
+
+  it("a refused delete for both stays queued for a busy server, and settles on a final refusal", async () => {
+    let code = "RATE_LIMITED";
+    respond = server({ [ChatEvents.DeleteMessage]: () => ({ ok: false, code }) });
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
+    await vi.advanceTimersByTimeAsync(10);
+    s.deleteMessage("m1");
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: ["m1"] }));
+    code = "FORBIDDEN";
+    sock.disconnect().connect();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: [] }));
+  });
+
+  it("a stop that keeps the screen (moved to another tab) keeps a held delete for later", async () => {
+    await open();
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
     await tick();
-    sock.disconnect();
-    s.deleteMessage("m2");
-    expect(st().messages.map((m) => m.messageId)).toEqual(["m2"]);
-    s.deleteMessage("nope");
+    s.deleteMessage("m1");
+    sock.fire(ChatEvents.SeatMoved, {});
+    expect(st().held.size).toBe(0);
+    expect(st().messages).toEqual([]);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: ["m1"] }));
+  });
+
+  it("Undo after the window says so (false)", async () => {
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
+    await vi.advanceTimersByTimeAsync(10);
+    s.deleteMessage("m1");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(s.undoDelete("m1")).toBe(false);
+  });
+
+  it("leaving the page sends a held delete at once", async () => {
+    await open();
+    sock.fire(ChatEvents.MessageCreated, env("m1", { senderDeviceId: ME }));
+    await tick();
+    s.deleteMessage("m1");
+    dispose();
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "m1" }]);
   });
 
   it("D8: view once can't wait in the queue, and the queue holds 20", async () => {
@@ -808,7 +929,7 @@ describe("incoming", () => {
     await tick();
     expect(st().messages.map((m) => m.messageId)).toEqual(["m1"]);
     expect(st().reactions.get("m1")?.get(THEM)).toBe("🔥");
-    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: expect.arrayContaining(["ctl", "r"]), burns: [] });
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: expect.arrayContaining(["ctl", "r"]), burns: [], deletes: [] });
   });
 
   it("presence, left, typing, seen and nicknames reach the state", async () => {
@@ -851,12 +972,12 @@ describe("view once (COR-9)", () => {
     s.burnMessage("v");
     expect(st().messages).toEqual([]);
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([]);
-    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: [], burns: ["v"] });
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: [], burns: ["v"], deletes: [] });
     sock.connect();
     await tick();
     expect(st().messages).toEqual([]);
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([{ chatId: CHAT, messageId: "v" }]);
-    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: ["v"], burns: [] });
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: ["v"], burns: [], deletes: [] });
   });
 
   it("our view-once message shows Burned when the contact opens it", async () => {
@@ -1014,7 +1135,7 @@ describe("small actions", () => {
     s.setNickname("x");
     s.typingStart();
     await expect(s.sendReport("SPAM", [])).rejects.toThrow("NO_ACTIVE_CHAT");
-    await s.blockCurrentChat();
+    await expect(s.blockCurrentChat()).rejects.toThrow("NO_SEAT");
     expect(api.blockChat).not.toHaveBeenCalled();
   });
 

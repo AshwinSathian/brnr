@@ -340,7 +340,7 @@ export async function sweepEndedChats(now = Date.now()): Promise<void> {
  * sends (by messageId or clientMessageId), plus view-once burns the server hasn't confirmed
  * (COR-9). In the chat's database, so every tab sees them and they go with the chat.
  */
-export type LocalView = { hidden: string[]; burns: string[] };
+export type LocalView = { hidden: string[]; burns: string[]; deletes?: string[] };
 
 export async function loadLocal(chatId: ChatId): Promise<LocalView> {
   return (await (await ctx(chatId)).store.getValue<LocalView>(LOCAL_KEY)) ?? { hidden: [], burns: [] };
@@ -348,7 +348,7 @@ export async function loadLocal(chatId: ChatId): Promise<LocalView> {
 
 export async function saveLocal(chatId: ChatId, view: LocalView): Promise<void> {
   // ponytail: the newest 1000 hidden ids (a hidden send keeps two); a chat holds at most 500 live messages.
-  await (await ctx(chatId)).store.setValue(LOCAL_KEY, { hidden: view.hidden.slice(-1000), burns: view.burns });
+  await (await ctx(chatId)).store.setValue(LOCAL_KEY, { hidden: view.hidden.slice(-1000), burns: view.burns, deletes: view.deletes ?? [] });
 }
 
 // ── Prekeys ──────────────────────────────────────────────────────────────────
@@ -531,6 +531,49 @@ export async function maintain(
 }
 
 // ── Safety numbers ───────────────────────────────────────────────────────────
+
+/** "They match. Mark verified." (L4): stamps the ok pin. A key change makes a new pin without it. */
+export async function markPinVerified(chatId: ChatId): Promise<boolean> {
+  const c = await ctx(chatId);
+  return c.store.withLock(`${PIN_KEY}:${chatId}`, async () => {
+    const pin = await readPin(c);
+    if (!pin || pin.status !== "ok") return false;
+    await c.store.setValue(PIN_KEY, { ...pin, verifiedAt: Date.now() });
+    return true;
+  });
+}
+
+export async function pinVerified(chatId: ChatId): Promise<boolean> {
+  const pin = await getPin(chatId);
+  return pin?.status === "ok" && typeof pin.verifiedAt === "number";
+}
+
+const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
+const QR_PREFIX = "brnr-sn:";
+
+/**
+ * The QR of our side of the safety number: the library's direction-bound payload (version,
+ * local, remote), so scanning your own code never matches.
+ */
+export async function safetyQr(chatId: ChatId): Promise<string | null> {
+  const c = await ctx(chatId);
+  const pin = await readPin(c);
+  return pin ? QR_PREFIX + b64u(brnrSafetyNumber(c.e2ee, c.self, pin).number.qrPayload) : null;
+}
+
+/** A scanned QR is the contact's code for this chat: their side of the same safety number. */
+export async function verifySafetyScan(chatId: ChatId, text: string): Promise<boolean> {
+  if (!text.startsWith(QR_PREFIX)) return false;
+  const c = await ctx(chatId);
+  const pin = await readPin(c);
+  if (!pin || pin.status !== "ok") return false;
+  try {
+    return c.e2ee.verifySafetyNumberPayload(brnrSafetyNumber(c.e2ee, c.self, pin).number, fromB64u(text.slice(QR_PREFIX.length)));
+  } catch {
+    return false;
+  }
+}
 
 export async function peerSafetyGroups(chatId: ChatId): Promise<string[] | null> {
   const c = await ctx(chatId);

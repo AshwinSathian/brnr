@@ -121,7 +121,7 @@ test.describe("Primitives", () => {
       els.map((e) => e.getAttribute("role") + ":" + (e.textContent ?? "").trim()),
     );
     const sep = roles.findIndex((r) => r.startsWith("separator"));
-    expect(roles.slice(sep + 1)).toEqual(["menuitem:Block chat", "menuitem:Wipe chat"]);
+    expect(roles.slice(sep + 1)).toEqual(["menuitem:Leave chat", "menuitem:Block chat", "menuitem:Wipe chat"]);
   });
 
   test("Menu: a tap outside closes it without activating what is underneath", async ({ page }) => {

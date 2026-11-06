@@ -10,6 +10,7 @@ import {
   E2EE_PROTOCOL,
   MessageBodyType,
   NICKNAME_MAX_LEN,
+  sanitizeNickname,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
   type ChatEndedPayload,
@@ -43,8 +44,12 @@ import {
   helloBundle,
   loadLocal,
   maintain,
+  markPinVerified,
   markSeatClaimed,
   observePeerBundle,
+  pinVerified,
+  safetyQr,
+  verifySafetyScan,
   peerSafetyGroups,
   prekeyPublishPayloads,
   saveLocal,
@@ -81,7 +86,15 @@ const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? import.meta.env.VITE_API_BAS
 type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 /** One-off happenings for the page to show (CQ-9). */
-export type Notice = Readonly<{ kind: "rate_limited" }> | Readonly<{ kind: "peer_joined" }> | Readonly<{ kind: "unreachable" }>;
+export type Notice =
+  | Readonly<{ kind: "rate_limited" }>
+  | Readonly<{ kind: "peer_joined" }>
+  | Readonly<{ kind: "unreachable" }>
+  /** A delete for both past its Undo window waits for the connection to come back. */
+  | Readonly<{ kind: "delete_queued" }>;
+
+/** How long a delete for both waits for Undo before it leaves the browser (O6, UX-6). */
+export const UNDO_DELETE_MS = 5_000;
 
 export type ReportPreviewItem = Readonly<{ envelopeId: string; mine: boolean; plaintext: string; sentAt: string }>;
 
@@ -180,6 +193,9 @@ export class ChatSession {
   private deleteOnAck = new Set<string>();
   /** cmid → its latest send attempt, so a stale attempt's result can't overwrite a newer one. */
   private attempts = new Map<string, number>();
+  private heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Deletes for both past their Undo window that the server hasn't acked (kept like burns). */
+  private deletes = new Set<string>();
   private lastBundleRequest = new Map<string, number>();
   /** The notice the current run of failed hellos already showed. */
   private helloNotice: Notice["kind"] | null = null;
@@ -231,6 +247,9 @@ export class ChatSession {
     };
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
+    // Closing or reloading the tab doesn't undo a delete (O6): send what's held while the socket is up.
+    const pagehide = () => void this.flushHeld();
+    window.addEventListener("pagehide", pagehide);
     const maintainTimer = setInterval(() => {
       if (this.ready) this.retryPending();
       void this.runMaintain().catch(() => undefined);
@@ -239,6 +258,7 @@ export class ChatSession {
     const republishTimer = setInterval(() => void this.publishPrekeys().catch(() => undefined), REPUBLISH_INTERVAL_MS);
     this.cleanups.push(() => {
       window.removeEventListener("online", wake);
+      window.removeEventListener("pagehide", pagehide);
       document.removeEventListener("visibilitychange", wake);
       clearInterval(maintainTimer);
       clearInterval(republishTimer);
@@ -247,6 +267,8 @@ export class ChatSession {
   }
 
   dispose(): void {
+    // Leaving the page doesn't undo a delete: send what's held now.
+    void this.flushHeld();
     this.gen++;
     this.ready = false;
     this.socket?.disconnect();
@@ -279,6 +301,9 @@ export class ChatSession {
     this.flushAgain = false;
     this.typing = false;
     this.deleteOnAck = new Set();
+    for (const t of this.heldTimers.values()) clearTimeout(t);
+    this.heldTimers = new Map();
+    this.deletes = new Set();
     this.attempts = new Map();
     this.lastBundleRequest = new Map();
   }
@@ -289,6 +314,19 @@ export class ChatSession {
 
   /** Ends the chat in this tab: no reconnect, the lock goes so another tab can show why. */
   private stop(refusal: Refusal | null, opts: { clear?: boolean } = {}): void {
+    // A clearing stop (ended, wiped, left) deletes everything anyway. Any other (moved, other
+    // tab, a refusal) keeps a held delete for the next session to send, never silently drops it.
+    for (const [id, t] of this.heldTimers) {
+      clearTimeout(t);
+      if (!opts.clear) {
+        this.deletes.add(id);
+        this.hidden.add(id);
+        this.dispatch({ t: "remove", messageId: id });
+      }
+      this.dispatch({ t: "hold", messageId: id, on: false });
+    }
+    if (this.heldTimers.size && !opts.clear) this.persistLocal();
+    this.heldTimers.clear();
     this.stopped = true;
     this.ready = false;
     this.socket?.disconnect();
@@ -350,6 +388,7 @@ export class ChatSession {
     this.selfId = selfId;
     this.hidden = new Set(local.hidden);
     this.burns = new Set(local.burns);
+    this.deletes = new Set(local.deletes ?? []);
     this.dispatch({ t: "self", selfId });
     this.connect(gen);
   }
@@ -395,6 +434,7 @@ export class ChatSession {
         if (!this.alive(gen) || !r.verified) return;
         if (r.blocked) return this.endForIdentityChange();
         this.dispatch({ t: "safety", groups: await peerSafetyGroups(chatId) });
+        if (await pinVerified(chatId)) this.dispatch({ t: "verified", on: true });
         this.retryPending();
         await this.runMaintain();
         await this.flushQueue();
@@ -602,6 +642,7 @@ export class ChatSession {
     await this.publishPrekeys(ack.otpCount);
     if (peer?.state === "active") await this.ensurePeerBundle(true);
     for (const id of this.burns) void this.sendBurn(id);
+    for (const id of this.deletes) void this.sendDelete(id);
     await this.flushControls();
     await this.flushQueue();
   }
@@ -651,7 +692,12 @@ export class ChatSession {
     const pin = await getPin(this.chatId);
     const waiting = this.pendingDecrypt.size > 0 || this.state.messages.some((m) => m.queued);
     if (!canFlush(pin) || waiting) this.requestPeerBundle(peer.participantId);
-    if (showSafety && canFlush(pin)) this.dispatch({ t: "safety", groups: await peerSafetyGroups(this.chatId) });
+    if (showSafety && canFlush(pin)) {
+      this.dispatch({ t: "safety", groups: await peerSafetyGroups(this.chatId) });
+      // Only ever up from here: a stale read must not undo a fresh Mark verified. A key change
+      // ends the chat (D9) and clears it through the "safety" action.
+      if (await pinVerified(this.chatId)) this.dispatch({ t: "verified", on: true });
+    }
   }
 
   private async publishPrekeys(serverOtpCount?: number): Promise<void> {
@@ -720,7 +766,7 @@ export class ChatSession {
   private persistLocal(): void {
     // Before boot loaded the stored ids (a restart), writing would erase them.
     if (this.selfId === null) return;
-    void saveLocal(this.chatId, { hidden: [...this.hidden], burns: [...this.burns] }).catch(() => undefined);
+    void saveLocal(this.chatId, { hidden: [...this.hidden], burns: [...this.burns], deletes: [...this.deletes] }).catch(() => undefined);
   }
 
   /** What the UI shows for an envelope, or null for nothing (control messages). */
@@ -737,7 +783,9 @@ export class ChatSession {
     if (outcome.kind === "control") return null;
     if (outcome.kind === "text") {
       this.pendingDecrypt.delete(envelope.messageId);
-      this.plaintext.set(cacheKey(envelope), { text: outcome.text, message: outcome.message, messageKey: outcome.messageKey });
+      // Cleared or deleted while this decrypt ran (D11): no plaintext comes back into memory.
+      if (!this.isHidden(envelope))
+        this.plaintext.set(cacheKey(envelope), { text: outcome.text, message: outcome.message, messageKey: outcome.messageKey });
       return { ...envelope, plaintext: outcome.text };
     }
     if (outcome.kind === "pending") {
@@ -868,7 +916,7 @@ export class ChatSession {
       return false;
     }
     this.skew = skewOf(ack.serverNow);
-    this.plaintext.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
+    if (!this.hidden.has(ack.messageId) && !this.hidden.has(cmid)) this.plaintext.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
     if (this.deleteOnAck.delete(cmid)) {
       socket.emit(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId: ack.messageId }, () => undefined);
       return true;
@@ -1000,10 +1048,86 @@ export class ChatSession {
       // In flight: it may land, so it's deleted for both once we know (COR-7).
       if (m.pending && m.clientMessageId) this.deleteOnAck.add(m.clientMessageId);
     } else {
-      if (!this.socket?.connected || !this.ready) return;
-      this.socket.emit(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId }, () => undefined);
+      // Held for Undo first (O6): hidden here, sent only when the window closes. Offline is
+      // fine: past the window it waits for the next hello, like a view-once burn.
+      if (this.heldTimers.has(messageId) || this.deletes.has(messageId)) return;
+      this.dispatch({ t: "hold", messageId, on: true });
+      this.heldTimers.set(messageId, setTimeout(() => void this.finishDelete(messageId), UNDO_DELETE_MS));
+      return;
     }
     this.dispatch({ t: "remove", messageId });
+  };
+
+  /** Undo inside the window: nothing was sent, so the message comes back. False once it's too late. */
+  undoDelete = (messageId: string): boolean => {
+    const t = this.heldTimers.get(messageId);
+    if (!t) return false;
+    clearTimeout(t);
+    this.heldTimers.delete(messageId);
+    this.dispatch({ t: "hold", messageId, on: false });
+    return true;
+  };
+
+  /** The window closed: the delete is final here (hidden, kept until acked) and goes now if it can. */
+  private finishDelete(messageId: string): Promise<void> {
+    const t = this.heldTimers.get(messageId);
+    if (t) clearTimeout(t);
+    this.heldTimers.delete(messageId);
+    this.deletes.add(messageId);
+    this.hide(messageId);
+    this.plaintext.forEach((_, k) => k.endsWith(`|${messageId}`) && this.plaintext.delete(k));
+    this.dispatch({ t: "remove", messageId });
+    this.dispatch({ t: "hold", messageId, on: false });
+    if (!this.socket?.connected || !this.ready) this.notice({ kind: "delete_queued" });
+    return this.sendDelete(messageId);
+  }
+
+  /** Every held delete goes now; the promise settles when the server has answered them. */
+  private flushHeld(): Promise<unknown> {
+    return Promise.all([...this.heldTimers.keys()].map((id) => this.finishDelete(id)));
+  }
+
+  private async sendDelete(messageId: string): Promise<void> {
+    const socket = this.socket;
+    if (!socket?.connected || !this.ready) return;
+    const r = await socket
+      .timeout(SEND_TIMEOUT_MS)
+      .emitWithAck(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId })
+      .catch(() => null);
+    // Done, or refused for good (not ours, already gone). Busy or not ready: again after the next hello.
+    const settled = r && (r.ok || !["RATE_LIMITED", "NOT_READY", "INTERNAL"].includes(r.code));
+    if (settled && this.deletes.delete(messageId)) this.persistLocal();
+  }
+
+  /** "They match. Mark verified." (L4). False if the pin isn't ok (a key change, or none yet). */
+  markVerified = async (): Promise<boolean> => {
+    const ok = await markPinVerified(this.chatId);
+    if (ok) this.dispatch({ t: "verified", on: true });
+    return ok;
+  };
+
+  /** The QR for our side of the safety number (L4). */
+  safetyQr = (): Promise<string | null> => safetyQr(this.chatId);
+
+  /** A scanned QR: the contact's side of the same number marks the chat verified. */
+  verifyScan = async (text: string): Promise<"match" | "mismatch" | "failed"> => {
+    if (!(await verifySafetyScan(this.chatId, text))) return "mismatch";
+    return (await this.markVerified()) ? "match" : "failed";
+  };
+
+  /**
+   * "Clear this screen" (D11), for a wipe that can't reach the server: every message and
+   * queued send leaves this tab, and their ids stay hidden so a resync can't bring them back.
+   * The seat stays, so the server wipe can still be done later.
+   */
+  clearScreen = (): void => {
+    // A held delete stays a delete: it goes when the server is back.
+    void this.flushHeld();
+    // One id per message (the hidden list keeps 1000): the server id, or the cmid while unsent.
+    this.hide(...this.state.messages.map((m) => m.messageId), ...this.pendingDecrypt.keys());
+    this.plaintext = new Map();
+    this.pendingDecrypt = new Map();
+    this.dispatch({ t: "clear" });
   };
 
   /** Resolves true once the server confirms: its ack, or the room's Ended event (D11). */
@@ -1033,6 +1157,7 @@ export class ChatSession {
   leaveChat = async (): Promise<boolean> => {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return false;
+    await this.flushHeld(); // a delete in its Undo window lands before the seat goes
     const r = await socket.timeout(WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.Leave, { chatId: this.chatId }).catch(() => null);
     if (!r?.ok) return false;
     this.stop(null, { clear: true });
@@ -1042,7 +1167,8 @@ export class ChatSession {
 
   blockCurrentChat = async (): Promise<void> => {
     const seat = this.seat;
-    if (!seat) return;
+    if (!seat) throw new Error("NO_SEAT");
+    await this.flushHeld();
     await blockChatApi(this.chatId, seat.secret);
     this.stop({ kind: "ended", reason: "frozen", by: "you" }, { clear: true });
     await this.forgetLocal();
@@ -1056,7 +1182,7 @@ export class ChatSession {
   getReportableMessages = (upTo?: string): ReportPreviewItem[] => {
     const selfId = this.selfId;
     let list = this.state.messages.flatMap((m) => {
-      if (isUnsent(m) || m.senderDeviceId === selfId || m.plaintext === null) return [];
+      if (isUnsent(m) || m.senderDeviceId === selfId || m.plaintext === null || this.state.held.has(m.messageId)) return [];
       return this.plaintext.get(cacheKey(m))?.messageKey !== undefined ? [{ ...m, plaintext: m.plaintext }] : [];
     });
     if (upTo) {
@@ -1144,7 +1270,7 @@ export class ChatSession {
   setNickname = (nickname: string): void => {
     const self = this.selfId;
     if (!self) return;
-    const trimmed = nickname.trim().slice(0, NICKNAME_MAX_LEN);
+    const trimmed = sanitizeNickname(nickname).slice(0, NICKNAME_MAX_LEN);
     this.dispatch({ t: "nickname", participantId: self, nickname: trimmed });
     if (this.ready) this.socket?.emit(ChatEvents.SetNickname, { chatId: this.chatId, participantId: self, nickname: trimmed });
   };

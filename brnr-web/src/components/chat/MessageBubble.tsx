@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, CheckCheck, Copy, Flag, Flame, Lock, Trash2, AlertCircle } from "lucide-react";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-import { MessageBodyType } from "@brnr/contracts";
+import { MessageBodyType, sanitizeNickname } from "@brnr/contracts";
 import type { ChatMessage } from "../../chat/state";
 import { VIEW_ONCE_MS, viewOnceCanStart } from "../../lib/viewOnce";
 
@@ -214,7 +214,11 @@ export function MessageBubble({
       className={`msg ${mine ? "msg-mine" : "msg-theirs"}`}
       style={{ marginBlockStart: isFirst ? "var(--msg-gap-ungrouped)" : "var(--msg-gap-grouped)" }}
     >
-      {!mine && isFirst && senderNickname && <div className="meta msg-nick">{senderNickname}</div>}
+      {!mine && isFirst && senderNickname && sanitizeNickname(senderNickname) && (
+        <div className="meta msg-nick" dir="auto">
+          {sanitizeNickname(senderNickname)}
+        </div>
+      )}
       {msg.burnAfterReading && (
         <div className="meta msg-flag">
           <Flame size={12} aria-hidden="true" />
@@ -332,14 +336,15 @@ export function MessageBubble({
             </MenuItem>
           )}
           {(canDelete || canReport) && <MenuSeparator />}
+          {/* Report isn't destructive (UX-19); the destructive item comes last. */}
+          {canReport && (
+            <MenuItem icon={<Flag size={16} />} onSelect={() => onReport!(msg.messageId)}>
+              Report
+            </MenuItem>
+          )}
           {canDelete && (
             <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => onDelete!(msg.messageId)}>
               Delete for both
-            </MenuItem>
-          )}
-          {canReport && (
-            <MenuItem icon={<Flag size={16} />} danger onSelect={() => onReport!(msg.messageId)}>
-              Report
             </MenuItem>
           )}
         </Menu>

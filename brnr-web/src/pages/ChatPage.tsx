@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Shield, Flame, Ban, ArrowDown, ArrowLeft } from "lucide-react";
-import { formatSafetyCode, safetyCodeFromGroups } from "../crypto/safetyCode";
+import { Flame, Ban, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
+import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
+import { endsAtLabel } from "../lib/ttlCopy";
 import type { ReportCategory } from "@brnr/contracts";
-import type { ReportPreviewItem } from "../chat/session";
+import { UNDO_DELETE_MS, type ReportPreviewItem } from "../chat/session";
 import { hasQueue, messageKey, reactionsFor, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
 import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
@@ -170,16 +171,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
-  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
-  const [wipeStep, setWipeStep] = useState(0);
-  /** True while waiting for the server to confirm a wipe (up to 8 s). */
-  const [wiping, setWiping] = useState(false);
+  /** The one destructive dialog open, if any: each flow has exactly one confirm (CQ-16, D12). */
+  const [confirm, setConfirm] = useState<"wipe" | "clear" | "block" | "leave" | null>(null);
+  /** Waiting for the server to answer the confirmed action; the dialog stays open meanwhile. */
+  const [busy, setBusy] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   /** Set when reporting one message; null when reporting the chat. */
   const [reportMessageId, setReportMessageId] = useState<string | null>(null);
-  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
-  const [blockStep, setBlockStep] = useState(0);
-  const [blocking, setBlocking] = useState(false);
 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -215,7 +213,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       session.onNotice((n) => {
         if (n.kind === "peer_joined") {
           if (notifyRef.current === "on") void alertJoined();
-        } else if (n.kind === "rate_limited")
+        } else if (n.kind === "delete_queued")
+          showToast({ message: "Deleted here. It goes for your contact when you're back online.", kind: "info", duration: 6000 });
+        else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
         else
           showToast({ message: "Can't reach BRNR. Check your connection, then tap Try again.", kind: "error", duration: 6000 });
@@ -242,36 +242,66 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     else navigate("/");
   }, [navigate, state]);
 
-  const handlePanicWipe = useCallback(() => {
-    setWipeStep(0);
-    setWipeConfirmOpen(true);
-  }, []);
-
-  const confirmWipe = useCallback(() => {
-    if (wiping) return;
-    if (wipeStep === 0) {
-      showToast({
-        message: "Tap again to wipe it for both of you",
-        kind: "info",
-      });
-      setWipeStep(1);
+  const online = state.status === "connected";
+  /** The wipe dialog's mode is fixed when it opens: the button never changes meaning under a finger. */
+  const openWipe = useCallback(() => setConfirm(online ? "wipe" : "clear"), [online]);
+  const closeConfirm = useCallback(() => {
+    if (!busy) setConfirm(null);
+  }, [busy]);
+  const runConfirm = useCallback(() => {
+    if (busy || !confirm) return;
+    if (confirm === "clear") {
+      // D11: no server wipe offline; clear what this screen holds, keep the seat.
+      session.clearScreen();
+      setConfirm(null);
+      showToast({ message: "Cleared from this screen. Wipe again when you're back online.", kind: "info" });
       return;
     }
-    // The dialog stays open, showing progress, until the server answers.
-    setWiping(true);
-    void panicWipe().then((ok) => {
-      setWiping(false);
-      setWipeConfirmOpen(false);
-      setWipeStep(0);
-      if (!ok) {
-        showToast({
-          message: "Couldn't wipe the chat. Check your connection, then try again.",
-          kind: "error",
-          duration: 6000,
-        });
-      }
-    });
-  }, [wipeStep, wiping, panicWipe, showToast]);
+    setBusy(true);
+    const done = (ok: boolean, failure: string) => {
+      setBusy(false);
+      setConfirm(null);
+      if (!ok) showToast({ message: failure, kind: "error", duration: 6000 });
+    };
+    if (confirm === "wipe") void panicWipe().then((ok) => done(ok, "Couldn't wipe the chat. Check your connection, then try again."));
+    else if (confirm === "block")
+      blockCurrentChat().then(() => done(true, ""), () => done(false, "Couldn't block this chat. Try again."));
+    else
+      void session.leaveChat().then((ok) => {
+        done(ok, "Couldn't leave the chat. Check your connection, then try again.");
+        if (ok) navigate("/", { replace: true });
+      });
+  }, [busy, confirm, session, panicWipe, blockCurrentChat, navigate, showToast]);
+
+  const composerFocus = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
+
+  /** Delete for both waits 5 s behind Undo (O6, UX-6); an unsent one just goes. */
+  const handleDelete = useCallback(
+    (messageId: string) => {
+      if (session.getSnapshot().held.has(messageId)) return; // already waiting: one Undo
+      deleteMessage(messageId);
+      if (!session.getSnapshot().held.has(messageId)) return;
+      showToast({
+        message: "Message deleted",
+        kind: "info",
+        duration: UNDO_DELETE_MS,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (!session.undoDelete(messageId)) showToast({ message: "Too late to undo: it's deleted for both.", kind: "info" });
+            composerFocus();
+          },
+        },
+      });
+      // The bubble that had focus is gone: Undo is the next useful place (keyboard, screen readers).
+      requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>(".toast-action")].at(-1)?.focus());
+      // Before the toast goes, so focus never falls to <body>.
+      setTimeout(() => {
+        if (document.activeElement?.closest(".toasts")) composerFocus();
+      }, UNDO_DELETE_MS - 50);
+    },
+    [deleteMessage, session, showToast],
+  );
 
   const handleReport = useCallback(() => {
     setReportMessageId(null);
@@ -295,32 +325,6 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     },
     [sendReport, showToast],
   );
-
-  const handleBlock = useCallback(() => {
-    setBlockStep(0);
-    setBlockConfirmOpen(true);
-  }, []);
-
-  const confirmBlock = useCallback(() => {
-    if (blockStep === 0) {
-      showToast({ message: "Tap again to block this chat", kind: "info" });
-      setBlockStep(1);
-      return;
-    }
-    setBlocking(true);
-    blockCurrentChat()
-      .catch(() => {
-        showToast({
-          message: "Couldn't block this chat. Try again.",
-          kind: "error",
-        });
-      })
-      .finally(() => {
-        setBlocking(false);
-        setBlockConfirmOpen(false);
-        setBlockStep(0);
-      });
-  }, [blockStep, blockCurrentChat, showToast]);
 
   const handleShare = useCallback(() => {
     void shareLink(chatLink(chatId, state.chatTtl)).then((r) => {
@@ -350,7 +354,10 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const waiting = phase === "waiting";
   const unread = useHiddenUnread(state.messages, myDeviceId);
   const announcement = useRoomAnnouncement(phase, state.joined);
-  const { hiddenCount, rest } = useMemo(() => splitUnreadable(state.messages), [state.messages]);
+  const { hiddenCount, rest } = useMemo(
+    () => splitUnreadable(state.held.size ? state.messages.filter((m) => !state.held.has(m.messageId)) : state.messages),
+    [state.messages, state.held],
+  );
   const renderList = useMemo(() => buildRenderList(rest, myDeviceId), [rest, myDeviceId]);
   /** The joined row goes right after the message that was last when they joined. */
   const joinedIndex = useMemo(() => {
@@ -400,11 +407,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onBack={handleBack}
             onShare={handleShare}
             onCopyCode={handleCopyCode}
-            onPanicWipe={handlePanicWipe}
+            onPanicWipe={openWipe}
+            onLeave={() => setConfirm("leave")}
+            verified={state.verified}
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
             onReport={handleReport}
-            onBlock={handleBlock}
+            onBlock={() => setConfirm("block")}
             chatTtl={state.chatTtl}
             endsAt={state.chatEndsAt}
             peerNickname={state.peerNickname}
@@ -452,7 +461,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                       isLast={isLast}
                       showTime={showTime}
                       peerSeenMessageId={state.peerSeenMessageId}
-                      onDelete={deleteMessage}
+                      onDelete={handleDelete}
                       onRetry={retryMessage}
                       waitingForContact={waiting}
                       onBurn={burnMessage}
@@ -517,31 +526,6 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
         onSetNickname={setNickname}
       />
 
-      <Dialog
-        open={wipeConfirmOpen}
-        onClose={() => {
-          if (wiping) return; // stays open until the server answers
-          setWipeConfirmOpen(false);
-          setWipeStep(0);
-        }}
-        title="Wipe this chat for both of you?"
-        returnFocus={menuTriggerRef}
-        hideClose={wiping}
-      >
-        <div className="dialog-body">
-          <p className="body-text">Every message is deleted from both devices and from our server.</p>
-          <p className="error-text">You can't undo this.</p>
-        </div>
-        <div className="dialog-actions">
-          <Button variant="secondary" block data-autofocus disabled={wiping} onClick={() => { setWipeConfirmOpen(false); setWipeStep(0); }}>
-            Cancel
-          </Button>
-          <Button variant="danger" block icon={<Flame size={16} />} onClick={confirmWipe} loading={wiping}>
-            {wiping ? "Wiping…" : wipeStep === 0 ? "Wipe chat" : "Yes, wipe it for both"}
-          </Button>
-        </div>
-      </Dialog>
-
       <Dialog open={queueWarnOpen} onClose={() => setQueueWarnOpen(false)} title="Leave with unsent messages?">
         <p className="body-text">
           Your unsent messages are kept only on this page. If you go back now, they may not be sent.
@@ -566,51 +550,74 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       />
 
       <Dialog
-        open={blockConfirmOpen}
-        onClose={() => { setBlockConfirmOpen(false); setBlockStep(0); }}
-        title="Block this chat?"
+        open={confirm !== null}
+        onClose={closeConfirm}
+        title={confirm === "wipe" || confirm === "clear" ? "Wipe this chat?" : confirm === "block" ? "Block this chat?" : "Leave this chat?"}
         returnFocus={menuTriggerRef}
+        hideClose={busy}
       >
         <div className="dialog-body">
-          <p className="body-text">
-            This closes the chat and disconnects you both. Messages already sent burn on their usual
-            timer, and this browser won't open the code again.
-          </p>
-          <p className="error-text">You can't undo this.</p>
+          {confirm === "wipe" && (
+            <p className="body-text">
+              Deletes this chat from our server now, and from your contact's screen if their BRNR is open.
+              Copies or screenshots they made stay. You can't undo this.
+            </p>
+          )}
+          {confirm === "clear" && (
+            <p className="body-text">
+              Can't reach BRNR, so the server copy stays until it burns
+              {state.chatEndsAt ? `, ${endsAtLabel(state.chatEndsAt)} at the latest` : ""}. You can clear this
+              screen now and wipe the chat when you're back online.
+            </p>
+          )}
+          {confirm === "block" && (
+            <p className="body-text">
+              Closes this chat for both of you. No one can rejoin with this link. Messages still burn on their timer.
+            </p>
+          )}
+          {confirm === "leave" && (
+            <p className="body-text">
+              You can't come back to it after leaving.
+              {state.peer?.state === "left"
+                ? " Every message burns now."
+                : state.chatTtl === "session" && state.peer
+                  ? " It ends when your contact leaves too, or 10 minutes after they go."
+                  : ""}
+            </p>
+          )}
         </div>
         <div className="dialog-actions">
-          <Button variant="secondary" block data-autofocus onClick={() => { setBlockConfirmOpen(false); setBlockStep(0); }}>
-            Cancel
+          <Button variant="secondary" block data-autofocus disabled={busy} onClick={closeConfirm}>
+            {confirm === "leave" ? "Stay" : "Cancel"}
           </Button>
-          <Button variant="danger" block icon={<Ban size={16} />} loading={blocking} onClick={confirmBlock}>
-            {blockStep === 0 ? "Block chat" : "Yes, block it"}
-          </Button>
-        </div>
-      </Dialog>
-
-      <Dialog open={safetyOpen} onClose={() => setSafetyOpen(false)} title="Safety number" returnFocus={menuTriggerRef}>
-        <div className="dialog-body">
-          <div className="info-block">
-            <Shield size={20} aria-hidden="true" />
-            <div>
-              <p className="toggle-label">End-to-end encrypted</p>
-              <p className="body-text">Only you and your contact can read these messages.</p>
-            </div>
-          </div>
-          <p className="body-text">
-            {state.peerSafetyGroups
-              ? "Compare these digits with your contact over a call or in person. If they match, nobody is sitting in the middle."
-              : "Your safety number appears once your keys are exchanged, a few seconds after your contact joins."}
-          </p>
-          {state.peerSafetyGroups && (
-            <div className="info-block info-block-col">
-              <p className="mono safety-digits">
-                {formatSafetyCode(safetyCodeFromGroups(state.peerSafetyGroups))}
-              </p>
-            </div>
+          {confirm === "leave" ? (
+            <Button variant="secondary" block icon={<LogOut size={16} />} loading={busy} onClick={runConfirm}>
+              Leave chat
+            </Button>
+          ) : (
+            <Button
+              variant="danger"
+              block
+              icon={confirm === "block" ? <Ban size={16} /> : <Flame size={16} />}
+              loading={busy}
+              onClick={runConfirm}
+            >
+              {confirm === "block" ? "Block chat" : confirm === "wipe" ? (busy ? "Wiping…" : "Wipe chat") : "Clear this screen"}
+            </Button>
           )}
         </div>
       </Dialog>
+
+      <SafetyNumberDialog
+        open={safetyOpen}
+        onClose={() => setSafetyOpen(false)}
+        groups={state.peerSafetyGroups}
+        verified={state.verified}
+        onMarkVerified={session.markVerified}
+        getQr={session.safetyQr}
+        onScanned={session.verifyScan}
+        returnFocus={menuTriggerRef}
+      />
     </>
   );
 }

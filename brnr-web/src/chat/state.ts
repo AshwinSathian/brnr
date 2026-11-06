@@ -43,6 +43,10 @@ export type ChatState = Readonly<{
    * first when null. `sent` counts our messages that go to them; `by` is who arrived.
    */
   joined: Readonly<{ after: string | null; sent: number; by: "contact" | "you" }> | null;
+  /** The person marked the safety numbers as matching (L4); cleared by a key change. */
+  verified: boolean;
+  /** Our deletes for both waiting out their 5 s Undo (O6): hidden here, not yet sent. */
+  held: ReadonlySet<string>;
 }>;
 
 export const initialState = (): ChatState => ({
@@ -61,6 +65,8 @@ export const initialState = (): ChatState => ({
   refusal: null,
   outdated: false,
   joined: null,
+  verified: false,
+  held: new Set(),
 });
 
 export type Action =
@@ -102,7 +108,12 @@ export type Action =
   | Readonly<{ t: "requeue"; cmids: ReadonlyArray<string> }>
   /** The tab leaves the chat. `clear` drops every message (ended, wiped); identity discards the queue. */
   | Readonly<{ t: "end"; refusal: Refusal | null; clear?: boolean }>
-  | Readonly<{ t: "outdated" }>;
+  | Readonly<{ t: "outdated" }>
+  | Readonly<{ t: "verified"; on: boolean }>
+  /** A delete for both starts (on) or ends (off) its Undo window. */
+  | Readonly<{ t: "hold"; messageId: string; on: boolean }>
+  /** "Clear this screen" (D11): every message here goes; the seat stays. */
+  | Readonly<{ t: "clear" }>;
 
 /** A message's key that survives its send: our cmid, else the server id. */
 export const messageKey = (m: Pick<ChatMessage, "clientMessageId" | "messageId">) => m.clientMessageId ?? m.messageId;
@@ -216,7 +227,18 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return { ...s, reactions };
     }
     case "safety":
-      return { ...s, peerSafetyGroups: a.groups };
+      return { ...s, peerSafetyGroups: a.groups, ...(a.groups ? {} : { verified: false }) };
+    case "verified":
+      return s.verified === a.on ? s : { ...s, verified: a.on };
+    case "hold": {
+      if (s.held.has(a.messageId) === a.on) return s;
+      const held = new Set(s.held);
+      if (a.on) held.add(a.messageId);
+      else held.delete(a.messageId);
+      return { ...s, held };
+    }
+    case "clear":
+      return { ...s, messages: [], held: new Set(), joined: s.joined && { ...s.joined, after: null } };
     case "requeue": {
       const ids = new Set(a.cmids);
       return {

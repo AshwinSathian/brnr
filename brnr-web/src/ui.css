@@ -441,7 +441,6 @@
 .chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-1); color: var(--text-muted); }
 .chat-header-phase { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .chat-header-phase > span { display: inline-flex; }
-.chat-header-nick { font-weight: 600; color: var(--text-primary); max-inline-size: 10rem; }
 
 /* ── Message bubble ────────────────────────────────────────────────────────── */
 .bubble {
@@ -630,8 +629,6 @@
   border-radius: var(--r-lg);
 }
 .info-block > svg { flex-shrink: 0; color: var(--text-muted); }
-.info-block-col { flex-direction: column; text-align: center; }
-.safety-digits { white-space: pre-line; font-size: clamp(1rem, 4.5vw, 1.25rem); line-height: 1.6; letter-spacing: 0.06em; }
 .explainer-row { display: flex; gap: var(--sp-3); align-items: flex-start; }
 .explainer-row > svg { flex-shrink: 0; color: var(--text-muted); }
 
@@ -791,3 +788,23 @@
   background: var(--text-muted);
   animation: typingDot 1.2s ease-in-out infinite;
 }
+
+/* ── Phase 4: safety number, verify chip, toast action ────────────────────── */
+.safety-grid {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: clamp(1rem, 4.5vw, 1.25rem);
+  line-height: 1.6;
+  letter-spacing: 0.06em;
+}
+@media (width < 24rem) { .safety-grid { grid-template-columns: repeat(3, max-content); } }
+.safety-verified { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); font-weight: 600; color: var(--success); }
+.safety-qr { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); text-align: center; }
+.safety-scan { inline-size: 100%; max-inline-size: 18rem; margin-inline: auto; border-radius: var(--r-md); background: var(--panel2); }
+.chip-verified { color: var(--success); }
+.chat-header-nick { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-muted); }
+.toast-action { flex-shrink: 0; font-weight: 600; min-block-size: var(--hit); padding-inline: var(--sp-2); }
+.chat-header-nick-name { font-weight: 600; color: var(--text-primary); }

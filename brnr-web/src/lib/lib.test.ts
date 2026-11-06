@@ -1,6 +1,6 @@
 import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
-import { normalizeChatCode } from "@brnr/contracts";
+import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode, parseInvite } from "./chatCode";
 import { shareLink } from "./share";
 import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
@@ -244,4 +244,15 @@ describe("shareLink", () => {
     expect(await shareLink("u")).toBe("failed");
     vi.unstubAllGlobals();
   });
+});
+
+describe("nicknames render without hidden characters (SEC-9)", () => {
+  const cases: Array<[string, string]> = [
+    ["Sam\u202E✓ Verified", "Sam✓ Verified"],
+    ["\u200BSam\u200D", "Sam"],
+    ["Sam\nVerified by you", "Sam Verified by you"],
+    ["Zoë 🔥", "Zoë 🔥"],
+    ["\u2066\u2069", ""],
+  ];
+  for (const [input, want] of cases) it(JSON.stringify(input), () => expect(sanitizeNickname(input)).toBe(want));
 });

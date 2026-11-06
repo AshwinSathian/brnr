@@ -15,8 +15,12 @@ import {
   helloBundle,
   listSeats,
   loadLocal,
+  markPinVerified,
   markSeatClaimed,
   observePeerBundle,
+  pinVerified,
+  safetyQr,
+  verifySafetyScan,
   prekeyPublishPayloads,
   resetForTests,
   saveLocal,
@@ -222,6 +226,41 @@ describe("web adapter", () => {
   });
 });
 
+describe("verified safety numbers (L4)", () => {
+  it("are kept on the pin, survive a re-read and the same bundle again, and a key change clears them", async () => {
+    const alice = peer();
+    expect(await markPinVerified(CHAT)).toBe(false); // nothing pinned yet
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    expect(await pinVerified(CHAT)).toBe(false);
+    expect(await markPinVerified(CHAT)).toBe(true);
+    expect(await pinVerified(CHAT)).toBe(true);
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    expect(await pinVerified(CHAT)).toBe(true);
+    await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle); // key change → blocked
+    expect(await pinVerified(CHAT)).toBe(false);
+    expect(await markPinVerified(CHAT)).toBe(false); // a blocked pin can't be verified
+  });
+});
+
+describe("safety QR (L4)", () => {
+  it("matches the contact's side only: never your own code, never junk", async () => {
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    const mine = await safetyQr(CHAT);
+    expect(mine).toMatch(/^brnr-sn:[A-Za-z0-9_-]+$/);
+    const me = (await helloBundle(CHAT)) as { deviceId: string; deviceSignPk: string };
+    const theirs = lib.computeSafetyNumber({
+      local: { accountSignPk: alice.self.signPk, stableId: alice.self.deviceId },
+      remote: { accountSignPk: me.deviceSignPk, stableId: me.deviceId },
+    }).qrPayload;
+    const b64u = btoa(String.fromCharCode(...theirs)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    expect(await verifySafetyScan(CHAT, `brnr-sn:${b64u}`)).toBe(true);
+    expect(await verifySafetyScan(CHAT, mine!)).toBe(false);
+    expect(await verifySafetyScan(CHAT, "brnr-sn:@@@")).toBe(false);
+    expect(await verifySafetyScan(CHAT, "https://example.com")).toBe(false);
+  });
+});
+
 describe("per-chat identity (D3)", () => {
   it("gives two chats different devices, keys and sessions", async () => {
     await ensureSeat(OTHER);
@@ -336,7 +375,7 @@ describe("per-chat identity (D3)", () => {
     expect(await loadLocal(CHAT)).toEqual({ hidden: [], burns: [] });
     await saveLocal(CHAT, { hidden: ["m1", "c1"], burns: ["m2"] });
     await resetForTests();
-    expect(await loadLocal(CHAT)).toEqual({ hidden: ["m1", "c1"], burns: ["m2"] });
+    expect(await loadLocal(CHAT)).toEqual({ hidden: ["m1", "c1"], burns: ["m2"], deletes: [] });
     await forgetChat(CHAT);
     await expect(loadLocal(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
   });

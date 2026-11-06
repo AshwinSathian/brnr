@@ -17,8 +17,9 @@ import {
   Settings,
   Share2,
   Shield,
+  ShieldCheck,
 } from "lucide-react";
-import type { ChatTtlOption } from "@brnr/contracts";
+import { sanitizeNickname, type ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../lib/chatCode";
 import { burnLine, endsAtLabel } from "../../lib/ttlCopy";
 import { Dialog } from "../ui/Dialog";
@@ -39,6 +40,9 @@ type Props = {
   onShowSafety: () => void;
   onReport: () => void;
   onBlock: () => void;
+  onLeave: () => void;
+  /** The person marked the safety numbers as matching (L4). */
+  verified: boolean;
   /** The chat's message timer, once the server has said; null until then. */
   chatTtl: ChatTtlOption | null;
   /** When the chat ends, in local epoch ms (D6); null until the server has said. */
@@ -78,6 +82,8 @@ export function ChatHeader({
   onShowSafety,
   onReport,
   onBlock,
+  onLeave,
+  verified,
   chatTtl,
   endsAt,
   peerNickname,
@@ -88,6 +94,7 @@ export function ChatHeader({
   const [explainerOpen, setExplainerOpen] = useState(false);
   const [icon, label] = phaseLine(phase, status, encrypted);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
+  const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
 
   return (
     <>
@@ -106,14 +113,31 @@ export function ChatHeader({
               <span aria-hidden="true">{icon}</span>
               {label}
             </span>
-            {peerNickname && <span className="chat-header-nick truncate">{peerNickname}</span>}
             {ends && (
               <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={() => setExplainerOpen(true)}>
                 <Flame size={12} aria-hidden="true" />
                 Ends {ends}
               </button>
             )}
+            {encrypted && (
+              <button
+                type="button"
+                className={verified ? "chip-btn chip-verified" : "chip-btn"}
+                aria-haspopup="dialog"
+                aria-label={verified ? "Safety number: verified by you" : "Safety number: not verified"}
+                onClick={onShowSafety}
+              >
+                {verified ? <ShieldCheck size={12} aria-hidden="true" /> : <Shield size={12} aria-hidden="true" />}
+                {verified ? "Verified by you" : "Not verified"}
+              </button>
+            )}
           </div>
+          {/* SEC-9: set by the contact (or the server), so never inside the trust line. */}
+          {nick && (
+            <p className="chat-header-nick truncate">
+              Says they're <bdi className="chat-header-nick-name">{nick}</bdi>
+            </p>
+          )}
         </div>
 
         <button type="button" className="icon-btn" onClick={onShare} aria-label="Share chat">
@@ -138,6 +162,7 @@ export function ChatHeader({
           <MenuItem icon={<Settings size={16} />} onSelect={onOpenSettings}>Settings</MenuItem>
           <MenuItem icon={<Flag size={16} />} onSelect={onReport}>Report</MenuItem>
           <MenuSeparator />
+          <MenuItem icon={<LogOut size={16} />} onSelect={onLeave} danger>Leave chat</MenuItem>
           <MenuItem icon={<Ban size={16} />} onSelect={onBlock} danger>Block chat</MenuItem>
           <MenuItem icon={<Flame size={16} />} onSelect={onPanicWipe} danger>Wipe chat</MenuItem>
         </Menu>

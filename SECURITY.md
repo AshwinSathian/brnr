@@ -169,7 +169,10 @@ normative description of the protocol.
   from the pin, never from the message (SPEC §19.4). A handshake with any other key fails.
 - **Safety numbers** use the library's libsignal-style fingerprint over each device's signing
   key with its `deviceId` as the stable id (BRNR has no accounts): 60 digits in 12 groups. Web
-  also shows an emoji mnemonic derived from the digits; it is decoration, never the compared value.
+  shows the digits only (no emoji), a Copy button and a QR of `brnr-sn:<digits>` that the other
+  phone can scan (BarcodeDetector, where the browser has it; the page's Permissions-Policy allows
+  `camera=(self)` for this). "They match. Mark verified." stamps the pin with `verifiedAt`; a
+  key change makes a new pin without it.
 - **The v2 cutover reset all pins.** Every identity key is new, so every chat starts again from
   trust on first use. Compare safety numbers again.
 - **First contact** is still trust on first use: without comparing safety numbers, a server

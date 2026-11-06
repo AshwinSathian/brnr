@@ -8,6 +8,8 @@ export type ToastMessage = {
   message: string;
   kind?: ToastKind;
   duration?: number;
+  /** One action, e.g. Undo; using it closes the toast. */
+  action?: { label: string; onClick: () => void };
 };
 
 /** Toasts stay at least this long, and longer while hovered or focused. */
@@ -30,23 +32,38 @@ function ToastItem({
   onDismiss: (id: string) => void;
   onClose: (id: string) => void;
 }): React.ReactElement {
-  const remaining = useRef(Math.max(TOAST_MIN_MS, toast.duration ?? 0));
+  // A toast with an action (Undo) mirrors a fixed window, so it never outlives it.
+  const remaining = useRef(toast.action ? (toast.duration ?? TOAST_MIN_MS) : Math.max(TOAST_MIN_MS, toast.duration ?? 0));
+  const hold = paused && !toast.action;
 
   useEffect(() => {
-    if (paused) return;
+    if (hold) return;
     const started = Date.now();
-    const t = setTimeout(() => onDismiss(toast.id), remaining.current);
+    // An action toast may hold focus: close() clears the paused-by-focus flag (no focusout fires).
+    const t = setTimeout(() => (toast.action ? onClose(toast.id) : onDismiss(toast.id)), remaining.current);
     return () => {
       clearTimeout(t);
       remaining.current -= Date.now() - started;
     };
-  }, [paused, toast.id, onDismiss]);
+  }, [hold, toast.id, toast.action, onDismiss, onClose]);
 
   const kind = toast.kind ?? "info";
   return (
     <div className={`toast toast-${kind}`}>
       <span className="toast-icon">{ICONS[kind]}</span>
       <span className="toast-text">{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          className="link-btn toast-action"
+          onClick={() => {
+            toast.action!.onClick();
+            onClose(toast.id);
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button type="button" className="toast-close" onClick={() => onClose(toast.id)} aria-label="Dismiss">
         <X size={16} aria-hidden="true" />
       </button>

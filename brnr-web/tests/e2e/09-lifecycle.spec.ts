@@ -180,6 +180,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   await expect(status(p1)).toHaveText("Encrypted");
 
   await p1.getByRole("button", { name: "Compare safety numbers" }).click();
+  // L4: the joined row opens the same dialog as the chip and the menu.
   await expect(p1.getByRole("dialog", { name: "Safety number" })).toBeVisible();
   auditUrls(code);
 });
@@ -281,7 +282,8 @@ test("a message deleted while the contact was offline is gone when they reconnec
 
   await p2.context().setOffline(false);
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
-  await expect(p2.getByText("delete me later")).toHaveCount(0);
+  // The delete leaves p1 after its 5 s Undo window.
+  await expect(p2.getByText("delete me later")).toHaveCount(0, { timeout: 15_000 });
   await expect(p2.getByText("keep me")).toBeVisible();
   auditUrls(code);
 });
@@ -300,16 +302,28 @@ test("a session chat ends after its grace period with nobody there (D7, SESSION_
   auditUrls(code);
 });
 
-test("wipe resolves on the server ack and both see who wiped (P-A2)", async ({ browser }) => {
+test("wipe is one dialog, one confirm, resolves on the server ack, and both see who wiped (P-A2, D12)", async ({ browser }) => {
   const [p1, p2, code] = await startPair(browser);
   await send(p1, p2, "wipe me");
 
+  // A double-click on the menu item wipes nothing: the second click lands on the dialog's
+  // backdrop (or Cancel), never on Wipe chat (D12).
+  await p1.getByRole("button", { name: "More options" }).click();
+  await p1.getByRole("menuitem", { name: "Wipe chat" }).dblclick();
+  await p1.waitForTimeout(500);
+  await expect(p1.getByText("wipe me")).toBeVisible();
+  await expect(p2.getByText("wipe me")).toBeVisible();
+  await expect(p1.getByText("Tap again", { exact: false })).toHaveCount(0);
+  if (await p1.getByRole("dialog", { name: "Wipe this chat?" }).isVisible()) await p1.keyboard.press("Escape");
+
   await p1.getByRole("button", { name: "More options" }).click();
   await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
-  await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
-  const sentAt = Date.now();
-  await p1.getByRole("button", { name: "Yes, wipe it for both" }).click();
+  const dialog = p1.getByRole("dialog", { name: "Wipe this chat?" });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 
+  // Three actions from ⋮ to wiped: ⋮, Wipe chat, Wipe chat.
+  const sentAt = Date.now();
+  await dialog.getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 2_000 });
   expect(Date.now() - sentAt).toBeLessThan(2_000);
   await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 2_000 });
@@ -317,7 +331,7 @@ test("wipe resolves on the server ack and both see who wiped (P-A2)", async ({ b
   auditUrls(code);
 });
 
-test("a wipe the server never confirms keeps the chat and says so (P-A2, D11)", async ({ browser }) => {
+test("offline, wipe offers Clear this screen and keeps the seat (D11)", async ({ browser }) => {
   const [p1, p2] = await startPair(browser);
   await send(p1, p2, "still here");
 
@@ -325,12 +339,122 @@ test("a wipe the server never confirms keeps the chat and says so (P-A2, D11)", 
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
   await p1.getByRole("button", { name: "More options" }).click();
   await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
-  await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
-  await p1.getByRole("button", { name: "Yes, wipe it for both" }).click();
-
-  await expect(p1.getByText("Couldn't wipe the chat. Check your connection, then try again.")).toBeVisible({ timeout: 10_000 });
-  await expect(p1.getByText("still here")).toBeVisible();
+  const dialog = p1.getByRole("dialog", { name: "Wipe this chat?" });
+  await expect(dialog.getByText("Can't reach BRNR, so the server copy stays until it burns", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Clear this screen" }).click();
+  await expect(p1.getByText("still here")).toHaveCount(0);
   await expect(p2.getByRole("heading", { name: /wiped this chat/ })).toHaveCount(0);
+
+  // Back online: still in the chat, the cleared message stays gone, and the wipe works now.
+  await p1.context().setOffline(false);
+  await expect(status(p1)).toHaveText("Encrypted", { timeout: 15_000 });
+  await expect(p1.getByText("still here")).toHaveCount(0);
+  await send(p2, p1, "after the clear");
+});
+
+test("a contact offline during the wipe sees who wiped it, and no messages, when back (D11)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await send(p1, p2, "gone soon");
+  await p2.context().setOffline(true);
+  await expect(status(p2)).not.toHaveText("Encrypted", { timeout: 30_000 });
+  await p1.getByRole("button", { name: "More options" }).click();
+  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
+  await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
+  await p2.context().setOffline(false);
+  // Socket.IO may still be in its reconnect backoff (up to 30 s).
+  await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 45_000 });
+  await expect(p2.locator(".bubble")).toHaveCount(0);
+});
+
+test("safety numbers: one dialog from the chip, a 4-column grid, Mark verified survives a reload (L4)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  const chip = p1.getByRole("button", { name: "Not verified" });
+  await chip.click();
+  const dialog = p1.getByRole("dialog", { name: "Safety number" });
+  const groups = dialog.getByRole("listitem");
+  await expect(groups).toHaveCount(12);
+  await expect(groups.first()).toHaveAccessibleName(/^Group 1 of 12: \d \d \d \d \d$/);
+  const rows = new Set(await groups.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top))));
+  expect(rows.size).toBe(3);
+  // Both sides compute the same number.
+  await p2.getByRole("button", { name: "Not verified" }).click();
+  expect(await p2.getByRole("dialog", { name: "Safety number" }).getByRole("listitem").allTextContents()).toEqual(await groups.allTextContents());
+  await dialog.getByRole("button", { name: "Copy" }).click();
+  await expect(p1.getByText("Safety number copied")).toBeVisible();
+  await dialog.getByRole("button", { name: "They match. Mark verified." }).click();
+  await expect(dialog.locator(".safety-verified")).toHaveText("Verified by you");
+  await expect(dialog.getByRole("status")).toHaveText("Verified by you.");
+  await expect(dialog.getByRole("button", { name: "Copy" })).toBeFocused();
+  await p1.keyboard.press("Escape");
+  await expect(p1.getByRole("button", { name: "Verified by you" })).toBeVisible();
+  await p1.reload();
+  await expect(status(p1)).toHaveText("Encrypted", { timeout: 15_000 });
+  await expect(p1.getByRole("button", { name: "Verified by you" })).toBeVisible();
+  // At 320 the dialog doesn't scroll sideways, and groups never re-flow 3 + 1.
+  await p1.setViewportSize({ width: 320, height: 640 });
+  await p1.getByRole("button", { name: "Verified by you" }).click();
+  const d = p1.getByRole("dialog", { name: "Safety number" });
+  expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const rows320 = new Set(await d.getByRole("listitem").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top))));
+  expect(rows320.size).toBe(4);
+});
+
+test("Leave is one confirm, goes to Start, and the seat can't come back (D2, D22)", async ({ browser }) => {
+  const [p1, p2, code] = await startPair(browser);
+  await p2.getByRole("button", { name: "More options" }).click();
+  await p2.getByRole("menuitem", { name: "Leave chat" }).click();
+  const dialog = p2.getByRole("dialog", { name: "Leave this chat?" });
+  await expect(dialog.getByText("You can't come back to it after leaving.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Leave chat" }).click();
+  await expect(p2).toHaveURL(/\/$/);
+  await expect(status(p1)).toHaveText("Your contact left this chat", { timeout: 10_000 });
+  await p2.goto(`/c#${code}`);
+  await p2.getByRole("button", { name: "Join this chat" }).click();
+  await expect(p2.getByRole("heading", { name: /This chat already has two people|This chat burned/ })).toBeVisible({ timeout: 10_000 });
+  await expect(p2.getByLabel("Message input")).toHaveCount(0);
+  auditUrls(code);
+});
+
+test("delete for both waits for Undo; Report in the message menu isn't styled as destructive (O6, UX-19)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await send(p1, p2, "maybe delete");
+  await p1.getByText("maybe delete").click({ button: "right" });
+  await p1.getByRole("menuitem", { name: "Delete for both" }).click();
+  await expect(p1.getByText("maybe delete")).toHaveCount(0);
+  // Focus moves to Undo, so a keyboard user can take it back with Enter.
+  await expect(p1.getByRole("button", { name: "Undo" })).toBeFocused();
+  await p1.keyboard.press("Enter");
+  await expect(p1.getByText("maybe delete")).toBeVisible();
+  await p2.waitForTimeout(6_000);
+  await expect(p2.getByText("maybe delete")).toBeVisible();
+
+  await p1.getByText("maybe delete").click({ button: "right" });
+  await p1.getByRole("menuitem", { name: "Delete for both" }).click();
+  await expect(p2.getByText("maybe delete")).toBeVisible(); // still held
+  await expect(p2.getByText("maybe delete")).toHaveCount(0, { timeout: 10_000 });
+  // The Undo toast never outlives the window, even hovered.
+  await expect(p1.getByRole("button", { name: "Undo" })).toHaveCount(0);
+
+  await send(p1, p2, "report me");
+  await p2.getByText("report me").click({ button: "right" });
+  const report = p2.getByRole("menuitem", { name: "Report" });
+  await expect(report).not.toHaveClass(/menu-item-danger/);
+  await p2.keyboard.press("Escape");
+});
+
+test("a nickname can't carry hidden or reordering characters (SEC-9)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  await p2.getByRole("button", { name: "More options" }).click();
+  await p2.getByRole("menuitem", { name: "Settings" }).click();
+  await p2.getByLabel("Nickname").fill("Sam\u202E\u200B✓ok");
+  await p2.getByLabel("Nickname").press("Enter");
+  await expect(p1.locator(".chat-header-nick")).toHaveText("Says they're Sam✓ok", { timeout: 10_000 });
+  const raw = await p1.locator(".chat-header-nick").textContent();
+  expect(raw).not.toMatch(/[\u202E\u200B]/);
+  // Never inside the trust line.
+  await expect(p1.locator(".chat-header-status")).not.toContainText("Sam");
 });
 
 test("a chat survives token expiry, going offline and a reload (#1)", async ({ browser }) => {

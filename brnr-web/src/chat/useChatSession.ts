@@ -14,8 +14,8 @@ export function useChatSession(chatId: ChatId): readonly [ChatState, ChatSession
   useEffect(() => session.start({ steal: steal > 0 }), [session, steal]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
 
-  // A queue dies with the tab (D8), so leaving asks first.
-  const queued = hasQueue(state);
+  // A queue dies with the tab (D8), and a delete in its Undo window may not get out: ask first.
+  const queued = hasQueue(state) || state.held.size > 0;
   useEffect(() => {
     if (!queued) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
