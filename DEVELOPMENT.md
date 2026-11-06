@@ -69,8 +69,8 @@ Then restart Expo.
 ```bash
 # From repo root
 npm -w @brnr/contracts run build   # rebuild contracts first
-npm -w brnr-api test               # API tests (no Redis needed — uses in-memory mocks)
-npm -w brnr-mobile test            # Mobile tests
+npm -w brnr-api test               # API tests; the seat/Lua specs use the local Redis (brnr-jest:<rand>: keys)
+npm -w brnr-web test               # Web unit tests (vitest)
 ```
 
 ---
@@ -79,7 +79,7 @@ npm -w brnr-mobile test            # Mobile tests
 
 ```bash
 curl http://localhost:3000/v1/health
-# {"ok":true,"redis":"up"}
+# {"status":"ok","checks":{"redis":"ok"}}
 ```
 
 ---
@@ -97,7 +97,7 @@ PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2
 - **Never run `npm -w brnr-web run build` mid-work.** It replaces the live site instantly. Build `dist` only to deploy.
 - **Never point tests at :3000 or :4174.** Both are production.
 - **Never run `npm -w brnr-api run build` mid-work either.** It rewrites `brnr-api/dist`, which PM2 loads on its next restart.
-- **`git push` rebuilds `brnr-api/dist` too**: the pre-push hook runs `npm run check:all`, which builds the API. Push at phase exit, when you deploy anyway.
+- **`git push` runs `npm run check:all`** (lint, tests, typecheck). It no longer builds `brnr-api/dist`: build the API explicitly when you deploy (`npm -w brnr-api run build && pm2 restart brnr-api`).
 
 ### Local test stack
 

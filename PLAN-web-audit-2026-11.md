@@ -24,6 +24,9 @@
 
 ## Owner-only steps (cannot be done from a session)
 
+- [ ] Deploy the fallback Worker changed in Phase H: `cd infra/fallback-worker && npx wrangler deploy --env=""` (the session's deploy was blocked by the permission classifier). Then set both BRNR Worker routes' request-limit failure mode to **Fail open**.
+- [ ] Optional: Cloudflare → Caching → Purge `https://brnr.ashwinsathian.com/sw.js` and `/robots.txt` (edge copies from before Phase H expire on their own within 4 h).
+
 - [ ] Cloudflare dashboard → Web Analytics → turn off automatic beacon injection for `brnr.ashwinsathian.com` (WQ-5/UX-23). Restores Best Practices 100 and makes the Privacy page true.
 - [ ] Cloudflare WAF rate-limit rule on both BRNR hostnames (SEC-4, pairs with the Worker change in Phase H).
 - [ ] Install the Redis LaunchAgent written in Phase R (`launchctl bootstrap gui/$UID …`).
@@ -35,16 +38,16 @@
 
 Ship-blockers that need no product decisions. Do first; the service-worker items can strand users on an old client or white-screen them on the next deploy.
 
-- [ ] **`/metrics` loopback-only** (SEC-3, TO-1). Reject non-loopback peers or any request carrying `cf-connecting-ip`. AC: `curl https://brnr-api.ashwinsathian.com/metrics` → 404; local curl → 200.
-- [ ] **`serve.json` caching and rewrites** (WQ-1/2/3). `no-cache` for `/`, `*.html`, `sw.js`, `manifest.webmanifest`, `registerSW.js`; `public, max-age=31536000, immutable` for `/assets/**`; drop `serve -s` and rewrite only extension-less paths to `index.html`. Unknown `/assets/x.js` → 404. Stop serving `serve.json` itself; delete `_redirects` and `wrangler.toml` leftovers (WQ-15). AC: curl headers per path; `/assets/missing.js` → 404.
-- [ ] **Update flow** (WQ-6, CQ-8, A11Y note). Use `updateSW(true)` from `registerSW`; one code path shared with the `CLIENT_OUTDATED` recovery; handle an installing worker. Delete dead `runtimeCaching` rules and empty `onOfflineReady` (CQ-7).
-- [ ] **Chunks and precache** (CQ-4, CQ-6, WQ-10/11/12). Fix the `crypto` chunk test to `brnr-e2ee|@noble|zod`; latin-only font subsets, woff2 only, preload the two used weights; compress icons (oxipng or 256-colour) and exclude `icon-source*.svg`. AC: precache ≤ 750 KiB; `index-*.js` ≤ 130 kB.
-- [ ] **`robots.txt` + noindex** (WQ-8): real file; `noindex` meta on `/start`, `/c`, `/chat`.
-- [ ] **Device token cap** (SEC-1): `@MaxLength(512)` on `token`, and drop it for `platform: web`. **OTP pool cap** (SEC-5): server refuses publishes past 100 stored OTPs per seat. jest for both.
-- [ ] **Worker never self-DoSes** (SEC-4): at the daily cap, pass through to origin instead of 503.
-- [ ] **Headers** (SEC-10): `Cross-Origin-Opener-Policy: same-origin`, `form-action 'none'` in CSP; remove `localhost` origins from production CORS/WS allowlists (TO-16).
-- [ ] **Deploy safety** (TO-2): `verify` runs `typecheck` for the API, not `nest build`; pre-push never writes `brnr-api/dist`. Playwright default base URL → `:4175` (TO-8). CI: filter out brnr-mobile, add a Redis service (TO-4). `serve` pinned as a brnr-web devDependency and run from `node_modules/.bin` (SEC-8). `npm update` within ranges for zod/multer (TO-13). Fix or delete `test/app.e2e-spec.ts` (TO-7). DEVELOPMENT.md drift (TO-17).
-- [ ] Exit: Lighthouse re-run on `/`, `/start`, `/privacy`; deploy; curl checks.
+- [x] **`/metrics` loopback-only** (SEC-3, TO-1). Reject non-loopback peers or any request carrying `cf-connecting-ip`. AC: `curl https://brnr-api.ashwinsathian.com/metrics` → 404; local curl → 200.
+- [x] **`serve.json` caching and rewrites** (WQ-1/2/3). `no-cache` for `/`, `*.html`, `sw.js`, `manifest.webmanifest`, `registerSW.js`; `public, max-age=31536000, immutable` for `/assets/**`; drop `serve -s` and rewrite only extension-less paths to `index.html`. Unknown `/assets/x.js` → 404. Stop serving `serve.json` itself; delete `_redirects` and `wrangler.toml` leftovers (WQ-15). AC: curl headers per path; `/assets/missing.js` → 404.
+- [x] **Update flow** (WQ-6, CQ-8, A11Y note). Use `updateSW(true)` from `registerSW`; one code path shared with the `CLIENT_OUTDATED` recovery; handle an installing worker. Delete dead `runtimeCaching` rules and empty `onOfflineReady` (CQ-7).
+- [x] **Chunks and precache** (CQ-4, CQ-6, WQ-10/11/12). Fix the `crypto` chunk test to `brnr-e2ee|@noble|zod`; latin-only font subsets, woff2 only, preload the two used weights; compress icons (oxipng or 256-colour) and exclude `icon-source*.svg`. AC: precache ≤ 750 KiB; `index-*.js` ≤ 130 kB.
+- [x] **`robots.txt` + noindex** *(robots.txt only: a Disallow hides any noindex from crawlers; see phase log)* (WQ-8): real file; `noindex` meta on `/start`, `/c`, `/chat`.
+- [x] **Device token cap** (SEC-1): `@MaxLength(512)` on `token`, and drop it for `platform: web`. **OTP pool cap** (SEC-5): server refuses publishes past 100 stored OTPs per seat. jest for both.
+- [x] **Worker never self-DoSes** (SEC-4) *(code + tests done; deploy is an owner step)*: at the daily cap, pass through to origin instead of 503.
+- [x] **Headers** (SEC-10): `Cross-Origin-Opener-Policy: same-origin`, `form-action 'none'` in CSP; remove `localhost` origins from production CORS/WS allowlists (TO-16).
+- [x] **Deploy safety** (TO-2): `verify` runs `typecheck` for the API, not `nest build`; pre-push never writes `brnr-api/dist`. Playwright default base URL → `:4175` (TO-8). CI: filter out brnr-mobile, add a Redis service (TO-4). `serve` pinned as a brnr-web devDependency and run from `node_modules/.bin` (SEC-8). `npm update` within ranges for zod/multer (TO-13). Fix or delete `test/app.e2e-spec.ts` (TO-7). DEVELOPMENT.md drift (TO-17).
+- [x] Exit: Lighthouse re-run on `/`, `/start`, `/privacy`; deploy; curl checks.
 
 ## Phase R — Runtime: dedicated Redis, releases, monitoring (~1.5d)
 
@@ -70,7 +73,7 @@ Fold in, each with a vitest table or a failing test first:
 - [ ] COR-9 queue offline view-once burns. COR-10 hidden ids in IndexedDB per chat. COR-12/CQ-18 reactions optimistic with rollback, no duplicate chips.
 - [ ] COR-13 server Leave/MessageBurn error handling; grace timers rebuilt on boot.
 - [ ] SEC-7 panic wipe/Leave/Block also clear sessionStorage and `history.state`.
-- [ ] CQ-12/13 dead code and duplicate helpers gone.
+- [ ] CQ-12/13 dead code and duplicate helpers gone, incl. the device repo's push `token`/`getPushTarget` (dead since Phase H).
 - [ ] AC: `chat/` ≥ 85 % line coverage; `09-lifecycle` 10/10; mocked e2e green.
 
 ## Phase 3 — Boot, Start, invite, room phase (~4d) (L3 + O5/O6)
@@ -95,7 +98,7 @@ Fold in, each with a vitest table or a failing test first:
 - [ ] **Message list rebuild** (CQ-1, CQ-3): memoised bubbles with stable id-based actions; one shared Menu at log level; one shared IntersectionObserver. Fixes the view-once timer restart (CQ-1).
 - [ ] L5 log semantics (A11Y-1/2/3): `role=log` list, sender text, state text, receipts exposed as text (A11Y-5).
 - [ ] **Tap-to-select on touch** (O5, UX-7): tap selects, action bar above composer; keyboard/pointer users keep the "Message actions" button + Shift+F10.
-- [ ] L5 typing indicator in status region, also in an empty chat (A11Y-4). Connectivity: one source of truth across header + banner, announce transitions only, no ticking countdown in the live region, "Back online" (A11Y-6). Copied/Link copied announced (A11Y-12); counter announces at thresholds only (A11Y-14).
+- [ ] L5 typing indicator in status region, also in an empty chat (A11Y-4). Connectivity: one source of truth across header + banner; delete the dead `daily-limit` state (web `useConnectivity`/`ConnectivityBanner`, Worker limit copy and branches) left by Phase H SEC-4; announce transitions only, no ticking countdown in the live region, "Back online" (A11Y-6). Copied/Link copied announced (A11Y-12); counter announces at thresholds only (A11Y-14).
 - [ ] View-once: timer starts on first reveal, burn announced (A11Y-13). Disabled reasons as visible helper text (A11Y-15). Dialog initial focus on a control (A11Y-16). Privacy link in-app (A11Y-17). Fieldset without redundant role (A11Y-18). Single native code input (L5, A11Y-11). `[tabindex="-1"]:focus{outline:none}` (UX-9). Quieter composer focus (UX-8). Compact view-once banner (UX-20).
 - [ ] **Discreet mode + quick exit** (O6, UX-17): setting; messages blurred until pressed; blur on `visibilitychange` hidden; Esc-Esc → `location.replace('/')` with history cleared.
 - [ ] **Mobile** (UX-4, CQ-19): `interactive-widget=resizes-content`, drop the `scrollTo` hack and UA sniff; landscape safe areas. 320-px header on two rows max (A11Y-9).
