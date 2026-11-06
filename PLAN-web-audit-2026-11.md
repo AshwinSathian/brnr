@@ -80,12 +80,12 @@ Fold in, each with a vitest table or a failing test first:
 
 ## Phase 3 — Boot, Start, invite, room phase (~4d) (L3 + O5/O6)
 
-- [ ] **Boot without auth** (WQ-4, UX-11): render every route immediately; sign in lazily on the first API action with retry/backoff and a clear inline error. `/` and `/privacy` never call the API. CORS `Access-Control-Max-Age: 600`. AC: mobile LCP < 2.0 s.
-- [ ] **One-action Start** (O5, UX-1/2): hero "Start a chat"; "Burns after 24 hours · Change" disclosure; one join field accepting a code or a pasted link; "They don't need an app or an account."; short "What our server sees" list.
-- [ ] **Code card** (L3 CodeCard, UX-3/15): pinned while waiting; QR code (O6) for phone handoff (dependency-free generator or a tiny vetted lib, decide in session); permanent "first person to open this gets the seat" warning; struck through once used. Short waiting placeholder.
-- [ ] **Invite page** (O6, UX-10): what BRNR is, the timer (carried in the fragment), "only one person can join", one Join action. Nothing hits the network before the tap.
-- [ ] **Joined moment** (L3): log row with Compare; replaces the toast (UX-24). **Join notification** (O6, UX-14): opt-in Notification API + `navigator.setAppBadge`; `ponytail:` only works while the tab is alive (no push; push was deleted in Phase 2).
-- [ ] Tab title (L3) via React 19 `<title>`, per route (WQ-14, A11Y-7); focus moves to `h1` on navigation. Header per Appendix C. Chat has `<main>` + `<h1>` (A11Y-8, UX-18). UX-12 one code case everywhere.
+- [x] **Boot without auth** (WQ-4, UX-11): render every route immediately; sign in lazily on the first API action with retry/backoff and a clear inline error. `/` and `/privacy` never call the API. CORS `Access-Control-Max-Age: 600`. AC: mobile LCP < 2.0 s.
+- [x] **One-action Start** (O5, UX-1/2): hero "Start a chat"; "Burns after 24 hours · Change" disclosure; one join field accepting a code or a pasted link; "They don't need an app or an account."; short "What our server sees" list.
+- [x] *(QR behind a button at every width; see phase log)* **Code card** (L3 CodeCard, UX-3/15): pinned while waiting; QR code (O6) for phone handoff (dependency-free generator or a tiny vetted lib, decide in session); permanent "first person to open this gets the seat" warning; struck through once used. Short waiting placeholder.
+- [x] **Invite page** (O6, UX-10): what BRNR is, the timer (carried in the fragment), "only one person can join", one Join action. Nothing hits the network before the tap.
+- [x] **Joined moment** (L3): log row with Compare; replaces the toast (UX-24). **Join notification** (O6, UX-14): opt-in Notification API + `navigator.setAppBadge`; `ponytail:` only works while the tab is alive (no push; push was deleted in Phase 2).
+- [x] *(Leave + Verify chip land with their dialogs in Phase 4)* Tab title (L3) via React 19 `<title>`, per route (WQ-14, A11Y-7); focus moves to `h1` on navigation. Header per Appendix C. Chat has `<main>` + `<h1>` (A11Y-8, UX-18). UX-12 one code case everywhere.
 
 ## Phase 4 — Safety, destructive actions, reports (~3d) (L4)
 
