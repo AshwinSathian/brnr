@@ -19,16 +19,12 @@ export class DevicesService {
     const wakeToken =
       existing?.wakeToken ?? randomBytes(32).toString('base64url');
 
-    // Privacy: never log raw device token
-    this.logger.log(
-      `device registered/updated platform=${dto.platform} hasToken=${Boolean(dto.token)} hasWakeToken=${Boolean(existing?.wakeToken)}`,
-    );
+    this.logger.log(`device registered/updated platform=${dto.platform}`);
 
     await this.repo.upsert({
       userId,
       deviceId: dto.deviceId,
       platform: dto.platform,
-      token: dto.token,
       wakeToken,
     });
 

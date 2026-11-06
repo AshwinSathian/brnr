@@ -29,6 +29,9 @@ function isEntry(v: unknown): v is OneTimePrekeyEntry {
   );
 }
 
+/** Most OTPs one seat may hold. The client keeps ~20; the cap stops a seated client from filling Redis. */
+export const OTP_POOL_CAP = 100;
+
 /**
  * Redis-backed one-time-prekey pool per (chatId, participantId). Each list element is one
  * JSON `{ otpId, pk, at }`. LPOP is atomic, so popOne() never hands the same entry to two
@@ -62,7 +65,11 @@ export class OneTimePrekeyRepo {
     if (otps.length === 0) return;
     const key = otpPoolKey(this.prefix(), chatId, participantId);
     const ttlSec = OTP_POOL_MAX_AGE_MS / 1000;
+    // ponytail: count-then-push is not atomic; two concurrent publishes can
+    // overshoot the cap by one batch. Bounded either way; Lua if it matters.
+    let room = OTP_POOL_CAP - (await this.redis.lLen(key));
     for (const otp of otps) {
+      if (room <= 0) break;
       const fresh = await this.redis.setNx(
         `${key}:id:${otp.otpId}`,
         '1',
@@ -75,6 +82,7 @@ export class OneTimePrekeyRepo {
         at: now,
       };
       await this.redis.rPush(key, JSON.stringify(entry));
+      room--;
     }
     await this.redis.expire(key, ttlSec);
   }

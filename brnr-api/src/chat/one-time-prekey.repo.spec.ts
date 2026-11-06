@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { envSchema } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
 import type { OneTimePrekeyPublic } from '@brnr/contracts';
-import { OneTimePrekeyRepo } from './one-time-prekey.repo';
+import { OTP_POOL_CAP, OneTimePrekeyRepo } from './one-time-prekey.repo';
 
 const pk = (i: number): string => Buffer.alloc(32, i).toString('base64url');
 
@@ -105,6 +105,19 @@ describe('OneTimePrekeyRepo', () => {
     await repo.publish(chatId, participantId, [{ otpId: 2, pk: pk(2) }]);
 
     expect(await repo.count(chatId, participantId)).toBe(2);
+  });
+
+  it('publish() stops at OTP_POOL_CAP entries per seat', async () => {
+    const batch = (from: number) =>
+      Array.from({ length: 60 }, (_, i) => ({
+        otpId: from + i,
+        pk: pk((from + i) % 200),
+      }));
+    await repo.publish(chatId, participantId, batch(1));
+    await repo.publish(chatId, participantId, batch(61));
+    await repo.publish(chatId, participantId, batch(121));
+
+    expect(await repo.count(chatId, participantId)).toBe(OTP_POOL_CAP);
   });
 
   it('publish() refreshes the pool TTL to 24 h (OTP_POOL_MAX_AGE_MS)', async () => {

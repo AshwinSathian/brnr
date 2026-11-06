@@ -1,10 +1,4 @@
-import {
-  IsEnum,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MinLength,
-} from "class-validator";
+import { IsEnum, IsUUID } from "class-validator";
 
 export const BRNR_DEVICES_ROUTES = {
   root: "devices",
@@ -24,15 +18,6 @@ export class BrnrDeviceRegisterRequestDto {
 
   @IsEnum(DevicePlatform)
   platform!: DevicePlatform;
-
-  /**
-   * Optional for v1: users can deny push permissions.
-   * If omitted, the server should still register the device identity.
-   */
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  token?: string;
 }
 
 export class BrnrDeviceRegisterResponseDto {
