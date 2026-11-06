@@ -146,3 +146,8 @@ test("plain HTTP is redirected to HTTPS", async () => {
   assert.equal(res.status, 301);
 });
 
+
+test("no daily-limit page or API copy is left: the Worker never refuses for the limit (SEC-4)", () => {
+  assert.equal(Object.keys(COPY).some((k) => /limit/i.test(k)), false);
+  assert.equal(renderPage({ title: "t", lede: "l", note: "n" }).includes("data-reopens"), false);
+});

@@ -45,24 +45,17 @@ export const COPY = {
     "BRNR runs on a single machine, and right now it isn’t answering. That’s on our side, not your connection.",
   downNote:
     "Messages that were already sent are still on the server, encrypted, and expire on their usual timer. This page lets you back in the moment BRNR answers.",
-  limitTitle: "BRNR has burned through today’s allowance.",
-  limitLede:
-    "BRNR runs on a free hosting plan with a daily request limit, and today’s is spent. It opens again at midnight UTC.",
-  limitNote: "Messages that were already sent are still on the server, encrypted, and expire on their usual timer.",
   checkNow: "Check now",
   noscript: "This page reloads itself every minute.",
   apiDown: "BRNR’s server isn’t reachable right now. The app keeps trying on its own.",
-  apiLimit: "BRNR has used today’s request allowance. It opens again at midnight UTC.",
 };
 
 // The page's own script: polls the status endpoint with backoff and reloads when BRNR is up.
 const PAGE_SCRIPT = `(() => {
   const line = document.getElementById("status");
   const button = document.getElementById("check");
-  const reopens = Number(document.body.dataset.reopens || 0);
   let wait = 15, timer = 0, tries = 0;
   const say = (t) => { line.textContent = t; };
-  const until = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
   async function check() {
     clearTimeout(timer);
     tries++;
@@ -74,7 +67,6 @@ const PAGE_SCRIPT = `(() => {
       if (s.up) { say("It\\u2019s back. Taking you in\\u2026"); location.reload(); return; }
     } catch (e) {}
     button.disabled = false;
-    if (reopens) { say("Opens again in about " + until(reopens - Date.now()) + "."); timer = setTimeout(check, 300000); return; }
     say((tries > 1 ? "Still out. " : "") + "Checking again in " + wait + " s.");
     let left = wait;
     const tick = () => { left--; if (left <= 0) { check(); return; } say((tries > 1 ? "Still out. " : "") + "Checking again in " + left + " s."); timer = setTimeout(tick, 1000); };
@@ -97,7 +89,7 @@ async function pageScriptHash() {
 
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-export function renderPage({ title, lede, note, reopensAt = 0 }) {
+export function renderPage({ title, lede, note }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -133,7 +125,7 @@ button:focus-visible{outline:3px solid #FFB199;outline-offset:3px}
 .note{font-size:14px}
 </style>
 </head>
-<body data-reopens="${reopensAt}">
+<body>
 <main>
 <div class="ember" aria-hidden="true"><span></span><span></span><b></b><b></b><b></b></div>
 <div class="brand">BRNR</div>
@@ -174,14 +166,11 @@ const wantsPage = (request, url) =>
   (request.method === "GET" || request.method === "HEAD") &&
   (request.headers.get("accept") ?? "").includes("text/html");
 
-async function answer(request, url, { reason, retryAfter, reopensAt = 0 }) {
+async function answer(request, url, { retryAfter }) {
   const headers = { ...BASE_HEADERS, ...cors(request), "retry-after": String(retryAfter) };
   const head = request.method === "HEAD";
   if (wantsPage(request, url)) {
-    const page =
-      reason === "daily-limit"
-        ? renderPage({ title: COPY.limitTitle, lede: COPY.limitLede, note: COPY.limitNote, reopensAt })
-        : renderPage({ title: COPY.downTitle, lede: COPY.downLede, note: COPY.downNote });
+    const page = renderPage({ title: COPY.downTitle, lede: COPY.downLede, note: COPY.downNote });
     const csp = `default-src 'none'; script-src ${await pageScriptHash()}; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
     return new Response(head ? null : page, {
       status: 503,
@@ -192,10 +181,9 @@ async function answer(request, url, { reason, retryAfter, reopensAt = 0 }) {
   const body = {
     statusCode: 503,
     error: "Service Unavailable",
-    code: reason === "daily-limit" ? "DAILY_LIMIT" : "SERVER_DOWN",
-    message: reason === "daily-limit" ? COPY.apiLimit : COPY.apiDown,
+    code: "SERVER_DOWN",
+    message: COPY.apiDown,
     retryAfterSec: retryAfter,
-    ...(reopensAt ? { reopensAt: new Date(reopensAt).toISOString() } : {}),
   };
   return new Response(head ? null : JSON.stringify(body), {
     status: 503,
@@ -295,9 +283,9 @@ const worker = {
     try {
       response = await fetch(target, timed ? { signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) } : undefined);
     } catch {
-      return answer(request, url, { reason: "server-down", retryAfter: RETRY_AFTER_SECONDS });
+      return answer(request, url, { retryAfter: RETRY_AFTER_SECONDS });
     }
-    return originIsDown(response) ? answer(request, url, { reason: "server-down", retryAfter: RETRY_AFTER_SECONDS }) : response;
+    return originIsDown(response) ? answer(request, url, { retryAfter: RETRY_AFTER_SECONDS }) : response;
   },
 };
 
