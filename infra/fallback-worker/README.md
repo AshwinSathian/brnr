@@ -20,9 +20,10 @@ At every other time it passes the request to the origin and the response back, u
 
 The free Workers plan allows 100,000 requests a day per account, and Booklet's fallback Worker
 runs on the same account. Both report to Booklet's `RequestCounter` Durable Object (bound here
-with `script_name: "booklet-fallback"`), so the count covers both sites. From 95,000 requests to
-midnight UTC this Worker answers everything itself (a "today's allowance is spent" page, or JSON
-with `code: "DAILY_LIMIT"`) and nothing reaches the origin. Booklet's fallback must stay deployed
+with `script_name: "booklet-fallback"`), so the count covers both sites. BRNR keeps reporting its
+count but never refuses traffic for it (a refusal is still a Worker request, so it saves no quota).
+Past the plan limit, set the route's failure mode to "fail open" so requests go straight to the
+origin. Booklet's fallback must stay deployed
 for this binding to work.
 
 ## Deploy

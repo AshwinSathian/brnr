@@ -9,8 +9,9 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    // 4174 is the live PM2 server; point E2E_BASE_URL at a local preview to test a branch.
-    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:4174",
+    // Default is the local preview (dist-e2e on :4175). 4174 is production:
+    // set E2E_BASE_URL explicitly to test it.
+    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:4175",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "off",

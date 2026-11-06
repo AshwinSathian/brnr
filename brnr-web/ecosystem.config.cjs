@@ -7,10 +7,12 @@ module.exports = {
   apps: [
     {
       name: "brnr-web",
-      script: `${NODE_BIN}/serve`,
-      interpreter: "none",
+      // serve is a pinned devDependency (in the lockfile), not a global install.
+      script: require.resolve("serve/build/main.js"),
+      interpreter: `${NODE_BIN}/node`,
       // Loopback only: cloudflared is the sole way in. -L: request lines carry chat codes.
-      args: "dist -l tcp://127.0.0.1:4174 -s --no-clipboard -L",
+      // -c ../serve.json: headers + app-route rewrites, kept out of dist so it is not served.
+      args: "dist -l tcp://127.0.0.1:4174 -c ../serve.json --no-clipboard -L",
       cwd: path.resolve(__dirname),
 
       autorestart: true,

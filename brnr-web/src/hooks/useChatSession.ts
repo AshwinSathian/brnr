@@ -58,6 +58,7 @@ import {
 import { isUnsent, mergeSync, type ChatMessage } from "../lib/messageMerge";
 import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
 import { canFlush, discardQueue, flushSerially, queueRefusal } from "../lib/sendQueue";
+import { updateAndReload } from "../lib/swUpdate";
 
 export type { ChatMessage } from "../lib/messageMerge";
 /** @deprecated name kept for components; same type as ChatMessage. */
@@ -159,12 +160,7 @@ function reloadIntoNewVersion(): void {
   } catch {
     return;
   }
-  const sw = navigator.serviceWorker;
-  sw?.addEventListener("controllerchange", () => window.location.reload());
-  void sw?.getRegistration().then((r) => {
-    void r?.update().then(() => r.waiting?.postMessage({ type: "SKIP_WAITING" }));
-  });
-  setTimeout(() => window.location.reload(), 4_000);
+  updateAndReload();
 }
 
 const initialState = (): ChatSessionState => ({

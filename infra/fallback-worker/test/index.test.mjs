@@ -129,30 +129,20 @@ test("/__brnr/status says 'degraded' when BRNR answers with its own 5xx", async 
   assert.equal(body.reason, "degraded");
 });
 
-// Last: it leaves this isolate's count marked as over for the day.
-test("over the shared daily limit, nothing reaches the origin", async () => {
-  const calls = origin(() => new Response("should not be called"));
+test("over the shared daily limit, traffic still reaches the origin", async () => {
+  const ok = new Response("hi", { status: 200 });
+  const calls = origin(() => ok);
   const e = env(true);
-  // Requests are reported in batches; send enough for one report, then let it land.
-  for (let i = 0; i < 12; i++)
-    await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), e, ctx());
+  for (let i = 0; i < 12; i++) await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), e, ctx());
   await new Promise((r) => setTimeout(r, 0));
-  const before = calls.length;
-  const page = await worker.fetch(new Request("https://brnr.ashwinsathian.com/", { headers: html }), e, ctx());
-  assert.equal(page.status, 503);
-  assert.match(await page.text(), /today’s allowance/);
-  const api = await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/v1/health"), e, ctx());
-  assert.equal((await api.json()).code, "DAILY_LIMIT");
-  assert.ok(Number(api.headers.get("retry-after")) <= 86400);
-  const st = await worker.fetch(new Request("https://brnr.ashwinsathian.com/__brnr/status"), e, ctx());
-  assert.equal((await st.json()).reason, "daily-limit");
-  assert.equal(calls.length, before);
+  const res = await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), e, ctx());
+  assert.equal(res, ok);
+  assert.equal(calls.length, 13);
 });
 
 test("plain HTTP is redirected to HTTPS", async () => {
   origin(() => new Response("x"));
   const res = await worker.fetch(new Request("http://brnr.ashwinsathian.com/a?b=1"), env(false), ctx());
-  // The isolate may still think the day is over from the previous test; either way, no plaintext.
-  assert.ok(res.status === 301 || res.status === 503);
+  assert.equal(res.status, 301);
 });
 

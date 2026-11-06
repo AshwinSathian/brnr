@@ -18,8 +18,10 @@
 //
 // Daily limit: the free Workers plan allows 100,000 requests a day per account, shared with
 // Booklet's fallback Worker on the same account. Both report to Booklet's RequestCounter
-// Durable Object, and from 95% of the limit to midnight UTC this Worker answers every request
-// itself and sends nothing to the origin.
+// Durable Object. BRNR keeps reporting its count (Booklet reads it) but never refuses traffic
+// for it: a refusal is still a Worker request, so it would save no quota and only take BRNR
+// down (audit SEC-4). Past the plan limit the route's "fail open" mode sends requests straight
+// to the origin (owner setting in the dashboard).
 
 const RETRY_AFTER_SECONDS = 30;
 const ORIGIN_TIMEOUT_MS = 20_000;
@@ -242,16 +244,12 @@ function count(env, ctx, now) {
   return seen.over;
 }
 
-const nextMidnightUtc = (now) => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
 
 // ── Status ───────────────────────────────────────────────────────────────────
 
 /** Asks the origin directly whether BRNR is answering; used by the down page and the apps. */
-async function status(request, url, env, closed, now) {
+async function status(request, url, env, now) {
   const headers = { ...BASE_HEADERS, ...cors(request), "content-type": "application/json; charset=utf-8" };
-  if (closed) {
-    return new Response(JSON.stringify({ up: false, reason: "daily-limit", reopensAt: new Date(nextMidnightUtc(now)).toISOString() }), { headers });
-  }
   const probePath = url.hostname === API_HOST ? "/v1/health" : "/";
   const probe = new URL(probePath, env.ORIGIN ?? url.origin);
   let reason = "server-down";
@@ -275,17 +273,13 @@ const worker = {
     ctx.passThroughOnException();
     const now = Date.now();
     const url = new URL(request.url);
-    const closed = count(env, ctx, now);
+    count(env, ctx, now);
 
     if (request.method === "OPTIONS" && url.pathname === STATUS_PATH) {
       return new Response(null, { status: 204, headers: { ...cors(request), "access-control-allow-methods": "GET", "access-control-max-age": "86400" } });
     }
-    if (url.pathname === STATUS_PATH) return status(request, url, env, closed, now);
+    if (url.pathname === STATUS_PATH) return status(request, url, env, now);
 
-    if (closed) {
-      const reopensAt = nextMidnightUtc(now);
-      return answer(request, url, { reason: "daily-limit", retryAfter: Math.ceil((reopensAt - now) / 1000), reopensAt });
-    }
     // Plain HTTP goes to HTTPS, as the zone's "Always Use HTTPS" would.
     if (url.protocol === "http:" && !env.ORIGIN) {
       url.protocol = "https:";

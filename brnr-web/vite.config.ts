@@ -15,30 +15,9 @@ export default defineConfig({
       strategies: "generateSW",
       workbox: {
         // Precache everything Vite emits (JS, CSS, fonts, icons)
-        globPatterns: ["**/*.{js,css,html,svg,png,woff,woff2,ico,webmanifest}"],
-        // Network-first for navigation (ensures fresh HTML on reload)
-        // Cache-first for assets (they're hashed, safe to cache forever)
-        runtimeCaching: [
-          {
-            // API calls — network only, never cache
-            urlPattern: /^https:\/\/brnr-api\.ashwinsathian\.com\//,
-            handler: "NetworkOnly",
-          },
-          {
-            // socket.io — never cache
-            urlPattern: /\/socket\.io\//,
-            handler: "NetworkOnly",
-          },
-          {
-            // Fonts from CDNs (fontsource self-hosted so these are just precached)
-            urlPattern: /\.(?:woff2?|ttf|otf|eot)$/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "brnr-fonts",
-              expiration: { maxAgeSeconds: 60 * 60 * 24 * 365 },
-            },
-          },
-        ],
+        globPatterns: ["**/*.{js,css,html,svg,png,woff2,ico}", "manifest.json"],
+        // Install icons are fetched by the browser when needed; no need to precache 400 KB of PNGs.
+        globIgnores: ["icons/**", "apple-touch-icon.png"],
         // SPA routing: serve index.html for all navigations the SW intercepts
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/],
@@ -66,7 +45,7 @@ export default defineConfig({
             { name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "router", test: /[\\/]node_modules[\\/](react-router|react-router-dom)[\\/]/ },
             { name: "icons", test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
-            { name: "crypto", test: /[\\/]node_modules[\\/](@brnr[\\/]e2ee|@noble)[\\/]/ },
+            { name: "crypto", test: /[\\/]node_modules[\\/](brnr-e2ee|@noble|zod)[\\/]/ },
             { name: "socketio", test: /[\\/]node_modules[\\/](socket\.io-client|engine\.io-client|socket\.io-parser|engine\.io-parser)[\\/]/ },
           ],
         },

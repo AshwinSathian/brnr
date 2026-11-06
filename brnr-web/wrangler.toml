@@ -1,9 +1,0 @@
-# Cloudflare Pages deployment config
-# Deploy: wrangler pages deploy dist --project-name=brnr-web
-
-name = "brnr-web"
-compatibility_date = "2024-11-01"
-
-[env.production]
-# Set VITE_API_BASE_URL via Cloudflare Pages environment variables dashboard.
-# Example: VITE_API_BASE_URL=https://brnr-api.ashwinsathian.com

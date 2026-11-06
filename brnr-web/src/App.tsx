@@ -11,6 +11,7 @@ import { JoinPage } from "./pages/JoinPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { Button } from "./components/ui/Button";
 import { usePreferences } from "./hooks/usePreferences";
+import { applyUpdate } from "./lib/swUpdate";
 
 /**
  * "System" (the default) leaves data-theme unset so CSS follows the OS, and the two
@@ -100,13 +101,7 @@ function UpdateBanner(): React.ReactElement | null {
     <div role="status" className="update-banner">
       <span>New version ready</span>
       <Button
-        onClick={() => {
-          // Tell the waiting SW to take over, then reload
-          navigator.serviceWorker.getRegistration().then((reg) => {
-            reg?.waiting?.postMessage({ type: "SKIP_WAITING" });
-          });
-          window.location.reload();
-        }}
+        onClick={applyUpdate}
       >
         Reload
       </Button>
