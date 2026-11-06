@@ -53,7 +53,8 @@ export type PinnedPeer = Readonly<{
 }>;
 
 /** The one peer identity pinned for a 1:1 chat, with the participant it was served for. */
-export type ChatPin = PinnedPeer & Readonly<{ participantId: string }>;
+/** `verifiedAt`: the person marked the safety numbers as matching (web, L4). */
+export type ChatPin = PinnedPeer & Readonly<{ participantId: string; verifiedAt?: number }>;
 
 /**
  * TOFU for a 1:1 chat: the first verified bundle is pinned. Any later bundle naming another
@@ -414,10 +415,10 @@ export function brnrSafetyNumber(
   e2ee: E2ee,
   self: DeviceIdentityKeyPair,
   peer: Pick<PinnedPeer, "deviceId" | "signPk">,
-): { digits: string; groups: string[] } {
+): { digits: string; groups: string[]; number: ReturnType<E2ee["computeSafetyNumber"]> } {
   const n = e2ee.computeSafetyNumber({
     local: { accountSignPk: self.signPk, stableId: self.deviceId },
     remote: { accountSignPk: peer.signPk, stableId: peer.deviceId },
   });
-  return { digits: n.digits, groups: n.groups };
+  return { digits: n.digits, groups: n.groups, number: n };
 }

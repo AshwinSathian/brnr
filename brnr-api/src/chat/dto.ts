@@ -8,6 +8,7 @@ import {
   MESSAGE_LEN_BUCKET_UPPER_BOUNDS,
   MessageBodyType,
   NICKNAME_MAX_LEN,
+  sanitizeNickname,
   ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
   ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
   PARTICIPANT_ID_REGEX,
@@ -32,7 +33,7 @@ import {
   Matches,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
@@ -310,6 +311,9 @@ export class SetNicknameDto {
       'Chat-scoped display nickname. Empty string clears a previously-set nickname.',
     maxLength: NICKNAME_MAX_LEN,
   })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? sanitizeNickname(value) : value,
+  )
   @IsString()
   @MaxLength(NICKNAME_MAX_LEN)
   nickname!: string;

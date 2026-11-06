@@ -9,6 +9,7 @@ import {
   PrekeyBundlePublishDto,
   PrekeyBundleRequestDto,
   SendMessageDto,
+  SetNicknameDto,
 } from './dto';
 
 describe('SendMessageDto validation', () => {
@@ -190,4 +191,38 @@ describe('Participant id validation', () => {
     expect(result.requesterParticipantId).toBe(payload.requesterParticipantId);
     expect(result.targetParticipantId).toBe(payload.targetParticipantId);
   });
+});
+
+describe('SetNicknameDto sanitising (SEC-9)', () => {
+  const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  const base = {
+    chatId: 'a1b2c3d4e5f6',
+    participantId: '00000000-0000-4000-8000-000000000001',
+  };
+  const cases: Array<[string, string, string]> = [
+    ['plain', 'Sam', 'Sam'],
+    ['right-to-left override', 'Sam‮evil', 'Samevil'],
+    ['bidi isolates', '⁦Sam⁩', 'Sam'],
+    ['zero-width space and joiner', 'S​a‍m', 'Sam'],
+    ['byte order mark', '﻿Sam', 'Sam'],
+    ['control characters', 'Sa\u0000m\u0007', 'Sam'],
+    ['line breaks become one space', 'Sam\nfrom\r\nwork', 'Sam from work'],
+    ['line and paragraph separators', 'Sam  ', 'Sam'],
+    ['tabs and runs of spaces', '  Sam \t  B  ', 'Sam B'],
+    ['only hidden characters clears it', '​‮', ''],
+    ['emoji and accents stay', 'Zoë 🔥', 'Zoë 🔥'],
+  ];
+  for (const [name, input, want] of cases) {
+    it(name, async () => {
+      const r = (await pipe.transform(
+        { ...base, nickname: input },
+        { type: 'body', metatype: SetNicknameDto },
+      )) as SetNicknameDto;
+      expect(r.nickname).toBe(want);
+    });
+  }
 });
