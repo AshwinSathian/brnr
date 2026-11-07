@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode, parseInvite } from "./chatCode";
 import { shareLink } from "./share";
-import { openSeats, RETURN_MAX } from "./returnList";
+import { exitStillHides, openSeats, RETURN_MAX } from "./returnList";
 import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
@@ -284,5 +284,10 @@ describe("return list (D17)", () => {
     const seats = [seat("before", { createdAt: now - 5_000 }), seat("after", { createdAt: now - 10 })];
     const ids = openSeats(seats, now, now - 1_000).map((s) => (s as { chatId: string }).chatId);
     expect(ids).toEqual(["after"]);
+  });
+  it("needs the exit time only while a chat opened before it is still open", () => {
+    expect(exitStillHides([seat("before", { createdAt: now - 5_000 })], now, now - 1_000)).toBe(true);
+    expect(exitStillHides([seat("ended", { createdAt: now - 5_000, chatEndsAt: now - 1 })], now, now - 1_000)).toBe(false);
+    expect(exitStillHides([seat("after", { createdAt: now - 10 })], now, now - 1_000)).toBe(false);
   });
 });

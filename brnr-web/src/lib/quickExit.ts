@@ -15,6 +15,15 @@ export function exitedAt(): number {
   }
 }
 
+/** Drops the exit time once it hides nothing, so no lasting trace says a quick exit happened. */
+export function forgetExit(): void {
+  try {
+    localStorage.removeItem(EXITED_KEY);
+  } catch {
+    // storage blocked: nothing was stored
+  }
+}
+
 /**
  * Quick exit (O6, UX-17): leave the chat for the Start page in one step. The current history
  * entry is replaced (chat navigations all use replace, so it is the only one naming the chat),
