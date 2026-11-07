@@ -19,6 +19,12 @@ test("measures the app chunk and the precache list", () => {
   assert.deepEqual(measure(dist(500)), { main: 500, mainFile: "index-Ab_1.js", precache: 600, entries: 2 });
 });
 
+test("reads an unminified sw.js too", () => {
+  const d = dist(10);
+  writeFileSync(join(d, "sw.js"), 'precacheAndRoute([{\n  "url": "assets/index-Ab_1.js",\n  "revision": null\n}])');
+  assert.equal(measure(d).entries, 1);
+});
+
 test("exits 1 over budget, 0 within", () => {
   const run = (d) => {
     try {

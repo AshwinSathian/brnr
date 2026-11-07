@@ -14,7 +14,8 @@ export function measure(dir) {
   const main = readdirSync(assets).filter((f) => /^index-[\w-]+\.js$/.test(f));
   if (main.length !== 1) throw new Error(`expected one assets/index-*.js, found ${main.length}`);
   const sw = readFileSync(join(dir, "sw.js"), "utf8");
-  const urls = [...sw.matchAll(/\{url:"([^"]+)"/g)].map((m) => m[1]);
+  // Minified ({url:"a"}) or not ("url": "a"), as Workbox writes it under each NODE_ENV.
+  const urls = [...sw.matchAll(/["']?url["']?\s*:\s*["']([^"']+)["']/g)].map((m) => m[1]);
   if (urls.length === 0) throw new Error("no precache entries in sw.js");
   const precache = urls.reduce((n, u) => n + statSync(join(dir, u)).size, 0);
   return { main: statSync(join(assets, main[0])).size, mainFile: main[0], precache, entries: urls.length };

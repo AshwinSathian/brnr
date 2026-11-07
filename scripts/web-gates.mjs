@@ -39,7 +39,8 @@ try {
   execFileSync("npx", ["vite", "build", "--outDir", out, "--emptyOutDir"], {
     cwd: web,
     stdio: "pipe",
-    env: { ...process.env, VITE_API_BASE_URL: NO_API, VITE_WS_BASE_URL: NO_API },
+    // NODE_ENV=production: CI runs with NODE_ENV=test, which changes the build; measure what ships.
+    env: { ...process.env, NODE_ENV: "production", VITE_API_BASE_URL: NO_API, VITE_WS_BASE_URL: NO_API },
   });
 
   const m = measure(out);
