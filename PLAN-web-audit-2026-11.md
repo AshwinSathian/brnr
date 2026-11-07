@@ -115,8 +115,8 @@ Fold in, each with a vitest table or a failing test first:
 
 ## Phase 7 — Ash & Ember finish + visible burn (~2.5d) (L7 + O5)
 
-- [ ] L7 items (expiry as material, 600 ms burn moment, accent allowlist, tell greps, design-system docs).
-- [ ] **Visible burn** (O5, UX-5): header countdown to chat end; burn-down glyph with a text equivalent on every bubble, both sides; works without colour.
+- [x] L7 items (expiry as material, 600 ms burn moment, accent allowlist, tell greps, design-system docs).
+- [x] **Visible burn** (O5, UX-5): header countdown to chat end; burn-down glyph with a text equivalent on every bubble, both sides; works without colour.
 
 ## Phase 8 — Return path, tooling, close-out (~2d) (L8)
 

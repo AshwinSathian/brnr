@@ -1,6 +1,64 @@
-# BRNR Design System — Cinder
+# BRNR Design System
 
-BRNR is a React Native / Expo privacy-chat app. The visual language is "Cinder" — warm ember on deep charcoal, Plus Jakarta Sans typography, dark-first. All tokens, components, and copy live under `brnr-mobile/src/`.
+Two clients share the brand. **Web (brnr-web)** is live and uses "Ash & Ember". The React
+Native app (brnr-mobile, "Cinder") is **paused**: its sections below are kept for when it
+resumes and are not maintained.
+
+## Web (brnr-web): Ash & Ember
+
+The source of truth is code: tokens in `brnr-web/src/index.css` (`:root`, light-dark pairs,
+`prefers-contrast: more`, `forced-colors`), components and layout in `brnr-web/src/ui.css`.
+`brnr-web/src/styles/contrast.test.ts` checks every text/surface pair; `scripts/web-tells.sh`
+(in `npm run check:all`) keeps the tells below out of the source.
+
+### Roles
+- **Surfaces:** `--bg` (page, header), `--panel` (cards, dialogs, received bubbles, fields),
+  `--panel2` (menus, nested blocks, neutral banners), `--panel-hover`.
+- **Text:** `--text-primary` for every paragraph; `--text-muted` for one-line meta only. Text
+  pairs meet 4.5:1 (most are above 5.5:1); no text relies on a 3:1 ratio.
+- **Lines:** `--border` is decorative; `--border-control` outlines anything you can operate
+  (3:1 against its surface, as a non-text control).
+- **Meaning:** `--danger` always comes with an icon and a verb; `--success` only on
+  "Verified by you".
+
+### Accent allowlist
+Ember (`--accent`) appears only on: the wordmark; one primary action per view; the enabled
+send button; sent bubbles at steps 0–2; the live code in a waiting code card; the focus ring,
+toggle-on track and `accent-color`; the pressed View once toggle. An e2e test
+(`07-accessibility`) counts accent-painted elements per view (at most two, sent bubbles aside).
+
+### Expiry as material
+Sent bubbles move ember → ash as they age: with f = time left ÷ lifetime (a session chat's
+lifetime is its 24 hours), f > .5 is step 0, ≤ .5 step 1, ≤ .25 step 2, ≤ .1 step 3
+(`--bubble-mine` … `--bubble-mine-3`). Every bubble, sent or received, also carries a
+four-bar burn glyph that empties with the step, so the state never depends on colour; at
+step 3 it shows "Burns at {time}". One 60 s tick on the server's clock drives every bubble
+and the header's "Ends in …" countdown.
+
+### Motion
+`--motion-micro` 120 ms (colour, border, background), `--motion-panel` 200 ms enter /
+120 ms exit, `--motion-burn` 600 ms: a message that leaves (expiry, view once, delete for
+both, a chat that ran out of time) burns for 600 ms before it goes: an aria-hidden, text-free shape
+of the bubble, so no plaintext lingers. A delete for both burns when it is held for Undo; Undo brings it
+back. A wipe, block or leave ends the screen at once. Reduced motion keeps opacity only (120 ms).
+No overshoot; spinners appear after 1 s; nothing on an idle chat page loops.
+
+### Components (ui.css)
+Button (primary / secondary / text / danger, 2.75rem minimum), native `<dialog>` with one
+confirm for destructive actions and Cancel focused, Popover-API menus, a single toast status
+region, Toggle (checkbox with role switch), RadioGroup (fieldset and legend), the chat
+header, the code card, the message log (`role=log` over an `<ol>`), the composer.
+
+### Tells kept out (scripts/web-tells.sh)
+Gradient text, stripes, glows, `backdrop-filter`, uppercase transforms, `transition: all`,
+typed arrows and UI emoji in JSX text, a middle dot as a separator, colours in TSX, and the
+deleted components (AmbientBackground, OnboardingPage, useFocusTrap).
+
+---
+
+## Mobile (brnr-mobile): Cinder — paused
+
+BRNR mobile is a React Native / Expo privacy-chat app. The visual language is "Cinder" — warm ember on deep charcoal, Plus Jakarta Sans typography, dark-first. All tokens, components, and copy live under `brnr-mobile/src/`.
 
 ---
 
@@ -41,7 +99,7 @@ BRNR is a React Native / Expo privacy-chat app. The visual language is "Cinder" 
 ### Colour rules
 - `fg` (`#FF5C3A`) is **accent-only** — never use it for body text.
 - `textPrimary` is the default text colour for body, label, and caption styles.
-- `muted` provides ≥ 3:1 contrast on both surfaces.
+- `muted`: re-check against 4.5:1 for text before mobile resumes.
 - Headings (`h1`–`h3`, `title`, `headline`) use `textPrimary` for legibility, not `fg`.
 
 ---
@@ -280,9 +338,8 @@ All interactive components:
 Contrast requirements (validated in `styles/contrast.ts`):
 - `fg` on `bg`: ≥ 4.5:1
 - `fg` on `panel`: ≥ 4.5:1
-- `muted` on `bg`: ≥ 3:1
-- `textSecondary` on `surfaceRaised`: ≥ 3:1
-- `textMuted` on `surfaceOverlay`: ≥ 3:1
+- `muted` on `bg`, `textSecondary` on `surfaceRaised`, `textMuted` on `surfaceOverlay`: re-check against
+  4.5:1 for text before mobile resumes.
 
 ---
 

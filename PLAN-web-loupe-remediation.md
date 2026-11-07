@@ -842,7 +842,7 @@ None. Every v1 question and every review conflict is resolved in the Decision Lo
 | Unreadable collapse | "{n} earlier messages can't be shown in this tab." |
 | Joined row | "Your contact is here. {n} messages sent. Compare safety numbers?" |
 | Header phases | "Waiting for your contact" · "Encrypted" · "Your contact stepped away" · "Your contact left this chat" · "Reconnecting…" |
-| Header chips | "Chat ends at {time}" · "Not verified" / "Verified by you" |
+| Header chips | "Ends in {h} h {m} min" (name adds "(at {time})"; narrow screens show just the time left) · "Not verified" / "Verified by you" *(audit Phase 7)* |
 | Safety dialog | "Read these 12 groups to your contact on a call or in person. If every group matches, no one is sitting between you." Button: "They match. Mark verified." |
 | View once banner | "View once: their BRNR deletes it 2 seconds after it shows on their screen. They could still screenshot it." |
 | Sender view-once meta | "Not opened yet" → "Burned" |

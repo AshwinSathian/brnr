@@ -310,3 +310,34 @@
 **Follow-ups**
 - Owner: refresh the warrant canary date on the Privacy page.
 - Phase 8: Lighthouse SEO on `/` with the new meta and canonical.
+
+## Phase 7 — Ash & Ember finish + visible burn (2026-11-07)
+
+**Done**
+- Expiry as material (L7, UX-5): `burnStep(expiresAt, lifetime, serverNow)` (Appendix A: f > .5 → 0, ≤ .5 → 1, ≤ .25 → 2, ≤ .1 → 3; session chats measure against the chat's 24 h) drives `data-step` on every delivered bubble; sent bubbles move ember → ash (`--bubble-mine` … `-3`, all 8 values in `contrast.test.ts`). Every bubble, both sides, carries a four-bar burn glyph: filled bars solid, empty bars a 1 px outline, `forced-color-adjust: none` with CanvasText, so the step reads in forced colours and greyscale. The burn time is in words once per run of messages ("Burns at 14:02", or "Burns from …" when the run's first message goes earlier), visible at step 3, otherwise for screen readers; the class flips in place, so the log never sees an addition. The sent time comes first.
+- One clock (D6): `ChatSession.serverNow()`/`skewMs`; ChatPage reads it once a minute (and on return to the tab) and passes it down; clock times use the session's skew, not the minute snapshot.
+- Header countdown: "Ends in 23 h 5 min" (to the minute; narrow screens drop "Ends in"), its name adds "(tomorrow at 06:01)". `countdownNote` announces once at 1 hour, 10 minutes and 1 minute, the tightest mark after a jump, never each tick.
+- Burn moment (600 ms; 120 ms opacity under reduced motion): a message that leaves (expiry, view once, delete for both while held, a chat whose time ran out) leaves an aria-hidden, text-free ghost of its size and step that burns away; per-ghost timers, cleared only on unmount; Undo drops the ghost. An expired chat shows its log burning before the ended screen; a wipe, block or leave shows the ended screen in the same commit, and the composer is off as soon as a refusal arrives.
+- Accent allowlist: 07-accessibility counts accent-painted elements (text, fill, border, SVG fill/stroke; not `.sr-only`, not sent bubbles): exactly 2 on Start and the invite page in both schemes, ≤ 2 on a chat. `var(--fg)`: 0.
+- Tell greps: `scripts/web-tells.sh` (UTF-8 regardless of locale, alternation for multi-byte characters, fails on a broken pattern) runs in `npm run check:all`: gradient text, stripes, glows, backdrop-filter, uppercase, `transition: all`, typed arrows, UI emoji outside the reaction set, a middle dot in JSX text, deleted components, colours in TSX (hex, rgb, hsl, oklch), `var(--fg)`. Clean.
+- Docs: `docs/design-system.md` opens with a "Web (brnr-web): Ash & Ember" section (roles, accent allowlist, expiry steps, motion and the burn moment, components, tells) pointing at `index.css`/`ui.css`; the mobile "Cinder" sections are marked paused, with no "≥ 3:1" next to text. Appendix B's header chip row updated.
+
+**Deviations**
+- Received bubbles keep their surface colour (no panel → ash ramp, UX-5's suggestion): the glyph carries their step on both sides, and an ash ramp for received text has no verified token set in Appendix A.
+- The "/loupe re-run (informational)" at this phase's exit is folded into Stage Z's fresh UX audit, which runs the same review on the finished app.
+- Ghosts carry no text (security review): the burn moment shows the bubble's shape and step, not its words, so nothing hidden (unrevealed view once, discreet mode) or deleted lingers in the DOM.
+- A delete for both burns when it is held for Undo (the message is gone from view at that moment); Undo brings it back.
+
+**AC evidence**
+- vitest web 418/418 (burnStep table incl. 92 % elapsed → 3; countdownLabel; countdownNote incl. 70 → 5 min jump; serverNow from skew). `npm run check:all` exit 0 with web-tells.
+- e2e mocked 102/102 (accent allowlist both schemes); `09-lifecycle` 26/26 on the final build, incl. expiry as material (1-hour chat; page clock at +55 min → `data-step="3"`, "Burns at" visible, bars `[solid, outline, outline, outline]` in normal and forced colours) and the burn moment (`getAnimations()` duration 600, then ≤ 120 under reduced motion).
+- Manual (Playwright MCP, 390 light + 1440 dark, 1-hour chat, page clock at +31/+46/+55 min): steps `111` → `222` → `333` on all three bubbles; chip "Ends in 24 h (tomorrow at 06:01)"; axe 0 at step 3 in both; greyscale and forced-colours screenshots show the glyph emptying; 320 overflow 0; 0 console errors. Screenshots in `.playwright-mcp/phase-7/`.
+
+**Review findings**
+- Fixed (security/privacy): ghosts kept plaintext (and stuck when the list changed within 600 ms), showed an unrevealed view-once message's text, ignored discreet blur, and a wipe/block showed the whole log for 600 ms → text-free ghosts, per-ghost timers, instant non-expiry refusals; web-tells failed open.
+- Fixed (correctness): ghost timers cleared by unrelated updates; duplicate ghosts on Undo/repeat; orphans; reduced-motion gap; times drifting up to a minute from a stale skew; countdown announcing "1 hour" after a jump to 5 minutes; the ended burn not rendering (list unmounted); a live composer during the delay; "Ends in Ending now"; the instant refusal a frame late.
+- Fixed (UI/a11y): the glyph never emptied (borders filled 2 px bars) and was lost in forced colours; ghosts lost their step; "Burns at" read on every message and added nodes at step 3; the group's earliest burn not said; meta row overflow at 320; narrow chip width; weak accent test; Appendix B drift.
+- Rejected: none.
+
+**Follow-ups**
+- Phase 8: Lighthouse after the visible-burn work; TO-6; strict lint.
