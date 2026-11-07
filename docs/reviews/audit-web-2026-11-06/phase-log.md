@@ -373,7 +373,7 @@
   | `/privacy` | 100 / 100 / 96 / 100 | 100 / 100 / 96 / 100 | 0.8 s, 0.033 |
 
   The owner has not changed Browser Cache TTL: the edge still answers `cache-control: max-age=14400` for `/sw.js` (origin: `no-cache`). It doesn't move these scores; it only delays a new service worker. `/start` SEO is by design: `noindex` plus a canonical to `/` (it is the same page); on the edge Lighthouse also flags "canonical points to the root", which it skips on origin because the canonical's host differs there. BP 96 everywhere is one Chrome "Issues" entry of type Content security policy, the same on origin, so ours (carried to Stage Z).
-- Production: web `brnr-build` `20261107T014355-fb57544`, API `/v1/health` `{"status":"ok","build":"20261107T012554-6c7d1e0","checks":{"redis":"ok"}}`; security headers present (CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP, X-Frame-Options); `https://brnr-api.ashwinsathian.com/metrics` 404; BRNR listeners loopback only (3000, 3200, 4174, 4175, 6380; `*:3001`/`*:3100` are other apps' next-server); `node scripts/smoke-prod.mjs` PASS (create 0.9 s, join 1.9 s, both ways 2.1 s, wipe 2.5 s).
+- Production: web `brnr-build` `20261107T014427-7655987`, API `/v1/health` `{"status":"ok","build":"20261107T012554-6c7d1e0","checks":{"redis":"ok"}}`; security headers present (CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP, X-Frame-Options); `https://brnr-api.ashwinsathian.com/metrics` 404; BRNR listeners loopback only (3000, 3200, 4174, 4175, 6380; `*:3001`/`*:3100` are other apps' next-server); `node scripts/smoke-prod.mjs` PASS (create 0.9 s, join 1.9 s, both ways 2.1 s, wipe 2.5 s). Same manual run on production (390 light + 1440 dark): row name "Go back to the chat opened at 07:14, ends tomorrow at 07:14", no code in the DOM, axe 0, overflow 0; after a quick exit 0 lists in that tab and in a new tab, no code in `localStorage`; chat wiped after; 0 console errors. Screenshots in `.playwright-mcp/phase-8-prod/`.
 
 **Review findings**
 - Fixed (UI/a11y): start time for a chat opened yesterday read as today; row buttons didn't say what they do (name now from `aria-label`, since flex children made a hidden ", " read " , "); Safari drops list semantics under `list-style: none` → `role="list"`.
@@ -382,3 +382,6 @@
 - Fixed (test): the view-once focus check raced the Report dialog's `close` event, which returns focus to ⋮ a task later; the test now waits for that focus first (a user can't act inside that gap).
 - Correctness review of the strictness rewrite (useConnectivity, Menu, MessageList, ChatPage, ReportModal, Composer, SettingsDrawer, SafetyNumberDialog, qr.ts RS loops, session `withTimeout`): no regressions found; each render-time update converges, effect events are only called from callbacks and effects, and the QR grids still match node-qrcode.
 - Rejected: none.
+
+**Follow-ups**
+- Stage Z: CSP "Issues" entry (BP 96), jsx-a11y once it supports ESLint 10.
