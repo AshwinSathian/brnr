@@ -434,3 +434,9 @@
 12. ZTO-13: `server-setup.sh` doesn't register the web app.
 13. ZCQ-5..9: small duplicates, unused exports, render-time state sync, `ChatSession.reset()`, a missing rejection handler.
 14. ZUX-7 (Share twice in the waiting room), ZUX-14 nits, ZWQ-8 (noindex + canonical), ZA11Y-5 (identical button names, now described).
+
+**Production (Stage Z)**
+- API `/v1/health` `{"status":"ok","build":"20261107T030217-b04f226","checks":{"redis":"ok"}}`, resolving its own contracts copy (`releases/20261107T030217-b04f226/node_modules/@brnr/contracts`); web `brnr-build` `20261107T030221-b04f226`; seven security headers; API `/metrics` 404; BRNR listeners on loopback only.
+- `node scripts/smoke-prod.mjs` PASS (create 0.9 s, join 1.9 s, both ways 2.1 s, wipe 2.5 s); `touch ~/.brnr/smoke.request` → the watchdog ran it detached: `~/.brnr/smoke.last` "2026-11-07T03:03:01Z … PASS".
+- Lighthouse mobile, edge vs origin: `/` 100/100/100/100 both; `/start` 100/100/100/58 edge, 66 origin (noindex + canonical by design); `/privacy` 100/100/100/100 both, CLS 0.033 (fonts, backlog). Browser Cache TTL is still the zone override; it doesn't move the scores.
+- Two browsers on production (390 light, 1440 dark, 1-hour chat): axe 0 waiting, paired on both sides, wipe dialog and ended screen; chip "Next burns in 1 h", "Next in 1 h" at 320, overflow 0; quick exit → `about:blank`, title ""; 0 console errors. Screenshots in `.playwright-mcp/stage-z-prod/`.
