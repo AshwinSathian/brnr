@@ -187,9 +187,9 @@ describe("invite links (UX-10)", () => {
 describe("ttlCopy", () => {
   it("one line per timer", () => {
     expect(TTL_LABEL).toEqual({ "1h": "1 hour", "4h": "4 hours", "24h": "24 hours", session: "Until you both leave" });
-    expect(burnLine("1h")).toBe("Messages burn 1 hour after they're sent.");
-    expect(burnLine("4h")).toBe("Messages burn 4 hours after they're sent.");
-    expect(burnLine("24h")).toBe("Messages burn 24 hours after they're sent.");
+    expect(burnLine("1h")).toBe("Messages burn 1 hour after they're sent, or when the chat ends if that's sooner.");
+    expect(burnLine("4h")).toBe("Messages burn 4 hours after they're sent, or when the chat ends if that's sooner.");
+    expect(burnLine("24h")).toBe("Messages burn when the chat ends, 24 hours after it starts.");
     expect(burnLine("session")).toBe("Gone 10 minutes after you've both left, or 24 hours after it starts.");
     expect(burnLine("session", "at 14:02")).toBe("Gone 10 minutes after you've both left, or when the chat ends at 14:02.");
   });

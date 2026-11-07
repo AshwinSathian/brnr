@@ -888,3 +888,4 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   .chip-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .chip-short { display: inline; }
 }
+.start-audit { text-align: center; }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import "./index.css";
 import "./ui.css";
@@ -71,6 +71,26 @@ function DiscreetApplier(): null {
  * already put it somewhere (the composer, a refusal heading). The first load keeps the
  * browser's own focus.
  */
+/**
+ * The installed app focuses an open window for a link (manifest launch_handler
+ * focus-existing); the link itself arrives here, so an invite tapped while BRNR is open
+ * still opens its invite page.
+ */
+function LaunchLinks(): null {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const q = (window as unknown as { launchQueue?: { setConsumer(fn: (p: { targetURL?: string }) => void): void } }).launchQueue;
+    q?.setConsumer((p) => {
+      if (!p.targetURL) return;
+      const u = new URL(p.targetURL);
+      // Only an invite moves the window; tapping the icon (start_url) keeps an open chat open.
+      if (u.origin !== location.origin || u.pathname !== "/c" || u.href === location.href) return;
+      navigate(u.pathname + u.search + u.hash, { replace: true });
+    });
+  }, [navigate]);
+  return null;
+}
+
 function RouteFocus(): null {
   const { pathname } = useLocation();
   // The first path, not a first-run flag: StrictMode runs effects twice on mount.
@@ -159,6 +179,7 @@ export function App(): React.ReactElement {
       <ThemeApplier />
       <DiscreetApplier />
       <RouteFocus />
+      <LaunchLinks />
       <AppRoutes />
       <UpdateBanner />
     </BrowserRouter>

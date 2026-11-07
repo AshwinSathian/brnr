@@ -270,7 +270,7 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   await reveal.press("Enter"); // keyboard works
   await expect(p2.getByText("read me once")).toBeVisible();
   // Focus moved to the text, not to <body>.
-  expect(await p2.evaluate(() => document.activeElement?.classList.contains("bubble"))).toBe(true);
+  await expect.poll(() => p2.evaluate(() => document.activeElement?.classList.contains("bubble")), { timeout: 1_000 }).toBe(true);
   const t0 = Date.now();
   // The creator keeps typing, which re-renders p2's page every few hundred ms.
   for (let i = 0; i < 6; i++) await p1.getByLabel("Message input").pressSequentially("a", { delay: 250 });
@@ -356,6 +356,17 @@ test("offline then back: announced as transitions, never 'may be blocking', head
   await expect(status(p1)).toHaveText("Encrypted", { timeout: 45_000 });
   await expect(p1.getByRole("status").filter({ hasText: /Reconnected|Back online/ })).toBeVisible();
   await expect(p1.getByText("may be blocking", { exact: false })).toHaveCount(0);
+});
+
+test("the burn explainer says this chat's real timer, what no timer reaches, and that it isn't audited (UX-13)", async ({ browser }) => {
+  const [p1] = await create(browser, "1 hour");
+  await p1.getByRole("button", { name: /^Ends / }).click();
+  const d = p1.getByRole("dialog", { name: "What happens when this chat burns?" });
+  await expect(d.getByText("Messages burn 1 hour after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
+  await expect(d.getByText("Anything your contact screenshots or copies.")).toBeVisible();
+  await expect(d.getByText("Messages either of you reports.", { exact: false })).toBeVisible();
+  await expect(d.getByText("BRNR's encryption has not been independently audited.")).toBeVisible();
+  await expect(d.getByText("24 hours", { exact: false })).toHaveCount(0);
 });
 
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {

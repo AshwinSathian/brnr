@@ -220,7 +220,7 @@ test.describe("Primitives", () => {
       expect(box!.width).toBeGreaterThan(10);
     }
     await page.getByRole("radio", { name: "1 hour" }).check();
-    await expect(page.getByText("Messages burn 1 hour after they're sent.")).toBeVisible();
+    await expect(page.getByText("Messages burn 1 hour after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
   });
 
   test("forced colours: focus ring uses a system colour", async ({ page }) => {

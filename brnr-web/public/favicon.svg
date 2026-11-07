@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" rx="8" fill="#0D0B0A"/>
-  <text x="16" y="23" font-family="Georgia, serif" font-size="20" font-weight="900" fill="#FF5C3A" text-anchor="middle">B</text>
+  <!-- An outlined "B" (a path, not text), so it is the same on every system. -->
+  <path fill="#FF5C3A" fill-rule="evenodd" d="M9 6.5h8.2a4.6 4.6 0 0 1 3.4 7.8 4.9 4.9 0 0 1-2.6 9.2H9zm4 3.6v4.1h3.8a2.05 2.05 0 0 0 0-4.1zm0 7.4v4.4h4.4a2.2 2.2 0 0 0 0-4.4z"/>
 </svg>

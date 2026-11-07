@@ -20,7 +20,7 @@ export default defineConfig({
         // Precache everything Vite emits (JS, CSS, fonts, icons)
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,ico}", "manifest.json"],
         // Install icons are fetched by the browser when needed; no need to precache 400 KB of PNGs.
-        globIgnores: ["icons/**", "apple-touch-icon.png"],
+        globIgnores: ["icons/**", "apple-touch-icon.png", "screenshots/**", "og-image.png"],
         // SPA routing: serve index.html for all navigations the SW intercepts
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/],

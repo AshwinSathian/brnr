@@ -20,6 +20,8 @@ import {
   ShieldCheck,
   WifiOff,
   DoorOpen,
+  Camera,
+  ScrollText,
 } from "lucide-react";
 import { sanitizeNickname, type ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../lib/chatCode";
@@ -181,33 +183,37 @@ export function ChatHeader({
       </header>
 
       <Dialog open={explainerOpen} onClose={() => setExplainerOpen(false)} title="What happens when this chat burns?">
+        {/* UX-13: what burns, for this chat's real timer, and what no timer can reach. */}
         <div className="dialog-body">
+          <h3 className="section-label">What burns</h3>
           <div className="explainer-row">
             <MessageSquare size={20} aria-hidden="true" />
-            <div>
-              <p className="toggle-label">Messages</p>
-              <p className="body-text">
-                {chatTtl ? burnLine(chatTtl, ends ?? undefined) : "Gone from our server when the timer runs out."}{" "}
-                {ends && chatTtl !== "session" && `The whole chat ends ${ends}.`}
-              </p>
-            </div>
+            <p className="body-text">
+              {chatTtl ? burnLine(chatTtl, ends ?? undefined) : "Messages burn on this chat's timer."}
+              {ends && chatTtl !== "session" && ` The whole chat ends ${ends}.`}
+            </p>
           </div>
           <div className="explainer-row">
             <KeyRound size={20} aria-hidden="true" />
-            <div>
-              <p className="toggle-label">Your encryption keys</p>
-              <p className="body-text">
-                Your private keys stay in this browser and never reach our server. They're deleted when the chat ends.
-              </p>
-            </div>
+            <p className="body-text">
+              When the chat ends, our server deletes its messages. Your private keys never leave this browser, which
+              deletes them when the chat ends or the next time you open BRNR after that.
+            </p>
+          </div>
+          <h3 className="section-label">What doesn't</h3>
+          <div className="explainer-row">
+            <Camera size={20} aria-hidden="true" />
+            <p className="body-text">Anything your contact screenshots or copies.</p>
           </div>
           <div className="explainer-row">
-            <Flame size={20} aria-hidden="true" />
-            <div>
-              <p className="toggle-label">After the burn</p>
-              <p className="body-text">No one can get the messages back, including us.</p>
-            </div>
+            <Flag size={20} aria-hidden="true" />
+            <p className="body-text">Messages either of you reports. We keep those for 30 days, and we can read them.</p>
           </div>
+          <div className="explainer-row">
+            <ScrollText size={20} aria-hidden="true" />
+            <p className="body-text">Server logs keep chat activity for 2 days. They never include chat codes.</p>
+          </div>
+          <p className="helper">BRNR's encryption has not been independently audited.</p>
           <Link to="/privacy" className="settings-link">Read the privacy policy</Link>
         </div>
       </Dialog>

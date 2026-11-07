@@ -6,7 +6,7 @@
 
     <!-- Primary meta -->
     <title>BRNR: burner chats for two</title>
-    <meta name="description" content="Burner chats for two. No accounts, end-to-end encrypted, and messages gone within 24 hours." />
+    <meta name="description" content="Burner chats for two. Send one link and they join from their browser, without an app or an account. Every message burns within a day." />
     <meta name="color-scheme" content="light dark" />
     <meta name="brnr-build" content="%VITE_BUILD_ID%" />
     <meta name="theme-color" content="#FAF5F2" media="(prefers-color-scheme: light)" />
@@ -30,10 +30,19 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/manifest.json" />
 
-    <!-- Social / OG -->
+    <!-- Link previews (WQ-7). An invite's code is in the fragment, which previewers never get,
+         so every invite unfurls as this same card. -->
     <meta property="og:title" content="BRNR: burner chats for two" />
-    <meta property="og:description" content="Two people, one code. End-to-end encrypted, gone within 24 hours." />
+    <meta property="og:description" content="Send one link and they join from their browser, without an app or an account. Every message burns within a day." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://brnr.ashwinsathian.com/" />
+    <meta property="og:site_name" content="BRNR" />
+    <meta property="og:image" content="https://brnr.ashwinsathian.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="BRNR: burner chats for two. Send one link. Every message burns within a day." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image:alt" content="BRNR: burner chats for two. Send one link. Every message burns within a day." />
 
     <!-- iOS format detection — suppress unwanted link decoration -->
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />

@@ -1,5 +1,5 @@
 import React, { useId, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, Settings } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -11,7 +11,7 @@ import { apiErrorKind } from "../api/client";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
-import { burnLine, TTL_LABEL } from "../lib/ttlCopy";
+import { BURN_CAP_LINE, burnLine, TTL_LABEL } from "../lib/ttlCopy";
 
 const BUSY = "BRNR is busy right now. Try again in a minute.";
 
@@ -21,6 +21,7 @@ const BUSY = "BRNR is busy right now. Try again in a minute.";
  */
 export function StartPage(): React.ReactElement {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { prefs, setTheme, setShowReadReceipts } = usePreferences();
   const ttlId = useId();
 
@@ -74,6 +75,8 @@ export function StartPage(): React.ReactElement {
   return (
     <>
       <title>BRNR: burner chats for two</title>
+      <link rel="canonical" href="https://brnr.ashwinsathian.com/" />
+      {pathname === "/start" && <meta name="robots" content="noindex" />}
       <main className="start">
         <button
           type="button"
@@ -87,7 +90,9 @@ export function StartPage(): React.ReactElement {
         <header className="start-hero">
           <h1 className="wordmark" translate="no">BRNR</h1>
           <p className="start-tagline">Burner chats for two</p>
-          <p className="body-text">Send one link. They don't need an app or an account.</p>
+          <p className="body-text">
+            Send one link and they join from their browser, without an app or an account. {BURN_CAP_LINE}
+          </p>
         </header>
 
         <div className="start-stack">
@@ -158,6 +163,7 @@ export function StartPage(): React.ReactElement {
             </ul>
             <Link to="/privacy" className="settings-link">Privacy policy</Link>
           </details>
+          <p className="helper start-audit">Messages are end-to-end encrypted. The encryption hasn't been independently audited.</p>
         </div>
       </main>
 

@@ -8,9 +8,16 @@ export const TTL_LABEL: Record<ChatTtlOption, string> = {
   session: "Until you both leave",
 };
 
+/** Every chat ends 24 hours after it starts, whatever its timer (D6). */
+export const BURN_CAP_LINE = "Every message burns within a day.";
+export const BURN_CAP_HOURS = "Messages burn within 24 hours.";
+
 /** What happens to messages under this timer. `endsAt` is endsAtLabel's phrase, once known. */
 export function burnLine(ttl: ChatTtlOption, endsAt?: string): string {
-  if (ttl !== "session") return `Messages burn ${TTL_LABEL[ttl]} after they're sent.`;
+  // Every message also burns when the chat ends, 24 hours after it starts (D6), so on the
+  // 24-hour timer that end is what decides.
+  if (ttl === "24h") return "Messages burn when the chat ends, 24 hours after it starts.";
+  if (ttl !== "session") return `Messages burn ${TTL_LABEL[ttl]} after they're sent, or when the chat ends if that's sooner.`;
   return endsAt
     ? `Gone 10 minutes after you've both left, or when the chat ends ${endsAt}.`
     : "Gone 10 minutes after you've both left, or 24 hours after it starts.";

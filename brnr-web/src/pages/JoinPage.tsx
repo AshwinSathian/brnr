@@ -6,7 +6,7 @@ import { Button } from "../components/ui/Button";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
 import { formatChatCode, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
-import { burnLine } from "../lib/ttlCopy";
+import { BURN_CAP_HOURS, burnLine } from "../lib/ttlCopy";
 
 type Invite = { code: string; ttl: ChatTtlOption | null };
 
@@ -45,6 +45,7 @@ export function JoinPage(): React.ReactElement {
     return (
       <main className="center-screen">
         <title>Join chat · BRNR</title>
+        <meta name="robots" content="noindex" />
         <h1 className="ended-title">This link has no chat code.</h1>
         <p className="body-text ended-body">Ask your contact to send it again.</p>
         <Button onClick={() => navigate("/", { replace: true })}>Start a new chat</Button>
@@ -63,15 +64,20 @@ function InviteBody({ code, ttl }: Invite): React.ReactElement {
   return (
     <main className="center-screen invite">
       <title>Join chat · BRNR</title>
+      {/* Previewers may fetch /c (robots allows it, WQ-7); search engines shouldn't list it. */}
+      <meta name="robots" content="noindex" />
       <p className="wordmark" aria-hidden="true" translate="no">BRNR</p>
       <h1 className="ended-title">Someone invited you to a burner chat</h1>
       <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
       <ul className="invite-facts body-text">
-        <li>Only one person can join with this link. They may have written to you already.</li>
+        <li>
+          Only one person can join with this link. Anything they wrote while waiting arrives when you join, if their BRNR
+          is still open.
+        </li>
         <li>
           {ttl
             ? `Your contact's link says: ${burnLine(ttl).replace(/^./, (c) => c.toLowerCase())}`
-            : "Messages burn within 24 hours."}
+            : BURN_CAP_HOURS}
         </li>
         <li>No app or account needed. Messages are end-to-end encrypted.</li>
       </ul>

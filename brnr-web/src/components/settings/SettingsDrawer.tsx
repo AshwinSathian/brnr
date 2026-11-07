@@ -113,8 +113,8 @@ export function SettingsDrawer({
         </Section>
 
         <Section title="About">
-          <p className="toggle-label">BRNR</p>
-          <p className="helper">Burner chats for two. No accounts.</p>
+          <p className="toggle-label" translate="no">BRNR</p>
+          <p className="helper">Burner chats for two, with no accounts.</p>
           <Link to="/privacy" className="settings-link">
             Privacy policy
             <ChevronRight size={16} className="icon-dir" aria-hidden="true" />
@@ -122,7 +122,7 @@ export function SettingsDrawer({
         </Section>
 
         <p className="helper settings-foot">
-          No accounts. End-to-end encrypted. Not independently audited.
+          Messages are end-to-end encrypted. The encryption hasn't been independently audited.
         </p>
       </div>
     </Dialog>

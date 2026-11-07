@@ -398,6 +398,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   return (
     <>
       <title>{tabTitle(phase, unread)}</title>
+      <meta name="robots" content="noindex" />
       <div className="chat-page">
         {/* Centered chat column: fills the viewport, only messages scroll */}
         <main className="chat-column">
@@ -586,7 +587,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           )}
           {confirm === "block" && (
             <p className="body-text">
-              Closes this chat for both of you. No one can rejoin with this link. Messages still burn on their timer.
+              Closes this chat for both of you and deletes its messages from our server now. No one can rejoin with
+              this link.
             </p>
           )}
           {confirm === "leave" && (

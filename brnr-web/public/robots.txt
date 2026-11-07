@@ -1,4 +1,2 @@
 User-agent: *
-Disallow: /start
-Disallow: /c
-Disallow: /chat
+Allow: /

@@ -11,13 +11,14 @@ test.describe("Start Page", () => {
   });
 
   test("says the other person needs no app or account (UX-2)", async ({ page }) => {
-    await expect(page.getByText("They don't need an app or an account.", { exact: false })).toBeVisible();
+    await expect(page.getByText("they join from their browser, without an app or an account.", { exact: false })).toBeVisible();
+    await expect(page.getByText("The encryption hasn't been independently audited.", { exact: false })).toBeVisible();
   });
 
   test("leads with one action; the timer sits behind Change (O5, UX-1)", async ({ page }) => {
     const start = page.getByRole("button", { name: "Start a chat" });
     await expect(start).toBeVisible();
-    await expect(page.getByText("Messages burn 24 hours after they're sent.")).toBeVisible();
+    await expect(page.getByText("Messages burn when the chat ends, 24 hours after it starts.")).toBeVisible();
     await expect(page.getByRole("radio")).toHaveCount(0);
     const change = page.getByRole("button", { name: "Change" });
     await expect(change).toHaveAttribute("aria-expanded", "false");
@@ -29,8 +30,8 @@ test.describe("Start Page", () => {
   });
 
   for (const [label, line] of [
-    ["1 hour", "Messages burn 1 hour after they're sent."],
-    ["4 hours", "Messages burn 4 hours after they're sent."],
+    ["1 hour", "Messages burn 1 hour after they're sent, or when the chat ends if that's sooner."],
+    ["4 hours", "Messages burn 4 hours after they're sent, or when the chat ends if that's sooner."],
     ["Until you both leave", "Gone 10 minutes after you've both left, or 24 hours after it starts."],
   ] as const) {
     test(`the ${label} timer says what it does`, async ({ page }) => {

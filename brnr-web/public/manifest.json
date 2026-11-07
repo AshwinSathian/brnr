@@ -2,17 +2,24 @@
   "id": "/",
   "name": "BRNR",
   "short_name": "BRNR",
-  "description": "Burner chats for two. No accounts, end-to-end encrypted, and messages gone within 24 hours.",
+  "description": "Burner chats for two. Send one link and they join from their browser, without an app or an account. Every message burns within a day.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "browser"],
+  "display_override": [
+    "standalone",
+    "browser"
+  ],
   "background_color": "#0D0B0A",
   "theme_color": "#0D0B0A",
   "orientation": "any",
-  "categories": ["social", "communication", "utilities"],
+  "categories": [
+    "social",
+    "communication",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -51,7 +58,32 @@
       "short_name": "New",
       "description": "Start a burner chat",
       "url": "/start",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "handle_links": "preferred",
+  "screenshots": [
+    {
+      "src": "/screenshots/start-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Start a burner chat"
+    },
+    {
+      "src": "/screenshots/start-wide.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Start a burner chat"
     }
   ]
 }
