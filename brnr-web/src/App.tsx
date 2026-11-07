@@ -1,13 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import "./index.css";
 import "./ui.css";
 import { sweepEndedChats } from "./crypto/e2ee";
 import { StartPage } from "./pages/StartPage";
-import { ChatPage } from "./pages/ChatPage";
 import { JoinPage } from "./pages/JoinPage";
-import { PrivacyPage } from "./pages/PrivacyPage";
 import { Button } from "./components/ui/Button";
 import { usePreferences } from "./hooks/usePreferences";
 import { applyUpdate } from "./lib/swUpdate";
@@ -91,6 +89,25 @@ function LaunchLinks(): null {
   return null;
 }
 
+// Loaded on first use (ZCQ-1): Start and the invite page don't download the chat. The service
+// worker precaches both chunks, so after the first visit they load from disk.
+// A tab older than the last deploy asks for a chunk that's gone (each release replaces dist):
+// reload once to get the new build, instead of a blank page. Not again within 10 s.
+function reloadOnce(err: unknown): Promise<never> {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("brnr.chunkReload")) > 10_000) {
+      sessionStorage.setItem("brnr.chunkReload", String(Date.now()));
+      location.reload();
+      return new Promise<never>(() => undefined);
+    }
+  } catch {
+    // storage blocked: fall through
+  }
+  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+}
+const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage }), reloadOnce));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }), reloadOnce));
+
 function RouteFocus(): null {
   const { pathname } = useLocation();
   // The first path, not a first-run flag: StrictMode runs effects twice on mount.
@@ -98,14 +115,21 @@ function RouteFocus(): null {
   useEffect(() => {
     if (pathname === initial.current) return;
     initial.current = null;
-    const t = requestAnimationFrame(() => {
+    // A lazy page has no h1 until its chunk arrives: keep looking for about a second.
+    let t = 0;
+    let tries = 60;
+    const look = () => {
       const active = document.activeElement;
       if (active && active !== document.body && active.isConnected) return;
       const h1 = document.querySelector<HTMLElement>("main h1") ?? document.querySelector<HTMLElement>("h1");
-      if (!h1) return;
+      if (!h1) {
+        if (--tries > 0) t = requestAnimationFrame(look);
+        return;
+      }
       if (!h1.hasAttribute("tabindex")) h1.tabIndex = -1;
       h1.focus({ preventScroll: true });
-    });
+    };
+    t = requestAnimationFrame(look);
     return () => cancelAnimationFrame(t);
   }, [pathname]);
   return null;
@@ -131,15 +155,17 @@ function AppRoutes(): React.ReactElement {
   }, []);
 
   return (
-    <Routes>
-      <Route path="/" element={<StartPage />} />
-      {/* An alias kept for old links and the e2e suite. */}
-      <Route path="/start" element={<StartPage />} />
-      <Route path="/c" element={<JoinPage />} />
-      <Route path="/chat" element={<ChatPage />} />
-      <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={null}>
+      <Routes>
+        <Route path="/" element={<StartPage />} />
+        {/* An alias kept for old links and the e2e suite. */}
+        <Route path="/start" element={<StartPage />} />
+        <Route path="/c" element={<JoinPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 
