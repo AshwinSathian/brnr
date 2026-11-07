@@ -916,3 +916,21 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   .msg-burning { animation: fadeAway 120ms linear forwards; }
 }
 @media (width < 24rem) { .chip-hide-narrow { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+
+/* Return list (D17) */
+.start-return { display: flex; flex-direction: column; gap: var(--sp-2); margin-block-start: var(--sp-4); }
+.start-return ul { list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+.return-row {
+  inline-size: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-block-size: var(--hit);
+  padding: var(--sp-2) var(--sp-3);
+  text-align: start;
+  background: var(--panel);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-lg);
+}
+.return-row:hover { background: var(--panel-hover); }

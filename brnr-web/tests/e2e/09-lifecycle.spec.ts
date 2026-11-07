@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { PREFS_KEY } from "./helpers";
+import { PREFS_KEY, observe } from "./helpers";
 
 // Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
 // dist-e2e on :4175 and the test API with JWT_ACCESS_TTL_SEC=60 and SESSION_GRACE_SEC=5.
@@ -20,7 +20,7 @@ async function openPage(browser: Browser): Promise<Page> {
   // each context has its own connect budget, as each phone would behind cloudflared.
   const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders: { "cf-connecting-ip": ip } });
   contexts.push(ctx);
-  ctx.on("request", (r) => seen.push(r.url().split("#")[0]));
+  ctx.on("request", (r) => seen.push(r.url().split("#")[0] ?? ""));
   // Each context is its own client: the test API, like production behind cloudflared, trusts
   // CF-Connecting-IP from a loopback peer. Otherwise every context shares one IP's limits.
 
@@ -31,7 +31,7 @@ async function openPage(browser: Browser): Promise<Page> {
   // granted permission so the opt-in path runs. Showing still goes through the real worker.
   await ctx.addInitScript(() => {
     Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" });
-    Notification.requestPermission = async () => "granted";
+    Notification.requestPermission = () => Promise.resolve("granted");
   });
   return ctx.newPage();
 }
@@ -125,10 +125,10 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   await p1.evaluate(() => {
     const w = window as unknown as { __notes: string[] };
     w.__notes = [];
-    const orig = ServiceWorkerRegistration.prototype.showNotification;
-    ServiceWorkerRegistration.prototype.showNotification = function (title: string, o?: NotificationOptions) {
+    // Record what would be shown (headless Chromium can't show it anyway).
+    ServiceWorkerRegistration.prototype.showNotification = (title: string, o?: NotificationOptions) => {
       w.__notes.push(`${title}|${o?.body ?? ""}`);
-      return orig.call(this, title, o);
+      return Promise.resolve();
     };
   });
   for (const t of ["first queued", "second queued"]) {
@@ -255,7 +255,7 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   const reveal = p2.getByRole("button", { name: /Show message/ });
   await expect(reveal).toBeVisible({ timeout: 10_000 });
   await expect(p2.getByText("read me once")).toHaveCount(0);
-  await p2.waitForTimeout(3_000); // shown but not revealed: nothing burns
+  await observe(p2, 3_000); // shown but not revealed: nothing burns
   await expect(reveal).toBeVisible();
   // Shift+F10 on the hidden message opens nothing: no Copy or Report before the burn.
   await reveal.focus();
@@ -266,6 +266,8 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   await p2.getByRole("menuitem", { name: "Report" }).click();
   await expect(p2.getByRole("dialog").getByText("read me once")).toHaveCount(0);
   await p2.keyboard.press("Escape");
+  // The dialog's close event, a task later, returns focus to ⋮: let it land first.
+  await expect(p2.getByRole("button", { name: "More options" })).toBeFocused();
   await reveal.focus();
   await reveal.press("Enter"); // keyboard works
   await expect(p2.getByText("read me once")).toBeVisible();
@@ -403,7 +405,7 @@ test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", asy
     p.evaluate(
       () =>
         new Promise<number[]>((resolve) => {
-          new MutationObserver((ms, o) => {
+          new MutationObserver((_ms, o) => {
             const ghost = document.querySelector(".msg-burning");
             if (!ghost) return;
             o.disconnect();
@@ -420,6 +422,51 @@ test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", asy
   await p1.getByText("burn fast").click({ button: "right" });
   await p1.getByRole("menuitem", { name: "Delete for both" }).click();
   expect(Math.max(...(await durations))).toBeLessThanOrEqual(120);
+});
+
+test("return list: Start lists the open chat without its code, from local data only; it goes when the chat ends (D17)", async ({ browser }) => {
+  const [, p2, code] = await startPair(browser);
+  await p2.getByRole("button", { name: "Back to start" }).click();
+  await expect(p2).toHaveURL(/\/$/);
+  const list = p2.getByRole("region", { name: "Your open chats" });
+  await expect(list).toBeVisible();
+  const groups = code.match(/.{4}/g)!.join(" ");
+  expect(await list.textContent()).not.toContain(groups);
+  expect(await list.textContent()).not.toContain(code);
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("button")).toHaveAccessibleName(/^Go back to the chat opened (yesterday )?at [^,]+, ends (tomorrow )?at .+$/);
+
+  // A fresh load of Start makes no availability or socket call: the list is local.
+  const calls: string[] = [];
+  p2.on("request", (r) => calls.push(r.url()));
+  await p2.reload();
+  await expect(list).toBeVisible();
+  await observe(p2, 500);
+  expect(calls.filter((u) => /availability|socket\.io|\/v1\//.test(u))).toEqual([]);
+
+  await list.getByRole("button").first().click();
+  await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
+
+  // Past the chat's end, the next start sweeps it: no row, no keys left for it.
+  await p2.getByRole("button", { name: "Back to start" }).click();
+  await p2.clock.setFixedTime(Date.now() + 25 * 3_600_000);
+  await p2.reload();
+  await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect
+    .poll(() => p2.evaluate(async (c) => (await indexedDB.databases()).filter((d) => d.name?.includes(c)).length, code))
+    .toBe(0);
+  auditUrls(code);
+});
+
+test("after a quick exit, Start offers no way back to the chat (O6)", async ({ browser }) => {
+  const [, p2] = await startPair(browser);
+  await p2.getByLabel("Message input").focus();
+  await p2.keyboard.press("Escape");
+  await p2.keyboard.press("Escape");
+  await expect(p2).toHaveURL(/\/$/);
+  await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
+  await expect(p2.getByRole("region", { name: "Your open chats" })).toHaveCount(0);
 });
 
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
@@ -462,7 +509,7 @@ test("a typo code finds nothing, and opening a link without tapping takes no sea
   const lurker = await openPage(browser);
   await lurker.goto(`/c#${code}`);
   await expect(lurker.getByRole("button", { name: "Join this chat" })).toBeVisible();
-  await lurker.waitForTimeout(1_000);
+  await observe(lurker, 1_000);
 
   // The seat is still free: the real contact joins from the code field.
   await p2.getByLabel("Have a code or link?").fill(code);
@@ -480,7 +527,7 @@ test("messages written before the contact joins arrive in order when they do (D8
     await p1.getByLabel("Message input").press("Enter");
   }
   await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(3);
-  await p1.waitForTimeout(20_000);
+  await observe(p1, 20_000);
 
   const p2 = await openPage(browser);
   await join(p2, code);
@@ -532,7 +579,7 @@ test("wipe is one dialog, one confirm, resolves on the server ack, and both see 
   // backdrop (or Cancel), never on Wipe chat (D12).
   await p1.getByRole("button", { name: "More options" }).click();
   await p1.getByRole("menuitem", { name: "Wipe chat" }).dblclick();
-  await p1.waitForTimeout(500);
+  await observe(p1, 500);
   await expect(p1.getByText("wipe me")).toBeVisible();
   await expect(p2.getByText("wipe me")).toBeVisible();
   await expect(p1.getByText("Tap again", { exact: false })).toHaveCount(0);
@@ -649,7 +696,7 @@ test("delete for both waits for Undo; Report in the message menu isn't styled as
   await expect(p1.getByRole("button", { name: "Undo" })).toBeFocused();
   await p1.keyboard.press("Enter");
   await expect(p1.getByText("maybe delete")).toBeVisible();
-  await p2.waitForTimeout(6_000);
+  await observe(p2, 6_000);
   await expect(p2.getByText("maybe delete")).toBeVisible();
 
   await p1.getByText("maybe delete").click({ button: "right" });
@@ -685,10 +732,10 @@ test("a chat survives token expiry, going offline and a reload (#1)", async ({ b
   await send(p1, p2, "before the wait");
 
   // Idle past three 60 s access-token lifetimes, then drop the network.
-  await p1.waitForTimeout(3 * 60_000);
+  await observe(p1, 3 * 60_000);
   await p1.context().setOffline(true);
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
-  await p1.waitForTimeout(90_000);
+  await observe(p1, 90_000);
   await p1.context().setOffline(false);
 
   await expect(status(p1)).toHaveText("Encrypted", { timeout: 10_000 });

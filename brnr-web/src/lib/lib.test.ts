@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode, parseInvite } from "./chatCode";
 import { shareLink } from "./share";
+import { openSeats, RETURN_MAX } from "./returnList";
 import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
@@ -60,7 +61,7 @@ describe("mergeSync", () => {
     const out = mergeSync([local("p", "pending")], { ids: ["server-id"], messages: [sent] }, ME);
     expect(ids(out)).toEqual(["server-id"]);
     expect(out[0]).toMatchObject({ plaintext: "text p" });
-    expect(out[0].pending).toBeUndefined();
+    expect(out[0]?.pending).toBeUndefined();
     // Someone else's envelope can't claim our pending copy.
     const spoof = env("x", 5, THEM, { clientMessageId: "p" });
     expect(ids(mergeSync([local("p", "pending")], { ids: ["x"], messages: [spoof] }, ME))).toEqual(["x", "p"]);
@@ -128,7 +129,7 @@ describe("pre-join queue (D8)", () => {
   it("marks the queue Not sent on a key change", () => {
     const out = discardQueue([local("q", "queued"), shown(env("a", 1))]);
     expect(out[0]).toMatchObject({ queued: false, sendFailed: true });
-    expect(out[1].sendFailed).toBeUndefined();
+    expect(out[1]?.sendFailed).toBeUndefined();
   });
 });
 
@@ -202,6 +203,13 @@ describe("ttlCopy", () => {
     expect(endsAtLabel(today.getTime(), now)).toBe(`at ${time(today)}`);
     expect(endsAtLabel(tomorrow.getTime(), now)).toBe(`tomorrow at ${time(tomorrow)}`);
   });
+
+  it("endsAtLabel: a time before today says yesterday, not just the time (return list)", () => {
+    const now = new Date(2026, 10, 7, 9, 0).getTime();
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const yesterday = new Date(2026, 10, 6, 22, 0);
+    expect(endsAtLabel(yesterday.getTime(), now)).toBe(`yesterday at ${time(yesterday)}`);
+  });
 });
 
 describe("shareLink", () => {
@@ -209,19 +217,19 @@ describe("shareLink", () => {
     vi.stubGlobal("navigator", { share, clipboard: write ? { writeText: write } : undefined });
 
   it("Web Share first", async () => {
-    const share = vi.fn(async () => undefined);
+    const share = vi.fn(() => Promise.resolve(undefined));
     stub(share);
     expect(await shareLink("https://x/c#a")).toBe("shared");
     expect(share).toHaveBeenCalledWith({ title: "Join my BRNR chat", url: "https://x/c#a" });
   });
   it("a dismissed share sheet is not an error and copies nothing", async () => {
-    const write = vi.fn(async () => undefined);
+    const write = vi.fn(() => Promise.resolve(undefined));
     stub(async () => Promise.reject(new DOMException("x", "AbortError")), write);
     expect(await shareLink("u")).toBe("cancelled");
     expect(write).not.toHaveBeenCalled();
   });
   it("no Web Share, or it fails: the clipboard", async () => {
-    const write = vi.fn(async () => undefined);
+    const write = vi.fn(() => Promise.resolve(undefined));
     stub(undefined, write);
     expect(await shareLink("u")).toBe("copied");
     stub(async () => Promise.reject(new DOMException("x", "NotAllowedError")), write);
@@ -245,4 +253,31 @@ describe("nicknames render without hidden characters (SEC-9)", () => {
     ["\u2066\u2069", ""],
   ];
   for (const [input, want] of cases) it(JSON.stringify(input), () => expect(sanitizeNickname(input)).toBe(want));
+});
+
+describe("return list (D17)", () => {
+  const now = Date.parse("2026-11-07T12:00:00Z");
+  const seat = (id: string, over: Record<string, unknown> = {}) =>
+    ({ chatId: id, secret: "s", chatEndsAt: now + 3_600_000, createdAt: now - 1_000, claimed: true, ...over }) as never;
+  it("lists only claimed, open, unexpired seats, newest first, at most five", () => {
+    const seats = [
+      seat("old", { createdAt: now - 5_000 }),
+      seat("new", { createdAt: now - 10 }),
+      seat("unclaimed", { claimed: false }),
+      seat("closed", { closed: true }),
+      seat("forgotten", { forgotten: true }),
+      seat("ended", { chatEndsAt: now - 1 }),
+      ...Array.from({ length: 6 }, (_, i) => seat(`m${i}`, { createdAt: now - 100 - i })),
+    ];
+    const ids = openSeats(seats, now).map((s) => (s as { chatId: string }).chatId);
+    expect(ids).toHaveLength(RETURN_MAX);
+    expect(ids[0]).toBe("new");
+    expect(ids).not.toContain("unclaimed");
+    expect(ids).not.toContain("closed");
+    expect(ids).not.toContain("ended");
+  });
+  it("judges the end on the server's clock", () => {
+    // Our clock is 2 h behind the server's: a chat ending in 1 h by ours already ended.
+    expect(openSeats([seat("a", { skewMs: 2 * 3_600_000 })], now)).toEqual([]);
+  });
 });

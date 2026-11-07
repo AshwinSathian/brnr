@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, Settings } from "lucide-react";
@@ -8,10 +8,12 @@ import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability, createChat } from "../api/chats";
 import { apiErrorKind } from "../api/client";
-import { ensureSeat, getSeat } from "../crypto/e2ee";
+import { ensureSeat, getSeat, listSeats, type SeatRecord } from "../crypto/e2ee";
+import { openSeats } from "../lib/returnList";
+import { EXITED_KEY } from "../lib/quickExit";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
-import { BURN_CAP_LINE, burnLine, TTL_LABEL } from "../lib/ttlCopy";
+import { BURN_CAP_LINE, burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
 
 const BUSY = "BRNR is busy right now. Try again in a minute.";
 
@@ -33,6 +35,26 @@ export function StartPage(): React.ReactElement {
   const [checking, setChecking] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Chats this browser is still in (D17), from local seats only: no call at launch.
+  const [open, setOpen] = useState<SeatRecord[]>([]);
+  useEffect(() => {
+    let live = true;
+    let exited = false;
+    try {
+      exited = sessionStorage.getItem(EXITED_KEY) === "1";
+    } catch {
+      // storage blocked: show the list
+    }
+    // After a quick exit this tab shows no way back (you need the code), as Settings says.
+    if (!exited)
+      void listSeats().then(
+        (s) => live && setOpen(openSeats(s)),
+        () => undefined,
+      );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   /** Normalise → (this browser's own seat: straight in) → availability → claim on /chat. */
   async function handleJoin(e: React.FormEvent) {
@@ -120,6 +142,34 @@ export function StartPage(): React.ReactElement {
             />
           </div>
           <p className="error-text" role="alert">{createError}</p>
+
+          {open.length > 0 && (
+            <section className="start-return" aria-labelledby={`${ttlId}-r`}>
+              <h2 id={`${ttlId}-r`} className="section-label">
+                Your open chats
+              </h2>
+              {/* role="list": Safari drops list semantics under list-style: none. */}
+              <ul role="list">
+                {open.map((s) => (
+                  <li key={s.chatId}>
+                    {/* Never the code (D17): when this browser opened it and when it ends. */}
+                    <button
+                      type="button"
+                      className="return-row"
+                      aria-label={`Go back to the chat opened ${endsAtLabel(s.createdAt)}, ends ${endsAtLabel(s.chatEndsAt - (s.skewMs ?? 0))}`}
+                      onClick={() => openChat(navigate, s.chatId)}
+                    >
+                      <span>Opened {endsAtLabel(s.createdAt)}</span>
+                      <span className="helper">Ends {endsAtLabel(s.chatEndsAt - (s.skewMs ?? 0))}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="helper">
+                This browser remembers chats you're still in until they end. Chats opened in Safari stay in Safari.
+              </p>
+            </section>
+          )}
 
           <form className="start-join" onSubmit={(e) => void handleJoin(e)} noValidate>
             <label htmlFor="join-code" className="section-label">Have a code or link?</label>
