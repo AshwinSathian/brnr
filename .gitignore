@@ -69,3 +69,6 @@ brnr-api/dist
 brnr-web/dist
 brnr-web/test-results/
 brnr-web/playwright-report/
+
+# local e2e stack state (throwaway secrets, pids, logs)
+brnr-api/.e2e/

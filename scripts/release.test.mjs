@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { activate, current, previous, prune, releaseId, releases, stampApi } from "./release.mjs";
+import { activate, copyContracts, current, previous, prune, releaseId, releaseRefusal, releases, stampApi } from "./release.mjs";
 
 const pkg = () => mkdtempSync(join(tmpdir(), "brnr-release-"));
 const fakeRelease = (dir, id) => {
@@ -90,4 +90,24 @@ test("stampApi writes the id into build-id.js and fails loudly if the marker mov
   stampApi(dir, "20261107T100000-aaaaaaa");
   assert.match(readFileSync(join(dir, "build-id.js"), "utf8"), /exports\.BUILD_ID = "20261107T100000-aaaaaaa";/);
   assert.throws(() => stampApi(dir, "x"), /build-id\.js/);
+});
+
+test("a release is refused off main or with uncommitted changes, unless forced", () => {
+  assert.equal(releaseRefusal("main", false, false), null);
+  assert.match(releaseRefusal("feature-x", false, false), /not main/);
+  assert.match(releaseRefusal("main", true, false), /uncommitted/);
+  assert.equal(releaseRefusal("feature-x", true, true), null);
+});
+
+test("an API release carries its own copy of the contracts, so a rollback rolls them back", () => {
+  const root = pkg();
+  mkdirSync(join(root, "brnr-contracts", "dist"), { recursive: true });
+  writeFileSync(join(root, "brnr-contracts", "package.json"), '{"name":"@brnr/contracts"}');
+  writeFileSync(join(root, "brnr-contracts", "dist", "index.js"), "v1");
+  const out = join(root, "brnr-api", "releases", "r1");
+  mkdirSync(out, { recursive: true });
+  copyContracts(join(root, "brnr-contracts"), out);
+  writeFileSync(join(root, "brnr-contracts", "dist", "index.js"), "v2"); // a later push rebuilds them
+  assert.equal(readFileSync(join(out, "node_modules", "@brnr", "contracts", "dist", "index.js"), "utf8"), "v1");
+  assert.match(readFileSync(join(out, "node_modules", "@brnr", "contracts", "package.json"), "utf8"), /@brnr\/contracts/);
 });

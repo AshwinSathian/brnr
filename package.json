@@ -28,8 +28,9 @@
     "verify": "npm run build:contracts && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run typecheck",
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
-    "check:all": "npm audit signatures && npm run test:scripts && bash scripts/web-tells.sh && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses",
-    "test:scripts": "node --test scripts/brnr-logrotate.test.mjs scripts/release.test.mjs scripts/brnr-probe.test.mjs infra/fallback-worker/test/index.test.mjs"
+    "check:all": "npm audit signatures && npm run test:scripts && bash scripts/web-tells.sh && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses && npm run gates:web",
+    "test:scripts": "node --test scripts/brnr-logrotate.test.mjs scripts/release.test.mjs scripts/brnr-probe.test.mjs scripts/bundle-budget.test.mjs infra/fallback-worker/test/index.test.mjs",
+    "gates:web": "node scripts/web-gates.mjs"
   },
   "engines": {
     "node": "24.19.0"

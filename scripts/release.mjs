@@ -8,11 +8,13 @@
 //
 // The API needs a PM2 reload after either (scripts/rollback.sh does it); serve picks up the web
 // switch on the next request.
-// ponytail: only the app's own build is versioned. node_modules and brnr-contracts/dist are
-// shared, so rolling back across a dependency or contracts change needs a rebuild instead.
+// An API release carries its own copy of brnr-contracts (node resolves the nearest node_modules),
+// so a later `build:contracts` (every check:all, so every push) never changes what is live.
+// Releases come from a clean main only; BRNR_RELEASE_FORCE=1 overrides, with a warning.
+// ponytail: node_modules is shared, so rolling back across a dependency change needs a rebuild.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 const KEEP = 5;
@@ -72,6 +74,18 @@ export function prune(pkg, keep = KEEP) {
   }
 }
 
+/** Why this tree may not be released, or null. */
+export const releaseRefusal = (branch, dirty, force) =>
+  force ? null : branch !== "main" ? `on ${branch}, not main` : dirty ? "uncommitted changes" : null;
+
+/** Copies brnr-contracts' package.json and dist into `out`/node_modules/@brnr/contracts. */
+export function copyContracts(contracts, out) {
+  const to = join(out, "node_modules", "@brnr", "contracts");
+  mkdirSync(to, { recursive: true });
+  cpSync(join(contracts, "package.json"), join(to, "package.json"));
+  cpSync(join(contracts, "dist"), join(to, "dist"), { recursive: true });
+}
+
 export function stampApi(dir, id) {
   const file = join(dir, "build-id.js");
   const src = readFileSync(file, "utf8");
@@ -105,6 +119,7 @@ function buildInto(app, pkg, out, id) {
   } else {
     run(["tsc", "-p", "tsconfig.build.json", "--outDir", out, "--tsBuildInfoFile", join(out, ".tsbuildinfo"), "--declaration", "false"]);
     stampApi(join(pkg, out), id);
+    copyContracts(resolve(pkg, "..", "brnr-contracts"), join(pkg, out));
   }
 }
 
@@ -122,7 +137,15 @@ if (import.meta.main) {
     console.log(`[release] ${app}: ${id} is live (rolled back)`);
   } else {
     const git = (...a) => execFileSync("git", a, { cwd: pkg, encoding: "utf8" }).trim();
-    const id = releaseId(new Date(), git("rev-parse", "--short", "HEAD"), git("status", "--porcelain") !== "");
+    const dirty = git("status", "--porcelain") !== "";
+    const force = process.env.BRNR_RELEASE_FORCE === "1";
+    const refusal = releaseRefusal(git("rev-parse", "--abbrev-ref", "HEAD"), dirty, force);
+    if (refusal) {
+      console.error(`[release] refused: ${refusal}. Commit and build from main (BRNR_RELEASE_FORCE=1 overrides).`);
+      process.exit(1);
+    }
+    if (force) console.warn("[release] BRNR_RELEASE_FORCE=1: building without the main/clean check");
+    const id = releaseId(new Date(), git("rev-parse", "--short", "HEAD"), dirty);
     mkdirSync(join(pkg, "releases"), { recursive: true });
     build(app, pkg, id);
     activate(pkg, id);

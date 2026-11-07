@@ -15,7 +15,9 @@
   "durable_objects": {
     "bindings": [{ "name": "COUNTER", "class_name": "RequestCounter", "script_name": "booklet-fallback" }]
   },
-  "observability": { "enabled": true, "head_sampling_rate": 0.1, "traces": { "enabled": true, "head_sampling_rate": 0.1 } },
+  // Off (ZSEC-3): Cloudflare kept sampled request logs for 3 days, longer than the Privacy
+  // page's "logs 2 days" and "IP up to a day". The Worker serves a down page; it needs none.
+  "observability": { "enabled": false },
   "env": {
     // A copy at a workers.dev address for trying the fallback without touching the live routes:
     // npx wrangler deploy --env preview --var ORIGIN:https://<a host that is down>

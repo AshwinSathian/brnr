@@ -28,7 +28,6 @@ jobs:
       JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-bbbbbbbbbbbbb
       REDIS_URL: redis://localhost:6379
       REDIS_TEST_URL: redis://localhost:6379/15
-      PUSH_ENABLED: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,3 +52,8 @@ jobs:
 
       - name: Web typecheck, lint, test
         run: npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test
+
+      # Bundle budget, Lighthouse (perf >= 95, a11y 100, best practices >= 95) and the mocked
+      # Playwright suite with its axe sweep, against a temp build (scripts/web-gates.mjs).
+      - name: Web gates
+        run: npx playwright install --with-deps chromium && npm run gates:web

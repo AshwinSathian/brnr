@@ -15,6 +15,7 @@
     "outDir": "./dist",
     "rootDir": "./",
     "incremental": true,
+    "tsBuildInfoFile": "./.tsbuildinfo",
     "skipLibCheck": true,
     "strict": true,
     "forceConsistentCasingInFileNames": true,
