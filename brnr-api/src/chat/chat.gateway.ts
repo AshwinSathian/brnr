@@ -46,8 +46,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { DefaultEventsMap, Namespace, Socket } from 'socket.io';
 import { AppLogger } from '../common/logger/logger.service';
-import { clientIp } from '../common/net/client-ip';
-import { localRateHit, wsRateHit } from '../common/ws-rate';
+import { clientIp, storageBucket } from '../common/net/client-ip';
+import { localRateHit, wsRateHit, wsRateRefund } from '../common/ws-rate';
 import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import {
@@ -59,7 +59,7 @@ import {
 } from '../messages/message-store.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { PresenceRegistry } from '../presence/presence.registry';
-import { RedisService } from '../redis/redis.service';
+import { MEMORY_FULL, RedisService } from '../redis/redis.service';
 import {
   isAcceptableE2eeBody,
   isValidOtpPublic,
@@ -111,6 +111,19 @@ const WS_CONNECT = 'ws:connect';
 const HELLO_PER_IP = 'ws:hello_ip';
 const SEND_PER_IP = 'ws:send_ip';
 const NOT_FOUND_PER_IP = 'ws:not_found_ip';
+const STORE_BUDGET = 'store_budget';
+
+/**
+ * Bytes one IPv4 address or IPv6 /48 may store a day (ZSEC-1): the body plus about what Redis
+ * spends on each message's record, index and resend entries. Messages live at most a day, so
+ * one bucket holds at most twice this at once (a full window, then the next one).
+ * ponytail: 4 MiB is ~2,700 typical messages a day (a short text pads to a ~400-700 B body,
+ * ~1.5 KB charged) or ~300 of the largest (12 KB); a very chatty pair behind one IP or a
+ * shared CGNAT/carrier bucket can run out. Raise it, or count per seat too, if that happens.
+ */
+export const STORE_BUDGET_BYTES_PER_DAY = 4 * 1024 * 1024;
+/** MEMORY USAGE puts a message's record, index and resend entries at ~850 B beyond its body. */
+const MESSAGE_OVERHEAD_BYTES = 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const GRACE_SWEEP_MS = 60_000;
 
@@ -162,10 +175,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     this.sweepTimer = setInterval(() => void this.sweepGrace(), GRACE_SWEEP_MS);
     this.sweepTimer.unref?.();
     void this.markOrphanedChatsAbsent();
+    // A Redis restart lost every chat (no persistence): make each client hello again. Closing the
+    // transport reads as a dropped connection, so clients reconnect by themselves; a server
+    // disconnect() would tell them not to.
+    this.redis.onReconnect(() => this.dropConnections());
   }
 
   onModuleDestroy(): void {
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  dropConnections(): void {
+    for (const s of this.server?.sockets.values() ?? []) s.conn.close();
   }
 
   private graceMs(): number {
@@ -180,29 +201,47 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private async wsAllow(
     client: ChatSocket,
     event: string,
-    opts: { limit: number; windowMs: number; who?: string },
+    opts: { limit: number; windowMs: number; who?: string; cost?: number },
   ): Promise<boolean> {
-    const ip = clientIp(
-      client.handshake.address,
-      client.handshake.headers?.['cf-connecting-ip'],
-    );
-    const who =
-      opts.who ??
-      (event === WS_CONNECT || event === HELLO_PER_IP
-        ? ''
-        : `${client.data.participantId ?? client.data.userId ?? client.id}:`);
-    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
-    const key = `${prefix}ws_rate:${event}:${who}${ip}`;
+    const key = this.rateKey(client, event, opts.who);
     try {
-      return await wsRateHit(this.redis, key, opts.limit, opts.windowMs);
+      return await wsRateHit(
+        this.redis,
+        key,
+        opts.limit,
+        opts.windowMs,
+        opts.cost,
+      );
     } catch (err) {
       // Redis slow or down: keep limiting in-process rather than failing open.
       this.logger.warn('ws_rate_check_failed', {
         event,
         error: err instanceof Error ? err.message : 'unknown',
       });
-      return localRateHit(key, opts.limit, opts.windowMs);
+      return localRateHit(
+        key,
+        opts.limit,
+        opts.windowMs,
+        Date.now(),
+        undefined,
+        opts.cost,
+      );
     }
+  }
+
+  private rateKey(client: ChatSocket, event: string, whoOpt?: string): string {
+    let ip = clientIp(
+      client.handshake.address,
+      client.handshake.headers?.['cf-connecting-ip'],
+    );
+    if (event === STORE_BUDGET) ip = storageBucket(ip);
+    const who =
+      whoOpt ??
+      (event === WS_CONNECT || event === HELLO_PER_IP
+        ? ''
+        : `${client.data.participantId ?? client.data.userId ?? client.id}:`);
+    const prefix = this.config.get('REDIS_KEY_PREFIX', { infer: true });
+    return `${prefix}ws_rate:${event}:${who}${ip}`;
   }
 
   handleConnection(client: ChatSocket): Promise<void> {
@@ -717,6 +756,31 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     )
       return reply({ ok: false, code: 'BAD_PAYLOAD' });
 
+    // Headroom for chats already running, then each IP's daily share of storage (ZSEC-1).
+    if ((await this.redis.memoryUse()) >= MEMORY_FULL)
+      return reply({ ok: false, code: 'BUSY' });
+    const cost = dto.body.length + MESSAGE_OVERHEAD_BYTES;
+    if (
+      !(await this.wsAllow(client, STORE_BUDGET, {
+        limit: STORE_BUDGET_BYTES_PER_DAY,
+        windowMs: 86_400_000,
+        who: '',
+        cost,
+      }))
+    )
+      return reply({ ok: false, code: 'RATE_LIMITED' });
+    // Charged up front so concurrent sends can't overshoot; given back unless a new message
+    // was stored (refused, duplicate resend, error).
+    let stored = false;
+    const refund = () =>
+      stored
+        ? undefined
+        : wsRateRefund(
+            this.redis,
+            this.rateKey(client, STORE_BUDGET, ''),
+            cost,
+          ).catch(() => undefined);
+
     try {
       const env = await this.store.putMessage(
         {
@@ -736,6 +800,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         },
         { deleteTokenHash: dto.deleteTokenHash },
       );
+      stored = !env.duplicate;
       // A resend of a stored message: the room already has it (COR-7).
       if (!env.duplicate)
         client.to(chatRoom(dto.chatId)).emit(ChatEvents.MessageCreated, env);
@@ -756,6 +821,8 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         { chatId: dto.chatId },
       );
       reply({ ok: false, code: 'INTERNAL' });
+    } finally {
+      await refund();
     }
   }
 

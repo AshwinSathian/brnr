@@ -8,16 +8,18 @@ import {
 import {
   BadRequestException,
   HttpException,
+  ServiceUnavailableException,
   HttpStatus,
   Injectable,
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { storageBucket } from '../common/net/client-ip';
 import { wsRateHit } from '../common/ws-rate';
 import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import { MetricsService } from '../metrics/metrics.service';
-import { RedisService } from '../redis/redis.service';
+import { MEMORY_FOR_NEW_CHATS, RedisService } from '../redis/redis.service';
 import { newChatCode, SeatsRepo } from './seats.repo';
 
 const DAY_MS = 86_400_000;
@@ -40,14 +42,25 @@ export class ChatsService {
   /**
    * Generates a code (SET NX semantics in CREATE_CHAT), takes seat 1 for the caller's
    * chat-scoped device and registers that device under the caller's burner (D23).
-   * 200 chats a day per IP on top of the route's 10 a minute.
+   * 200 chats a day per IPv4 address or IPv6 /48 on top of the route's 10 a minute per IP.
    */
   async create(
     userId: string,
     ip: string,
     dto: CreateChatRequestDto,
   ): Promise<CreateChatResponseDto> {
-    if (!(await wsRateHit(this.redis, this.key('chats_day', ip), 200, DAY_MS)))
+    // Above 70% of maxmemory, no new chats: what is left is for the chats already running (ZSEC-1).
+    if ((await this.redis.memoryUse()) >= MEMORY_FOR_NEW_CHATS)
+      throw new ServiceUnavailableException('BUSY');
+    // Per /48 for IPv6, like the other storage budgets (ZSEC-1).
+    if (
+      !(await wsRateHit(
+        this.redis,
+        this.key('chats_day', storageBucket(ip)),
+        200,
+        DAY_MS,
+      ))
+    )
       throw new HttpException(
         'Too many chats today',
         HttpStatus.TOO_MANY_REQUESTS,

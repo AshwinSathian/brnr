@@ -3,8 +3,11 @@ import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AppLogger } from '../common/logger/logger.service';
 import { InMemoryRefreshTokenRepo } from './repos/refresh-token.repo';
-import { AuthService } from './auth.service';
+import { AuthService, BURNERS_PER_DAY } from './auth.service';
 import { ConfigService } from '@nestjs/config';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
+import { RedisService } from '../redis/redis.service';
+import { realRedis } from '../test/real-redis';
 
 function buildService() {
   const jwtService = new JwtService({});
@@ -30,7 +33,17 @@ function buildService() {
 
   const refreshTokens = new InMemoryRefreshTokenRepo();
 
-  const service = new AuthService(jwtService, config, logger, refreshTokens);
+  const redis = {
+    memoryUse: () => Promise.resolve(0),
+    eval: () => Promise.resolve(1),
+  } as unknown as RedisService;
+  const service = new AuthService(
+    jwtService,
+    config,
+    logger,
+    refreshTokens,
+    redis,
+  );
 
   return { service, refreshTokens, logger };
 }
@@ -39,7 +52,7 @@ describe('AuthService refresh token family tracking', () => {
   it('rotates the token and marks old jti as consumed', async () => {
     const { service, refreshTokens } = buildService();
 
-    const burner = await service.createBurner();
+    const burner = await service.createBurner('1.1.1.1');
 
     const result = await service.refresh({
       refreshToken: burner.refreshToken,
@@ -56,7 +69,7 @@ describe('AuthService refresh token family tracking', () => {
   it('detects replay of a consumed token and revokes the family', async () => {
     const { service, refreshTokens, logger } = buildService();
 
-    const burner = await service.createBurner();
+    const burner = await service.createBurner('1.1.1.1');
     const firstToken = burner.refreshToken;
 
     // Legitimate rotation
@@ -104,10 +117,55 @@ describe('AuthService refresh token family tracking', () => {
 describe('AuthService.getMe', () => {
   it('trusts the verified token, so a restart does not log anyone out (SEC-6)', async () => {
     const before = buildService().service;
-    const burner = await before.createBurner();
+    const burner = await before.createBurner('1.1.1.1');
     const afterRestart = buildService().service;
     expect(afterRestart.getMe(burner.userId)).toEqual({
       userId: burner.userId,
     });
+  });
+});
+
+describe('AuthService.createBurner storage limits (ZSEC-1)', () => {
+  let ctx: Awaited<ReturnType<typeof realRedis>>;
+  let service: AuthService;
+  let tokens: InMemoryRefreshTokenRepo;
+  beforeEach(async () => {
+    ctx = await realRedis({
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'r'.repeat(32),
+      JWT_ACCESS_TTL_SEC: 900,
+      JWT_REFRESH_TTL_SEC: 86_400,
+    });
+    tokens = new InMemoryRefreshTokenRepo();
+    service = new AuthService(
+      new JwtService({}),
+      ctx.config as unknown as ConfigService,
+      ctx.logger,
+      tokens,
+      ctx.redis,
+    );
+  });
+  afterEach(() => ctx.cleanup());
+
+  it('mints BURNERS_PER_DAY per IPv6 /48 across its /64s, then 429', async () => {
+    await service.createBurner('2001:db8:5:1::/64');
+    const key = (await ctx.keys()).find((k) => k.includes('burner_day'))!;
+    expect(key).toMatch(/2001:db8:5::\/48$/);
+    await ctx.redis.raw.set(key, String(BURNERS_PER_DAY), { KEEPTTL: true });
+    const refused = await service
+      .createBurner('2001:db8:5:ff::/64')
+      .catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(HttpException);
+    expect((refused as HttpException).getStatus()).toBe(429);
+    const other = await service.createBurner('2001:db8:6::/64');
+    expect(other.userId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('refuses with 503 once Redis is 90% full, storing nothing', async () => {
+    jest.spyOn(ctx.redis, 'memoryUse').mockResolvedValue(0.95);
+    await expect(service.createBurner('1.1.1.1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(await ctx.keys()).toEqual([]);
   });
 });

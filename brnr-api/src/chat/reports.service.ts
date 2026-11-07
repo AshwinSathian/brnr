@@ -8,14 +8,23 @@ import {
   type ReportRequestDto,
   type ReportResponseDto,
 } from '@brnr/contracts';
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { normalizeRedisPrefix } from '../common/constants/redis.constants';
+import { storageBucket } from '../common/net/client-ip';
+import { wsRateHit } from '../common/ws-rate';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import { MessageStoreService } from '../messages/message-store.service';
 import { MetricsService } from '../metrics/metrics.service';
-import { RedisService } from '../redis/redis.service';
+import { MEMORY_FULL, RedisService } from '../redis/redis.service';
 import { e2ee } from './e2ee';
 import {
   type EncryptedPayload,
@@ -35,6 +44,19 @@ export type ReportPlaintext = Readonly<{
 /** The Redis-stored record for a report: everything but chatId/reportedAt is ciphertext. */
 export type StoredReportRecord = EncryptedPayload &
   Readonly<{ v: 2; chatId: string; reportedAt: string }>;
+
+/**
+ * Reports kept at once, across all chats (ZSEC-1): each is up to ~55 KB for 30 days, so this
+ * holds them to ~28 MB of Redis.
+ * ponytail: a flood of reports can fill this and refuse real ones until they age out; review
+ * and delete reports, or move them off Redis, if that ever happens.
+ */
+export const REPORTS_MAX_LIVE = 500;
+/**
+ * Reports one IPv4 address or IPv6 /48 may file per 30 days, so one bucket can't take the
+ * whole REPORTS_MAX_LIVE (a fixed window: at most twice this live at once).
+ */
+export const REPORTS_PER_BUCKET = 20;
 
 @Injectable()
 export class ReportsService {
@@ -80,13 +102,42 @@ export class ReportsService {
     return { ...base, verified, senderSeat };
   }
 
-  async submitReport(dto: ReportRequestDto): Promise<ReportResponseDto> {
+  /** `ip` is the reporter's client IP (clientIp); its /48 carries REPORTS_PER_BUCKET. */
+  async submitReport(
+    dto: ReportRequestDto,
+    ip: string,
+  ): Promise<ReportResponseDto> {
     const chatId = dto.code;
     const reporter = CHAT_ID_REGEX.test(chatId)
       ? await this.seats.findBySecret(chatId, dto.seatSecret)
       : null;
     if (!reporter)
       throw new ForbiddenException('Not a participant of this chat');
+
+    const prefix = this.keyPrefix();
+    const index = reportsIndexKey(prefix);
+    await this.redis.raw.zRemRangeByScore(
+      index,
+      '-inf',
+      Date.now() - REPORT_TTL_SEC * 1000,
+    );
+    if (
+      (await this.redis.memoryUse()) >= MEMORY_FULL ||
+      (await this.redis.raw.zCard(index)) >= REPORTS_MAX_LIVE
+    )
+      throw new ServiceUnavailableException('BUSY');
+    if (
+      !(await wsRateHit(
+        this.redis,
+        `${normalizeRedisPrefix(prefix)}http_rate:reports_live:${storageBucket(ip)}`,
+        REPORTS_PER_BUCKET,
+        REPORT_TTL_SEC * 1000,
+      ))
+    )
+      throw new HttpException(
+        'Too many reports from this network',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
 
     const items: ReportedItemVerdict[] = [];
     for (const item of dto.items) {
@@ -113,7 +164,6 @@ export class ReportsService {
         JSON.stringify(payload),
       ),
     };
-    const prefix = this.keyPrefix();
     await this.redis.setJsonEx(
       reportKey(prefix, reportId),
       REPORT_TTL_SEC,

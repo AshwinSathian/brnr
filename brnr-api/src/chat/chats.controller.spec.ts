@@ -31,7 +31,12 @@ import { BlockService } from './block.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './chats.service';
-import { ReportsService } from './reports.service';
+import { reportsIndexKey } from './reports-keys';
+import {
+  REPORTS_MAX_LIVE,
+  REPORTS_PER_BUCKET,
+  ReportsService,
+} from './reports.service';
 import { hashSeatSecret, newChatCode, SeatsRepo } from './seats.repo';
 
 const lib = createE2ee();
@@ -148,6 +153,22 @@ describe('ChatsController (real Redis)', () => {
         await post('/chats', createBody(member())).expect(201);
       await post('/chats', createBody(member())).expect(429);
       await post('/chats', createBody(member()), '2.2.2.2').expect(201);
+    });
+
+    it('refuses new chats with 503 once Redis is 70% full, so running chats keep room (ZSEC-1)', async () => {
+      const use = jest.spyOn(ctx.redis, 'memoryUse').mockResolvedValue(0.75);
+      await post('/chats', createBody(member())).expect(503);
+      use.mockResolvedValue(0.6);
+      await post('/chats', createBody(member())).expect(201);
+    });
+
+    it('counts 200 chats a day per IPv6 /48, not per /64 (ZSEC-1)', async () => {
+      await post('/chats', createBody(member()), '2001:db8:7:1::1').expect(201);
+      const key = (await ctx.keys()).find((k) => k.includes('chats_day'))!;
+      expect(key).toMatch(/2001:db8:7::\/48$/);
+      await ctx.redis.raw.set(key, '200', { KEEPTTL: true });
+      await post('/chats', createBody(member()), '2001:db8:7:2::1').expect(429);
+      await post('/chats', createBody(member()), '2001:db8:8::1').expect(201);
     });
 
     it('refuses a malformed request', async () => {
@@ -331,6 +352,39 @@ describe('ChatsController (real Redis)', () => {
       expect(own.body.items).toEqual([
         { envelopeId: mine.envelopeId, verified: false, senderSeat: 'self' },
       ]);
+    });
+
+    it('stores at most REPORTS_MAX_LIVE reports, and none once Redis is 90% full (ZSEC-1)', async () => {
+      const { code, a, b } = await pair();
+      const item = await sent(code, a, b, 'hi');
+      const use = jest.spyOn(ctx.redis, 'memoryUse').mockResolvedValue(0.95);
+      await report(code, b.secret, [item]).expect(503);
+      use.mockResolvedValue(0);
+      const index = reportsIndexKey(ctx.prefix);
+      const now = Date.now();
+      // One stale entry (its report expired) is pruned, not counted.
+      await ctx.redis.raw.zAdd(index, [
+        { score: now - 31 * 86_400_000, value: 'stale' },
+        ...Array.from({ length: REPORTS_MAX_LIVE - 1 }, (_, i) => ({
+          score: now,
+          value: `r${i}`,
+        })),
+      ]);
+      await report(code, b.secret, [item]).expect(201);
+      await report(code, b.secret, [item], '2.2.2.2').expect(503);
+    });
+
+    it('keeps at most REPORTS_PER_BUCKET reports per IPv6 /48 (ZSEC-1)', async () => {
+      const { code, a, b } = await pair();
+      const item = await sent(code, a, b, 'hi');
+      await report(code, b.secret, [item], '2001:db8:9:1::1').expect(201);
+      const key = (await ctx.keys()).find((k) => k.includes('reports_live'))!;
+      expect(key).toMatch(/2001:db8:9::\/48$/);
+      await ctx.redis.raw.set(key, String(REPORTS_PER_BUCKET), {
+        KEEPTTL: true,
+      });
+      await report(code, b.secret, [item], '2001:db8:9:2::1').expect(429);
+      await report(code, b.secret, [item], '2001:db8:a::1').expect(201);
     });
 
     it('refuses a reporter without a seat', async () => {

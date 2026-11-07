@@ -9,10 +9,13 @@ import { randomBytes } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { AppLogger } from '../common/logger/logger.service';
 import { InMemoryDeviceRepo } from '../devices/repos/device.repo';
-import { MessageStoreService } from '../messages/message-store.service';
+import {
+  CHAT_MAX_MESSAGES,
+  MessageStoreService,
+} from '../messages/message-store.service';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { realRedis } from '../test/real-redis';
-import { ChatGateway } from './chat.gateway';
+import { ChatGateway, STORE_BUDGET_BYTES_PER_DAY } from './chat.gateway';
 import { OneTimePrekeyRepo } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import { hashSeatSecret, newChatCode, SeatsRepo } from './seats.repo';
@@ -35,7 +38,12 @@ function member() {
 }
 
 /** A canonical v2 message from `from` in `chatId`, as the client sends it. */
-function e2eeBody(chatId: string, from: Member, to: Member): string {
+function e2eeBody(
+  chatId: string,
+  from: Member,
+  to: Member,
+  plaintext: Uint8Array = new TextEncoder().encode('hi'),
+): string {
   const state = lib.initiateSession({
     conversationId: chatId,
     self: from.device,
@@ -43,7 +51,7 @@ function e2eeBody(chatId: string, from: Member, to: Member): string {
   });
   const { message } = lib.encrypt({
     state,
-    plaintext: new TextEncoder().encode('hi'),
+    plaintext,
     ad: {
       conversationId: chatId,
       senderDeviceId: from.deviceId,
@@ -586,6 +594,133 @@ describe('ChatGateway (real Redis)', () => {
           expect(ack.mock.calls[0][0]).toMatchObject({ ok: false });
         }
         expect((await h.store.sync(chatId)).ids).toEqual([]);
+      });
+    });
+  });
+
+  describe('Redis restart', () => {
+    beforeEach(async () => {
+      h = await harness();
+    });
+    it('drops every connection so clients reconnect and hello again', () => {
+      const close = jest.fn();
+      (h.gateway as any).server.sockets.set('x', { conn: { close } });
+      (h.gateway as any).server.sockets.set('y', { conn: { close } });
+      h.gateway.dropConnections();
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('storage bounds (ZSEC-1)', () => {
+    beforeEach(async () => {
+      h = await harness();
+    });
+
+    /** The attack's body: 8 KiB of random plaintext, about 11.7 KB on the wire. */
+    const big = (chatId: string, from: Member, to: Member) =>
+      e2eeBody(chatId, from, to, randomBytes(8192));
+
+    const send = async (sock: any, chatId: string, body: string) => {
+      const ack = jest.fn();
+      await h.gateway.onSendMessage(
+        sock,
+        { chatId, bodyType: 'e2ee', body },
+        ack,
+      );
+      return ack.mock.calls[0][0];
+    };
+
+    it('stores nothing for a lone seat: no self-sends to a made-up contact', async () => {
+      const { chatId, creator } = await h.createChat();
+      const a = h.socket();
+      expect((await h.hello(a, chatId, creator)).ok).toBe(true);
+      const nobody = member();
+      const body = big(chatId, creator, nobody);
+      expect(body.length).toBeGreaterThan(11_000);
+      for (let i = 0; i < 3; i++)
+        expect(await send(a, chatId, big(chatId, creator, nobody))).toEqual({
+          ok: false,
+          code: 'NOT_READY',
+        });
+      expect((await h.store.sync(chatId)).ids).toEqual([]);
+      expect((await h.keys()).filter((k) => k.includes(':msg:'))).toEqual([]);
+      // A refused send costs nothing from the IP's storage budget.
+      const budget = (await h.keys()).find((k) => k.includes('store_budget'));
+      expect(budget ? Number(await h.redis.raw.get(budget)) : 0).toBe(0);
+    });
+
+    it('charges the budget once per stored message: a resend is free', async () => {
+      const { chatId, creator, joiner, a } = await h.pairedChat();
+      const body = e2eeBody(chatId, creator, joiner);
+      const clientMessageId = crypto.randomUUID();
+      for (let i = 0; i < 2; i++) {
+        const ack = jest.fn();
+        await h.gateway.onSendMessage(
+          a,
+          { chatId, clientMessageId, bodyType: 'e2ee', body },
+          ack,
+        );
+        expect(ack.mock.calls[0][0]).toMatchObject({ ok: true });
+      }
+      const budget = (await h.keys()).find((k) => k.includes('store_budget'))!;
+      expect(Number(await h.redis.raw.get(budget))).toBe(body.length + 1024);
+      expect(await h.redis.raw.pTTL(budget)).toBeGreaterThan(0);
+    });
+
+    it('caps the bytes one IPv6 /48 stores a day, across its /64s and chats', async () => {
+      const one = await h.pairedChat();
+      one.a.handshake.headers['cf-connecting-ip'] = '2001:db8:1:aa::1';
+      expect(
+        await send(one.a, one.chatId, big(one.chatId, one.creator, one.joiner)),
+      ).toMatchObject({ ok: true });
+      const key = (await h.keys()).find((k) => k.includes('store_budget'))!;
+      expect(key).toMatch(/2001:db8:1::\/48$/);
+      expect(Number(await h.redis.raw.get(key))).toBeGreaterThan(11_000);
+      await h.redis.raw.set(key, String(STORE_BUDGET_BYTES_PER_DAY), {
+        KEEPTTL: true,
+      });
+
+      const two = await h.pairedChat();
+      two.a.handshake.headers['cf-connecting-ip'] = '2001:db8:1:bb::2';
+      expect(
+        await send(
+          two.a,
+          two.chatId,
+          e2eeBody(two.chatId, two.creator, two.joiner),
+        ),
+      ).toEqual({ ok: false, code: 'RATE_LIMITED' });
+      two.a.handshake.headers['cf-connecting-ip'] = '2001:db8:2:aa::1';
+      expect(
+        await send(
+          two.a,
+          two.chatId,
+          e2eeBody(two.chatId, two.creator, two.joiner),
+        ),
+      ).toMatchObject({ ok: true });
+      expect((await h.store.sync(two.chatId)).ids).toHaveLength(1);
+    });
+
+    it('refuses new messages with BUSY once Redis is 90% full', async () => {
+      const { chatId, creator, joiner, a } = await h.pairedChat();
+      const use = jest.spyOn(h.redis, 'memoryUse').mockResolvedValue(0.95);
+      expect(await send(a, chatId, e2eeBody(chatId, creator, joiner))).toEqual({
+        ok: false,
+        code: 'BUSY',
+      });
+      use.mockResolvedValue(0.8);
+      expect(
+        await send(a, chatId, e2eeBody(chatId, creator, joiner)),
+      ).toMatchObject({ ok: true });
+    });
+
+    it('answers a chat at its message cap with CHAT_STORAGE_FULL, not RATE_LIMITED (ZCOR-5)', async () => {
+      const { chatId, creator, joiner, a } = await h.pairedChat();
+      const msgs = h.seats.keys(chatId).msgs;
+      for (let i = 0; i < CHAT_MAX_MESSAGES; i++)
+        await h.redis.raw.zAdd(msgs, { score: Date.now(), value: `m${i}` });
+      expect(await send(a, chatId, e2eeBody(chatId, creator, joiner))).toEqual({
+        ok: false,
+        code: 'CHAT_STORAGE_FULL',
       });
     });
   });

@@ -187,7 +187,11 @@ export type ChatErrorCode =
   | "NOT_READY"
   | "BAD_CHAT_CONTEXT"
   | DeleteCapabilityErrorCode
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  /** Send: the chat holds CHAT_MAX_MESSAGES already; deletes or expiry make room (ZCOR-5). */
+  | "CHAT_STORAGE_FULL"
+  /** Send: the server is near its memory limit; existing messages are kept (ZSEC-1). */
+  | "BUSY";
 
 export type ErrorPayload = Readonly<{
   code: ChatErrorCode;

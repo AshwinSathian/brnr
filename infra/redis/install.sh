@@ -19,7 +19,7 @@ API_PASS="$(pass_of default)"; API_PASS="${API_PASS:-$(openssl rand -hex 32)}"
 TEST_PASS="$(pass_of brnr-test)"; TEST_PASS="${TEST_PASS:-$(openssl rand -hex 32)}"
 (umask 077; cat > "$DIR/auth.conf.next" <<AUTH
 user default on >$API_PASS ~* &* +@all -@dangerous +info
-user brnr-test on >$TEST_PASS ~brnr-jest:* ~brnr-e2e:* &* +@all -@dangerous
+user brnr-test on >$TEST_PASS ~brnr-jest:* ~brnr-e2e:* &* +@all -@dangerous +info
 AUTH
 )
 sed -e "s|__REDIS_SERVER__|$REDIS_SERVER|g" -e "s|__BRNR_HOME__|$BRNR_HOME|g" \

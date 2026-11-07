@@ -40,6 +40,13 @@ describe('MessageStoreService (real Redis)', () => {
       secretHash: hashSeatSecret('s'),
     });
     chat = { ttlSec: 3600, chatEndsAt: created!.chatEndsAt };
+    // Messages are stored only once both seats are taken (ZSEC-1).
+    await seats.claim(chatId, {
+      participantId: PEER,
+      signPk: 'B'.repeat(43),
+      seatSecret: 'p',
+      intent: 'claim',
+    });
   });
 
   afterEach(() => ctx.cleanup());
@@ -129,8 +136,25 @@ describe('MessageStoreService (real Redis)', () => {
     for (let i = 0; i < CHAT_MAX_MESSAGES; i++)
       await store.putMessage(msg(i), chat);
     await expect(store.putMessage(msg(9999), chat)).rejects.toMatchObject({
-      code: 'RATE_LIMITED',
+      code: 'CHAT_STORAGE_FULL',
     });
+  });
+
+  it('refuses to store while only one seat is taken (ZSEC-1)', async () => {
+    const lone = newChatCode();
+    const created = await seats.create(lone, '1h', {
+      participantId: SENDER,
+      deviceId: SENDER,
+      signPk: 'A'.repeat(43),
+      secretHash: hashSeatSecret('s'),
+    });
+    await expect(
+      store.putMessage(
+        { ...msg(1), chatId: lone },
+        { ttlSec: 3600, chatEndsAt: created!.chatEndsAt },
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_READY' });
+    expect(await ctx.redis.raw.zCard(seats.keys(lone).msgs)).toBe(0);
   });
 
   it('refuses to store once the chat ended or ran out', async () => {

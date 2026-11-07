@@ -86,15 +86,18 @@ end
 return active`;
 
 /**
- * KEYS record, msgs, msg, sent. ARGV storedJson, createdAtMs, expiresAtMs, messageId, now,
+ * KEYS record, msgs, msg, sent, seats. ARGV storedJson, createdAtMs, expiresAtMs, messageId, now,
  * maxMessages, ttlMs, sentField, sentJson. Stores a message only while the chat is open (N2)
  * and holds fewer than maxMessages. A sentField ("sender:clientMessageId") seen before returns
- * the first copy's sentJson instead, so a resend never stores twice (COR-7).
- * 1 = stored, 0 = chat not open, -1 = chat full, string = duplicate.
+ * the first copy's sentJson instead, so a resend never stores twice (COR-7). Nothing is stored
+ * until both seats are taken: a client can only encrypt to a contact who joined, so a lone seat
+ * has no one to write to (ZSEC-1).
+ * 1 = stored, 0 = chat not open, -1 = chat full, -2 = waiting for the contact, string = duplicate.
  */
 export const PUT_MESSAGE = `
 local r = redis.call('HMGET', KEYS[1], 'state', 'chatEndsAt')
 if r[1] ~= 'open' or tonumber(r[2]) <= tonumber(ARGV[5]) then return 0 end
+if redis.call('HLEN', KEYS[5]) < 2 then return -2 end
 if ARGV[8] ~= '' then
   local dup = redis.call('HGET', KEYS[4], ARGV[8])
   if dup then return dup end

@@ -10,10 +10,20 @@ import { AppLogger } from '../common/logger/logger.service';
 import type { Env } from '../config/env.schema';
 import type { MetricsService } from '../metrics/metrics.service';
 
+/**
+ * Shares of maxmemory (ZSEC-1). Above the first no chat is created, so what is left serves the
+ * chats already running; above the second nothing new is stored (messages, reports), so the
+ * small writes (tokens, seat claims, hellos) still fit.
+ */
+export const MEMORY_FOR_NEW_CHATS = 0.7;
+export const MEMORY_FULL = 0.9;
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private client!: RedisClientType;
   private isConnected = false;
+  private lost = false;
+  private readonly reconnectListeners: Array<() => void> = [];
 
   constructor(
     private readonly config: ConfigService<Env, true>,
@@ -42,10 +52,32 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       );
     });
 
+    this.watch(this.client);
     await this.client.connect();
     this.isConnected = true;
 
     this.logger.log('redis connected', { hasUrl: Boolean(url) });
+  }
+
+  /**
+   * Called each time Redis is back after the connection dropped. BRNR's Redis keeps nothing on
+   * disk, so a restart has lost every chat: the gateway then drops its sockets, and each client's
+   * fresh hello learns the chat is gone instead of showing a live chat that isn't.
+   */
+  onReconnect(fn: () => void): void {
+    this.reconnectListeners.push(fn);
+  }
+
+  private watch(client: { on(event: string, fn: () => void): unknown }): void {
+    client.on('reconnecting', () => {
+      this.lost = true;
+    });
+    client.on('ready', () => {
+      if (!this.lost) return;
+      this.lost = false;
+      this.logger.warn('redis reconnected');
+      for (const fn of this.reconnectListeners) fn();
+    });
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -178,6 +210,35 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private memo: { at: number; use: Promise<number> } | null = null;
+  private memoryInfoWarned = false;
+
+  /**
+   * used_memory / maxmemory from INFO, 0 when unknown (no maxmemory, or INFO refused), cached
+   * for a second so a burst of sends costs one INFO (ZSEC-1). Fails open: noeviction still
+   * stops writes at the limit; this only keeps headroom for chats already running.
+   */
+  memoryUse(now = Date.now()): Promise<number> {
+    if (this.memo && now - this.memo.at < 1000) return this.memo.use;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // node-redis queues commands while reconnecting: a hung INFO must not hang the caller.
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('info timeout')), 250);
+    });
+    const use = Promise.race([this.client.info('memory'), timeout])
+      .finally(() => clearTimeout(timer))
+      .then(parseMemoryUse, (err) => {
+        if (!this.memoryInfoWarned)
+          this.logger.warn('redis_memory_info_failed', {
+            error: err instanceof Error ? err.message : 'unknown',
+          });
+        this.memoryInfoWarned = true;
+        return 0;
+      });
+    this.memo = { at: now, use };
+    return use;
+  }
+
   /** PING — returns true if Redis responds within ~1 s. */
   async ping(): Promise<boolean> {
     if (!this.isConnected) return false;
@@ -196,4 +257,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       clearTimeout(timer);
     }
   }
+}
+
+/** used_memory / maxmemory from an INFO memory reply; 0 without a maxmemory. */
+export function parseMemoryUse(info: string): number {
+  const field = (name: string) =>
+    Number(new RegExp(`^${name}:(\\d+)`, 'm').exec(info)?.[1] ?? 0);
+  const max = field('maxmemory');
+  return max > 0 ? field('used_memory') / max : 0;
 }

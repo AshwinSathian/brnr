@@ -5,7 +5,8 @@ import {
   BrnrRefreshRequestDto,
   BrnrRefreshResponseDto,
 } from '@brnr/contracts';
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserId } from '../common/auth/user-id.decorator';
+import { clientIp } from '../common/net/client-ip';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
@@ -34,8 +36,10 @@ export class AuthController {
   })
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post(BRNR_AUTH_ROUTES.burner)
-  async createBurner(): Promise<BrnrBurnerResponseDto> {
-    return this.auth.createBurner();
+  async createBurner(@Req() req: Request): Promise<BrnrBurnerResponseDto> {
+    return this.auth.createBurner(
+      clientIp(req.ip, req.headers['cf-connecting-ip']),
+    );
   }
 
   @ApiOperation({

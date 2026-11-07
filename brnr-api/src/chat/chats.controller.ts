@@ -102,8 +102,11 @@ export class ChatsController {
   // Throttler v6 ttl is milliseconds: 3 a day.
   @Throttle({ default: { limit: 3, ttl: 86_400_000 } })
   @Post(BRNR_REPORTS_ROUTES.reports)
-  report(@Body() dto: ReportRequestDto): Promise<ReportResponseDto> {
-    return this.reports.submitReport(dto);
+  report(
+    @Req() req: Request,
+    @Body() dto: ReportRequestDto,
+  ): Promise<ReportResponseDto> {
+    return this.reports.submitReport(dto, ipOf(req));
   }
 
   @ApiOperation({

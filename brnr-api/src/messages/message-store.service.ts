@@ -30,10 +30,16 @@ type StoredMessageRecord = Readonly<{
   sentField?: string;
 }>;
 
-/** The chat ended (CHAT_ENDED) or holds CHAT_MAX_MESSAGES already (RATE_LIMITED). */
+/**
+ * The chat ended (CHAT_ENDED), holds CHAT_MAX_MESSAGES already (CHAT_STORAGE_FULL), or has
+ * one seat taken (NOT_READY).
+ */
 export class ChatClosedError extends Error {
-  constructor(readonly code: 'CHAT_ENDED' | 'RATE_LIMITED' = 'CHAT_ENDED') {
-    super(code === 'CHAT_ENDED' ? 'Chat is not open' : 'Chat is full');
+  constructor(
+    readonly code:
+      'CHAT_ENDED' | 'CHAT_STORAGE_FULL' | 'NOT_READY' = 'CHAT_ENDED',
+  ) {
+    super(code === 'CHAT_ENDED' ? 'Chat is not open' : `Chat refused: ${code}`);
     this.name = 'ChatClosedError';
   }
 }
@@ -142,7 +148,7 @@ export class MessageStoreService {
     };
     const ok = await this.redis.eval(
       PUT_MESSAGE,
-      [k.record, k.msgs, k.msg(message.messageId), k.sent],
+      [k.record, k.msgs, k.msg(message.messageId), k.sent, k.seats],
       [
         JSON.stringify(stored),
         String(now),
@@ -161,7 +167,8 @@ export class MessageStoreService {
         ...(JSON.parse(ok) as SentRecord),
         duplicate: true,
       };
-    if (Number(ok) === -1) throw new ChatClosedError('RATE_LIMITED');
+    if (Number(ok) === -1) throw new ChatClosedError('CHAT_STORAGE_FULL');
+    if (Number(ok) === -2) throw new ChatClosedError('NOT_READY');
     if (Number(ok) !== 1) throw new ChatClosedError();
     return envelope;
   }
