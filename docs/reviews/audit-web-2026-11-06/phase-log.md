@@ -333,6 +333,8 @@
 - e2e mocked 102/102 (accent allowlist both schemes); `09-lifecycle` 26/26 on the final build, incl. expiry as material (1-hour chat; page clock at +55 min → `data-step="3"`, "Burns at" visible, bars `[solid, outline, outline, outline]` in normal and forced colours) and the burn moment (`getAnimations()` duration 600, then ≤ 120 under reduced motion).
 - Manual (Playwright MCP, 390 light + 1440 dark, 1-hour chat, page clock at +31/+46/+55 min): steps `111` → `222` → `333` on all three bubbles; chip "Ends in 24 h (tomorrow at 06:01)"; axe 0 at step 3 in both; greyscale and forced-colours screenshots show the glyph emptying; 320 overflow 0; 0 console errors. Screenshots in `.playwright-mcp/phase-7/`.
 
+- Production: web `brnr-build` `20261107T003426-740b323` (API unchanged). Same manual run on https://brnr.ashwinsathian.com: steps `111` → `222` → `333`, chip "Ends in 24 h (tomorrow at 06:04)", axe 0 at step 3 in 390 light and 1440 dark, 320 overflow 0, 0 console errors. Screenshots in `.playwright-mcp/phase-7-prod/`.
+
 **Review findings**
 - Fixed (security/privacy): ghosts kept plaintext (and stuck when the list changed within 600 ms), showed an unrevealed view-once message's text, ignored discreet blur, and a wipe/block showed the whole log for 600 ms → text-free ghosts, per-ghost timers, instant non-expiry refusals; web-tells failed open.
 - Fixed (correctness): ghost timers cleared by unrelated updates; duplicate ghosts on Undo/repeat; orphans; reduced-motion gap; times drifting up to a minute from a stale skew; countdown announcing "1 hour" after a jump to 5 minutes; the ended burn not rendering (list unmounted); a live composer during the delay; "Ends in Ending now"; the instant refusal a frame late.
