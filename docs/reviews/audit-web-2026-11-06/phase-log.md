@@ -347,26 +347,38 @@
 ## Phase 8 — Return path, tooling, close-out (2026-11-07)
 
 **Done**
-- Return list (L8, D17): Start shows "Your open chats", up to five seats this browser still holds (claimed, not closed or forgotten, not past `chatEndsAt` on the server clock), newest first, from IndexedDB only: no request on load. Each row says when this browser opened the chat and when it ends ("Go back to the chat opened at 06:43, ends tomorrow at 06:43"), never the code, and opens it through the usual `openChat` path (URL stays `/chat`). A quick exit sets `sessionStorage` `brnr.exited`, so that tab never lists the chat again (O6). `endsAtLabel` now says "yesterday at …" for a time before today. Copy: "This browser remembers chats you're still in until they end. Chats opened in Safari stay in Safari."
+- Return list (L8, D17): Start shows "Your open chats", up to five seats this browser still holds (claimed, not closed or forgotten, not past `chatEndsAt` on the server clock), newest first, from IndexedDB only: no request on load. Each row says when this browser opened the chat and when it ends ("Go back to the chat opened at 06:43, ends tomorrow at 06:43"), never the code, and opens it through the usual `openChat` path (URL stays `/chat`). A quick exit stores its time in `localStorage` `brnr.exitedAt` (a time, never a code), and Start in any tab leaves out every chat opened before it (O6); Start drops the key once 2 days have passed, when the seat sweep has removed every seat older than it. `endsAtLabel` now says "yesterday at …" for a time before today. Copy: "This browser remembers chats you're still in until they end. Chats opened in Safari stay in Safari."
 - Strictness (CQ-11, TO-11/12): web ESLint is `recommendedTypeChecked` + `react-hooks` `recommended-latest`, `--max-warnings 0`, over `src`, `tests`, `vite.config.ts`, `playwright.config.ts`; `noUncheckedIndexedAccess`; `tsconfig.node.json` typechecks e2e and configs (`npm run typecheck` runs both). 89 TS and 119 lint hits fixed, none suppressed; two older disables (store.ts unused var, session.test.ts file-level any) predate this phase and stay. API: `strict: true` (clean), lint `--max-warnings 0`.
 - Tests (TO-5/6/9): real-Redis specs for `RedisRefreshTokenRepo` (one token per user with TTL, expired reads as gone, delete, consumed jti per user) and `DevicesService` + `RedisDeviceRepo` (owner-keyed, createdAt kept, revoke sticks across re-register, idempotent revoke), and `JwtStrategy.validate` (access only; refresh, empty sub and no payload refused). Fixed e2e sleeps replaced with web-first waits (dialog visible, `data-theme`, `expect.poll` on storage); the waits that check something does *not* happen use a named `observe(page, ms)`. `forbidOnly: true`.
 - `scripts/server-setup.sh` step 12 removed: Husky sets `core.hooksPath`, so the `.git/hooks/pre-push` it wrote never ran; the stale hook on this machine is deleted. Steps renumbered 1–12.
 
 **Deviations**
 - jsx-a11y is not installed: `eslint-plugin-jsx-a11y` 6.x declares `eslint ≤ 9` and the repo is on ESLint 10; forcing it means `--legacy-peer-deps` on a lint plugin. axe runs on every screen in e2e (07-accessibility, 09-lifecycle) and covers the same ground at runtime. Revisit when the plugin supports ESLint 10.
-- The return list hides for the rest of the tab after a quick exit (never cleared): clearing it on a new chat would bring the exited chat back in that tab.
+- A quick exit hides the chats opened before it in every tab, not only the exiting one (O6 says "that tab"): a new tab showing "Your open chats" would undo the exit. Chats opened after it list as usual.
 - "Opened", not "Started": the seat's `createdAt` is when this browser made it, so for the person who joined it is the join time.
 - No standalone-PWA emulation for the return list: Playwright has no `display-mode: standalone`; the list reads the same IndexedDB either way.
 
 **AC evidence**
-- `npm run check:all` exit 0; jest 142/142 (17 suites); vitest web 421/421, `src` lines 96.91 % (`src/chat` floor 85 % holds).
+- `npm run check:all` exit 0; jest 142/142 (17 suites); vitest web 423/423, `src` lines 96.91 % (`src/chat` floor 85 % holds).
 - `npm -w brnr-web run typecheck` and `lint` clean; `npx eslint "src/**/*.ts" --max-warnings 0` in brnr-api clean.
-- e2e on the final build: mocked 102 passed, 29 skipped (local-stack only); after 60 s, `09-lifecycle` 28/28, incl. the return list (no code in the list, a reload of Start makes no `/v1/`, availability or socket call, the row reopens the chat, the list goes when the chat ends) and quick exit leaving no list.
+- e2e on the final build: mocked 102 passed, 29 skipped (local-stack only); after 60 s, `09-lifecycle` 28/28 (also 28/28 on each of the two builds before it), incl. the return list (no code in the list, a reload of Start makes no `/v1/`, availability or socket call, the row reopens the chat, the list goes when the chat ends) and quick exit leaving no list in that tab or a new one, with no code in `localStorage`.
 - Manual (Playwright MCP, local stack, two contexts): Start after Back, 390 light and 1440 dark: list "Opened at 06:43 / Ends tomorrow at 06:43", button name "Go back to the chat opened at 06:43, ends tomorrow at 06:43", `ul role="list"`, code absent from DOM and title, axe 0 in both; 320 and 844×390 no overflow; both go back in from the list, a message arrives; after double Esc and after a reload, 0 lists; 0 console errors. Screenshots in `.playwright-mcp/phase-8/`.
+
+- Lighthouse 13.6 mobile, origin (`http://127.0.0.1:4174`, the live release) vs edge (`https://brnr.ashwinsathian.com`), build `20261107T012535-6c7d1e0`:
+
+  | Route | Origin P / A / BP / SEO | Edge P / A / BP / SEO | LCP, CLS (both) |
+  |---|---|---|---|
+  | `/` | 100 / 100 / 96 / 100 | 100 / 100 / 96 / 100 | 0.8 s, 0 |
+  | `/start` | 100 / 100 / 96 / 66 | 100 / 100 / 96 / 58 | 0.8 s, 0 |
+  | `/privacy` | 100 / 100 / 96 / 100 | 100 / 100 / 96 / 100 | 0.8 s, 0.033 |
+
+  The owner has not changed Browser Cache TTL: the edge still answers `cache-control: max-age=14400` for `/sw.js` (origin: `no-cache`). It doesn't move these scores; it only delays a new service worker. `/start` SEO is by design: `noindex` plus a canonical to `/` (it is the same page); on the edge Lighthouse also flags "canonical points to the root", which it skips on origin because the canonical's host differs there. BP 96 everywhere is one Chrome "Issues" entry of type Content security policy, the same on origin, so ours (carried to Stage Z).
+- Production: web `brnr-build` `20261107T014355-fb57544`, API `/v1/health` `{"status":"ok","build":"20261107T012554-6c7d1e0","checks":{"redis":"ok"}}`; security headers present (CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP, X-Frame-Options); `https://brnr-api.ashwinsathian.com/metrics` 404; BRNR listeners loopback only (3000, 3200, 4174, 4175, 6380; `*:3001`/`*:3100` are other apps' next-server); `node scripts/smoke-prod.mjs` PASS (create 0.9 s, join 1.9 s, both ways 2.1 s, wipe 2.5 s).
 
 **Review findings**
 - Fixed (UI/a11y): start time for a chat opened yesterday read as today; row buttons didn't say what they do (name now from `aria-label`, since flex children made a hidden ", " read " , "); Safari drops list semantics under `list-style: none` → `role="list"`.
 - Fixed (security): `scripts/smoke-prod.mjs` could print the code in a failed `goto` message → the code (both forms) is redacted.
+- Fixed (automated security review after push, three rounds): the exited flag lived in `sessionStorage`, so a new tab still listed the chat → `localStorage` time; that time was a lasting trace that a quick exit happened → forgotten once stale; the first "stale" rule (no open seat predates it) could forget too early (an unclaimed or skew-adjusted seat) and could erase a newer exit written by another tab → forgotten only after the sweep's 2-day cap, judged on the value read at delete time.
 - Fixed (test): the view-once focus check raced the Report dialog's `close` event, which returns focus to ⋮ a task later; the test now waits for that focus first (a user can't act inside that gap).
 - Correctness review of the strictness rewrite (useConnectivity, Menu, MessageList, ChatPage, ReportModal, Composer, SettingsDrawer, SafetyNumberDialog, qr.ts RS loops, session `withTimeout`): no regressions found; each render-time update converges, effect events are only called from callbacks and effects, and the QR grids still match node-qrcode.
 - Rejected: none.

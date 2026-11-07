@@ -123,7 +123,7 @@ Fold in, each with a vitest table or a failing test first:
 - [x] L8 return list from local seats (uses COR-8 cleanup).
 - [x] Lint/TS strictness (CQ-11, TO-11/12): react-hooks recommended, `typescript-eslint` type-checked (`no-floating-promises`), jsx-a11y, `--max-warnings 0`; API `strict: true`; typecheck e2e + configs; web `noUncheckedIndexedAccess`. *(jsx-a11y not installed: its peer range stops at eslint 9 and the repo is on eslint 10; axe in e2e covers the runtime. See phase log.)*
 - [x] Tests (TO-5/6/9): API refresh-token, device and JWT-strategy specs; replace fixed e2e sleeps; `forbidOnly` always.
-- [ ] Full re-verification: Lighthouse, axe sweep, `09-lifecycle`, production curl/lsof checks.
+- [x] Full re-verification: Lighthouse, axe sweep, `09-lifecycle`, production curl/lsof checks. *(Lighthouse against origin and edge separately: Browser Cache TTL is still the zone override; see phase log.)*
 
 ## Out of scope / deferred
 
