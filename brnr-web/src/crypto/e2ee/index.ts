@@ -3,8 +3,9 @@
  * decrypt through the shared flows in @brnr/contracts (withSession underneath).
  *
  * Identity is per chat (D3): each chat gets its own device identity, prekeys, sessions and
- * pin, in its own IndexedDB database `brnr-e2ee-v2:<chatId>`, so contacts can't link one
- * browser across chats. A small `brnr-seats` database holds each chat's seat (D1): the seat
+ * pin, in its own IndexedDB database `brnr-e2ee-v2:<dbId>`, so contacts can't link one
+ * browser across chats. `dbId` is random and kept in the seat: a database name never shows the
+ * code (ZSEC-2). A small `brnr-seats` database holds each chat's seat (D1): the seat
  * secret, when the chat ends, and whether the seat was claimed. Everything for a chat is
  * deleted when it ends, is left, or is swept after chatEndsAt.
  *
@@ -38,6 +39,7 @@ import {
   type E2ee,
   type MessageV2,
 } from "brnr-e2ee";
+import type { Refusal } from "../../lib/refusal";
 import { DB_NAME, openE2eeDb, req, WebKeyStore } from "./store";
 
 const IDENTITY_KEY = "identity";
@@ -51,11 +53,16 @@ const SEATS_STORE = "seats";
 /** Before the first hello answers, a chat is assumed to end a day from now. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const chatDbName = (chatId: ChatId) => `${DB_NAME}:${chatId}`;
+/** The Web Lock a tab holds while it has the chat open (B1). */
+export const seatLockName = (chatId: ChatId) => `brnr-seat:${chatId}`;
+
+export const chatDbName = (seat: Pick<SeatRecord, "dbId">) => `${DB_NAME}:${seat.dbId}`;
 
 /** This browser's seat in one chat (D1). */
 export type SeatRecord = Readonly<{
   chatId: ChatId;
+  /** Random: names the chat's key database, which must not name the code (ZSEC-2). */
+  dbId: string;
   /** 32 random bytes, base64url. Sent with every hello; the server keeps its SHA-256. */
   secret: string;
   /** Epoch ms. From the server once a hello succeeded, a local guess before. */
@@ -69,6 +76,11 @@ export type SeatRecord = Readonly<{
   skewMs?: number;
   /** forgetChat started but couldn't finish (another tab held the database): the sweep retries. */
   forgotten?: boolean;
+  /**
+   * A rejoin was refused for good (ZCOR-1): the chat is over for this browser. The secret is
+   * gone and the screen is kept to show again; keys and pin stay (TOFU) until the sweep.
+   */
+  ended?: Refusal;
 }>;
 
 type Ctx = {
@@ -166,7 +178,10 @@ export async function saveSeat(
   secret: string,
   opts: { chatEndsAt: number; claimed: boolean },
 ): Promise<SeatRecord> {
-  const store = new WebKeyStore(await openE2eeDb(chatDbName(chatId)));
+  const dbId = crypto.randomUUID();
+  // ponytail: a crash between this write and the seat's leaves an unnamed key database behind;
+  // nothing reads it. Sweep databases no seat names if that ever matters.
+  const store = new WebKeyStore(await openE2eeDb(chatDbName({ dbId })));
   try {
     await store.setValue(IDENTITY_KEY, identity);
   } finally {
@@ -175,7 +190,7 @@ export async function saveSeat(
   const createdAt = Date.now();
   // Never trust a server end time past a day from now (D6).
   const chatEndsAt = Math.min(opts.chatEndsAt, createdAt + DAY_MS + 5 * 60_000);
-  const seat: SeatRecord = { chatId, secret, chatEndsAt, createdAt, claimed: opts.claimed };
+  const seat: SeatRecord = { chatId, dbId, secret, chatEndsAt, createdAt, claimed: opts.claimed };
   await putSeat(seat);
   return seat;
 }
@@ -199,7 +214,7 @@ export function ensureSeat(chatId: ChatId): Promise<SeatRecord> {
  */
 export async function markSeatClaimed(chatId: ChatId, serverEndsAt: number, skewMs = 0): Promise<void> {
   await updateSeat(chatId, (seat) => {
-    if (seat.closed || seat.forgotten) return null;
+    if (seat.closed || seat.forgotten || seat.ended) return null;
     // The server can't make this browser keep a chat past a day, or sweep it early (D6).
     // Bounds are on server time, like chatEndsAt itself: createdAt is this clock's.
     const created = seat.createdAt + skewMs;
@@ -212,8 +227,10 @@ export async function markSeatClaimed(chatId: ChatId, serverEndsAt: number, skew
 }
 
 async function load(chatId: ChatId): Promise<Ctx> {
+  const seat = await getSeat(chatId);
+  if (!seat) throw new Error("NO_CHAT_IDENTITY");
   // Never creates the database (COR-5), and drops itself when another tab deletes it.
-  const db = await openE2eeDb(chatDbName(chatId), {
+  const db = await openE2eeDb(chatDbName(seat), {
     create: false,
     onClose: () => {
       ctxs.delete(chatId);
@@ -295,8 +312,9 @@ function deleteDb(name: string): Promise<void> {
  */
 export async function forgetChat(chatId: ChatId): Promise<void> {
   await updateSeat(chatId, (seat) => (seat.forgotten ? null : { ...seat, secret: "", forgotten: true }));
+  const seat = await getSeat(chatId);
   await closeCtx(chatId);
-  await deleteDb(chatDbName(chatId));
+  if (seat) await deleteDb(chatDbName(seat));
   await seatTx("readwrite", (s) => s.delete(chatId));
 }
 
@@ -317,13 +335,32 @@ export async function closeSeat(chatId: ChatId): Promise<void> {
 }
 
 /**
+ * ZCOR-1: a rejoin was refused for good (ended, not found, not seated). The secret goes and the
+ * Return list drops the chat; keys and pin stay until the sweep, so a server saying "ended"
+ * can't reset trust (TOFU).
+ */
+export async function endSeat(chatId: ChatId, refusal: Refusal): Promise<void> {
+  await updateSeat(chatId, (seat) => (seat.ended || seat.forgotten ? null : { ...seat, secret: "", ended: refusal }));
+}
+
+/** Seats a tab holds open right now (its seat lock): that tab judges the end on fresh skew. */
+async function heldSeats(): Promise<Set<string>> {
+  if (typeof navigator === "undefined" || !navigator.locks?.query) return new Set();
+  const { held = [] } = await navigator.locks.query();
+  return new Set(held.map((l) => l.name ?? ""));
+}
+
+/**
  * Chats whose end has passed (on server time, from the last hello's skew), and forgets that
  * didn't finish, leave nothing behind (D17, N6, COR-8). Run at startup and on a timer.
  */
 export async function sweepEndedChats(now = Date.now()): Promise<void> {
+  const held = await heldSeats();
   for (const seat of await listSeats()) {
-    // Server time decides, but this clock caps it: no chat outlives two local days (D6).
-    const ended = seat.chatEndsAt <= now + (seat.skewMs ?? 0) || now >= seat.createdAt + 2 * DAY_MS;
+    // Server time decides, but this clock caps it: no chat outlives two local days (D6). A chat
+    // open in a tab is left to that tab's own end timer: the stored skew may be stale (ZCOR-7).
+    const open = held.has(seatLockName(seat.chatId));
+    const ended = (!open && seat.chatEndsAt <= now + (seat.skewMs ?? 0)) || now >= seat.createdAt + 2 * DAY_MS;
     if (!seat.forgotten && !ended) continue;
     try {
       await forgetChat(seat.chatId);

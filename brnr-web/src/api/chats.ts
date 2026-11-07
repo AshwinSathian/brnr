@@ -1,5 +1,4 @@
 import type {
-  BlockChatResponseDto,
   ChatAvailabilityStatus,
   ChatId,
   ChatTtlOption,
@@ -61,11 +60,4 @@ export async function submitReport(
   });
 }
 
-export async function blockChat(code: ChatId, seatSecret: string): Promise<BlockChatResponseDto> {
-  return apiRequest<BlockChatResponseDto>({
-    method: "POST",
-    path: "chats/block",
-    body: { code, seatSecret },
-    auth: true,
-  });
-}
+

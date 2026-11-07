@@ -6,6 +6,7 @@ import { Dialog } from "../ui/Dialog";
 import { Toggle } from "../ui/Toggle";
 import { usePreferences } from "../../hooks/usePreferences";
 import { RadioGroup } from "../ui/RadioGroup";
+import { isComposing } from "../ui/ime";
 import type { ThemeMode } from "../../state/preferences";
 
 type Props = {
@@ -98,7 +99,7 @@ export function SettingsDrawer({
               onChange={(e) => setNicknameDraft(e.target.value.slice(0, NICKNAME_MAX_LEN))}
               onBlur={() => onSetNickname(nicknameDraft)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !isComposing(e)) {
                   onSetNickname(nicknameDraft);
                   e.currentTarget.blur();
                 }
@@ -111,8 +112,8 @@ export function SettingsDrawer({
 
         <Section title="Quick exit">
           <p className="helper">
-            In a chat, press Esc twice (or choose Quick exit in ⋮) to jump to the start page. The chat stays open;
-            you need its code to come back.
+            In a chat, press Esc twice (or choose Quick exit in ⋮) to leave BRNR for a blank page. The chat stays
+            open: anyone using this browser can still open it from its link or code, including from the history.
           </p>
         </Section>
 

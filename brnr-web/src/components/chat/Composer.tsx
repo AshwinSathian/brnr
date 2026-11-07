@@ -6,6 +6,7 @@ function remainingThreshold(left: number): 20 | 10 | 0 | null {
 }
 import { Send, Flame } from "lucide-react";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
+import { isComposing } from "../ui/ime";
 
 type Props = {
   onSend: (text: string, opts?: { burnAfterReading?: boolean }) => void;
@@ -92,6 +93,8 @@ export function Composer({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    // An IME's Enter confirms a candidate, not the message (keyCode 229: Safari's composing Enter).
+    if (isComposing(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();

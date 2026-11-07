@@ -15,6 +15,12 @@ export function exitedAt(): number {
   }
 }
 
+/** A seat opened before the last quick exit: nothing may go back into it without a tap (ZSEC-2). */
+export function hiddenByExit(seat: { createdAt: number }): boolean {
+  const t = exitedAt();
+  return t > 0 && seat.createdAt <= t;
+}
+
 /**
  * Drops the exit time once no seat older than it can exist (the seat sweep deletes every seat by
  * 2 days after it was made), so no lasting trace says a quick exit happened. Judged on the stored
@@ -31,10 +37,11 @@ export function forgetStaleExit(now = Date.now()): void {
 }
 
 /**
- * Quick exit (O6, UX-17): leave the chat for the Start page in one step. The current history
- * entry is replaced (chat navigations all use replace, so it is the only one naming the chat),
- * this tab's storage forgets the chat, the DOM is emptied at once (so a slow load or a restored
- * page shows nothing), and the in-memory log goes with the page.
+ * Quick exit (O6, UX-17): leave BRNR for a blank page in one step. BRNR's own Start page would
+ * give the user away (its wordmark and title, ZUX-6), so the tab goes to about:blank: no BRNR
+ * name, no network, and the current history entry (chat navigations all use replace, so the
+ * only one naming the chat) is replaced, so Back can't restore it. This tab's storage forgets
+ * the chat, the DOM is emptied at once, and the in-memory log goes with the page.
  */
 export function quickExit(): void {
   exiting = true;
@@ -45,9 +52,8 @@ export function quickExit(): void {
     // storage blocked: nothing was written either
   }
   document.getElementById("root")?.replaceChildren();
-  document.title = "BRNR";
-  history.replaceState(null, "", "/");
-  location.replace("/");
+  document.title = "";
+  location.replace("about:blank");
 }
 
 /** Two Escapes within this window, with no dialog or menu open, mean quick exit. */

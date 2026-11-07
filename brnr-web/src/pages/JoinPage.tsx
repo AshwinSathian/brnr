@@ -6,6 +6,7 @@ import { Button } from "../components/ui/Button";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
 import { formatChatCode, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
+import { hiddenByExit } from "../lib/quickExit";
 import { BURN_CAP_HOURS, burnLine } from "../lib/ttlCopy";
 
 type Invite = { code: string; ttl: ChatTtlOption | null };
@@ -29,12 +30,13 @@ export function JoinPage(): React.ReactElement {
     if (location.hash) void navigate("/c", { replace: true, state: { invite } });
   }, [location.hash, invite, navigate]);
 
-  // This browser already holds a seat here (local check only): go straight in.
+  // This browser already holds a seat here (local check only): go straight in. Not after a
+  // quick exit: a link from the browser's history then needs the tap below (ZSEC-2).
   useEffect(() => {
     if (!code) return;
     let live = true;
     void getSeat(code).then((seat) => {
-      if (live && seat && !seat.closed) openChat(navigate, code);
+      if (live && seat && !seat.closed && !hiddenByExit(seat)) openChat(navigate, code);
     });
     return () => {
       live = false;

@@ -18,6 +18,8 @@ function copyFor(r: Refusal): Copy {
   switch (r.kind) {
     case "not_found":
       return { icon: <SearchX size={40} />, title: "No chat with that code.", body: "Check it with your contact." };
+    case "gone":
+      return { icon: <SearchX size={40} />, title: "This chat is gone.", body: "It ended, or BRNR restarted and lost it." };
     case "full":
       return { icon: <Users size={40} />, title: "This chat already has two people." };
     case "not_seated":

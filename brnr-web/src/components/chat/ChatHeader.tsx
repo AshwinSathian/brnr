@@ -2,7 +2,6 @@ import React, { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
-  Ban,
   Copy,
   Flag,
   Flame,
@@ -26,6 +25,7 @@ import {
 import { sanitizeNickname, type ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../lib/chatCode";
 import { burnLine, endsAtLabel } from "../../lib/ttlCopy";
+import { chipWords } from "./chipWords";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import type { ConnectionStatus, RoomPhase } from "../../chat/state";
@@ -40,12 +40,13 @@ type Props = {
   encrypted: boolean;
   onBack: () => void;
   onShare: () => void;
+  /** The other seat is still free: once it's taken, the link only says "already has two people" (ZUX-7). */
+  canShare: boolean;
   onCopyCode: () => void;
   onPanicWipe: () => void;
   onOpenSettings: () => void;
   onShowSafety: () => void;
   onReport: () => void;
-  onBlock: () => void;
   onLeave: () => void;
   onQuickExit: () => void;
   /** The person marked the safety numbers as matching (L4). */
@@ -56,6 +57,8 @@ type Props = {
   endsAt: number | null;
   /** "Ends in 3 h 12 min", on the server's clock, to the minute (L7). */
   endsIn: string | null;
+  /** 1 h and 4 h chats: countdownLabel of the next message's burn, null with none (ZUX-3). */
+  nextBurnIn: string | null;
   peerNickname: string | null;
   /** The ⋮ trigger; dialogs opened from the menu return focus here. */
   menuTriggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -87,18 +90,19 @@ export function ChatHeader({
   encrypted,
   onBack,
   onShare,
+  canShare,
   onCopyCode,
   onPanicWipe,
   onOpenSettings,
   onShowSafety,
   onReport,
-  onBlock,
   onLeave,
   onQuickExit,
   verified,
   chatTtl,
   endsAt,
   endsIn,
+  nextBurnIn,
   peerNickname,
   menuTriggerRef,
 }: Props): React.ReactElement {
@@ -108,6 +112,8 @@ export function ChatHeader({
   const [icon, label] = phaseLine(phase, status, encrypted, offline);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
+  const [chipWide, chipNarrow] = chipWords(chatTtl, endsIn, nextBurnIn);
+  const burnsBeforeEnd = chatTtl === "1h" || chatTtl === "4h";
 
   return (
     <>
@@ -129,16 +135,10 @@ export function ChatHeader({
             {ends && (
               <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={() => setExplainerOpen(true)}>
                 <Flame size={12} aria-hidden="true" />
-                {endsIn?.startsWith("Ends in ") ? (
-                  <>
-                    {/* Narrow headers show just the time left; the name keeps the whole phrase (A11Y-9). */}
-                    <span className="chip-hide-narrow">Ends in </span>
-                    {endsIn.replace(/^Ends in /, "")}
-                  </>
-                ) : (
-                  (endsIn ?? "Ends")
-                )}
-                <span className="sr-only"> ({ends})</span>
+                {/* Narrow headers show the short form; the name keeps the whole phrase (A11Y-9). */}
+                <span className="chip-wide">{chipWide}</span>
+                <span className="chip-narrow" aria-hidden="true">{chipNarrow}</span>
+                <span className="sr-only"> ({burnsBeforeEnd ? `chat ends ${ends}` : ends})</span>
               </button>
             )}
             {encrypted && (
@@ -162,9 +162,11 @@ export function ChatHeader({
           )}
         </div>
 
-        <button type="button" className="icon-btn" onClick={onShare} aria-label="Share chat">
-          <Share2 size={18} aria-hidden="true" />
-        </button>
+        {canShare && (
+          <button type="button" className="icon-btn" onClick={onShare} aria-label="Share chat">
+            <Share2 size={18} aria-hidden="true" />
+          </button>
+        )}
 
         <button
           ref={menuTriggerRef}
@@ -186,7 +188,6 @@ export function ChatHeader({
           <MenuItem icon={<Flag size={16} />} onSelect={onReport}>Report</MenuItem>
           <MenuSeparator />
           <MenuItem icon={<LogOut size={16} />} onSelect={onLeave} danger>Leave chat</MenuItem>
-          <MenuItem icon={<Ban size={16} />} onSelect={onBlock} danger>Block chat</MenuItem>
           <MenuItem icon={<Flame size={16} />} onSelect={onPanicWipe} danger>Wipe chat</MenuItem>
         </Menu>
       </header>

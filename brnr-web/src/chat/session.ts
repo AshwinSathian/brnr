@@ -29,7 +29,7 @@ import {
 } from "@brnr/contracts";
 import type { MessageV2 } from "brnr-e2ee";
 import { io, type Socket } from "socket.io-client";
-import { blockChat as blockChatApi, submitReport as submitReportApi } from "../api/chats";
+import { submitReport as submitReportApi } from "../api/chats";
 import { expireToken, tokenForDevice } from "../api/client";
 import {
   buildDisclosures,
@@ -52,6 +52,8 @@ import {
   peerSafetyGroups,
   prekeyPublishPayloads,
   saveLocal,
+  seatLockName,
+  endSeat,
   type SeatRecord,
 } from "../crypto/e2ee";
 import { isUnsent, type ChatMessage } from "../lib/messageMerge";
@@ -96,6 +98,10 @@ function withTimeout(socket: ChatSocket, ms: number): ChatSocket {
 /** One-off happenings for the page to show (CQ-9). */
 export type Notice =
   | Readonly<{ kind: "rate_limited" }>
+  /** The chat holds its 500 messages (ZCOR-5). */
+  | Readonly<{ kind: "chat_full" }>
+  /** BRNR's storage is nearly full (ZSEC-1). */
+  | Readonly<{ kind: "busy" }>
   | Readonly<{ kind: "peer_joined" }>
   | Readonly<{ kind: "unreachable" }>
   /** A delete for both past its Undo window waits for the connection to come back. */
@@ -128,7 +134,7 @@ function acquireSeatLock(chatId: ChatId, steal: boolean, onLost: () => void): Pr
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
     navigator.locks
-      .request(`brnr-seat:${chatId}`, steal ? { steal: true } : { ifAvailable: true }, async (lock) => {
+      .request(seatLockName(chatId), steal ? { steal: true } : { ifAvailable: true }, async (lock) => {
         if (!lock) return resolve(null);
         resolve(release);
         await held;
@@ -211,6 +217,8 @@ export class ChatSession {
   private lastBundleRequest = new Map<string, number>();
   /** The notice the current run of failed hellos already showed. */
   private helloNotice: Notice["kind"] | null = null;
+  /** Between this chat's tabs: "Use it here" hands the unsent messages over (ZCOR-2). In memory only. */
+  private channel: BroadcastChannel | null = null;
 
   constructor(readonly chatId: ChatId) {}
 
@@ -247,6 +255,14 @@ export class ChatSession {
     const gen = ++this.gen;
     this.reset();
     this.dispatch({ t: "status", status: "connecting" });
+    // ponytail: only a tab that steals adopts, so a third tab can't swallow the handover; without
+    // BroadcastChannel the unsent messages stay in the old tab.
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(seatLockName(this.chatId));
+    this.channel = channel;
+    if (opts.steal)
+      channel?.addEventListener("message", (e: MessageEvent<ChatMessage[]>) => {
+        if (this.alive(gen)) this.adopt(e.data);
+      });
     void this.boot(gen, Boolean(opts.steal)).catch((err: unknown) => {
       if (gen === this.gen) this.bootFailed(err);
     });
@@ -272,6 +288,7 @@ export class ChatSession {
     }, MAINTAIN_INTERVAL_MS);
     const republishTimer = setInterval(() => void this.publishPrekeys().catch(() => undefined), REPUBLISH_INTERVAL_MS);
     this.cleanups.push(() => {
+      channel?.close();
       window.removeEventListener("online", wake);
       window.removeEventListener("pagehide", pagehide);
       document.removeEventListener("visibilitychange", wake);
@@ -352,6 +369,7 @@ export class ChatSession {
       for (const t of this.viewOnceTimers.values()) clearTimeout(t);
       this.viewOnceTimers.clear();
     } else this.flushReveals();
+    if (refusal?.kind === "moved") this.handOver();
     this.stopped = true;
     this.ready = false;
     this.socket?.disconnect();
@@ -359,6 +377,32 @@ export class ChatSession {
     this.releaseLock = null;
     if (this.endTimer) clearTimeout(this.endTimer);
     this.dispatch({ t: "end", refusal, clear: opts.clear });
+  }
+
+  /**
+   * "Use it here" (ZCOR-2): what this tab hasn't sent goes to the tab that took the seat, which
+   * sends it. Same origin, in memory only. In flight goes as queued: the resend keeps its cmid,
+   * so the server stores it once.
+   */
+  private handOver(): void {
+    const unsent = this.state.messages.filter((m) => isUnsent(m) && m.plaintext !== null);
+    if (!this.channel || unsent.length === 0) return;
+    // View once never waits in the queue (D8): in flight, it arrives as Not sent.
+    const queued = (m: ChatMessage) => (m.burnAfterReading ? { sendFailed: true } : { queued: true });
+    this.channel.postMessage(unsent.map((m) => ({ ...m, pending: false, ...(m.pending ? queued(m) : {}) })));
+    for (const m of unsent) this.dispatch({ t: "remove", messageId: m.messageId });
+  }
+
+  /** The other tab's unsent messages, after "Use it here". One its send already landed only gets its text back. */
+  private adopt(msgs: ChatMessage[]): void {
+    for (const m of msgs) {
+      const landed = this.state.messages.find((x) => x.clientMessageId === m.clientMessageId && !isUnsent(x));
+      if (landed) {
+        this.plaintext.set(cacheKey(landed), { text: m.plaintext ?? "" });
+        this.dispatch({ t: "upsert", msg: { ...landed, plaintext: m.plaintext }, existingOnly: true });
+      } else if (!this.state.messages.some((x) => x.clientMessageId === m.clientMessageId)) this.dispatch({ t: "add", msg: m });
+    }
+    void this.flushQueue().catch(() => undefined);
   }
 
   /** Deletes everything local for the chat (COR-8, SEC-7). A blocked delete is left to the sweep. */
@@ -389,6 +433,7 @@ export class ChatSession {
     if (gen !== this.gen) return;
     if (!seat || seat.forgotten) return this.stop({ kind: "not_seated" });
     if (seat.closed) return this.stop({ kind: "identity" });
+    if (seat.ended) return this.stop(seat.ended);
     this.seat = seat;
     this.claimPending = !seat.claimed;
 
@@ -540,8 +585,11 @@ export class ChatSession {
       token = await tokenForDevice(selfId, { reregister: retried.device });
       // Per connect: the SPK may have rotated since the tab opened (CQ-20).
       bundle = await helloBundle(chatId);
-    } catch {
-      if (!this.alive(gen) || socket.id !== connectionId) return;
+    } catch (err) {
+      if (!this.alive(gen)) return;
+      // The chat's keys went after boot (another tab's sweep or forget): it can never connect (ZCOR-7).
+      if (err instanceof Error && err.message === "NO_CHAT_IDENTITY") return this.bootFailed(err);
+      if (socket.id !== connectionId) return;
       // Can't get a token (offline, API down). A client-side disconnect stops Socket.IO's
       // own retries, so schedule one.
       socket.disconnect();
@@ -580,10 +628,14 @@ export class ChatSession {
         this.dispatch({ t: "outdated" });
         return reloadIntoNewVersion();
       }
-      const refusal = refusalFor(ack, selfId);
+      const found = refusalFor(ack, selfId);
+      // This browser was in the chat: "no chat with that code" would read as a typo.
+      const refusal: Refusal | null = found?.kind === "not_found" && intent === "rejoin" ? { kind: "gone" } : found;
       if (refusal) {
         this.stop(refusal);
         if (refusalForgetsChat(refusal, intent)) await this.forgetLocal();
+        // A rejoin keeps keys and pin (TOFU), but the chat leaves the Return list (ZCOR-1).
+        else if (intent === "rejoin") await endSeat(chatId, refusal).catch(() => undefined);
         return;
       }
       // Once per failure streak: the retry loop must not stack a toast every 5 s.
@@ -657,7 +709,9 @@ export class ChatSession {
     for (const m of inFlight)
       if (m.burnAfterReading) this.dispatch({ t: "patch", cmid: m.clientMessageId!, patch: { pending: false, sendFailed: true } });
     this.dispatch({ t: "requeue", cmids: inFlight.filter((m) => !m.burnAfterReading).map((m) => m.clientMessageId!) });
-    for (const m of landedDeletes) socket.emit(ChatEvents.DeleteMessage, { chatId, messageId: m.messageId }, () => undefined);
+    // Kept and retried like a delete past its Undo window (ZCOR-4): sent below with the rest.
+    for (const m of landedDeletes) this.deletes.add(m.messageId);
+    if (landedDeletes.length) this.hide(...landedDeletes.map((m) => m.messageId));
     this.deleteOnAck.clear();
 
     for (const m of visible) if (m.senderDeviceId !== selfId) void this.processEnvelope(m, false);
@@ -688,10 +742,12 @@ export class ChatSession {
     this.expiryTimer = null;
     const due = this.state.messages.filter((m) => !isUnsent(m) && m.expiresAt).map((m) => Date.parse(m.expiresAt));
     if (due.length === 0) return;
-    this.expiryTimer = later(
-      () => this.dispatch({ t: "expire", serverNow: Date.now() + this.skew }),
-      Math.min(...due) - this.skew - Date.now(),
-    );
+    // Timers run on the monotonic clock and the check on the wall clock: re-arm every time, or a
+    // clock a few ms behind leaves a burned message on screen (ZCOR-3).
+    this.expiryTimer = later(() => {
+      this.dispatch({ t: "expire", serverNow: Date.now() + this.skew });
+      this.scheduleExpiry();
+    }, Math.min(...due) - this.skew - Date.now());
   }
 
   // ── Keys ───────────────────────────────────────────────────────────────────
@@ -935,18 +991,30 @@ export class ChatSession {
       return false;
     }
     if (!ack.ok) {
+      // Sent before this connection's hello (an emit Socket.IO buffered): it stays Sending and
+      // the hello's sync settles it (ZCOR-8). On a ready socket, rehello so that happens.
+      if (ack.code === "NOT_READY") {
+        if (this.ready && socket === this.socket && socket.connected) socket.disconnect().connect();
+        return false;
+      }
       patch({ pending: false, sendFailed: true });
       // The chat ended under us: a fresh hello learns how, and shows it.
       if (ack.code === "CHAT_ENDED") socket.disconnect().connect();
       if (ack.code === "RATE_LIMITED") this.notice({ kind: "rate_limited" });
+      if (ack.code === "CHAT_STORAGE_FULL") this.notice({ kind: "chat_full" });
+      if (ack.code === "BUSY") this.notice({ kind: "busy" });
       return false;
     }
     this.skew = skewOf(ack.serverNow);
-    if (!this.hidden.has(ack.messageId) && !this.hidden.has(cmid)) this.plaintext.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
+    // Deleted while in flight: kept and retried like a delete past its window, and its text is
+    // never cached, so a lost delete can't bring it back (ZCOR-4).
     if (this.deleteOnAck.delete(cmid)) {
-      socket.emit(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId: ack.messageId }, () => undefined);
+      this.deletes.add(ack.messageId);
+      this.hide(ack.messageId);
+      void this.sendDelete(ack.messageId);
       return true;
     }
+    if (!this.hidden.has(ack.messageId) && !this.hidden.has(cmid)) this.plaintext.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
     patch({ messageId: ack.messageId, createdAt: ack.createdAt, expiresAt: ack.expiresAt, pending: false, queued: false, sendFailed: false });
     return true;
   }
@@ -1191,15 +1259,6 @@ export class ChatSession {
     this.stop(null, { clear: true });
     await this.forgetLocal();
     return true;
-  };
-
-  blockCurrentChat = async (): Promise<void> => {
-    const seat = this.seat;
-    if (!seat) throw new Error("NO_SEAT");
-    await this.flushHeld();
-    await blockChatApi(this.chatId, seat.secret);
-    this.stop({ kind: "ended", reason: "frozen", by: "you" }, { clear: true });
-    await this.forgetLocal();
   };
 
   /**

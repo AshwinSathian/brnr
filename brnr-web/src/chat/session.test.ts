@@ -108,12 +108,11 @@ vi.mock("socket.io-client", () => ({
 const api = vi.hoisted(() => ({
   tokenForDevice: vi.fn(() => Promise.resolve("tok")),
   expireToken: vi.fn(),
-  blockChat: vi.fn(() => Promise.resolve({ ok: true })),
   submitReport: vi.fn(() => Promise.resolve({ ok: true, reportId: "r" })),
   updateAndReload: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ tokenForDevice: api.tokenForDevice, expireToken: api.expireToken }));
-vi.mock("../api/chats", () => ({ blockChat: api.blockChat, submitReport: api.submitReport }));
+vi.mock("../api/chats", () => ({ submitReport: api.submitReport }));
 vi.mock("../lib/swUpdate", () => ({ updateAndReload: api.updateAndReload }));
 
 const e2 = vi.hoisted(() => ({
@@ -135,6 +134,8 @@ const e2 = vi.hoisted(() => ({
   buildDisclosures: vi.fn(),
   markPinVerified: vi.fn(),
   pinVerified: vi.fn(),
+  endSeat: vi.fn(),
+  seatLockName: (c: string) => `brnr-seat:${c}`,
 }));
 vi.mock("../crypto/e2ee", () => e2);
 
@@ -231,6 +232,7 @@ beforeEach(() => {
   e2.observePeerBundle.mockResolvedValue({ verified: true, blocked: false });
   e2.forgetChat.mockResolvedValue(undefined);
   e2.closeSeat.mockResolvedValue(undefined);
+  e2.endSeat.mockResolvedValue(undefined);
   e2.buildDisclosures.mockImplementation((items: unknown[]) => items);
   e2.pinVerified.mockResolvedValue(false);
 });
@@ -395,6 +397,38 @@ describe("connect", () => {
     await open();
     expect(st().refusal).toEqual({ kind: "ended", reason: "wiped", by: "contact" });
     expect(e2.forgetChat).not.toHaveBeenCalled();
+    // ZCOR-1: the seat is marked ended, so the Return list drops it; keys stay (TOFU).
+    expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "ended", reason: "wiped", by: "contact" });
+  });
+
+  it("a rejoin that finds no chat (server restart) is gone, not a typo; keys kept, seat ended", async () => {
+    respond = server({ [ChatEvents.ClientHello]: () => ({ ok: false, code: "CHAT_NOT_FOUND" }) });
+    await open();
+    expect(st().refusal).toEqual({ kind: "gone" });
+    expect(e2.forgetChat).not.toHaveBeenCalled();
+    expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "gone" });
+    dispose();
+    vi.clearAllMocks();
+    e2.getSeat.mockResolvedValue({ chatId: CHAT, secret: "sec", chatEndsAt: ENDS, createdAt: Date.now(), claimed: false });
+    await open();
+    expect(st().refusal).toEqual({ kind: "not_found" });
+    expect(e2.forgetChat).toHaveBeenCalledWith(CHAT);
+  });
+
+  it("ZCOR-1: an ended seat shows its refusal again without connecting", async () => {
+    const ended = { kind: "ended", reason: "absent", by: null } as const;
+    e2.getSeat.mockResolvedValue({ chatId: CHAT, secret: "", chatEndsAt: ENDS, createdAt: Date.now(), claimed: true, ended });
+    await open();
+    expect(st().refusal).toEqual(ended);
+    expect(e2.getDeviceId).not.toHaveBeenCalled();
+  });
+
+  it("ZCOR-7: keys gone after boot (swept elsewhere) end as not_seated instead of reconnecting forever", async () => {
+    e2.helloBundle.mockRejectedValue(new Error("NO_CHAT_IDENTITY"));
+    await open();
+    expect(st().refusal).toEqual({ kind: "not_seated" });
+    expect(e2.forgetChat).toHaveBeenCalledWith(CHAT);
+    expect(sock.sent(ChatEvents.ClientHello)).toEqual([]);
   });
 
   it("a retryable refusal is an error with a notice, and reconnects later", async () => {
@@ -433,6 +467,48 @@ describe("connect", () => {
     expect(first.getSnapshot().refusal).toEqual({ kind: "moved" });
     expect(second.getSnapshot().status).toBe("connected");
     d3();
+  });
+
+  it("ZCOR-2: Use it here hands this tab's unsent messages to the new tab, which sends them", async () => {
+    const first = await open();
+    e2.encryptOutgoing.mockResolvedValue(null);
+    first.sendMessage("queued one");
+    first.sendMessage("queued two");
+    await tick();
+    expect(first.getSnapshot().messages.map((m) => m.queued)).toEqual([true, true]);
+    const cmids = first.getSnapshot().messages.map((m) => m.clientMessageId);
+    e2.encryptOutgoing.mockImplementation((_c: string, text: string) => Promise.resolve(`enc:${text}`));
+    const second = new ChatSession(CHAT);
+    const d2 = second.start({ steal: true });
+    await settle();
+    expect(first.getSnapshot().refusal).toEqual({ kind: "moved" });
+    expect(first.getSnapshot().messages).toEqual([]);
+    expect(second.getSnapshot().messages.map((m) => [m.clientMessageId, m.plaintext, m.pending, m.queued])).toEqual([
+      [cmids[0], "queued one", false, false],
+      [cmids[1], "queued two", false, false],
+    ]);
+    expect(sock.sent(ChatEvents.SendMessage).map((p) => p.clientMessageId)).toEqual(cmids);
+    d2();
+  });
+
+  it("ZCOR-2: a handed-over send the new tab's sync shows as landed keeps its text, not a duplicate", async () => {
+    let release!: (v: unknown) => void;
+    let cmid = "";
+    respond = server({
+      [ChatEvents.SendMessage]: (p) => ((cmid = p.clientMessageId ?? ""), new Promise((r) => (release = r))),
+    });
+    const first = await open();
+    first.sendMessage("in flight");
+    await tick();
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ messages: [env("landed", { senderDeviceId: ME, clientMessageId: cmid })] }) });
+    const second = new ChatSession(CHAT);
+    const d2 = second.start({ steal: true });
+    await settle();
+    release({ ok: false, code: "INTERNAL" });
+    await tick();
+    expect(second.getSnapshot().messages).toEqual([expect.objectContaining({ messageId: "landed", plaintext: "in flight" })]);
+    expect(second.getSnapshot().messages[0]?.unreadable).toBeUndefined();
+    d2();
   });
 
   it("COR-11: a seat whose database is gone becomes not_seated, and the stray seat goes", async () => {
@@ -672,6 +748,45 @@ describe("sending", () => {
     await tick();
     expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "srv-oops" }]);
     expect(st().messages).toEqual([]);
+  });
+
+  it("ZCOR-4: a delete after the ack that the server can't take yet is kept and sent again after the next hello", async () => {
+    let release!: (v: unknown) => void;
+    let deletes = 0;
+    respond = server({
+      [ChatEvents.SendMessage]: () => new Promise((r) => (release = r)),
+      [ChatEvents.DeleteMessage]: () => (++deletes === 1 ? { ok: false, code: "NOT_READY" } : { ok: true }),
+      [ChatEvents.ClientHello]: () => helloOk({ messages: deletes ? [env("srv-oops", { senderDeviceId: ME })] : [] }),
+    });
+    await open();
+    s.sendMessage("oops");
+    await tick();
+    s.deleteMessage(firstMessage().messageId);
+    release({ ok: true, messageId: "srv-oops", createdAt: "", expiresAt: "", serverNow: Date.now() });
+    await tick();
+    expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "srv-oops" }]);
+    sock.disconnect().connect();
+    await tick();
+    expect(sock.sent(ChatEvents.DeleteMessage)).toHaveLength(2);
+    // Hidden, and its text was never cached: a resync can't bring it back.
+    expect(st().messages).toEqual([]);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: [] }));
+  });
+
+  it("ZCOR-8: a send refused NOT_READY (sent before the hello) stays sending and goes again after the hello", async () => {
+    let n = 0;
+    respond = server({
+      [ChatEvents.SendMessage]: () =>
+        ++n === 1 ? { ok: false, code: "NOT_READY" } : { ok: true, messageId: "srv-r", createdAt: "", expiresAt: new Date(Date.now() + 1e6).toISOString(), serverNow: Date.now() },
+    });
+    await open();
+    s.sendMessage("x");
+    await tick(10);
+    const sends = sock.sent(ChatEvents.SendMessage);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]?.clientMessageId).toBe(sends[0]?.clientMessageId);
+    expect(st().messages[0]).toMatchObject({ messageId: "srv-r", pending: false });
+    expect(st().messages[0]?.sendFailed).toBeFalsy();
   });
 
   it("COR-7: deleted in flight with a lost ack: a sync that shows it deletes it, and it never shows", async () => {
@@ -979,6 +1094,21 @@ describe("incoming", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(st().messages).toHaveLength(0);
   });
+
+  it("ZCOR-3: a wall clock behind the timer when it fires re-arms instead of leaving the message up", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ messages: [env("m1", { expiresAt: new Date(Date.now() + 5_000).toISOString() })] }) });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().messages).toHaveLength(1);
+    // The wall clock slews 2 ms back; timers don't follow it.
+    vi.setSystemTime(Date.now() - 2);
+    await vi.advanceTimersByTimeAsync(4_990);
+    expect(st().messages).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().messages).toHaveLength(0);
+  });
 });
 
 describe("view once (COR-9)", () => {
@@ -1123,16 +1253,10 @@ describe("ending", () => {
     expect(e2.forgetChat).not.toHaveBeenCalled();
   });
 
-  it("leave and block delete everything local after the server agrees", async () => {
+  it("leave deletes everything local after the server agrees", async () => {
     await open();
     expect(await s.leaveChat()).toBe(true);
     expect(e2.forgetChat).toHaveBeenCalledTimes(1);
-    dispose();
-    await open();
-    await s.blockCurrentChat();
-    expect(api.blockChat).toHaveBeenCalledWith(CHAT, "sec");
-    expect(st().refusal).toEqual({ kind: "ended", reason: "frozen", by: "you" });
-    expect(e2.forgetChat).toHaveBeenCalledTimes(2);
   });
 
   it("a seat moved to another tab stops this one", async () => {
@@ -1192,8 +1316,6 @@ describe("small actions", () => {
     s.setNickname("x");
     s.typingStart();
     await expect(s.sendReport("SPAM", [])).rejects.toThrow("NO_ACTIVE_CHAT");
-    await expect(s.blockCurrentChat()).rejects.toThrow("NO_SEAT");
-    expect(api.blockChat).not.toHaveBeenCalled();
   });
 
   it("dispose stops listening; a new start resets the state", async () => {

@@ -6,6 +6,7 @@ import {
   chatDbName,
   closeSeat,
   decryptIncoming,
+  endSeat,
   encryptOutgoing,
   ensureSeat,
   forgetChat,
@@ -86,7 +87,7 @@ async function bobBundle(): Promise<DeviceBundleV2> {
 beforeEach(async () => {
   pool = [];
   await resetForTests();
-  for (const name of [chatDbName(CHAT), chatDbName(OTHER), "brnr-seats"]) await deleteDb(name);
+  for (const { name } of await indexedDB.databases()) if (name) await deleteDb(name);
   await ensureSeat(CHAT);
 });
 afterEach(() => resetForTests());
@@ -317,26 +318,66 @@ describe("per-chat identity (D3)", () => {
 
   it("COR-5: forgetChat waits for other tabs to close, and only then deletes the seat", async () => {
     await getDeviceId(CHAT);
-    await otherTab(chatDbName(CHAT), true);
+    const name = chatDbName((await getSeat(CHAT))!);
+    await otherTab(name, true);
     await forgetChat(CHAT);
-    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+    expect(await dbNames()).not.toContain(name);
     expect(await getSeat(CHAT)).toBeNull();
   });
 
   it("COR-5: a tab that won't close makes forgetChat fail; the seat stays marked for the sweep", async () => {
-    const stubborn = await otherTab(chatDbName(CHAT), false);
+    const name = chatDbName((await getSeat(CHAT))!);
+    const stubborn = await otherTab(name, false);
     await expect(forgetChat(CHAT)).rejects.toThrow("FORGET_BLOCKED");
     expect(await getSeat(CHAT)).toMatchObject({ forgotten: true });
     stubborn.close();
     await sweepEndedChats();
     expect(await getSeat(CHAT)).toBeNull();
-    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+    expect(await dbNames()).not.toContain(name);
   }, 10_000);
 
   it("COR-5: a read after forgetChat never recreates the chat's database", async () => {
+    const name = chatDbName((await getSeat(CHAT))!);
     await forgetChat(CHAT);
     await expect(getPin(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
-    expect(await dbNames()).not.toContain(chatDbName(CHAT));
+    expect(await dbNames()).not.toContain(name);
+  });
+
+  it("ZSEC-2: no database name contains the code; each chat's is its own", async () => {
+    await ensureSeat(OTHER);
+    await getDeviceId(CHAT);
+    const names = await dbNames();
+    expect(names.filter((n) => n?.includes(CHAT) || n?.includes(OTHER))).toEqual([]);
+    expect(names).toContain(chatDbName((await getSeat(CHAT))!));
+    expect(chatDbName((await getSeat(CHAT))!)).not.toBe(chatDbName((await getSeat(OTHER))!));
+  });
+
+  it("ZCOR-1: a refused rejoin ends the seat: secret gone, refusal kept, keys and pin kept, no reclaim", async () => {
+    await observePeerBundle(CHAT, ALICE_PID, peer().bundle);
+    const refusal = { kind: "ended", reason: "absent", by: null } as const;
+    await endSeat(CHAT, refusal);
+    expect(await getSeat(CHAT)).toMatchObject({ secret: "", ended: refusal });
+    expect(await hasPeerPin(CHAT)).toBe(true);
+    await markSeatClaimed(CHAT, Date.now() + 1_000);
+    expect((await getSeat(CHAT))!.claimed).toBe(false);
+    // The sweep still removes it at its end.
+    await sweepEndedChats((await getSeat(CHAT))!.chatEndsAt + 1);
+    expect(await getSeat(CHAT)).toBeNull();
+  });
+
+  it("ZCOR-7: the sweep leaves a chat a tab holds open to that tab, but still caps it at two local days", async () => {
+    const seat = (await getSeat(CHAT))!;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let got!: () => void;
+    const has = new Promise<void>((r) => (got = r));
+    void navigator.locks.request(`brnr-seat:${CHAT}`, () => (got(), held));
+    await has;
+    await sweepEndedChats(seat.chatEndsAt + 1);
+    expect(await getSeat(CHAT)).not.toBeNull();
+    await sweepEndedChats(seat.createdAt + 2 * 86_400_000);
+    expect(await getSeat(CHAT)).toBeNull();
+    release();
   });
 
   it("COR-8: the sweep judges chatEndsAt on server time from the last hello", async () => {

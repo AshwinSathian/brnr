@@ -118,6 +118,7 @@ test.describe("axe sweep (TO-9, L5)", () => {
     await page.goto("/c#0123456789ab.1h");
     expect(await scan(page)).toEqual([]);
     await page.goto("/privacy");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); // a lazy route
     expect(await scan(page)).toEqual([]);
   });
 
@@ -126,7 +127,7 @@ test.describe("axe sweep (TO-9, L5)", () => {
     await page.getByLabel("Message input").fill("queued for the axe");
     await page.getByLabel("Message input").press("Enter");
     expect(await scan(page)).toEqual([]);
-    for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Block chat", "Wipe chat"]) {
+    for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Wipe chat"]) {
       await page.getByRole("button", { name: "More options" }).click();
       await page.getByRole("menuitem", { name: item }).click();
       await expect(page.getByRole("dialog")).toBeVisible();

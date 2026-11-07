@@ -147,12 +147,13 @@ test.describe("Chat Page", () => {
     await page.getByLabel("Message input").focus();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("button", { name: "Start a chat" })).toBeVisible();
-    expect(await page.evaluate(() => sessionStorage.getItem("brnr.chat"))).toBeNull();
-    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(chatId);
-    expect(await page.title()).not.toContain(chatId);
+    // A blank page with no title (ZUX-6); Back can't bring the chat up again.
+    await expect(page).toHaveURL("about:blank");
+    expect(await page.title()).toBe("");
     await page.goBack().catch(() => undefined);
     expect(page.url()).not.toContain("/chat");
+    await page.goto("/");
+    expect(await page.evaluate(() => sessionStorage.getItem("brnr.chat"))).toBeNull();
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(chatId);
   });
 });

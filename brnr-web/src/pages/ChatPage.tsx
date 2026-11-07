@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Flame, Ban, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
+import { Flame, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
 import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
 import { endsAtLabel } from "../lib/ttlCopy";
 import type { ReportCategory } from "@brnr/contracts";
@@ -174,14 +174,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     sendReadReceipt,
     getReportableMessages,
     sendReport,
-    blockCurrentChat,
     setNickname,
   } = session;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   /** The one destructive dialog open, if any: each flow has exactly one confirm (CQ-16, D12). */
-  const [confirm, setConfirm] = useState<"wipe" | "clear" | "block" | "leave" | null>(null);
+  const [confirm, setConfirm] = useState<"wipe" | "clear" | "leave" | null>(null);
   /** Waiting for the server to answer the confirmed action; the dialog stays open meanwhile. */
   const [busy, setBusy] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -211,7 +210,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
     setIsNearBottom(nearBottom);
-    if (nearBottom) setJumpVisible(false);
+    // Seen once the newest item's top is on screen, not only at the very bottom (ZUX-2).
+    const newest = el.querySelector(".msg-list")?.lastElementChild;
+    if (nearBottom || (newest && newest.getBoundingClientRect().top < el.getBoundingClientRect().bottom)) setJumpVisible(false);
   }, []);
 
   const [notify, setNotify] = useState<NotifyState>(initialNotifyState);
@@ -234,6 +235,10 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           showToast({ message: "Deleted here. It goes for your contact when you're back online.", kind: "info", duration: 6000 });
         else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
+        else if (n.kind === "chat_full")
+          showToast({ message: "This chat is full, so this message wasn't sent. Delete some messages or start a new chat.", kind: "error", duration: 6000 });
+        else if (n.kind === "busy")
+          showToast({ message: "BRNR is busy right now, so this message wasn't sent. Try again later.", kind: "error", duration: 6000 });
         else
           showToast({ message: "Can't reach BRNR. Check your connection, then tap Try again.", kind: "error", duration: 6000 });
       }),
@@ -298,14 +303,12 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       if (!ok) showToast({ message: failure, kind: "error", duration: 6000 });
     };
     if (confirm === "wipe") void panicWipe().then((ok) => done(ok, "Couldn't wipe the chat. Check your connection, then try again."));
-    else if (confirm === "block")
-      blockCurrentChat().then(() => done(true, ""), () => done(false, "Couldn't block this chat. Try again."));
     else
       void session.leaveChat().then((ok) => {
         done(ok, "Couldn't leave the chat. Check your connection, then try again.");
         if (ok) void navigate("/", { replace: true });
       });
-  }, [busy, confirm, session, panicWipe, blockCurrentChat, navigate, showToast]);
+  }, [busy, confirm, session, panicWipe, navigate, showToast]);
 
   const composerFocus = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
 
@@ -424,9 +427,24 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     const i = renderList.findIndex((m) => messageKey(m) === after);
     return i < 0 ? 0 : i + 1;
   }, [renderList, state.joined]);
-  const joinedRow = state.joined && (
-    <JoinedRow joined={state.joined} chatId={chatId} onCompare={() => setSafetyOpen(true)} />
+  const openSafety = useCallback(() => setSafetyOpen(true), []);
+  // The same element while the join doesn't change, so the memoised list holds (ZCQ-2).
+  const joinedRow = useMemo(
+    () => state.joined && <JoinedRow joined={state.joined} chatId={chatId} onCompare={openSafety} />,
+    [state.joined, chatId, openSafety],
   );
+  // On 1 h and 4 h chats, messages burn long before the chat ends: the header says when the
+  // next one goes (ZUX-3). On 24 h and session chats, the chat's end is what decides.
+  const timed = state.chatTtl === "1h" || state.chatTtl === "4h";
+  const nextBurnLeft = useMemo(() => {
+    if (!timed) return null;
+    let next = Infinity;
+    for (const m of rest) {
+      const at = m.expiresAt && !m.queued && !m.pending && !m.sendFailed ? Date.parse(m.expiresAt) : NaN;
+      if (at < next) next = at;
+    }
+    return Number.isFinite(next) ? next - serverNow : null;
+  }, [timed, rest, serverNow]);
 
   if (state.outdated) {
     return (
@@ -466,6 +484,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             encrypted={!!state.peerSafetyGroups}
             onBack={handleBack}
             onShare={handleShare}
+            canShare={!state.peer}
             onCopyCode={handleCopyCode}
             onPanicWipe={openWipe}
             onLeave={() => setConfirm("leave")}
@@ -474,10 +493,10 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onOpenSettings={() => setSettingsOpen(true)}
             onShowSafety={() => setSafetyOpen(true)}
             onReport={handleReport}
-            onBlock={() => setConfirm("block")}
             chatTtl={state.chatTtl}
             endsAt={state.chatEndsAt === null ? null : state.chatEndsAt - session.skewMs}
             endsIn={msLeft === null ? null : countdownLabel(msLeft)}
+            nextBurnIn={nextBurnLeft === null ? null : countdownLabel(nextBurnLeft)}
             peerNickname={state.peerNickname}
             menuTriggerRef={menuTriggerRef}
           />
@@ -544,7 +563,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             )}
           </p>
 
-          {jumpVisible && (
+          {/* Not while a message is selected: it would cover the action bar (ZUX-2). */}
+          {jumpVisible && !selected && (
             <button
               type="button"
               className="jump-btn"
@@ -629,15 +649,16 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       <Dialog
         open={confirm !== null}
         onClose={closeConfirm}
-        title={confirm === "wipe" || confirm === "clear" ? "Wipe this chat?" : confirm === "block" ? "Block this chat?" : "Leave this chat?"}
+        title={confirm === "wipe" ? "Wipe this chat?" : confirm === "clear" ? "Clear this screen?" : "Leave this chat?"}
         returnFocus={menuTriggerRef}
         hideClose={busy}
       >
         <div className="dialog-body">
           {confirm === "wipe" && (
+            // The whole effect, in one place (ZUX-5): wipe is also what blocking did.
             <p className="body-text">
-              Deletes this chat from our server now, and from your contact's screen if their BRNR is open.
-              Copies or screenshots they made stay. You can't undo this.
+              Deletes this chat's messages from our server now and closes it for both of you. No one can rejoin
+              with this link. Copies or screenshots your contact made stay. You can't undo this.
             </p>
           )}
           {confirm === "clear" && (
@@ -645,12 +666,6 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               Can't reach BRNR, so the server copy stays until it burns
               {state.chatEndsAt ? `, ${endsAtLabel(state.chatEndsAt)} at the latest` : ""}. You can clear this
               screen now and wipe the chat when you're back online.
-            </p>
-          )}
-          {confirm === "block" && (
-            <p className="body-text">
-              Closes this chat for both of you and deletes its messages from our server now. No one can rejoin with
-              this link.
             </p>
           )}
           {confirm === "leave" && (
@@ -673,14 +688,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               Leave chat
             </Button>
           ) : (
-            <Button
-              variant="danger"
-              block
-              icon={confirm === "block" ? <Ban size={16} /> : <Flame size={16} />}
-              loading={busy}
-              onClick={runConfirm}
-            >
-              {confirm === "block" ? "Block chat" : confirm === "wipe" ? (busy ? "Wiping…" : "Wipe chat") : "Clear this screen"}
+            <Button variant="danger" block icon={<Flame size={16} />} loading={busy} onClick={runConfirm}>
+              {confirm === "wipe" ? (busy ? "Wiping…" : "Wipe chat") : "Clear this screen"}
             </Button>
           )}
         </div>

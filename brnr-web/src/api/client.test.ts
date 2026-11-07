@@ -205,6 +205,7 @@ describe("lazy sign-in (WQ-4, UX-11)", () => {
     expect(calls).toHaveLength(1);
     expect(apiErrorKind(new TypeError("Failed to fetch"))).toBe("offline");
     expect(apiErrorKind(Object.assign(new Error("HTTP_503"), { status: 503 }))).toBe("offline");
+    expect(apiErrorKind(Object.assign(new Error("HTTP_503"), { status: 503, busy: true }))).toBe("busy");
   });
 
   it("gives up after three tries", async () => {

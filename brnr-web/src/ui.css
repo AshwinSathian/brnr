@@ -413,6 +413,8 @@
   align-items: center;
   gap: 2px;
   min-block-size: var(--header-h);
+  /* When the status line wraps, the code keeps off the screen's top edge (ZUX-10). */
+  padding-block: var(--sp-1);
   padding-inline: var(--sp-1) var(--sp-2);
   background: var(--bg);
   border-block-end: 1px solid var(--border);
@@ -434,9 +436,12 @@
   gap: var(--sp-1);
   min-block-size: 1.5rem;
   padding-inline: var(--sp-1);
+  /* A visible boundary: these open dialogs, unlike the status text beside them (ZA11Y-8). */
+  border: 1px solid var(--edge);
   border-radius: var(--r-sm);
   color: var(--text-muted);
 }
+@media (forced-colors: active) { .chip-btn { border-color: ButtonText; } }
 .chip-btn:hover { color: var(--text-primary); background: var(--panel-hover); }
 .chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-1); color: var(--text-muted); }
 .chat-header-phase { display: inline-flex; align-items: center; gap: var(--sp-1); }
@@ -890,16 +895,18 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .bubble-mine[data-step="2"] { background: var(--bubble-mine-2); }
 .bubble-mine[data-step="3"] { background: var(--bubble-mine-3); }
 .bubble { transition: background-color var(--motion-micro) var(--ease-out); }
-/* Four bars that empty as the message burns: shape, not colour, carries it (forced colours,
-   greyscale). Step 0 has four filled, step 3 one. */
+/* A timer of four quarters that empties clockwise from twelve as the message burns (ZUX-4: not
+   rising bars, which read as signal strength). Shape, not colour, carries it (forced colours,
+   greyscale): step 0 has four filled, step 3 one, the quarter before twelve. A clock runs
+   clockwise in every script, so the corners are physical. */
 .burn-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); }
-.burn-glyph > span[aria-hidden] { display: inline-flex; align-items: flex-end; gap: 2px; block-size: 10px; }
-/* A filled bar is solid; an empty one is a 1px outline: shape, not colour (forced colours, greyscale). */
-.burn-glyph i { display: block; inline-size: 4px; border-radius: 1px; background: currentColor; }
-.burn-glyph i:nth-child(1) { block-size: 4px; }
-.burn-glyph i:nth-child(2) { block-size: 6px; }
-.burn-glyph i:nth-child(3) { block-size: 8px; }
-.burn-glyph i:nth-child(4) { block-size: 10px; }
+.burn-glyph > span[aria-hidden] { display: inline-grid; grid-template: repeat(2, 5px) / repeat(2, 5px); gap: 1px; }
+/* A filled quarter is solid; an empty one is a 1px outline. */
+.burn-glyph i { display: block; background: currentColor; }
+.burn-glyph i:nth-child(1) { grid-area: 1 / 1; border-top-left-radius: 5px; }
+.burn-glyph i:nth-child(2) { grid-area: 2 / 1; border-bottom-left-radius: 5px; }
+.burn-glyph i:nth-child(3) { grid-area: 2 / 2; border-bottom-right-radius: 5px; }
+.burn-glyph i:nth-child(4) { grid-area: 1 / 2; border-top-right-radius: 5px; }
 .burn-glyph[data-step="1"] i:nth-child(4),
 .burn-glyph[data-step="2"] i:nth-child(n + 3),
 .burn-glyph[data-step="3"] i:nth-child(n + 2) { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
@@ -907,15 +914,21 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .msg-meta { flex-wrap: wrap; }
 @keyframes burnAway {
   0% { opacity: 1; filter: none; transform: none; }
-  45% { opacity: 1; filter: sepia(1) saturate(3) brightness(1.15); }
+  45% { opacity: 1; filter: sepia(1) brightness(1.15); }
   100% { opacity: 0; filter: grayscale(1) blur(2px); transform: translateY(-4px) scale(0.97); }
 }
 @keyframes fadeAway { to { opacity: 0; } }
 .msg-burning { animation: burnAway var(--motion-burn) var(--ease-in) forwards; pointer-events: none; }
+/* The ghost keeps a bubble's shape, not a square slab (ZUX-9). */
+.msg-burning .bubble { border-radius: 18px; }
 @media (prefers-reduced-motion: reduce) {
   .msg-burning { animation: fadeAway 120ms linear forwards; }
 }
-@media (width < 24rem) { .chip-hide-narrow { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+.chip-narrow { display: none; }
+@media (width < 24rem) {
+  .chip-wide { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .chip-narrow { display: inline; }
+}
 
 /* Return list (D17) */
 .start-return { display: flex; flex-direction: column; gap: var(--sp-2); margin-block-start: var(--sp-4); }

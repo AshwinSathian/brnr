@@ -202,7 +202,9 @@ img, svg {
 }
 
 /* Headings focused after a route change (A11Y-7) need no ring (UX-9). */
-h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, p[tabindex="-1"]:focus, .bubble[tabindex="-1"]:focus { outline: none; }
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, p[tabindex="-1"]:focus { outline: none; }
+/* A revealed view once takes focus for its 2 s: it shows where focus is (ZA11Y-3). */
+.bubble[tabindex="-1"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 [hidden] { display: none !important; }
 

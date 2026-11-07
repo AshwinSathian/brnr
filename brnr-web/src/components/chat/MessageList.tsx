@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Copy, Flag, Trash2, X } from "lucide-react";
 import { burnStep, messageKey, type ChatMessage, type Reactions } from "../../chat/state";
 import { isUnsent } from "../../lib/messageMerge";
+import { endsAtLabel } from "../../lib/ttlCopy";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBubble } from "./MessageBubble";
 
@@ -38,12 +40,32 @@ export function buildRows(messages: ReadonlyArray<ChatMessage>, selfId: string):
   });
 }
 
-/** A delivered message's burn step and time (L7); unsent ones have no clock yet. */
-function burnProps(m: ChatMessage, skew: number, serverNow: number, sessionChat: boolean): { step: 0 | 1 | 2 | 3 | null; burnsAt: string | null } {
+type Burn = { step: 0 | 1 | 2 | 3 | null; burnsAt: string | null };
+const NO_BURN: Burn = { step: null, burnsAt: null };
+
+/**
+ * A delivered message's burn step and time (L7); unsent ones have no clock yet. The time says
+ * its day ("tomorrow at 7:25 AM"): a time alone reads as today (ZA11Y-4).
+ */
+function burnProps(m: ChatMessage, skew: number, serverNow: number, sessionChat: boolean): Burn {
   const expires = m.expiresAt ? Date.parse(m.expiresAt) : NaN;
-  if (!Number.isFinite(expires) || m.queued || m.pending || m.sendFailed) return { step: null, burnsAt: null };
+  if (!Number.isFinite(expires) || m.queued || m.pending || m.sendFailed) return NO_BURN;
   const life = sessionChat ? DAY_MS : expires - Date.parse(m.createdAt);
-  return { step: burnStep(expires, life, serverNow), burnsAt: clock(expires - skew) };
+  return { step: burnStep(expires, life, serverNow), burnsAt: endsAtLabel(expires - skew) };
+}
+
+/**
+ * Per row: its own burn, and on a run's last bubble the run's first (which burns first, so
+ * that is the time and the glyph to show, once). Computed once per message or minute change,
+ * not on every render of the page (ZCQ-2).
+ */
+function burnsOf(rows: ReadonlyArray<Row>, skew: number, serverNow: number, sessionChat: boolean): { own: Burn; group: Burn | null }[] {
+  let first: Burn = NO_BURN;
+  return rows.map((r) => {
+    const own = burnProps(r.msg, skew, serverNow, sessionChat);
+    if (r.isFirst) first = own;
+    return { own, group: r.isLast && !r.isFirst ? first : null };
+  });
 }
 
 /** What can be done to one message: the shared Menu and the touch action bar use the same list. */
@@ -98,10 +120,9 @@ type Props = {
 /** How long the burn moment lasts (Appendix A motion); reduced motion keeps 120 ms. */
 export const BURN_MS = 600;
 const DAY_MS = 24 * 3_600_000;
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** A message that just left (burned, deleted, expired), shown for the burn moment. */
-type Ghost = { key: string; after: string | null; mine: boolean; size: number; step: number | null };
+type Ghost = { key: string; after: string | null; mine: boolean; size: number; lines: number; step: number | null };
 
 type ReactionList = { src: ReadonlyMap<string, string>; list: string[] };
 
@@ -120,7 +141,7 @@ function reactionListsOf(reactions: Reactions, before: ReadonlyMap<string, React
  * receipt or time change is not (A11Y-2). One Menu and one IntersectionObserver for the whole
  * list, and memoised bubbles with stable, id-keyed callbacks (CQ-1, CQ-3).
  */
-export function MessageList({
+function List({
   messages,
   selfId,
   hiddenCount,
@@ -144,6 +165,7 @@ export function MessageList({
   sessionChat,
 }: Props): React.ReactElement {
   const rows = useMemo(() => buildRows(messages, selfId), [messages, selfId]);
+  const burns = useMemo(() => burnsOf(rows, skew, serverNow, sessionChat), [rows, skew, serverNow, sessionChat]);
 
   // The burn moment (L7): a message that leaves stays as an aria-hidden, text-free ghost of
   // its size for the burn (no plaintext lingers in the DOM, and nothing hidden shows).
@@ -161,11 +183,14 @@ export function MessageList({
       const k = messageKey(r.msg);
       if (keys.has(k) || ids.has(r.msg.messageId)) return; // still here, maybe re-keyed
       const before = prev.current.slice(0, i).reverse().find((p) => keys.has(messageKey(p.msg)));
+      const len = r.msg.plaintext?.length ?? 12;
       gone.push({
         key: k,
         after: before ? messageKey(before.msg) : null,
         mine: r.mine,
-        size: Math.min(r.msg.plaintext?.length ?? 12, 40),
+        size: Math.min(len, 40),
+        // About as tall as it was (ZUX-9): a long message doesn't collapse to one line first.
+        lines: Math.min(Math.ceil(len / 40), 12),
         step: stepNow(r.msg),
       });
     });
@@ -187,14 +212,18 @@ export function MessageList({
       );
     }
   }, [rows, sessionChat]);
-  const anchored = new Set(rows.map((r) => messageKey(r.msg)));
+  const anchored = useMemo(() => new Set(rows.map((r) => messageKey(r.msg))), [rows]);
   // A ghost whose neighbour also went sits at the top rather than vanish.
   const ghostsAfter = (key: string | null) =>
     ghosts
       .filter((g) => (key === null ? g.after === null || !anchored.has(g.after) : g.after === key))
       .map((g) => (
         <li key={`ghost-${g.key}`} className={`msg ${g.mine ? "msg-mine" : "msg-theirs"} msg-burning`} aria-hidden="true">
-          <div className={`bubble ${g.mine ? "bubble-mine" : "bubble-theirs"}`} data-step={g.step ?? undefined} style={{ inlineSize: `${g.size}ch` }}>
+          <div
+            className={`bubble ${g.mine ? "bubble-mine" : "bubble-theirs"}`}
+            data-step={g.step ?? undefined}
+            style={{ inlineSize: `${g.size}ch`, minBlockSize: `calc(${g.lines} * var(--leading-base) + 2 * var(--sp-2))` }}
+          >
             {"\u00a0"}
           </div>
         </li>
@@ -281,6 +310,51 @@ export function MessageList({
     }
   }, [onReadReceipt]);
 
+  // One flat, keyed list (ZA11Y-2): the joined row and the date separators are children of the
+  // <ol> with their own keys, so a new or deleted message never remounts them (and the log never
+  // reads them, or the code, again). A day's separator goes before the joined row (ZUX-14).
+  const items: React.ReactNode[] = [];
+  rows.forEach((r, i) => {
+    const { own, group } = burns[i]!;
+    if (r.date)
+      items.push(
+        <li key={`date-${r.date}`} className="date-sep meta">
+          {r.date}
+        </li>,
+      );
+    if (i === joinedIndex) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+    items.push(
+      // Keyed by cmid first: the ack gives our message a new id, and a remount would make the
+      // log announce it twice.
+      <MessageBubble
+        key={messageKey(r.msg)}
+        msg={r.msg}
+        mine={r.mine}
+        isFirst={r.isFirst}
+        isLast={r.isLast}
+        seen={r.mine && peerSeenMessageId === r.msg.messageId}
+        showReadReceipts={showReadReceipts}
+        waitingForContact={waiting}
+        reactions={reactionLists.get(r.msg.messageId)?.list ?? EMPTY}
+        senderNickname={r.mine ? null : peerNickname}
+        revealed={revealed.has(r.msg.messageId)}
+        selected={selectedId === r.msg.messageId}
+        onRetry={onRetry}
+        onDeleteUnsent={onDeleteUnsent}
+        onReveal={onReveal}
+        onOpenActions={onOpenActions}
+        onSelect={onSelect}
+        observe={observe}
+        step={own.step}
+        burnsAt={own.burnsAt}
+        groupStep={group?.step ?? null}
+        groupBurnsAt={group?.burnsAt ?? null}
+      />,
+      ...ghostsAfter(messageKey(r.msg)),
+    );
+  });
+  if (joinedIndex === rows.length) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+
   return (
     <>
       <ol className="msg-list" ref={listRef}>
@@ -290,50 +364,12 @@ export function MessageList({
             {hiddenCount === 1 ? "1 earlier message can't be shown in this tab." : `${hiddenCount} earlier messages can't be shown in this tab.`}
           </li>
         )}
-        {rows.map((r, i) => {
-          // The run's first message burns first: its time is the one to say (once, on the last).
-          let start = i;
-          while (start > 0 && !rows[start]?.isFirst) start--;
-          const first = rows[start] ?? r;
-          const groupBurnsAt = r.isLast && start !== i ? burnProps(first.msg, skew, serverNow, sessionChat).burnsAt : null;
-          return (
-          // Keyed by cmid first: the ack gives our message a new id, and a remount would make
-          // the log announce it twice.
-          <React.Fragment key={messageKey(r.msg)}>
-            {i === joinedIndex && joinedRow}
-            {r.date && (
-              <li className="date-sep meta">
-                {r.date}
-              </li>
-            )}
-            <MessageBubble
-              msg={r.msg}
-              mine={r.mine}
-              isFirst={r.isFirst}
-              isLast={r.isLast}
-              seen={r.mine && peerSeenMessageId === r.msg.messageId}
-              showReadReceipts={showReadReceipts}
-              waitingForContact={waiting}
-              reactions={reactionLists.get(r.msg.messageId)?.list ?? EMPTY}
-              senderNickname={r.mine ? null : peerNickname}
-              revealed={revealed.has(r.msg.messageId)}
-              selected={selectedId === r.msg.messageId}
-              onRetry={onRetry}
-              onDeleteUnsent={onDeleteUnsent}
-              onReveal={onReveal}
-              onOpenActions={onOpenActions}
-              onSelect={onSelect}
-              observe={observe}
-              {...burnProps(r.msg, skew, serverNow, sessionChat)}
-              groupBurnsAt={groupBurnsAt}
-            />
-            {ghostsAfter(messageKey(r.msg))}
-          </React.Fragment>
-          );
-        })}
-        {joinedIndex === rows.length && joinedRow}
+        {items}
       </ol>
 
+      {/* Outside the log (ZA11Y-1): opening it must not read as new messages. It is a popover in
+          the top layer, so where it sits in the DOM doesn't move it on screen. */}
+      {createPortal(
       <Menu
         id="message-actions"
         label="Message actions"
@@ -368,10 +404,14 @@ export function MessageList({
             Delete for both
           </MenuItem>
         )}
-      </Menu>
+      </Menu>,
+      document.body,
+      )}
     </>
   );
 }
+
+export const MessageList = memo(List);
 
 /**
  * Touch: the selected message's actions above the composer (O5, UX-7), like other messengers,

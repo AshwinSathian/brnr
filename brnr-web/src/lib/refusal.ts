@@ -12,7 +12,9 @@ export type Refusal =
   /** Another tab holds this chat's seat lock. */
   | Readonly<{ kind: "other_tab" }>
   /** Another tab took the seat. */
-  | Readonly<{ kind: "moved" }>;
+  | Readonly<{ kind: "moved" }>
+  /** A rejoin found no chat: it ended, or the server lost it (a restart). Not a typo'd code. */
+  | Readonly<{ kind: "gone" }>;
 
 /** The screen for a final hello refusal, or null when the hello may simply be retried. */
 export function refusalFor(r: HelloRefusal, selfId: string): Refusal | null {

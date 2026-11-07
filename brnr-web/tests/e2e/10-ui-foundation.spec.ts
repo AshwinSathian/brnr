@@ -121,7 +121,7 @@ test.describe("Primitives", () => {
       els.map((e) => e.getAttribute("role") + ":" + (e.textContent ?? "").trim()),
     );
     const sep = roles.findIndex((r) => r.startsWith("separator"));
-    expect(roles.slice(sep + 1)).toEqual(["menuitem:Leave chat", "menuitem:Block chat", "menuitem:Wipe chat"]);
+    expect(roles.slice(sep + 1)).toEqual(["menuitem:Leave chat", "menuitem:Wipe chat"]);
   });
 
   test("Menu: a tap outside closes it without activating what is underneath", async ({ page }) => {
@@ -171,8 +171,8 @@ test.describe("Primitives", () => {
   test("Destructive dialog focuses Cancel, and the page behind is inert", async ({ page, browserName }) => {
     await goToChat(page);
     await page.getByRole("button", { name: "More options" }).click();
-    await page.getByRole("menuitem", { name: "Block chat" }).click();
-    await expect(page.getByRole("dialog", { name: "Block this chat?" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Wipe chat" }).click();
+    await expect(page.getByRole("dialog", { name: "Clear this screen?" })).toBeVisible();
     expect(await focusedName(page)).toBe("Cancel");
     // showModal() makes everything outside the dialog inert.
     // WebKit lets Tab leave a modal for the browser chrome; Chromium cycles inside it.

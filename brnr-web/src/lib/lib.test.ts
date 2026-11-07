@@ -4,7 +4,7 @@ import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode, parseInvite } from "./chatCode";
 import { shareLink } from "./share";
 import { openSeats, RETURN_MAX } from "./returnList";
-import { EXITED_KEY, exitedAt, forgetStaleExit } from "./quickExit";
+import { EXITED_KEY, exitedAt, forgetStaleExit, hiddenByExit } from "./quickExit";
 import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
@@ -198,7 +198,7 @@ describe("ttlCopy", () => {
 
   it("endsAtLabel: a time today, 'tomorrow' after midnight", () => {
     const now = new Date(2026, 10, 7, 9, 0).getTime();
-    const time = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const today = new Date(2026, 10, 7, 21, 30);
     const tomorrow = new Date(2026, 10, 8, 8, 15);
     expect(endsAtLabel(today.getTime(), now)).toBe(`at ${time(today)}`);
@@ -207,7 +207,7 @@ describe("ttlCopy", () => {
 
   it("endsAtLabel: a time before today says yesterday, not just the time (return list)", () => {
     const now = new Date(2026, 10, 7, 9, 0).getTime();
-    const time = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const yesterday = new Date(2026, 10, 6, 22, 0);
     expect(endsAtLabel(yesterday.getTime(), now)).toBe(`yesterday at ${time(yesterday)}`);
   });
@@ -268,6 +268,7 @@ describe("return list (D17)", () => {
       seat("closed", { closed: true }),
       seat("forgotten", { forgotten: true }),
       seat("ended", { chatEndsAt: now - 1 }),
+      seat("refused", { ended: { kind: "ended", reason: "absent", by: null } }),
       ...Array.from({ length: 6 }, (_, i) => seat(`m${i}`, { createdAt: now - 100 - i })),
     ];
     const ids = openSeats(seats, now).map((s) => (s as { chatId: string }).chatId);
@@ -276,6 +277,8 @@ describe("return list (D17)", () => {
     expect(ids).not.toContain("unclaimed");
     expect(ids).not.toContain("closed");
     expect(ids).not.toContain("ended");
+    // ZCOR-1: a rejoin refused while away (seat ended) leaves the list at once.
+    expect(ids).not.toContain("refused");
   });
   it("judges the end on the server's clock", () => {
     // Our clock is 2 h behind the server's: a chat ending in 1 h by ours already ended.
@@ -285,6 +288,16 @@ describe("return list (D17)", () => {
     const seats = [seat("before", { createdAt: now - 5_000 }), seat("after", { createdAt: now - 10 })];
     const ids = openSeats(seats, now, now - 1_000).map((s) => (s as { chatId: string }).chatId);
     expect(ids).toEqual(["after"]);
+  });
+  it("ZSEC-2: a seat opened before the last quick exit never goes straight back in", () => {
+    const store = new Map<string, string>([[EXITED_KEY, String(now)]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null });
+    expect(hiddenByExit({ createdAt: now - 1 })).toBe(true);
+    expect(hiddenByExit({ createdAt: now })).toBe(true);
+    expect(hiddenByExit({ createdAt: now + 1 })).toBe(false);
+    store.clear();
+    expect(hiddenByExit({ createdAt: 0 })).toBe(false);
+    vi.unstubAllGlobals();
   });
   it("keeps the quick-exit time until every seat older than it is past the sweep's cap (2 days)", () => {
     const t = Date.parse("2026-11-07T12:00:00Z");

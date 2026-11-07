@@ -9,7 +9,6 @@ export const TTL_LABEL: Record<ChatTtlOption, string> = {
 };
 
 /** Every chat ends 24 hours after it starts, whatever its timer (D6). */
-export const BURN_CAP_LINE = "Every message burns within a day.";
 export const BURN_CAP_HOURS = "Messages burn within 24 hours.";
 
 /** What happens to messages under this timer. `endsAt` is endsAtLabel's phrase, once known. */
@@ -26,7 +25,7 @@ export function burnLine(ttl: ChatTtlOption, endsAt?: string): string {
 /** When `ms` is, as a phrase: "at 14:02", "yesterday at 14:02", "tomorrow at 14:02", "Monday at 14:02". */
 export function endsAtLabel(ms: number, now = Date.now()): string {
   const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(d) - day(new Date(now))) / 86_400_000);
   if (days === 0) return `at ${time}`;

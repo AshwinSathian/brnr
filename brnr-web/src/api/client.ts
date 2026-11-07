@@ -93,16 +93,19 @@ async function request<T>(opts: RequestOptions, accessToken: string | null): Pro
 
   const text = await res.text();
   if (!res.ok) {
-    throw Object.assign(new Error(`HTTP_${res.status}`), { status: res.status });
+    // The API's own 503 says BUSY (storage nearly full); any other 503 is an outage.
+    const busy = res.status === 503 && /"BUSY"/.test(text);
+    throw Object.assign(new Error(`HTTP_${res.status}`), { status: res.status, busy });
   }
   return (text ? JSON.parse(text) : null) as T;
 }
 
 const statusOf = (e: unknown) => (e as { status?: number } | null)?.status;
 
-/** Why an API call failed, in words a person can act on (UX-11): rate limited, or unreachable. */
+/** Why an API call failed, in words a person can act on (UX-11): busy (rate limited, or 503
+ * when BRNR's storage is nearly full), or unreachable. */
 export function apiErrorKind(e: unknown): "busy" | "offline" {
-  return statusOf(e) === 429 ? "busy" : "offline";
+  return statusOf(e) === 429 || (e as { busy?: boolean } | null)?.busy === true ? "busy" : "offline";
 }
 
 /** Waits before the 2nd and 3rd burner mint. */

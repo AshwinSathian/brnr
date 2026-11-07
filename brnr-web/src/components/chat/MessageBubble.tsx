@@ -1,8 +1,9 @@
-import React, { memo, useEffect, useRef } from "react";
+import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { AlertCircle, Check, CheckCheck, Eye, Flame, Lock, MoreHorizontal } from "lucide-react";
 import { MessageBodyType, sanitizeNickname } from "@brnr/contracts";
 import type { ChatMessage } from "../../chat/state";
 import { RenderCount } from "../../lib/renderCount";
+import { coarsePointer } from "../../lib/pointer";
 
 type Props = {
   msg: ChatMessage;
@@ -31,8 +32,10 @@ type Props = {
   observe: (el: HTMLElement | null) => void;
   /** How far it has burned (0 fresh … 3 nearly ash), and when it goes; null while unsent (L7). */
   step: 0 | 1 | 2 | 3 | null;
+  /** "at 7:25 AM", "tomorrow at 7:25 AM": endsAtLabel's phrase (ZA11Y-4). */
   burnsAt: string | null;
-  /** On a run's last bubble: when the run's first message burns, if it differs (it goes first). */
+  /** On a run's last bubble: when, and how far, the run's first message burns (it goes first). */
+  groupStep: 0 | 1 | 2 | 3 | null;
   groupBurnsAt: string | null;
 };
 
@@ -45,7 +48,25 @@ function radius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProp
 }
 
 const focusComposer = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// One formatter for every bubble (ZCQ-2); "7:24 AM", not "07:24 AM" (ZUX-8).
+const HM = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => HM.format(new Date(iso));
+
+/**
+ * A focused message is going (a view once burned): focus moves to the next message's actions,
+ * else the one before, else the composer, never to <body> (ZA11Y-3). Not to the composer on
+ * touch: that would pop the keyboard over the log.
+ */
+function keepFocus(li: HTMLElement) {
+  const btn = (el: Element | null) => el?.querySelector<HTMLElement>(".msg-actions-btn");
+  let next: Element | null = li.nextElementSibling;
+  while (next && !btn(next)) next = next.nextElementSibling;
+  let prev: Element | null = li.previousElementSibling;
+  while (prev && !btn(prev)) prev = prev.previousElementSibling;
+  const to = btn(next) ?? btn(prev);
+  if (to) to.focus();
+  else if (!coarsePointer()) focusComposer();
+}
 
 /** One message as a list item of the log (L5, A11Y-1/2/3). */
 function Bubble({
@@ -68,9 +89,15 @@ function Bubble({
   observe,
   step,
   burnsAt,
+  groupStep,
   groupBurnsAt,
 }: Props): React.ReactElement {
   const firstOfRun = groupBurnsAt !== null && groupBurnsAt !== burnsAt;
+  // The glyph shows once per run, on its last bubble, for the run's first message (ZUX-4).
+  const glyphStep = groupStep ?? step;
+  const burnWords = firstOfRun ? `Burns from ${groupBurnsAt.replace(/^at /, "")}` : burnsAt ? `Burns ${burnsAt}` : "";
+  const textId = useId();
+  const touched = useRef(false);
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
   const queued = !!msg.queued && mine;
@@ -85,6 +112,22 @@ function Bubble({
     if (wasHidden.current && !hiddenViewOnce && (!document.activeElement || document.activeElement === document.body)) bubble.current?.focus();
     wasHidden.current = hiddenViewOnce;
   }, [hiddenViewOnce]);
+  // Leaving while focus is inside (a burned view once): keep the keyboard user's place. A
+  // layout cleanup runs before React removes the node, so its neighbours are still there.
+  const item = useRef<HTMLLIElement>(null);
+  const itemRef = useCallback(
+    (el: HTMLLIElement | null) => {
+      item.current = el;
+      if (!mine) observe(el);
+    },
+    [mine, observe],
+  );
+  useLayoutEffect(() => {
+    const li = item.current;
+    return () => {
+      if (li && li.contains(document.activeElement)) keepFocus(li);
+    };
+  }, []);
 
   // The state, in words (A11Y-3, A11Y-5): what a sighted person reads from the meta line.
   const state = failed
@@ -100,7 +143,7 @@ function Bubble({
   return (
     <RenderCount id={msg.messageId}>
     <li
-      ref={mine ? undefined : observe}
+      ref={itemRef}
       data-id={msg.messageId}
       data-revealed={revealed || undefined}
       // Our own messages, their receipts and reactions aren't news: only additions from the
@@ -143,9 +186,14 @@ function Bubble({
         tabIndex={revealed ? -1 : undefined}
         style={radius(mine, isFirst, isLast)}
         dir="auto"
-        // Touch: a tap selects (O5, UX-7); the action bar above the composer takes over.
+        // Touch: a tap selects (O5, UX-7); the action bar above the composer takes over. On the
+        // click, after the tap's compatibility mousedown, so the bar's focus sticks (ZA11Y-7).
         onPointerUp={(e) => {
-          if (e.pointerType === "touch" && !hiddenViewOnce) onSelect(msg.messageId);
+          touched.current = e.pointerType === "touch";
+        }}
+        onClick={() => {
+          if (touched.current && !hiddenViewOnce) onSelect(msg.messageId);
+          touched.current = false;
         }}
       >
         {unreadable && (
@@ -160,7 +208,12 @@ function Bubble({
             Show message. It burns 2 seconds after.
           </button>
         )}
-        {text !== null && !unreadable && <span className="msg-text">{text}</span>}
+        {text !== null && !unreadable && (
+          // A revealed view once is read by the focus move; the log doesn't say it again (ZA11Y-3).
+          <span id={textId} className="msg-text" aria-live={!mine && msg.burnAfterReading ? "off" : undefined}>
+            {text}
+          </span>
+        )}
         {state && <span className="sr-only"> {state}</span>}
       </div>
 
@@ -216,23 +269,18 @@ function Bubble({
       <div className="msg-meta" aria-live="off">
         {/* Sent time first, then when it burns: two times, never side by side unexplained. */}
         {isLast && <span className="meta num">{time(msg.createdAt)}</span>}
-        {step !== null && (
-          // Every bubble, both sides (UX-5): four bars that empty, by shape as well as colour.
-          <span className="burn-glyph" data-step={step} title={burnsAt ? `Burns at ${burnsAt}` : undefined}>
+        {isLast && glyphStep !== null && (
+          // Once per run, both sides (UX-5, ZUX-4): a timer that empties clockwise, by shape as
+          // well as colour. In words too, for screen readers; shown at step 3.
+          <span className="burn-glyph" data-step={glyphStep} title={burnWords || undefined}>
             <span aria-hidden="true">
               <i />
               <i />
               <i />
               <i />
             </span>
-            {/* In words once per run of messages (the last), so a screen reader isn't told every time. */}
             {/* One node whose class changes at step 3, so the log never sees an addition. */}
-            {isLast && (
-              <span className={step === 3 ? "meta" : "sr-only"}>
-                {firstOfRun ? "Burns from " : "Burns at "}
-                {groupBurnsAt ?? burnsAt}
-              </span>
-            )}
+            <span className={glyphStep === 3 ? "meta" : "sr-only"}>{burnWords}</span>
           </span>
         )}
         {isLast && showReadReceipts && mine && !failed && (
@@ -248,6 +296,8 @@ function Bubble({
             className="msg-actions-btn"
             aria-haspopup="menu"
             aria-label="Message actions"
+            // Which message, for a list of buttons out of context (ZA11Y-5).
+            aria-describedby={text !== null && !unreadable ? textId : undefined}
             onClick={(e) => onOpenActions(msg.messageId, e.currentTarget)}
           >
             <MoreHorizontal size={16} aria-hidden="true" />

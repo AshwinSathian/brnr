@@ -31,6 +31,11 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
 
   // The anchor may not be focusable (a message bubble): then go back to what had focus before.
   const focusAnchor = () => {
+    // The anchor's message burned or was deleted while the menu was open (ZA11Y-3).
+    if (!anchorRef.current?.isConnected && !matchMedia("(pointer: coarse)").matches) {
+      document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
+      return;
+    }
     anchorRef.current?.focus();
     const before = focusedBefore.current;
     // Not into a text field: on touch that pops the keyboard after "Copy text".

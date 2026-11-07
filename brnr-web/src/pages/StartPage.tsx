@@ -13,7 +13,7 @@ import { openSeats } from "../lib/returnList";
 import { exitedAt, forgetStaleExit } from "../lib/quickExit";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
-import { BURN_CAP_LINE, burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
+import { burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
 
 const BUSY = "BRNR is busy right now. Try again in a minute.";
 
@@ -108,7 +108,7 @@ export function StartPage(): React.ReactElement {
           <h1 className="wordmark" translate="no">BRNR</h1>
           <p className="start-tagline">Burner chats for two</p>
           <p className="body-text">
-            Send one link and they join from their browser, without an app or an account. {BURN_CAP_LINE}
+            Send one link and they join from their browser, without an app or an account.
           </p>
         </header>
 
@@ -161,7 +161,7 @@ export function StartPage(): React.ReactElement {
                 ))}
               </ul>
               <p className="helper">
-                This browser remembers chats you're still in until they end. Chats opened in Safari stay in Safari.
+                This browser remembers chats you're still in until they end. Chats stay in the browser you opened them in.
               </p>
             </section>
           )}

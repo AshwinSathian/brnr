@@ -268,7 +268,10 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   await p2.keyboard.press("Escape");
   // The dialog's close event, a task later, returns focus to ⋮: let it land first.
   await expect(p2.getByRole("button", { name: "More options" })).toBeFocused();
+  // The menu's own close (a toggle event) can return focus once more; no person types this fast.
+  await observe(p2, 300);
   await reveal.focus();
+  await expect(reveal).toBeFocused();
   await reveal.press("Enter"); // keyboard works
   await expect(p2.getByText("read me once")).toBeVisible();
   // Focus moved to the text, not to <body>.
@@ -362,7 +365,8 @@ test("offline then back: announced as transitions, never 'may be blocking', head
 
 test("the burn explainer says this chat's real timer, what no timer reaches, and that it isn't audited (UX-13)", async ({ browser }) => {
   const [p1] = await create(browser, "1 hour");
-  await p1.getByRole("button", { name: /^Ends / }).click();
+  // No message yet on a 1-hour chat: the chip says how long one lasts (ZUX-3).
+  await p1.getByRole("button", { name: /^Messages burn after 1 hour \(chat ends / }).click();
   const d = p1.getByRole("dialog", { name: "What happens when this chat burns?" });
   await expect(d.getByText("Messages burn 1 hour after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
   await expect(d.getByText("Anything your contact screenshots or copies.")).toBeVisible();
@@ -380,8 +384,9 @@ test("expiry as material: every bubble burns down by shape, and a message near i
   await expect(glyphs).toHaveCount(2);
   await expect(mine).toHaveAttribute("data-step", "0");
   await expect(glyphs.first()).toContainText("Burns at"); // in words for screen readers
-  // The header counts down to the chat's end on the server's clock.
-  await expect(p1.getByRole("button", { name: /^Ends in \d+ h/ })).toBeVisible();
+  // On a 1-hour chat the header counts down to the next burn, on the server's clock; its name
+  // keeps the chat's end (ZUX-3).
+  await expect(p1.getByRole("button", { name: /^Next burns in (1 h|\d+ min) \(chat ends / })).toBeVisible();
 
   // 55 of 60 minutes later (92 % elapsed): step 3, and the time shows.
   await p1.clock.setFixedTime(Date.now() + 55 * 60_000);
@@ -453,19 +458,17 @@ test("return list: Start lists the open chat without its code, from local data o
   await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
   await expect(list).toHaveCount(0);
   await expect
-    .poll(() => p2.evaluate(async (c) => (await indexedDB.databases()).filter((d) => d.name?.includes(c)).length, code))
+    .poll(() => p2.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith("brnr-e2ee-v2:")).length))
     .toBe(0);
   auditUrls(code);
 });
 
-test("after a quick exit, Start offers no way back to the chat, in that tab or a new one (O6)", async ({ browser }) => {
+test("after a quick exit, the tab is blank and Start offers no way back to the chat in a new tab (O6, ZUX-6)", async ({ browser }) => {
   const [, p2, code] = await startPair(browser);
   await p2.getByLabel("Message input").focus();
   await p2.keyboard.press("Escape");
   await p2.keyboard.press("Escape");
-  await expect(p2).toHaveURL(/\/$/);
-  await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
-  await expect(p2.getByRole("region", { name: "Your open chats" })).toHaveCount(0);
+  await expect(p2).toHaveURL("about:blank");
   // Another tab of the same browser doesn't list it either.
   const tab = await p2.context().newPage();
   await tab.goto("/");
@@ -614,7 +617,7 @@ test("offline, wipe offers Clear this screen and keeps the seat (D11)", async ({
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
   await p1.getByRole("button", { name: "More options" }).click();
   await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
-  const dialog = p1.getByRole("dialog", { name: "Wipe this chat?" });
+  const dialog = p1.getByRole("dialog", { name: "Clear this screen?" });
   await expect(dialog.getByText("Can't reach BRNR, so the server copy stays until it burns", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Clear this screen" }).click();
   await expect(p1.getByText("still here")).toHaveCount(0);
