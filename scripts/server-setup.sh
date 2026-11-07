@@ -18,9 +18,9 @@
 #   9.  ~/.brnr scaffold — log dir, watchdog, deploy, status scripts
 #   10. PM2 — register brnr-api, save dump
 #   11. LaunchAgent: com.brnr.pm2 — watchdog with KeepAlive: true
-#   12. Git pre-push hook — smart build+restart, skips mobile-only pushes
-#   13. Smoke test — PM2 list, local health check
-#   14. Summary
+#   12. Smoke test — PM2 list, local health check
+#   13. Summary
+#   (The repo's pre-push hook lives in .husky/ and runs check:all; nothing deploys on push.)
 #
 # Usage:
 #   bash scripts/server-setup.sh [--skip-cloudflare] [--force-env]
@@ -66,7 +66,7 @@ PM2=""
 NPM=""
 
 # ── Step 1: Preflight ─────────────────────────────────────────────────────────
-step "1/13  Preflight"
+step "1/12  Preflight"
 
 # macOS only
 [[ "$(uname -s)" == "Darwin" ]] || die "This script is macOS-only."
@@ -89,7 +89,7 @@ fi
 success "Xcode CLT present."
 
 # ── Step 2: Homebrew ──────────────────────────────────────────────────────────
-step "2/13  Homebrew"
+step "2/12  Homebrew"
 
 if command -v brew &>/dev/null; then
   success "Homebrew already installed: $(brew --version | head -1)"
@@ -108,7 +108,7 @@ fi
 [[ -f /usr/local/bin/brew ]]    && eval "$(/usr/local/bin/brew shellenv)" || true
 
 # ── Step 3: NVM + Node.js ─────────────────────────────────────────────────────
-step "3/13  NVM + Node.js v$NODE_VERSION"
+step "3/12  NVM + Node.js v$NODE_VERSION"
 
 if [[ -s "$NVM_DIR/nvm.sh" ]]; then
   success "NVM already installed."
@@ -141,7 +141,7 @@ export PATH="$NODE_BIN:$PATH"
 success "Using Node $(node --version), npm $(npm --version)"
 
 # ── Step 4: PM2 ───────────────────────────────────────────────────────────────
-step "4/13  PM2"
+step "4/12  PM2"
 
 if [[ -x "$PM2" ]]; then
   success "PM2 already installed: $($PM2 --version)"
@@ -152,7 +152,7 @@ else
 fi
 
 # ── Step 5: Redis ─────────────────────────────────────────────────────────────
-step "5/13  Redis"
+step "5/12  Redis"
 
 if brew list redis &>/dev/null; then
   success "Redis already installed: $(redis-server --version | awk '{print $3}')"
@@ -167,7 +167,7 @@ bash "$REPO_ROOT/infra/redis/install.sh" || die "BRNR Redis did not start (see ~
 REDIS_PASS="$(awk '$1=="user" && $2=="default" {print substr($4,2)}' "$BRNR_HOME/redis/auth.conf")"
 
 # ── Step 6: npm workspace dependencies ───────────────────────────────────────
-step "6/13  npm workspace install"
+step "6/12  npm workspace install"
 
 cd "$REPO_ROOT"
 info "Running npm ci --ignore-scripts (workspace-aware from repo root)..."
@@ -180,7 +180,7 @@ info "Checking registry signatures and provenance..."
 success "Dependencies installed."
 
 # ── Step 7: .env file ─────────────────────────────────────────────────────────
-step "7/13  Environment (.env)"
+step "7/12  Environment (.env)"
 
 ENV_FILE="$BRNR_API_DIR/.env"
 ENV_EXAMPLE="$BRNR_API_DIR/.env.example"
@@ -228,7 +228,7 @@ done
 success ".env validation passed."
 
 # ── Step 8: Build ─────────────────────────────────────────────────────────────
-step "8/13  Build (contracts + NestJS)"
+step "8/12  Build (contracts + NestJS)"
 
 info "Building @brnr/contracts..."
 "$NPM" -w @brnr/contracts run build
@@ -240,7 +240,7 @@ info "Building brnr-api..."
 success "Build complete — dist/main.js ready."
 
 # ── Step 9: ~/.brnr scaffold ──────────────────────────────────────────────────
-step "9/13  ~/.brnr scaffold"
+step "9/12  ~/.brnr scaffold"
 
 mkdir -p "$LOG_DIR"
 info "Log directory: $LOG_DIR"
@@ -474,7 +474,7 @@ chmod +x "$STATUS"
 success "brnr-status.sh written."
 
 # ── Step 10: PM2 register + save ─────────────────────────────────────────────
-step "10/13  PM2 — register brnr-api"
+step "10/12  PM2 — register brnr-api"
 
 export PATH="$NODE_BIN:$PATH"
 
@@ -490,7 +490,7 @@ fi
 success "PM2 process saved to dump."
 
 # ── Step 11: LaunchAgent com.brnr.pm2 ────────────────────────────────────────
-step "11/13  LaunchAgent — com.brnr.pm2"
+step "11/12  LaunchAgent — com.brnr.pm2"
 
 PLIST="$HOME/Library/LaunchAgents/com.brnr.pm2.plist"
 PLIST_LABEL="com.brnr.pm2"
@@ -572,69 +572,8 @@ ROTATE_EOF
 launchctl load "$ROTATE_PLIST"
 success "com.brnr.logrotate: daily at 00:05, one gzipped copy kept."
 
-# ── Step 12: Git pre-push hook ────────────────────────────────────────────────
-step "12/13  Git pre-push hook"
-
-HOOK="$REPO_ROOT/.git/hooks/pre-push"
-
-cat > "$HOOK" <<HOOK_EOF
-#!/bin/bash
-# pre-push hook — rebuild brnr-api and restart the server when API or
-# contracts files change. Push is aborted on build failure.
-
-set -euo pipefail
-NODE_BIN="\$HOME/.nvm/versions/node/v$NODE_VERSION/bin"
-NPM="\$NODE_BIN/npm"
-PM2="\$NODE_BIN/pm2"
-REPO_ROOT="\$(git rev-parse --show-toplevel)"
-NULL_SHA="0000000000000000000000000000000000000000"
-BACKEND_PATH_RE='^(brnr-api|brnr-contracts)/'
-needs_build=false
-
-while IFS=' ' read -r local_ref local_sha remote_ref remote_sha; do
-  [[ "\$local_sha" == "\$NULL_SHA" ]] && continue
-  if [[ "\$remote_sha" == "\$NULL_SHA" ]]; then
-    base_sha="\$(git rev-list --max-parents=0 "\$local_sha")"
-  else
-    base_sha="\$remote_sha"
-  fi
-  if git diff --name-only "\$base_sha" "\$local_sha" 2>/dev/null \
-       | grep -qE "\$BACKEND_PATH_RE"; then
-    needs_build=true; break
-  fi
-done
-
-if ! \$needs_build; then
-  echo "[brnr] No backend changes — skipping build & restart."; exit 0
-fi
-
-echo "[brnr] Backend changes detected — building before push..."
-echo "[brnr] This may take ~30-60 s (contracts + NestJS compile)."
-echo ""
-cd "\$REPO_ROOT"
-if ! "\$NPM" -w brnr-api run build; then
-  echo ""; echo "[brnr] BUILD FAILED — push aborted."; exit 1
-fi
-
-echo ""; echo "[brnr] Build succeeded — restarting brnr-api..."
-export PATH="\$NODE_BIN:\$PATH"
-if "\$PM2" describe brnr-api >/dev/null 2>&1; then
-  "\$PM2" restart brnr-api --update-env
-  "\$PM2" save >/dev/null 2>&1 || true
-  echo "[brnr] brnr-api restarted."
-else
-  echo "[brnr] WARNING: PM2 process 'brnr-api' not found."
-fi
-
-echo ""; echo "[brnr] Deploy complete. Proceeding with push."
-exit 0
-HOOK_EOF
-
-chmod +x "$HOOK"
-success "pre-push hook installed at .git/hooks/pre-push."
-
-# ── Step 13: Smoke test ───────────────────────────────────────────────────────
-step "13/13  Smoke test"
+# ── Step 12: Smoke test ───────────────────────────────────────────────────────
+step "12/12  Smoke test"
 
 info "Waiting 3 s for brnr-api to come up..."
 sleep 3
@@ -714,7 +653,6 @@ cat <<SUMMARY
   Watchdog   $WATCHDOG
   Deploy     $DEPLOY
   Status     $STATUS
-  Hook       $REPO_ROOT/.git/hooks/pre-push
 
   Quick reference:
     bash ~/.brnr/brnr-status.sh    — full health snapshot
