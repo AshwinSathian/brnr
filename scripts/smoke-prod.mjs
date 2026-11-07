@@ -21,7 +21,7 @@ try {
 
   await p1.goto(`${base}/`);
   await p1.getByRole("button", { name: "Start a chat" }).click();
-  await expect(phase(p1)).toHaveText("Waiting for your contact", { timeout: 20_000 });
+  await expect(phase(p1)).toHaveText("Waiting for them to join", { timeout: 20_000 });
   code = ((await p1.locator(".chat-header-code").textContent()) ?? "").replace(/\s/g, "");
   if (!/^[0-9a-z]{12}$/.test(code)) throw new Error("no chat code on the creator's screen");
   step("create");
@@ -43,7 +43,7 @@ try {
   await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
   await p1.getByRole("dialog", { name: "Wipe this chat?" }).getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 15_000 });
-  await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 15_000 });
+  await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 15_000 });
   step("wipe");
   console.log(`PASS ${base}`);
 } catch (e) {
