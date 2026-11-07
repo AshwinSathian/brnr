@@ -42,7 +42,7 @@ Added by Stage Z (2026-11-07):
 - [ ] **An alert that leaves this Mac (ZTO-6).** The probe only posts macOS notifications. Pick a channel (Cloudflare Email Routing `send_email` from the fallback Worker on a 5-minute Cron Trigger, or an ntfy/Pushover POST from `scripts/brnr-probe.sh`) and give me the address/topic; the probe change is small.
 - [ ] **Give the test Redis user `+info` (ZSEC-1).** `bash infra/redis/install.sh` from the repo root rewrites the ACL rules (passwords kept) and restarts BRNR's Redis (drops current chats). Until then the memory guard fails open on the test stack only. Verify: `REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf) redis-cli -p 6380 --user brnr-test INFO memory | grep -c used_memory` → a number above 0.
 - [ ] **Deploy the fallback Worker with logs off (ZSEC-3).** Cloudflare kept 10 % of its requests for 3 days, longer than the Privacy page's "logs 2 days" and "IP up to a day"; `infra/fallback-worker/wrangler.jsonc` now has `"observability": { "enabled": false }`. Run `cd infra/fallback-worker && npx wrangler deploy --env=""`. Verify: Workers & Pages → the BRNR fallback Worker → Settings → Observability shows "Disabled", and `npx wrangler deployments list | head -5` lists today's deploy.
-- [ ] **Run CI once on GitHub (ZTO-5)** if I couldn't: `gh workflow run ci.yml && gh run watch`. It now also runs `npm run gates:web` (bundle budget, Lighthouse, mocked e2e with axe).
+- [x] *(done in Stage Z: run 42334042141 green after two gate fixes)* **Run CI once on GitHub (ZTO-5)** if I couldn't: `gh workflow run ci.yml && gh run watch`. It now also runs `npm run gates:web` (bundle budget, Lighthouse, mocked e2e with axe).
 
 ---
 
