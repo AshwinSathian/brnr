@@ -1,16 +1,5 @@
 import { IsEnum, IsUUID } from "class-validator";
-
-export const BRNR_DEVICES_ROUTES = {
-  root: "devices",
-  register: "register",
-  revoke: "revoke",
-} as const;
-
-export enum DevicePlatform {
-  Ios = "ios",
-  Android = "android",
-  Web = "web",
-}
+import { DevicePlatform } from "./constants";
 
 export class BrnrDeviceRegisterRequestDto {
   @IsUUID()

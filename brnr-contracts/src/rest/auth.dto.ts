@@ -1,20 +1,5 @@
 import { IsInt, IsString, IsUUID, Min, MinLength } from "class-validator";
 
-export const BRNR_AUTH_ROUTES = {
-  root: "auth",
-  burner: "burner",
-  refresh: "refresh",
-  me: "me",
-} as const;
-
-export enum BrnrJwtTokenType {
-  Access = "access",
-  Refresh = "refresh",
-}
-
-// convenience constant to avoid enum “magic” at callsites
-export const BRNR_JWT_TOKEN_TYPE = BrnrJwtTokenType;
-
 export class BrnrRefreshRequestDto {
   @IsString()
   @MinLength(1)

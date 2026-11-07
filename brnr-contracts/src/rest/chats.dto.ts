@@ -1,17 +1,6 @@
 import { IsIn, IsString, IsUUID, Matches } from "class-validator";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "../limits";
-
-export const BRNR_CHATS_ROUTES = {
-  root: "chats",
-  availability: "availability",
-} as const;
-
-/** A seat secret: 32 random bytes, base64url without padding (D1). */
-export const SEAT_SECRET_REGEX = /^[A-Za-z0-9_-]{43}$/;
-/** SHA-256 hex of the seat secret's UTF-8 text. */
-export const SEAT_SECRET_HASH_REGEX = /^[a-f0-9]{64}$/;
-/** An Ed25519 public key, base64url without padding. */
-export const SIGN_PK_REGEX = /^[A-Za-z0-9_-]{43}$/;
+import { SEAT_SECRET_HASH_REGEX, SIGN_PK_REGEX } from "./constants";
 
 /**
  * Creates a chat and claims its first seat for the caller (D23): the server generates the

@@ -1,10 +1,5 @@
 import { IsString, Matches } from "class-validator";
-import { SEAT_SECRET_REGEX } from "./chats.dto";
-
-export const BRNR_BLOCK_ROUTES = {
-  root: "chats",
-  block: "block",
-} as const;
+import { SEAT_SECRET_REGEX } from "./constants";
 
 /** Authorised by the caller's seat secret (G1), never by a deviceId. Ends the chat ("frozen"). */
 export class BlockChatRequestDto {

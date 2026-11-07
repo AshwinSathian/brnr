@@ -9,28 +9,13 @@ import {
 } from "class-validator";
 import type { ReportDisclosureV1 } from "brnr-e2ee";
 import { MAX_MESSAGE_BODY_LEN } from "../limits";
-import { SEAT_SECRET_REGEX } from "./chats.dto";
-
-export const BRNR_REPORTS_ROUTES = {
-  root: "chats",
-  reports: "reports",
-} as const;
-
-export const REPORT_CATEGORIES = [
-  "SPAM",
-  "THREATENING",
-  "INAPPROPRIATE",
-  "OTHER",
-] as const;
-
-export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
-
-/** A report carries at most 20 messages. */
-export const REPORT_MAX_MESSAGES = 20 as const;
-export const REPORT_NOTE_MAX_LEN = 500 as const;
-
-/** Reports are retained 30 days for founder review, then auto-purged. */
-export const REPORT_TTL_SEC = 2_592_000 as const;
+import {
+  REPORT_CATEGORIES,
+  REPORT_MAX_MESSAGES,
+  REPORT_NOTE_MAX_LEN,
+  SEAT_SECRET_REGEX,
+  type ReportCategory,
+} from "./constants";
 
 /**
  * One disclosed message (D14): the stored envelope's id, the MessageV2 the server relayed,

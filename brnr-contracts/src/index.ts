@@ -1,5 +1,6 @@
 export * from "./chat-id";
 export * from "./limits";
+export * from "./rest/constants";
 export * from "./rest/auth.dto";
 export * from "./rest/block.dto";
 export * from "./rest/chats.dto";
