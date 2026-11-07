@@ -883,9 +883,36 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .chat-header-id { flex: 1 1 0; }
 /* The status line may take a second row rather than clip a chip that still takes focus. */
 .chat-header-status { flex-wrap: wrap; }
-.chip-short { display: none; }
-@media (width < 24rem) {
-  .chip-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .chip-short { display: inline; }
-}
 .start-audit { text-align: center; }
+
+/* ── Phase 7: expiry as material, the burn moment (Appendix A) ─────────────── */
+.bubble-mine[data-step="1"] { background: var(--bubble-mine-1); }
+.bubble-mine[data-step="2"] { background: var(--bubble-mine-2); }
+.bubble-mine[data-step="3"] { background: var(--bubble-mine-3); }
+.bubble { transition: background-color var(--motion-micro) var(--ease-out); }
+/* Four bars that empty as the message burns: shape, not colour, carries it (forced colours,
+   greyscale). Step 0 has four filled, step 3 one. */
+.burn-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); }
+.burn-glyph > span[aria-hidden] { display: inline-flex; align-items: flex-end; gap: 2px; block-size: 10px; }
+/* A filled bar is solid; an empty one is a 1px outline: shape, not colour (forced colours, greyscale). */
+.burn-glyph i { display: block; inline-size: 4px; border-radius: 1px; background: currentColor; }
+.burn-glyph i:nth-child(1) { block-size: 4px; }
+.burn-glyph i:nth-child(2) { block-size: 6px; }
+.burn-glyph i:nth-child(3) { block-size: 8px; }
+.burn-glyph i:nth-child(4) { block-size: 10px; }
+.burn-glyph[data-step="1"] i:nth-child(4),
+.burn-glyph[data-step="2"] i:nth-child(n + 3),
+.burn-glyph[data-step="3"] i:nth-child(n + 2) { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+@media (forced-colors: active) { .burn-glyph { forced-color-adjust: none; color: CanvasText; } }
+.msg-meta { flex-wrap: wrap; }
+@keyframes burnAway {
+  0% { opacity: 1; filter: none; transform: none; }
+  45% { opacity: 1; filter: sepia(1) saturate(3) brightness(1.15); }
+  100% { opacity: 0; filter: grayscale(1) blur(2px); transform: translateY(-4px) scale(0.97); }
+}
+@keyframes fadeAway { to { opacity: 0; } }
+.msg-burning { animation: burnAway var(--motion-burn) var(--ease-in) forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .msg-burning { animation: fadeAway 120ms linear forwards; }
+}
+@media (width < 24rem) { .chip-hide-narrow { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }

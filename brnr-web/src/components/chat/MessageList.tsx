@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, Flag, Trash2, X } from "lucide-react";
-import { messageKey, type ChatMessage, type Reactions } from "../../chat/state";
+import { burnStep, messageKey, type ChatMessage, type Reactions } from "../../chat/state";
 import { isUnsent } from "../../lib/messageMerge";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBubble } from "./MessageBubble";
@@ -36,6 +36,14 @@ export function buildRows(messages: ReadonlyArray<ChatMessage>, selfId: string):
       date,
     };
   });
+}
+
+/** A delivered message's burn step and time (L7); unsent ones have no clock yet. */
+function burnProps(m: ChatMessage, skew: number, serverNow: number, sessionChat: boolean): { step: 0 | 1 | 2 | 3 | null; burnsAt: string | null } {
+  const expires = m.expiresAt ? Date.parse(m.expiresAt) : NaN;
+  if (!Number.isFinite(expires) || m.queued || m.pending || m.sendFailed) return { step: null, burnsAt: null };
+  const life = sessionChat ? DAY_MS : expires - Date.parse(m.createdAt);
+  return { step: burnStep(expires, life, serverNow), burnsAt: clock(expires - skew) };
 }
 
 /** What can be done to one message: the shared Menu and the touch action bar use the same list. */
@@ -80,7 +88,20 @@ type Props = {
   onSelect: (messageId: string) => void;
   /** False when it couldn't be sent yet; the message is tried again on the next pass. */
   onReadReceipt: ((messageId: string) => boolean) | null;
+  /** The server's clock at the last minute tick (L7), and its offset from ours for clock times. */
+  serverNow: number;
+  skew: number;
+  /** Session chats measure burn against the chat's 24 hours, not the message (Appendix A). */
+  sessionChat: boolean;
 };
+
+/** How long the burn moment lasts (Appendix A motion); reduced motion keeps 120 ms. */
+export const BURN_MS = 600;
+const DAY_MS = 24 * 3_600_000;
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** A message that just left (burned, deleted, expired), shown for the burn moment. */
+type Ghost = { key: string; after: string | null; mine: boolean; size: number; step: number | null };
 
 /**
  * The message log (L5): `role=log` around an `<ol>`, so new messages are announced and a
@@ -106,8 +127,68 @@ export function MessageList({
   onReveal,
   onSelect,
   onReadReceipt,
+  serverNow,
+  skew,
+  sessionChat,
 }: Props): React.ReactElement {
   const rows = useMemo(() => buildRows(messages, selfId), [messages, selfId]);
+
+  // The burn moment (L7): a message that leaves stays as an aria-hidden, text-free ghost of
+  // its size for the burn (no plaintext lingers in the DOM, and nothing hidden shows).
+  const prev = useRef<Row[]>(rows);
+  const skewRef = useRef(skew);
+  skewRef.current = skew;
+  const serverNowRef = useRef(serverNow);
+  serverNowRef.current = serverNow;
+  const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useLayoutEffect(() => {
+    const keys = new Set(rows.map((r) => messageKey(r.msg)));
+    const ids = new Set(rows.map((r) => r.msg.messageId));
+    const gone: Ghost[] = [];
+    prev.current.forEach((r, i) => {
+      const k = messageKey(r.msg);
+      if (keys.has(k) || ids.has(r.msg.messageId)) return; // still here, maybe re-keyed
+      const before = prev.current.slice(0, i).reverse().find((p) => keys.has(messageKey(p.msg)));
+      gone.push({
+        key: k,
+        after: before ? messageKey(before.msg) : null,
+        mine: r.mine,
+        size: Math.min(r.msg.plaintext?.length ?? 12, 40),
+        step: burnProps(r.msg, skewRef.current, serverNowRef.current, sessionChat).step,
+      });
+    });
+    prev.current = rows;
+    // A message that came back (Undo) drops its ghost; a second removal doesn't double it.
+    setGhosts((g) => {
+      const kept = g.filter((x) => !keys.has(x.key) && !gone.some((n) => n.key === x.key));
+      return gone.length || kept.length !== g.length ? [...kept, ...gone] : g;
+    });
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    for (const g of gone) {
+      clearTimeout(timers.current.get(g.key));
+      timers.current.set(
+        g.key,
+        setTimeout(() => {
+          timers.current.delete(g.key);
+          setGhosts((all) => all.filter((x) => x !== g));
+        }, reduce ? 120 : BURN_MS),
+      );
+    }
+  }, [rows, sessionChat]);
+  const anchored = new Set(rows.map((r) => messageKey(r.msg)));
+  // A ghost whose neighbour also went sits at the top rather than vanish.
+  const ghostsAfter = (key: string | null) =>
+    ghosts
+      .filter((g) => (key === null ? g.after === null || !anchored.has(g.after) : g.after === key))
+      .map((g) => (
+        <li key={`ghost-${g.key}`} className={`msg ${g.mine ? "msg-mine" : "msg-theirs"} msg-burning`} aria-hidden="true">
+          <div className={`bubble ${g.mine ? "bubble-mine" : "bubble-theirs"}`} data-step={g.step ?? undefined} style={{ inlineSize: `${g.size}ch` }}>
+            {"\u00a0"}
+          </div>
+        </li>
+      ));
   // Same array per message while its own reactions don't change, so memo holds for the rest.
   const listCache = useRef(new Map<string, { src: ReadonlyMap<string, string>; list: string[] }>());
   const reactionLists = useMemo(() => {
@@ -199,12 +280,18 @@ export function MessageList({
   return (
     <>
       <ol className="msg-list" ref={listRef}>
+        {ghostsAfter(null)}
         {hiddenCount > 0 && (
           <li className="meta date-sep">
             {hiddenCount === 1 ? "1 earlier message can't be shown in this tab." : `${hiddenCount} earlier messages can't be shown in this tab.`}
           </li>
         )}
-        {rows.map((r, i) => (
+        {rows.map((r, i) => {
+          // The run's first message burns first: its time is the one to say (once, on the last).
+          let start = i;
+          while (start > 0 && !rows[start].isFirst) start--;
+          const groupBurnsAt = r.isLast && start !== i ? burnProps(rows[start].msg, skew, serverNow, sessionChat).burnsAt : null;
+          return (
           // Keyed by cmid first: the ack gives our message a new id, and a remount would make
           // the log announce it twice.
           <React.Fragment key={messageKey(r.msg)}>
@@ -232,9 +319,13 @@ export function MessageList({
               onOpenActions={onOpenActions}
               onSelect={onSelect}
               observe={observe}
+              {...burnProps(r.msg, skew, serverNow, sessionChat)}
+              groupBurnsAt={groupBurnsAt}
             />
+            {ghostsAfter(messageKey(r.msg))}
           </React.Fragment>
-        ))}
+          );
+        })}
         {joinedIndex === rows.length && joinedRow}
       </ol>
 

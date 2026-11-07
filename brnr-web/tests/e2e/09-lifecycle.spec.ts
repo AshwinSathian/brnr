@@ -369,6 +369,59 @@ test("the burn explainer says this chat's real timer, what no timer reaches, and
   await expect(d.getByText("24 hours", { exact: false })).toHaveCount(0);
 });
 
+test("expiry as material: every bubble burns down by shape, and a message near its end says when (L7, UX-5)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser, "1 hour");
+  await send(p1, p2, "watch me burn");
+  await send(p2, p1, "me too");
+  const mine = p1.locator(".bubble-mine", { hasText: "watch me burn" });
+  const glyphs = p1.locator(".burn-glyph");
+  await expect(glyphs).toHaveCount(2);
+  await expect(mine).toHaveAttribute("data-step", "0");
+  await expect(glyphs.first()).toContainText("Burns at"); // in words for screen readers
+  // The header counts down to the chat's end on the server's clock.
+  await expect(p1.getByRole("button", { name: /^Ends in \d+ h/ })).toBeVisible();
+
+  // 55 of 60 minutes later (92 % elapsed): step 3, and the time shows.
+  await p1.clock.setFixedTime(Date.now() + 55 * 60_000);
+  await p1.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(mine).toHaveAttribute("data-step", "3");
+  await expect(p1.locator(".msg-mine .burn-glyph")).toContainText(/Burns at \d/);
+  await expect(p1.locator(".msg-mine .burn-glyph .meta")).toBeVisible();
+  // Without colour: one bar of four still filled.
+  // Without colour: one bar of four still solid, three only outlined.
+  const bars = () => p1.locator(".msg-mine .burn-glyph i").evaluateAll((els) => els.map((e) => [getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)", getComputedStyle(e).boxShadow !== "none"]));
+  expect(await bars()).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  await p1.emulateMedia({ forcedColors: "active" });
+  expect(await bars()).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  await p1.screenshot({ path: test.info().outputPath("forced-colors-step3.png") });
+});
+
+test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", async ({ browser }) => {
+  const [p1, p2] = await startPair(browser);
+  for (const t of ["burn slow", "burn fast"]) await send(p1, p2, t);
+  const watch = (p: Page) =>
+    p.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          new MutationObserver((ms, o) => {
+            const ghost = document.querySelector(".msg-burning");
+            if (!ghost) return;
+            o.disconnect();
+            resolve(ghost.getAnimations().map((a) => Number(a.effect?.getTiming().duration)));
+          }).observe(document.querySelector(".msg-list")!, { childList: true, subtree: true });
+        }),
+    );
+  let durations = watch(p1);
+  await p1.getByText("burn slow").click({ button: "right" });
+  await p1.getByRole("menuitem", { name: "Delete for both" }).click();
+  expect(await durations).toContain(600);
+  await p1.emulateMedia({ reducedMotion: "reduce" });
+  durations = watch(p1);
+  await p1.getByText("burn fast").click({ button: "right" });
+  await p1.getByRole("menuitem", { name: "Delete for both" }).click();
+  expect(Math.max(...(await durations))).toBeLessThanOrEqual(120);
+});
+
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
   const [p1, , code] = await startPair(browser);
   const tab2 = await p1.context().newPage();

@@ -169,3 +169,34 @@ test.describe("reflow and forced colours (L5)", () => {
     expect(style).not.toBe("none");
   });
 });
+
+test.describe("accent allowlist (L7, Appendix A)", () => {
+  /** Visible elements painted in the accent (text or fill), not counting sent bubbles. */
+  const accentCount = (page: import("@playwright/test").Page) =>
+    page.evaluate(() => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--accent)";
+      document.body.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      return [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => {
+        if (el.closest(".bubble-mine, .sr-only") || !el.checkVisibility?.() || !el.getClientRects().length) return false;
+        const cs = getComputedStyle(el);
+        const own = el.childNodes.length && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
+        const svg = el instanceof SVGElement && (cs.fill === accent || cs.stroke === accent);
+        return cs.backgroundColor === accent || cs.borderTopColor === accent || svg || (own && cs.color === accent);
+      }).map((el) => el.className || el.tagName);
+    });
+
+  for (const scheme of ["dark", "light"] as const) {
+    test(`at most two accent elements per view (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await goToStart(page);
+      expect(await accentCount(page)).toHaveLength(2); // wordmark, Start a chat
+      await page.goto("/c#0123456789ab.1h");
+      expect(await accentCount(page)).toHaveLength(2); // wordmark, Join this chat
+      await goToChat(page);
+      expect((await accentCount(page)).length).toBeLessThanOrEqual(2);
+    });
+  }
+});

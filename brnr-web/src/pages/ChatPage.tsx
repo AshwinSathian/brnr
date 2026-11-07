@@ -5,7 +5,7 @@ import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
 import { endsAtLabel } from "../lib/ttlCopy";
 import type { ReportCategory } from "@brnr/contracts";
 import { UNDO_DELETE_MS, type ReportPreviewItem } from "../chat/session";
-import { connectionNote, hasQueue, messageKey, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
+import { connectionNote, countdownLabel, countdownNote, hasQueue, messageKey, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
 import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
 import { currentChatId } from "../lib/openChat";
@@ -20,7 +20,7 @@ import { ChatRefusal } from "./ChatRefusal";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
-import { MessageActionBar, MessageList } from "../components/chat/MessageList";
+import { BURN_MS, MessageActionBar, MessageList } from "../components/chat/MessageList";
 import { EmptyState } from "../components/chat/EmptyState";
 import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
 import { useConnectivity } from "../hooks/useConnectivity";
@@ -67,6 +67,55 @@ function useConnectionNote(offline: boolean, status: ChatState["status"]): strin
     prev.current = { ...next, everConnected: next.everConnected || status === "connected" };
   }, [offline, status]);
   return note;
+}
+
+/**
+ * The server's clock, read once a minute (L7): one interval for every bubble's burn step and
+ * the header countdown, re-read when the connection (and so the skew) is back.
+ */
+function useServerMinute(serverNow: () => number, status: ChatState["status"]): number {
+  const [now, setNow] = useState(serverNow);
+  useEffect(() => {
+    const read = () => setNow(serverNow());
+    read();
+    const t = setInterval(read, 60_000);
+    // Back to the tab: the clock may have moved more than a minute.
+    const onVisible = () => document.visibilityState === "visible" && read();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [serverNow, status]);
+  return now;
+}
+
+/** The countdown's marks for the status region: 1 hour, 10 minutes, 1 minute (never each tick). */
+function useCountdownNote(left: number | null): string {
+  const [note, setNote] = useState("");
+  const prev = useRef<number | null>(null);
+  useEffect(() => {
+    if (left === null) return;
+    const n = countdownNote(prev.current, left);
+    if (n) setNote(n);
+    prev.current = left;
+  }, [left]);
+  return note;
+}
+
+function useDelayedRefusal(refusal: ChatState["refusal"], hadMessages: boolean): ChatState["refusal"] {
+  const had = useRef(hadMessages);
+  if (!refusal) had.current = hadMessages;
+  // Only a chat whose time ran out burns on screen; anything else shows in the same commit.
+  const delay = refusal?.kind === "ended" && refusal.reason === "expired" && had.current;
+  const [shown, setShown] = useState<ChatState["refusal"]>(null);
+  useEffect(() => {
+    if (!delay) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const t = setTimeout(() => setShown(refusal), reduce ? 120 : BURN_MS);
+    return () => clearTimeout(t);
+  }, [delay, refusal]);
+  return delay ? shown : refusal;
 }
 
 /** The contact's messages that arrived while this tab was hidden, for the title (L3). */
@@ -355,7 +404,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const suspect = state.status === "error";
   const conn = useConnectivity(suspect);
   const connNote = useConnectionNote(conn.state === "offline", state.status);
+  const serverNow = useServerMinute(session.serverNow, state.status);
+  const msLeft = state.chatEndsAt === null ? null : state.chatEndsAt - serverNow;
+  const endNote = useCountdownNote(msLeft);
   const announcement = useRoomAnnouncement(phase);
+  // An ended chat that had messages shows its burn moment first (L7): 600 ms of the log
+  // burning, then the ended screen. Any other refusal shows at once.
+  const shownRefusal = useDelayedRefusal(state.refusal, state.messages.length > 0);
   const { hiddenCount, rest } = useMemo(
     () => splitUnreadable(state.held.size ? state.messages.filter((m) => !state.held.has(m.messageId)) : state.messages),
     [state.messages, state.held],
@@ -382,12 +437,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     );
   }
 
-  if (state.refusal) {
+  if (shownRefusal) {
+    const refusal = shownRefusal;
     return (
       <>
-      <title>{state.refusal.kind === "other_tab" || state.refusal.kind === "moved" ? "Chat · BRNR" : tabTitle("ended", 0)}</title>
+      <title>{refusal.kind === "other_tab" || refusal.kind === "moved" ? "Chat · BRNR" : tabTitle("ended", 0)}</title>
       <ChatRefusal
-        refusal={state.refusal}
+        refusal={refusal}
         onStartNew={() => navigate("/", { replace: true })}
         onTakeOver={takeOver}
       />
@@ -420,13 +476,15 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onReport={handleReport}
             onBlock={() => setConfirm("block")}
             chatTtl={state.chatTtl}
-            endsAt={state.chatEndsAt}
+            endsAt={state.chatEndsAt === null ? null : state.chatEndsAt - session.skewMs}
+            endsIn={msLeft === null ? null : countdownLabel(msLeft)}
             peerNickname={state.peerNickname}
             menuTriggerRef={menuTriggerRef}
           />
 
           <ConnectivityBanner suspect={suspect} {...conn} onRetry={retryConnection} />
           <p className="sr-only" role="status">{connNote}</p>
+          <p className="sr-only" role="status">{endNote}</p>
 
           {/* Pinned until the other seat fills, through reconnects too (a QR mid-scan stays). */}
           {!state.peer && state.chatTtl !== null && (
@@ -445,7 +503,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
           {/* Messages: only this region scrolls. role=log announces additions only (A11Y-2). */}
           <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions">
-            {state.messages.length === 0 && !joinedRow ? (
+            {/* Kept while an expired chat shows its burn moment, so its messages can burn. */}
+            {state.messages.length === 0 && !joinedRow && !(state.refusal && !shownRefusal) ? (
               !waiting && <EmptyState />
             ) : (
               <MessageList
@@ -467,6 +526,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                 onReveal={session.revealViewOnce}
                 onSelect={toggleSelect}
                 onReadReceipt={prefs.showReadReceipts && online ? sendReadReceipt : null}
+                serverNow={serverNow}
+                skew={session.skewMs}
+                sessionChat={state.chatTtl === "session"}
               />
             )}
             <div ref={messagesEndRef} />
@@ -514,7 +576,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onSend={(text, opts) => sendMessage(text, opts)}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
-            disabled={state.peer?.state === "left"}
+            disabled={state.peer?.state === "left" || !!state.refusal}
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
             placeholder={
               state.peer?.state === "left"

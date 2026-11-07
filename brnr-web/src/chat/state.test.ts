@@ -1,7 +1,7 @@
 import type { ChatParticipantPayload, MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../lib/messageMerge";
-import { connectionNote, hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
+import { burnStep, connectionNote, countdownLabel, countdownNote, hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
 
 const ME = "me-device-000000";
 const THEM = "them-device-00000";
@@ -188,4 +188,39 @@ describe("connectionNote (A11Y-6): transitions only, never a ticking countdown",
     ["a socket drop is the banner's, not a shout", { offline: false, status: "connected", everConnected: true }, { offline: false, status: "disconnected", everConnected: true }, null],
   ];
   for (const [name, prev, next, want] of cases) it(name, () => expect(connectionNote(prev, next)).toBe(want));
+});
+
+describe("visible burn (L7, UX-5)", () => {
+  const H = 3_600_000;
+  const steps: Array<[string, number, 0 | 1 | 2 | 3]> = [
+    ["fresh", 1, 0],
+    ["just over half left", 0.51, 0],
+    ["half left", 0.5, 1],
+    ["a quarter left", 0.25, 2],
+    ["a tenth left", 0.1, 3],
+    ["8% left (92% elapsed)", 0.08, 3],
+    ["already past", -0.1, 3],
+  ];
+  for (const [name, left, want] of steps)
+    it(`burnStep: ${name} → ${want}`, () => expect(burnStep(t0 + left * H, H, t0)).toBe(want));
+  it("burnStep with no lifetime is fresh", () => expect(burnStep(t0, 0, t0)).toBe(0));
+
+  it("countdownLabel: hours and minutes, never seconds", () => {
+    expect(countdownLabel(23 * H + 59 * 60_000)).toBe("Ends in 23 h 59 min");
+    expect(countdownLabel(3 * H)).toBe("Ends in 3 h");
+    expect(countdownLabel(9 * 60_000 + 59_000)).toBe("Ends in 10 min");
+    expect(countdownLabel(59_000)).toBe("Ends in under a minute");
+    expect(countdownLabel(-1)).toBe("Ending now");
+  });
+
+  it("countdownNote speaks only when it crosses 1 hour, 10 minutes and 1 minute", () => {
+    expect(countdownNote(61 * 60_000, 59 * 60_000)).toBe("This chat ends in 1 hour.");
+    expect(countdownNote(59 * 60_000, 58 * 60_000)).toBeNull();
+    expect(countdownNote(11 * 60_000, 9 * 60_000)).toBe("This chat ends in 10 minutes.");
+    expect(countdownNote(70_000, 50_000)).toBe("This chat ends in 1 minute.");
+    expect(countdownNote(null, 5 * 60_000)).toBeNull(); // the first reading isn't news
+    expect(countdownNote(3 * H, 2 * H)).toBeNull();
+    expect(countdownNote(70 * 60_000, 5 * 60_000)).toBe("This chat ends in 10 minutes."); // after a hidden tab
+    expect(countdownNote(2 * H, 30_000)).toBe("This chat ends in 1 minute.");
+  });
 });

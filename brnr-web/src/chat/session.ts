@@ -1120,6 +1120,14 @@ export class ChatSession {
     if (settled && this.deletes.delete(messageId)) this.persistLocal();
   }
 
+  /** The server's clock, from the last hello's skew (D6): what the burn and the countdown follow. */
+  serverNow = (): number => Date.now() + this.skew;
+
+  /** serverNow − Date.now(), from the last hello. */
+  get skewMs(): number {
+    return this.skew;
+  }
+
   /** "They match. Mark verified." (L4). False if the pin isn't ok (a key change, or none yet). */
   markVerified = async (): Promise<boolean> => {
     const ok = await markPinVerified(this.chatId);

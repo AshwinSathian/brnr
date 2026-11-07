@@ -245,6 +245,12 @@ describe("connect", () => {
     expect(e2.markSeatClaimed).toHaveBeenCalledWith(CHAT, ENDS, expect.any(Number));
   });
 
+  it("L7: serverNow follows the server's clock from the hello's skew", async () => {
+    respond = server({ [ChatEvents.ClientHello]: () => ({ ...helloOk(), sync: { ...helloOk().sync, serverNow: Date.now() + 2 * 3_600_000 } }) });
+    await open();
+    expect(Math.round((s.serverNow() - Date.now()) / 60_000)).toBe(120);
+  });
+
   it("CQ-20: builds the hello bundle on every connect", async () => {
     await open();
     sock.disconnect().connect();

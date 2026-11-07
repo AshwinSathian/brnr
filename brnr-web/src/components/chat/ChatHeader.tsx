@@ -54,6 +54,8 @@ type Props = {
   chatTtl: ChatTtlOption | null;
   /** When the chat ends, in local epoch ms (D6); null until the server has said. */
   endsAt: number | null;
+  /** "Ends in 3 h 12 min", on the server's clock, to the minute (L7). */
+  endsIn: string | null;
   peerNickname: string | null;
   /** The ⋮ trigger; dialogs opened from the menu return focus here. */
   menuTriggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -96,6 +98,7 @@ export function ChatHeader({
   verified,
   chatTtl,
   endsAt,
+  endsIn,
   peerNickname,
   menuTriggerRef,
 }: Props): React.ReactElement {
@@ -104,8 +107,6 @@ export function ChatHeader({
   const [explainerOpen, setExplainerOpen] = useState(false);
   const [icon, label] = phaseLine(phase, status, encrypted, offline);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
-  // A narrow header shows just the time (A11Y-9); the full phrase stays in the name.
-  const endsShort = endsAt === null ? "" : new Date(endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
 
   return (
@@ -128,8 +129,16 @@ export function ChatHeader({
             {ends && (
               <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={() => setExplainerOpen(true)}>
                 <Flame size={12} aria-hidden="true" />
-                Ends <span className="chip-long">{ends}</span>
-                <span className="chip-short" aria-hidden="true">{endsShort}</span>
+                {endsIn?.startsWith("Ends in ") ? (
+                  <>
+                    {/* Narrow headers show just the time left; the name keeps the whole phrase (A11Y-9). */}
+                    <span className="chip-hide-narrow">Ends in </span>
+                    {endsIn.replace(/^Ends in /, "")}
+                  </>
+                ) : (
+                  (endsIn ?? "Ends")
+                )}
+                <span className="sr-only"> ({ends})</span>
               </button>
             )}
             {encrypted && (

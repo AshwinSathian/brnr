@@ -29,6 +29,11 @@ type Props = {
   onSelect: (messageId: string) => void;
   /** The list's shared IntersectionObserver (read receipts). */
   observe: (el: HTMLElement | null) => void;
+  /** How far it has burned (0 fresh … 3 nearly ash), and when it goes; null while unsent (L7). */
+  step: 0 | 1 | 2 | 3 | null;
+  burnsAt: string | null;
+  /** On a run's last bubble: when the run's first message burns, if it differs (it goes first). */
+  groupBurnsAt: string | null;
 };
 
 function radius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProperties {
@@ -61,7 +66,11 @@ function Bubble({
   onOpenActions,
   onSelect,
   observe,
+  step,
+  burnsAt,
+  groupBurnsAt,
 }: Props): React.ReactElement {
+  const firstOfRun = groupBurnsAt !== null && groupBurnsAt !== burnsAt;
   const failed = !!msg.sendFailed;
   const pending = !!msg.pending && mine;
   const queued = !!msg.queued && mine;
@@ -130,6 +139,7 @@ function Bubble({
           .filter(Boolean)
           .join(" ")}
         ref={bubble}
+        data-step={step ?? undefined}
         tabIndex={revealed ? -1 : undefined}
         style={radius(mine, isFirst, isLast)}
         dir="auto"
@@ -204,7 +214,27 @@ function Bubble({
       )}
 
       <div className="msg-meta" aria-live="off">
+        {/* Sent time first, then when it burns: two times, never side by side unexplained. */}
         {isLast && <span className="meta num">{time(msg.createdAt)}</span>}
+        {step !== null && (
+          // Every bubble, both sides (UX-5): four bars that empty, by shape as well as colour.
+          <span className="burn-glyph" data-step={step} title={burnsAt ? `Burns at ${burnsAt}` : undefined}>
+            <span aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+            {/* In words once per run of messages (the last), so a screen reader isn't told every time. */}
+            {/* One node whose class changes at step 3, so the log never sees an addition. */}
+            {isLast && (
+              <span className={step === 3 ? "meta" : "sr-only"}>
+                {firstOfRun ? "Burns from " : "Burns at "}
+                {groupBurnsAt ?? burnsAt}
+              </span>
+            )}
+          </span>
+        )}
         {isLast && showReadReceipts && mine && !failed && (
           // Text, not an aria-label on a span (A11Y-5); mounted once, then only its text changes.
           <span className="meta receipt">

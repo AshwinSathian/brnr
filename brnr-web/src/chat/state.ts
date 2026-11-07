@@ -326,3 +326,40 @@ export function connectionNote(prev: Conn, next: Conn): string | null {
   if (prev.status !== "error" && next.status === "error" && !next.offline) return "Can't reach BRNR. Trying again.";
   return null;
 }
+
+// ── Visible burn (L7, UX-5) ──────────────────────────────────────────────────
+
+/**
+ * How far along its life a message is (Appendix A): with f = time left ÷ lifetime,
+ * f > .5 → 0, ≤ .5 → 1, ≤ .25 → 2, ≤ .1 → 3. Times are the server's.
+ */
+export function burnStep(expiresAt: number, lifeMs: number, serverNow: number): 0 | 1 | 2 | 3 {
+  if (lifeMs <= 0) return 0;
+  const f = (expiresAt - serverNow) / lifeMs;
+  return f > 0.5 ? 0 : f > 0.25 ? 1 : f > 0.1 ? 2 : 3;
+}
+
+/** The header's countdown to the chat's end, to the minute. */
+export function countdownLabel(msLeft: number): string {
+  if (msLeft <= 0) return "Ending now";
+  if (msLeft < 60_000) return "Ends in under a minute";
+  const min = Math.round(msLeft / 60_000);
+  if (min < 60) return `Ends in ${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `Ends in ${h} h ${m} min` : `Ends in ${h} h`;
+}
+
+const MARKS: ReadonlyArray<[number, string]> = [
+  [60 * 60_000, "This chat ends in 1 hour."],
+  [10 * 60_000, "This chat ends in 10 minutes."],
+  [60_000, "This chat ends in 1 minute."],
+];
+
+/** What the status region says as the end nears: once at each mark, never every minute. */
+export function countdownNote(prevLeft: number | null, left: number): string | null {
+  if (prevLeft === null) return null;
+  // The tightest mark crossed: a jump from 70 to 5 minutes says 10 minutes, not an hour.
+  for (const [at, text] of [...MARKS].reverse()) if (prevLeft > at && left <= at) return text;
+  return null;
+}
