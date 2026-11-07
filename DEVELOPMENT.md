@@ -2,9 +2,10 @@
 
 ## Prerequisites
 
-- **Docker Desktop** (for the containerised stack)
-- **Node.js 20+** and npm 10+ (for the mobile app)
-- **Expo CLI** (`npm install -g expo-cli`) or `npx expo`
+- **Node.js 24.19.0** (`.nvmrc`) and npm 11
+- **Docker Desktop**, only for the containerised dev stack
+
+`brnr-mobile` is paused and no longer compiles; its section below is kept for when it resumes.
 
 ---
 
@@ -20,13 +21,15 @@ This starts:
 
 The API uses the values from `brnr-api/.env.example` as a baseline, with `REDIS_URL` overridden to point at the compose-managed Redis container.
 
+On this machine the production API already owns 127.0.0.1:3000, so the compose API's `3000:3000` mapping collides with it, and the Redis `6379:6379` mapping collides with Homebrew Redis if that is running. Change the host ports (e.g. `"3300:3000"`) before you run it here.
+
 To stop: `docker compose down`
 
 To rebuild after dependency changes: `docker compose up --build`
 
 ---
 
-## Start the mobile app (Expo)
+## Start the mobile app (Expo, paused)
 
 ```bash
 cd brnr-mobile
@@ -68,9 +71,11 @@ Then restart Expo.
 
 ```bash
 # From repo root
+npm run check:all                  # the full gate, as the pre-push hook runs it
 npm -w @brnr/contracts run build   # rebuild contracts first
-npm -w brnr-api test               # API tests; the seat/Lua specs use the local Redis (brnr-jest:<rand>: keys)
-npm -w brnr-web test               # Web unit tests (vitest)
+npm -w brnr-api test               # API tests; the seat/Lua specs use db 15 of BRNR's Redis (brnr-jest:<rand>: keys)
+npm -w brnr-web test               # web unit tests (vitest)
+npm run gates:web                  # bundle budget, Lighthouse and the mocked Playwright suite
 ```
 
 ---
@@ -79,7 +84,7 @@ npm -w brnr-web test               # Web unit tests (vitest)
 
 ```bash
 curl http://localhost:3000/v1/health
-# {"status":"ok","checks":{"redis":"ok"}}
+# {"status":"ok","build":"dev","checks":{"redis":"ok"}}
 ```
 
 ---
@@ -97,7 +102,7 @@ PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2
 - **Never run `npm -w brnr-web run build` mid-work.** It builds a release into `brnr-web/releases/` and switches `dist` to it, so the live site changes on the next request. Build only to deploy; undo with `scripts/rollback.sh web`.
 - **Never point tests at :3000 or :4174.** Both are production.
 - **Never run `npm -w brnr-api run build` mid-work either.** It switches `brnr-api/dist` to a new release, which PM2 loads on its next restart. Undo with `scripts/rollback.sh api`.
-- **`git push` runs `npm run check:all`** (lint, tests, typecheck). It no longer builds `brnr-api/dist`: build the API explicitly when you deploy (`npm -w brnr-api run build && pm2 restart brnr-api`).
+- **`git push` runs `npm run check:all`** (the pre-push hook; `git commit` runs `npm test`). It never builds `dist`: build explicitly when you deploy (MAINTENANCE.md, "Releases and rollback"). Both `build` scripts refuse to run off `main` or with uncommitted changes.
 
 - **`nest start` / `start:dev` build into `brnr-api/dist-dev`** (`tsconfig.dev.json`), never `dist`: `dist` is the symlink to the live release, and Nest deletes its outDir on start. On this machine the production API owns :3000, so give a dev API another `PORT`.
 
@@ -105,36 +110,40 @@ PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2
 
 The test API uses db 15 of BRNR's Redis (127.0.0.1:6380; production is db 0), on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.
 
+`scripts/e2e-stack.sh` builds and runs it (outputs go to `dist-e2e`, never `dist`; logs, pids and the
+throwaway secrets live in `brnr-api/.e2e/`, mode 700 and gitignored):
+
 ```bash
-# 1. Contracts, then the API into dist-e2e (not dist)
-npm run build:contracts
-cd brnr-api
-rm -rf dist-e2e && npx tsc -p tsconfig.build.json --outDir dist-e2e --tsBuildInfoFile dist-e2e/.tsbuildinfo
-
-# 2. Start it: short token TTL, separate Redis namespace, throwaway secrets
-R() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
-JWT_ACCESS_SECRET=$(R) JWT_REFRESH_SECRET=$(R) REPORT_BUNDLE_ENCRYPTION_KEY=$(R) \
-PORT=3200 REDIS_URL="redis://brnr-test:$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf)@127.0.0.1:6380/15" REDIS_KEY_PREFIX=brnr-e2e: \
-JWT_ACCESS_TTL_SEC=60 SESSION_GRACE_SEC=5 NODE_ENV=development \
-ALLOWED_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
-ALLOWED_WS_ORIGIN=http://127.0.0.1:4175,http://localhost:4175 \
-node dist-e2e/main.js
-
-# 3. In another shell: the web app built against it, previewed on :4175
-cd brnr-web
-VITE_API_BASE_URL=http://127.0.0.1:3200 VITE_WS_BASE_URL=http://127.0.0.1:3200 \
-  npx vite build --outDir dist-e2e
-npx vite preview --outDir dist-e2e --port 4175 --host 127.0.0.1
-
-# 4. Run Playwright against it. The mocked specs still open sockets to the
-#    test API, so run the real-socket specs (09-*) on their own, a minute
-#    later: all test traffic shares one IP's hello/connect budget.
-E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test --project=chromium
-sleep 60
-E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/09-lifecycle.spec.ts --project=chromium
+bash scripts/e2e-stack.sh start       # contracts, API and web into dist-e2e; API on :3200, web on :4175
+bash scripts/e2e-stack.sh stop        # stop both
+bash scripts/e2e-stack.sh api-stop    # stop the API only (the chaos specs use these two)
+bash scripts/e2e-stack.sh api-start   # start it again with the same secrets, no rebuild
 ```
 
-The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle.spec.ts` gives each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so it no longer exhausts that budget; the mocked specs still share one IP. The jest Lua and REST specs run on db 15 of the same instance under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL; any db but 15 is refused). Both connect as the `brnr-test` Redis user, which can only touch `brnr-jest:*` and `brnr-e2e:*` keys. Clean the test stack's keys with `export REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf); redis-cli -p 6380 --user brnr-test -n 15 --scan --pattern 'brnr-e2e:*' | xargs redis-cli -p 6380 --user brnr-test -n 15 del`.
+The test API runs with `JWT_ACCESS_TTL_SEC=60`, `SESSION_GRACE_SEC=5`, `REDIS_KEY_PREFIX=brnr-e2e:`
+and CORS for :4175 only. Its secrets are kept across `api-stop`/`api-start`, so issued tokens stay
+valid across a restart, as they do in production.
+
+Then run Playwright from `brnr-web`. The mocked specs still open sockets to the test API, and all
+test traffic shares one IP's hello/connect budget, so wait a minute before the real-socket specs:
+
+```bash
+cd brnr-web
+E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test --project=chromium
+sleep 60
+E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test \
+  tests/e2e/09-lifecycle.spec.ts tests/e2e/13-z-logic.spec.ts tests/e2e/14-z-ui.spec.ts --project=chromium
+```
+
+The chaos suite is opt-in. It restarts the test API (`e2e-stack.sh api-stop`/`api-start`) and BRNR's
+Redis (`launchctl kickstart -k gui/$(id -u)/com.brnr.redis`). That Redis is the shared 6380
+instance and keeps nothing, so **it drops every production chat too**:
+
+```bash
+E2E_LOCAL_STACK=1 E2E_CHAOS=1 npx playwright test tests/e2e/12-chaos.spec.ts --project=chromium
+```
+
+The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle`, `13-z-logic`, `14-z-ui` and `12-chaos` give each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so they don't exhaust that budget; the mocked specs still share one IP. `npm run gates:web` runs the mocked suite against its own temporary build and needs no stack. The jest Lua and REST specs run on db 15 of the same instance under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL; any db but 15 is refused). Both connect as the `brnr-test` Redis user, which can only touch `brnr-jest:*` and `brnr-e2e:*` keys. Clean the test stack's keys with `export REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf); redis-cli -p 6380 --user brnr-test -n 15 --scan --pattern 'brnr-e2e:*' | xargs redis-cli -p 6380 --user brnr-test -n 15 del`.
 
 ### Production on this machine
 

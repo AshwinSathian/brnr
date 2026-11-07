@@ -1,6 +1,6 @@
 # BRNR
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 
 **Burner chats. No accounts. No history.**
 
@@ -15,7 +15,7 @@ BRNR encrypts with [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 1.1
 1. **X3DH** with separate Ed25519 and X25519 device keys: 4-DH when the responder still has a one-time prekey, 3-DH otherwise.
 2. **The Double Ratchet** with XChaCha20-Poly1305, HKDF-SHA256 and HMAC-SHA256: forward secrecy per message and recovery after compromise at the next DH step. Up to three sessions per peer device, routed by session id, with rate-limited recovery.
 3. **Bound associated data**: each message key binds the chat, the sending device and both identity keys, and the AEAD covers the header and handshake.
-4. **TOFU per chat + safety numbers**: one peer identity is pinned per chat; any other identity blocks the chat until the user re-verifies the 60-digit safety number.
+4. **TOFU per chat + safety numbers**: one peer identity is pinned per chat; any other identity ends the chat for that browser. Users can compare a 60-digit safety number to detect a first-contact substitution.
 
 Both clients share one caller-side implementation of the library's flows in [`brnr-contracts/src/e2ee/`](brnr-contracts/src/e2ee/). The server accepts only protocol-v2 clients and only canonical E2EE bodies; there is no plaintext path.
 
@@ -27,7 +27,7 @@ Both clients share one caller-side implementation of the library's flows in [`br
 
 ```mermaid
 flowchart TD
-    subgraph Mobile["brnr-mobile (Expo / React Native)"]
+    subgraph Mobile["brnr-mobile (Expo / React Native, paused)"]
         MUI[Chat UI]
         MWS[Socket.IO client]
         MREST[REST client]
@@ -57,12 +57,11 @@ flowchart TD
         Chats[Chats REST\n/v1/chats]
         ChatGW[Chat Gateway\nSocket.IO /chat]
         Health[Health\n/v1/health]
-        Push[Push service\nFCM / APNs]
     end
 
     subgraph Infra["Infrastructure"]
-        Redis[(Redis 7\nAll state · auto-TTL)]
-        Tunnel[Cloudflare Tunnel\nhttps://brnr-api.ashwinsathian.com]
+        Redis[(BRNR Redis 127.0.0.1:6380\nAll state · TTLs · no persistence)]
+        Tunnel[Cloudflare Tunnel\nbrnr.ashwinsathian.com · brnr-api.ashwinsathian.com]
     end
 
     MUI --> E2EE
@@ -73,7 +72,6 @@ flowchart TD
     WWS -->|WSS| Tunnel
     Tunnel --> Auth & Devices & Chats & ChatGW & Health
     Auth & Devices & Chats & ChatGW --> Redis
-    ChatGW --> Push
     Contracts -.->|imported by| Mobile
     Contracts -.->|imported by| Web
     Contracts -.->|imported by| API
@@ -83,7 +81,7 @@ flowchart TD
 
 ### Key invariants
 
-- **Redis-only persistence**: no relational database; all keys carry explicit TTLs.
+- **Redis-only state**: no relational database, all keys carry explicit TTLs, and BRNR's Redis writes nothing to disk.
 - **Zero PII**: no email, phone, or real identity ever collected or stored.
 - **Server-blind E2EE**: after the X3DH handshake, the server stores ciphertext only.
 - **Max 2 participants per chat**: simplifies E2EE audit surface.
@@ -97,21 +95,14 @@ flowchart TD
 docker compose up          # starts Redis + API with hot reload on :3000
 ```
 
-Then start a client. For mobile:
-
-```bash
-cd brnr-mobile
-npx expo start
-```
-
-or for web:
+On the production machine, :3000 is the live API: change the compose port mapping first (DEVELOPMENT.md). Then start the web client:
 
 ```bash
 cd brnr-web
 npm run dev          # Vite dev server on :5173
 ```
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for physical-device setup and Cloudflare Tunnel instructions.
+`brnr-mobile` is paused and no longer compiles. See [DEVELOPMENT.md](DEVELOPMENT.md) for the local test stack and the production layout.
 
 ---
 
@@ -121,14 +112,11 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for physical-device setup and Cloudflare Tu
 
 - **Node.js** 24.19.0 (`.nvmrc`) + npm 11
 - **Redis** 7+ (local or via Docker)
-- **Expo Go** or a development build for the mobile app
 
 ```bash
-npm ci --ignore-scripts && npm run build:contracts && npx husky
+npm ci --ignore-scripts && npm audit signatures && npm run build:contracts && npx husky
 cp brnr-api/.env.example brnr-api/.env  # edit secrets
-npm -w brnr-api run start:dev           # API on :3000
-cd brnr-mobile && npx expo start        # Expo dev server
-# or
+PORT=3300 npm -w brnr-api run start:dev # dev API (builds into dist-dev); :3000 is production here
 cd brnr-web && npm run dev              # Vite dev server on :5173
 ```
 
@@ -139,21 +127,21 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 | Package | Description |
 |---|---|
 | [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, DTOs, event names, route constants; source of truth |
-| [`brnr-api`](brnr-api/) | NestJS 11 backend: REST auth/devices, Socket.IO chat gateway, Redis |
-| [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android |
-| [`brnr-web`](brnr-web/) | React 19 / Vite PWA: browser client |
+| [`brnr-api`](brnr-api/) | NestJS 12 backend: REST auth/devices/chats, Socket.IO chat gateway, Redis |
+| [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android (paused) |
+| [`brnr-web`](brnr-web/) | React 19 / Vite 8 PWA: browser client, live at https://brnr.ashwinsathian.com |
 
 ---
 
 ## CI / Verification
 
 ```bash
-npx turbo run build lint typecheck test
+npm run check:all
 ```
 
-Checks run locally: build, lint, typecheck, and test across all four workspaces (contracts, api, mobile, web). GitHub Actions is manual-only (`workflow_dispatch`).
+`check:all` is the full local gate: `npm audit signatures`, the script tests, `scripts/web-tells.sh`, contracts build plus API lint/test/typecheck, web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked.
 
-`npm run check:all` is the full local gate: `npm audit signatures`, the script tests, contracts, api, mobile, web and the licence audit.
+Don't run `npx turbo run build` or either workspace's `build` script to check your work: those build a release and switch the live `dist` to it. GitHub Actions is manual-only (`workflow_dispatch`) and runs the same checks except the script tests, web tells and licence audit.
 
 ---
 
@@ -162,7 +150,7 @@ Checks run locally: build, lint, typecheck, and test across all four workspaces 
 These are enforced in code, not just policy:
 
 - **Never log message content.** Pino redacts `body`, `message`, `content`, `ciphertext`.
-- **Never log tokens.** Access tokens, refresh tokens, push credentials: never written to logs.
+- **Never log tokens or chat codes.** Access and refresh tokens are never written to logs; chat codes are replaced with a per-process hash.
 - **Server cannot read messages.** E2EE kicks in after the X3DH handshake; only ciphertext reaches Redis.
 - **Decrypted text lives in memory only.** Never persisted to disk, `AsyncStorage` (mobile), or `localStorage`/IndexedDB (web).
 - **Anonymous by default.** Every user is a randomly generated UUID.

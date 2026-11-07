@@ -193,11 +193,12 @@ test.describe("accent allowlist (L7, Appendix A)", () => {
     test(`at most two accent elements per view (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await goToStart(page);
-      expect(await accentCount(page)).toHaveLength(2); // wordmark, Start a chat
+      // Polled: colours settle after the theme transition.
+      await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Start a chat
       await page.goto("/c#0123456789ab.1h");
-      expect(await accentCount(page)).toHaveLength(2); // wordmark, Join this chat
+      await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Join this chat
       await goToChat(page);
-      expect((await accentCount(page)).length).toBeLessThanOrEqual(2);
+      await expect.poll(async () => (await accentCount(page)).length).toBeLessThanOrEqual(2);
     });
   }
 });

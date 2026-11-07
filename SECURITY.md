@@ -16,7 +16,7 @@ update within 7 days. We aim to resolve critical issues within 30 days.
 - Data exposure (messages, tokens, device identifiers)
 - Server-side injection vulnerabilities (Redis injection, header injection)
 - CORS or WebSocket origin bypass that allows cross-origin data access
-- Panic wipe bypass or circumvention
+- Wipe or quick-exit bypass or circumvention
 
 ### Out-of-scope
 
@@ -126,12 +126,13 @@ normative description of the protocol.
   **One-time prekeys** are generated in batches of 20, ids come from persisted counters and are
   never reused, and each is deleted 72 hours after upload. The server hands out an OTP at most
   24 hours after it was published and never pools an `otpId` twice.
-- **Web** keeps one IndexedDB database per chat (`brnr-e2ee-v2:<chatId>`): that chat's own
-  device identity, prekeys, sessions and pin (D3). One transaction writes a session, its recovery
+- **Web** keeps one IndexedDB database per chat (`brnr-e2ee-v2:<dbId>`): that chat's own
+  device identity, prekeys, sessions and pin (D3). `dbId` is random and kept in the seat, so no
+  database name shows the chat code (ZSEC-2). One transaction writes a session, its recovery
   tracker, OTP deletions and replay records together. `navigator.locks` serialises work across
   tabs, and an exclusive lock per chat keeps one tab per seat. A separate `brnr-seats` database
   holds each chat's seat secret and end time. A chat's database and seat are deleted when this
-  browser wipes, blocks or leaves it, and at startup once its end time has passed. A chat the
+  browser wipes or leaves it, and at startup once its end time has passed. A chat the
   server reports as ended or unknown keeps its pin until then, so a server can't reset trust by
   faking an end.
 - **Mobile** keeps sessions in two-slot files encrypted with XChaCha20-Poly1305 under a
@@ -194,6 +195,27 @@ normative description of the protocol.
   After the cut-over, its `brnr*` keys were deleted and its AOF and RDB rewritten, so no copy of
   old BRNR data is left in that instance's files. Older Time Machine snapshots may still hold copies.
 
+## Storage limits (ZSEC-1)
+
+These bound what one client can make the server store; the constants are in `brnr-api/src`.
+
+- **Nothing is stored until both seats are claimed.** A message sent to a chat with one seat is
+  refused (`PUT_MESSAGE` in `chat/lua.ts`): a client can only encrypt to a contact who has joined.
+- **4 MiB of messages a day per IPv4 address or IPv6 /48** (`STORE_BUDGET_BYTES_PER_DAY` in
+  `chat/chat.gateway.ts`), about 2,700 short messages. Each stored message costs its body plus
+  1,024 bytes for its records; a send that stores nothing (refused, duplicate) is refunded. Over
+  budget, a send gets `RATE_LIMITED`. The /48 bucket comes from `common/net/client-ip.ts`, so
+  carrier users who share a /48 share its budget.
+- **Per /48 or IPv4, per day:** 200 burner sign-ins (`BURNERS_PER_DAY`, `auth/auth.service.ts`)
+  and 200 new chats (`chat/chats.service.ts`); 20 reports per 30 days (`REPORTS_PER_BUCKET`),
+  and at most 500 live reports in all (`REPORTS_MAX_LIVE`, `chat/reports.service.ts`).
+- **Redis memory guard** (`MEMORY_FOR_NEW_CHATS` and `MEMORY_FULL` in `redis/redis.service.ts`,
+  share of `maxmemory`, read from `INFO` at most once a second, failing open after 250 ms): at
+  70 % or more no new chat is created (503 `BUSY`); at 90 % or more no new burner, message or
+  report is stored (`BUSY`), so token refresh, seat claims and hellos still fit. Messages already
+  stored are kept and expire within 24 h. Worst case: about 22 buckets together reach 70 %, about
+  28 reach 90 %; none can fill Redis to the point where every write fails.
+
 ## Device revocation
 - An authenticated user can revoke one of their own devices
   (`POST /devices/revoke`, `brnr-api/src/devices/`). Revocation is idempotent and scoped to the
@@ -218,6 +240,15 @@ normative description of the protocol.
   verified or not. The reporter must hold a seat (seat secret). Reports are kept 30 days,
   encrypted at rest.
 
+## Quick exit (web)
+- Esc twice in a chat, or Quick exit in the ⋮ menu, empties the page and replaces the current
+  history entry with `about:blank`, so Back can't restore the chat and the tab shows no BRNR name.
+  This tab forgets the chat (sessionStorage), and `localStorage` keeps only the exit time
+  (`brnr.exitedAt`, never a code) so Start lists no chat opened before it. That time is dropped
+  2 days later, after the seat sweep has removed every older seat.
+- The chat itself stays open, as Settings says: anyone with its code or link, including from this
+  browser's history, can come back to it.
+
 ## Panic wipe behavior
 - Panic wipe ends the chat on the server: every message, seat and prekey is deleted, and the
   record stays 24 hours past the chat's end so late hellos learn it was wiped. The server acks
@@ -233,13 +264,11 @@ normative description of the protocol.
 - The server sees who talks in which chat, when, ciphertext size buckets, session ids and
   handshakes (no header encryption or sealed sender).
 - `session-refresh` control messages are ordinary-looking short messages. They still cause a
-  push wake-up and a stored history entry; the receiving client drops them.
+  stored history entry; the receiving client drops them.
 
-## Push notification privacy (wake-only payload)
-- BRNR push payloads are wake-only and contain only `type: "wake_v1"` and a per-device opaque `wakeToken`.
-- BRNR does not include `chatId`, `messageId`, sender identifiers, message content, or message-length metadata in push payloads.
-- Push providers can still observe delivery timing and the target push token at transport level.
-- Residual metadata leakage: a specific device received a wake signal at time `T`; message details are fetched only after client reconnect/sync over authenticated channels.
+## Push notifications
+- The API has no push code: no FCM, APNs or Expo push, and no push tokens are stored. Push was
+  part of the paused mobile app and will need its own review if mobile resumes.
 
 ## Accepted deviations and residual risks
 - **Skipped message keys are deleted by time, not by event** (Double Ratchet §8.7): keys for

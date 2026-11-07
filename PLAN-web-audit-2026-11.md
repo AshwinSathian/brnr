@@ -24,7 +24,7 @@
 
 ## Owner-only steps (cannot be done from a session)
 
-- [ ] Deploy the fallback Worker changed in Phase H: `cd infra/fallback-worker && npx wrangler deploy --env=""` (the session's deploy was blocked by the permission classifier). Then set both BRNR Worker routes' request-limit failure mode to **Fail open**.
+- [ ] *(Stage Z audit: Wrangler shows a deploy on 2026-11-06 18:33 UTC, after the fix commit, so the deploy is done; the fail-open setting is still unverified.)* Deploy the fallback Worker changed in Phase H: `cd infra/fallback-worker && npx wrangler deploy --env=""` (the session's deploy was blocked by the permission classifier). Then set both BRNR Worker routes' request-limit failure mode to **Fail open**.
 - [ ] Optional: Cloudflare → Caching → Purge `https://brnr.ashwinsathian.com/sw.js` and `/robots.txt` (edge copies from before Phase H expire on their own within 4 h).
 
 - [ ] Cloudflare dashboard → Web Analytics → turn off automatic beacon injection for `brnr.ashwinsathian.com` (WQ-5/UX-23). Restores Best Practices 100 and makes the Privacy page true.
@@ -34,6 +34,15 @@
 - [ ] **Cloudflare Browser Cache TTL (found in Phase S).** The origin sends `Cache-Control: no-cache` for `/sw.js` and `/robots.txt`, but the edge answers `cache-control: max-age=14400` even on a fresh MISS (`curl -sI "https://brnr.ashwinsathian.com/sw.js?x=$RANDOM"`), so the "old edge copy expires" note from Phase H never comes true: it is a zone override. Dashboard → Caching → Configuration → **Browser Cache TTL → Respect Existing Headers** (or a Cache Rule for `brnr.ashwinsathian.com` with "Browser TTL: Respect origin"). Verify: `curl -sI https://brnr.ashwinsathian.com/sw.js | grep -i cache-control` → `no-cache` (same for `/sw-notify.js`, added in Phase 3). Then re-run Lighthouse on `/`, `/start`, `/privacy`.
 - [ ] Privacy page warrant canary: confirm it still holds and change "As of October 2026" to the current month (Phase 6 changed its wording, not its date: the date is your attestation).
 - [ ] iPhone check of the status-bar style and keyboard/composer behaviour (WQ-9, UX-4) after Phase 5.
+
+Added by Stage Z (2026-11-07):
+
+- [ ] **Purge old edge copies of hashed assets (ZWQ-2).** Cloudflare → Caching → Configuration → Custom Purge → prefix `https://brnr.ashwinsathian.com/assets/`. Verify: `curl -sI https://brnr.ashwinsathian.com/assets/$(curl -s https://brnr.ashwinsathian.com/ | grep -o 'index-[^"]*\.js' | head -1) | grep -i cache-control` → `public, max-age=31536000, immutable`.
+- [ ] **Keep the Mac awake and up after a power cut (ZTO-6).** `sudo pmset -a sleep 0 autorestart 1` (today only another project's `com.booklet.awake` holds sleep off). Verify: `pmset -g | grep -E "^ *(sleep|autorestart)"` → `sleep 0`, `autorestart 1`.
+- [ ] **An alert that leaves this Mac (ZTO-6).** The probe only posts macOS notifications. Pick a channel (Cloudflare Email Routing `send_email` from the fallback Worker on a 5-minute Cron Trigger, or an ntfy/Pushover POST from `scripts/brnr-probe.sh`) and give me the address/topic; the probe change is small.
+- [ ] **Give the test Redis user `+info` (ZSEC-1).** `bash infra/redis/install.sh` from the repo root rewrites the ACL rules (passwords kept) and restarts BRNR's Redis (drops current chats). Until then the memory guard fails open on the test stack only. Verify: `REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf) redis-cli -p 6380 --user brnr-test INFO memory | grep -c used_memory` → a number above 0.
+- [ ] **Deploy the fallback Worker with logs off (ZSEC-3).** Cloudflare kept 10 % of its requests for 3 days, longer than the Privacy page's "logs 2 days" and "IP up to a day"; `infra/fallback-worker/wrangler.jsonc` now has `"observability": { "enabled": false }`. Run `cd infra/fallback-worker && npx wrangler deploy --env=""`. Verify: Workers & Pages → the BRNR fallback Worker → Settings → Observability shows "Disabled", and `npx wrangler deployments list | head -5` lists today's deploy.
+- [ ] **Run CI once on GitHub (ZTO-5)** if I couldn't: `gh workflow run ci.yml && gh run watch`. It now also runs `npm run gates:web` (bundle budget, Lighthouse, mocked e2e with axe).
 
 ---
 

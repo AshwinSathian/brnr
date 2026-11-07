@@ -12,8 +12,9 @@ environment, how the monorepo is structured, and the checks every change must pa
 
 - Node.js 24.19.0 exactly (see `.nvmrc`; run `nvm use` if you have nvm)
 - npm 11.x (bundled with Node 24)
-- Redis 7.x running locally **or** Docker (see Docker Compose quickstart below)
-- Expo CLI: `npm install -g expo-cli` (for mobile development)
+- Redis 7+ running locally **or** Docker (see Docker Compose quickstart below)
+
+`brnr-mobile` is paused and no longer compiles; nothing below builds or checks it.
 
 ### Docker Compose quickstart
 
@@ -22,25 +23,26 @@ environment, how the monorepo is structured, and the checks every change must pa
 docker compose up
 ```
 
-The API will hot-reload on source changes. See `DEVELOPMENT.md` for full details.
+The API will hot-reload on source changes. On the production machine, change the compose port
+mappings first: :3000 is the live API. See `DEVELOPMENT.md` for full details.
 
 ### Manual setup (without Docker)
 
 ```bash
-# 1. Install all workspace dependencies + build contracts
-npm install
+# 1. Install all workspace dependencies + build contracts (see "Installing" below)
+npm ci --ignore-scripts && npm audit signatures && npm run build:contracts && npx husky
 
-# 2. Start Redis (macOS with Homebrew)
-brew services start redis
+# 2. Start a dev Redis on 6379 (the .env.example default)
+docker compose up -d redis
 
 # 3. Copy the API env file and fill in secrets
 cp brnr-api/.env.example brnr-api/.env
 
-# 4. Start the API in dev mode
-cd brnr-api && npm run start:dev
+# 4. Start the API in dev mode (builds into dist-dev; :3000 is production on this machine)
+cd brnr-api && PORT=3300 npm run start:dev
 
-# 5. In a separate terminal, start the mobile app
-cd brnr-mobile && npx expo start
+# 5. In a separate terminal, start the web app
+cd brnr-web && npm run dev
 ```
 
 ---
@@ -52,12 +54,12 @@ brnr/                         root workspace (npm workspaces)
 ├── brnr-contracts/           Shared TypeScript types, event names, DTOs
 │   └── src/                  → ws/, rest/, limits.ts, chat-id.ts
 │   └── src/e2ee/             → shared brnr-e2ee caller flows (receive, send, recovery, delete, prekeys)
-├── brnr-api/                 NestJS 11 backend
-│   └── src/                  → auth/, chat/, devices/, messages/, presence/, push/
-├── brnr-mobile/              Expo SDK 54 / React Native app
+├── brnr-api/                 NestJS 12 backend
+│   └── src/                  → auth/, chat/, common/, config/, devices/, health/, messages/, metrics/, presence/, redis/
+├── brnr-mobile/              Expo SDK 54 / React Native app (paused)
 │   └── src/                  → api/, auth/, crypto/, hooks/, screens/, state/, styles/
 └── brnr-web/                 React 19 / Vite PWA
-    └── src/                  → api/, crypto/, components/, hooks/, pages/, state/
+    └── src/                  → api/, chat/, components/, crypto/, hooks/, lib/, pages/, state/, styles/
 ```
 
 **Why four packages?** `@brnr/contracts` is the single source of truth for all types
@@ -111,8 +113,8 @@ sec(gateway): restrict WebSocket CORS to allowed origins
 chore(ci): add separate contracts build job
 ```
 
-Commitlint enforces this format via a Husky pre-commit hook. Your commit will be rejected
-if the message doesn't match the pattern.
+Commitlint enforces this format via the Husky `commit-msg` hook, and the `pre-commit` hook runs
+`npm test`. Your commit will be rejected if the message doesn't match the pattern.
 
 ---
 
@@ -120,23 +122,27 @@ if the message doesn't match the pattern.
 
 GitHub Actions is manual-only and Dependabot is off, so these run locally. Confirm all of the following:
 
-- [ ] `npm run check:all` exits 0 (this runs everything below plus `npm audit signatures`,
-      the script tests and the licence audit; the pre-push hook runs it too)
-- [ ] `npm -w @brnr/contracts run build` exits 0
-- [ ] `cd brnr-api && npx tsc --noEmit` exits 0
-- [ ] `cd brnr-api && npm run lint` exits 0
-- [ ] `cd brnr-api && npm test -- --passWithNoTests` exits 0
-- [ ] `cd brnr-mobile && npm run typecheck` exits 0
-- [ ] `cd brnr-mobile && npm run lint` exits 0
-- [ ] `cd brnr-mobile && npm test -- --passWithNoTests` exits 0
-- [ ] `cd brnr-web && npm run typecheck` exits 0
-- [ ] `cd brnr-web && npm run lint` exits 0
-- [ ] `cd brnr-web && npm run test` exits 0
-- [ ] No new hardcoded UI strings: all user-visible text lives in `brnr-mobile/src/styles/microcopy.ts`
-- [ ] No hardcoded hex colors: all colors come from `useAppTheme()` → `colors`
+- [ ] `npm run check:all` exits 0. The pre-push hook runs it. It covers `npm audit signatures`,
+      the script tests, `scripts/web-tells.sh`, the contracts build, API lint/test/typecheck, web
+      typecheck/lint/test, the licence audit and `npm run gates:web` (see below)
+- [ ] Web UI uses the tokens in `brnr-web/src/index.css` and the classes in `brnr-web/src/ui.css`:
+      no colour literals or pixel font sizes in TSX (`docs/design-system.md`)
+- [ ] Changes that touch real sockets also pass `09-lifecycle`, `13-z-logic` and `14-z-ui` on the
+      local test stack (DEVELOPMENT.md, "Local test stack")
 - [ ] New WebSocket event handlers apply `wsAllow(...)` rate limiting
 - [ ] New HTTP routes have `@UseGuards(JwtAuthGuard)` or a documented public-route comment
 - [ ] New Redis keys have explicit TTLs and are documented in the module's `redis-keys.ts`
+
+`npm run gates:web` (`scripts/web-gates.mjs`) builds the web app into a temporary directory, never
+`dist`, and fails on any of:
+
+- bundle budget (`scripts/bundle-budget.mjs`): main chunk `assets/index-*.js` ≤ 130 kB, service
+  worker precache ≤ 750 KiB
+- Lighthouse (mobile) on `/`, `/start` and `/privacy`: performance ≥ 95, accessibility 100, best
+  practices ≥ 95
+- the mocked Playwright suite, including the axe sweep
+
+`node scripts/web-gates.mjs --no-e2e` skips the Playwright step.
 
 ---
 
@@ -146,14 +152,11 @@ GitHub Actions is manual-only and Dependabot is off, so these run locally. Confi
 # The full local gate
 npm run check:all
 
-# All package tests (api, mobile, web)
+# All package tests (api, web)
 npm test
 
 # API only
 cd brnr-api && npm test
-
-# Mobile only
-cd brnr-mobile && npm test
 
 # Web only
 cd brnr-web && npm test
@@ -168,8 +171,8 @@ npm -w @brnr/contracts run typecheck
 
 These are hard constraints, not guidelines:
 
-- **Never log** access tokens, refresh tokens, push tokens, wake tokens, plaintext message
-  content, or cryptographic key material.
+- **Never log** access tokens, refresh tokens, chat codes, plaintext message content, or
+  cryptographic key material.
 - **Never store PII**: no names, emails, phone numbers anywhere on the server.
 - **Never send data** to third-party analytics or crash reporting services without explicit
   approval. BRNR ships no error-tracking SDK (Sentry and GlitchTip were removed).

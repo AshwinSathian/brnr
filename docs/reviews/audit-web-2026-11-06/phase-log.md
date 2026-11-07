@@ -385,3 +385,52 @@
 
 **Follow-ups**
 - Stage Z: CSP "Issues" entry (BP 96), jsx-a11y once it supports ESLint 10.
+
+## Stage Z — Re-audit, fixes, guards, chaos, docs (2026-11-07)
+
+**Done**
+- Re-audit (`docs/reviews/audit-web-2026-11-07/`, main @ e14a4c3): seven parallel audits, same dimensions and skills as 2026-11-06, each finding reproduced or traced. 2 High, 27 Medium, the rest Low. Of the 2026-11-06 findings, nearly all are fixed; the rest are partly fixed with their remainder filed as new IDs.
+- Every High and every Medium that code can fix is fixed (commits 3b1085f..f32bb4d):
+  - ZSEC-1 (High): nothing stored until both seats are claimed; 4 MiB of messages a day per IPv4 or IPv6 /48 (refunded when nothing is stored); burners, new chats and reports capped per /48; memory guard at 70 % (no new chats) and 90 % (no new burners, messages, reports). Worst case now: about 22 buckets to stop new chats, 28 to stop new messages; Redis can't reach the state where every write fails.
+  - ZUX-1 (High): Enter during IME composition no longer sends (composer and nickname).
+  - ZSEC-2, ZUX-6: quick exit goes to `about:blank`; an invite opened from history after it needs a tap; per-chat key databases are named by a random id. ZCOR-1/2/3: ended chats leave the return list; "Use it here" hands unsent messages to the new tab; the expiry timer always re-arms. A rejoin that finds no chat says "This chat is gone." ZCQ-1: `/chat` and `/privacy` load on first use (main chunk 157.8 → 46.4 kB), with a reload-once if a deploy removed the chunk. ZCQ-2: the log is memoised, one shared time formatter. ZCQ-3: class-validator and the DTOs left the browser bundle (−17 kB). ZWQ-1: zod `jitless` set before the app: no CSP Issue, Best Practices 100. ZA11Y-1..4: the actions menu is outside the log, separators and the joined row are stable, focus survives a burn and bubbles show a ring, burn times carry the day. ZUX-2..5: the jump pill stays off the action bar, the 1 h / 4 h chip says when the next message burns, the burn glyph is a pie timer, Wipe is the one way to end a chat. ZTO-1/2/4/7: each API release carries its own contracts, releases refuse dirty or non-main trees, the mocked e2e runs in check:all and CI, chaos tests exist. ZTO-3: a test fails once the canary is 2+ months old.
+  - Lows done on the way: ZA11Y-6..9, ZCOR-4/5/7/8, ZUX-8..11, ZTO-8/10/12, dead Block code, unused push env, Worker logs off (ZSEC-3, needs a deploy).
+- Guards (check:all and CI, `scripts/web-gates.mjs`): bundle budget (main ≤ 130 kB, precache ≤ 750 KiB), Lighthouse on `/`, `/start`, `/privacy` (perf ≥ 95, a11y 100, BP ≥ 95), the mocked Playwright suite with its axe sweep; the `src/chat` 85 % floor stays in `npm test`.
+- Chaos (`tests/e2e/12-chaos.spec.ts`, `scripts/e2e-stack.sh`): API restart mid-chat, BRNR Redis restart (`launchctl kickstart -k`), 30 s offline, slow 3G, clocks ±2 h. The Redis test found a hang (sockets stayed up on a lost chat); fixed by dropping every connection when Redis reconnects.
+- `scripts/smoke-prod.mjs` (two contexts: create, join, both ways, wipe; never prints the code), on demand from the watchdog with `touch ~/.brnr/smoke.request` (runs detached, past the probe's 30 s cap).
+- Docs sweep: README, DEVELOPMENT, MAINTENANCE, SECURITY, CONTRIBUTING match the code (push removed, `npx turbo run build` → `npm run check:all`, 6380 commands, the e2e stack, gates, smoke, releases and rollback, storage limits, quick exit).
+
+**Deviations**
+- ZCQ-4 (Medium, zod/mini) is not fixed here: zod is inside brnr-e2ee, a separate private repo (plan: next brnr-e2ee release).
+- ZWQ-2, ZWQ-3, ZTO-6 (Medium) are owner-only: edge purge, iPhone check, sleep/autorestart and an off-machine alert channel. Steps are in the plan.
+- Block chat is gone from the web UI (ZUX-5): the server did the same as Wipe. The API endpoint stays (mobile, out of scope).
+- The canary test fails at 2 months, not 1: the date is the owner's attestation, and a 1-month rule would block every push today.
+- Security review asked for a `dbId` fallback for seats made before this deploy: rejected, the run allows no compat shims and there are no users (only test browsers held such seats).
+- The global 500-report cap can still be filled by 13+ /48s over 30 days: kept, since it bounds report memory; listed in the Low backlog.
+- The Redis chaos test restarts the shared 6380 instance, so it drops production chats too, by design (opt-in, `E2E_CHAOS=1`).
+
+**AC evidence**
+- `npm run check:all` exit 0 (after the accent test was made to poll): script tests 31/31, jest 160/160, vitest 442/442 (`src/chat` lines 97 %), main chunk 46.4 kB, precache 727.9 KiB, Lighthouse 100/100/100 on all three routes, mocked e2e 106 passed.
+- Local stack after 60 s: `09-lifecycle` + `13-z-logic` + `14-z-ui` 39/39; chaos 5/5 (API restart 1.6 s, Redis restart 3.5 s, offline 30.7 s, slow 3G 19.0 s, clocks 0.6 s).
+
+**Review findings (fix diff)**
+- Fixed (security): burner mint and chat create keyed per /48 with the memory guard; budget 20 → 4 MiB; refunds; INFO timeout; per-/48 report cap.
+- Fixed (correctness): reload once on a missing lazy chunk; a BUSY 503 reads as busy (other 503s stay "offline"); the smoke runs detached from the probe's alarm.
+- Fixed (UI/copy): wipe dialog no longer claims every message goes (reported ones stay 30 days); Settings quick-exit copy; the chip keeps its meaning on narrow screens; focus when the menu's message goes; return-list copy for any browser; "gone" body and chat-full toast wording.
+- Low backlog (not fixed): see Follow-ups.
+
+**Follow-ups (Low backlog, ranked)**
+1. ZCOR-6: a sync sends the newest 200 messages; older unseen ones are skipped without a trace.
+2. Handover edges: a slow store can show one message twice in the new tab; a delete of an in-flight message isn't handed over.
+3. ZUX-12: Report leaves you in the chat with the person you reported.
+4. ZUX-13: the sender keeps a burned view-once message's text.
+5. Global report cap (security review): prune oldest unverified first, or move reports off Redis.
+6. ZWQ-7: crypto and socket.io still preload on `/`; a seats-only module would take crypto off Start.
+7. ZWQ-6: preload the two used font weights (`/privacy` CLS 0.033).
+8. ZWQ-5: a 404 under `/assets/` is cached for a year.
+9. ZWQ-9: compress the 512 px icons; stop serving icon sources.
+10. ZTO-9: coverage floors only on `src/chat`; add API and wider web floors.
+11. ZTO-11: Nest 12.4 for multer; drop brnr-mobile from `workspaces` while paused.
+12. ZTO-13: `server-setup.sh` doesn't register the web app.
+13. ZCQ-5..9: small duplicates, unused exports, render-time state sync, `ChatSession.reset()`, a missing rejection handler.
+14. ZUX-7 (Share twice in the waiting room), ZUX-14 nits, ZWQ-8 (noindex + canonical), ZA11Y-5 (identical button names, now described).

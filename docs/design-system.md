@@ -30,17 +30,24 @@ toggle-on track and `accent-color`; the pressed View once toggle. An e2e test
 ### Expiry as material
 Sent bubbles move ember → ash as they age: with f = time left ÷ lifetime (a session chat's
 lifetime is its 24 hours), f > .5 is step 0, ≤ .5 step 1, ≤ .25 step 2, ≤ .1 step 3
-(`--bubble-mine` … `--bubble-mine-3`). Every bubble, sent or received, also carries a
-four-bar burn glyph that empties with the step, so the state never depends on colour; at
-step 3 it shows "Burns at {time}". One 60 s tick on the server's clock drives every bubble
-and the header's "Ends in …" countdown.
+(`--bubble-mine` … `--bubble-mine-3`). The last bubble of each run, sent or received, also
+carries the burn glyph for the run's first message (it burns first): a small timer of four
+quarters that empties clockwise from twelve, one quarter per step, so the state never depends on
+colour. Filled quarters are solid, empty ones a 1px outline; in forced colours it stays
+CanvasText. It is not drawn as rising bars, which read as signal strength. Its words ("Burns at
+7:25 AM", "Burns tomorrow at 7:25 AM", with the day as `endsAtLabel` says it) are screen-reader
+text until step 3, when they show. One 60 s tick on the server's clock drives every bubble and
+the header's flame chip: "Ends in …" (the chat's end) on 24-hour and session chats; on 1-hour
+and 4-hour chats, where messages burn long before the chat ends, "Next burns in …" (or
+"Messages burn after 1 hour" before any message), with the chat's end in its accessible name.
 
 ### Motion
 `--motion-micro` 120 ms (colour, border, background), `--motion-panel` 200 ms enter /
 120 ms exit, `--motion-burn` 600 ms: a message that leaves (expiry, view once, delete for
 both, a chat that ran out of time) burns for 600 ms before it goes: an aria-hidden, text-free shape
 of the bubble, so no plaintext lingers. A delete for both burns when it is held for Undo; Undo brings it
-back. A wipe, block or leave ends the screen at once. Reduced motion keeps opacity only (120 ms).
+back. A wipe or leave ends the screen at once. The ghost keeps a bubble's radius and roughly its
+height. Reduced motion keeps opacity only (120 ms).
 No overshoot; spinners appear after 1 s; nothing on an idle chat page loops.
 
 ### Components (ui.css)
