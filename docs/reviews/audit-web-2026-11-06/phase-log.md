@@ -343,3 +343,30 @@
 
 **Follow-ups**
 - Phase 8: Lighthouse after the visible-burn work; TO-6; strict lint.
+
+## Phase 8 — Return path, tooling, close-out (2026-11-07)
+
+**Done**
+- Return list (L8, D17): Start shows "Your open chats", up to five seats this browser still holds (claimed, not closed or forgotten, not past `chatEndsAt` on the server clock), newest first, from IndexedDB only: no request on load. Each row says when this browser opened the chat and when it ends ("Go back to the chat opened at 06:43, ends tomorrow at 06:43"), never the code, and opens it through the usual `openChat` path (URL stays `/chat`). A quick exit sets `sessionStorage` `brnr.exited`, so that tab never lists the chat again (O6). `endsAtLabel` now says "yesterday at …" for a time before today. Copy: "This browser remembers chats you're still in until they end. Chats opened in Safari stay in Safari."
+- Strictness (CQ-11, TO-11/12): web ESLint is `recommendedTypeChecked` + `react-hooks` `recommended-latest`, `--max-warnings 0`, over `src`, `tests`, `vite.config.ts`, `playwright.config.ts`; `noUncheckedIndexedAccess`; `tsconfig.node.json` typechecks e2e and configs (`npm run typecheck` runs both). 89 TS and 119 lint hits fixed, none suppressed; two older disables (store.ts unused var, session.test.ts file-level any) predate this phase and stay. API: `strict: true` (clean), lint `--max-warnings 0`.
+- Tests (TO-5/6/9): real-Redis specs for `RedisRefreshTokenRepo` (one token per user with TTL, expired reads as gone, delete, consumed jti per user) and `DevicesService` + `RedisDeviceRepo` (owner-keyed, createdAt kept, revoke sticks across re-register, idempotent revoke), and `JwtStrategy.validate` (access only; refresh, empty sub and no payload refused). Fixed e2e sleeps replaced with web-first waits (dialog visible, `data-theme`, `expect.poll` on storage); the waits that check something does *not* happen use a named `observe(page, ms)`. `forbidOnly: true`.
+- `scripts/server-setup.sh` step 12 removed: Husky sets `core.hooksPath`, so the `.git/hooks/pre-push` it wrote never ran; the stale hook on this machine is deleted. Steps renumbered 1–12.
+
+**Deviations**
+- jsx-a11y is not installed: `eslint-plugin-jsx-a11y` 6.x declares `eslint ≤ 9` and the repo is on ESLint 10; forcing it means `--legacy-peer-deps` on a lint plugin. axe runs on every screen in e2e (07-accessibility, 09-lifecycle) and covers the same ground at runtime. Revisit when the plugin supports ESLint 10.
+- The return list hides for the rest of the tab after a quick exit (never cleared): clearing it on a new chat would bring the exited chat back in that tab.
+- "Opened", not "Started": the seat's `createdAt` is when this browser made it, so for the person who joined it is the join time.
+- No standalone-PWA emulation for the return list: Playwright has no `display-mode: standalone`; the list reads the same IndexedDB either way.
+
+**AC evidence**
+- `npm run check:all` exit 0; jest 142/142 (17 suites); vitest web 421/421, `src` lines 96.91 % (`src/chat` floor 85 % holds).
+- `npm -w brnr-web run typecheck` and `lint` clean; `npx eslint "src/**/*.ts" --max-warnings 0` in brnr-api clean.
+- e2e on the final build: mocked 102 passed, 29 skipped (local-stack only); after 60 s, `09-lifecycle` 28/28, incl. the return list (no code in the list, a reload of Start makes no `/v1/`, availability or socket call, the row reopens the chat, the list goes when the chat ends) and quick exit leaving no list.
+- Manual (Playwright MCP, local stack, two contexts): Start after Back, 390 light and 1440 dark: list "Opened at 06:43 / Ends tomorrow at 06:43", button name "Go back to the chat opened at 06:43, ends tomorrow at 06:43", `ul role="list"`, code absent from DOM and title, axe 0 in both; 320 and 844×390 no overflow; both go back in from the list, a message arrives; after double Esc and after a reload, 0 lists; 0 console errors. Screenshots in `.playwright-mcp/phase-8/`.
+
+**Review findings**
+- Fixed (UI/a11y): start time for a chat opened yesterday read as today; row buttons didn't say what they do (name now from `aria-label`, since flex children made a hidden ", " read " , "); Safari drops list semantics under `list-style: none` → `role="list"`.
+- Fixed (security): `scripts/smoke-prod.mjs` could print the code in a failed `goto` message → the code (both forms) is redacted.
+- Fixed (test): the view-once focus check raced the Report dialog's `close` event, which returns focus to ⋮ a task later; the test now waits for that focus first (a user can't act inside that gap).
+- Correctness review of the strictness rewrite (useConnectivity, Menu, MessageList, ChatPage, ReportModal, Composer, SettingsDrawer, SafetyNumberDialog, qr.ts RS loops, session `withTimeout`): no regressions found; each render-time update converges, effect events are only called from callbacks and effects, and the QR grids still match node-qrcode.
+- Rejected: none.
