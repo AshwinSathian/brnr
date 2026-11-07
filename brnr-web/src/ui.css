@@ -27,9 +27,9 @@
 }
 .btn-block { inline-size: 100%; }
 .btn-primary { background: var(--accent); color: var(--on-accent); }
-.btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
+.btn-primary:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
 .btn-secondary { background: transparent; color: var(--text-primary); border-color: var(--border-control); }
-.btn-secondary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--panel-hover); }
+.btn-secondary:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { background: var(--panel-hover); }
 .btn-text {
   background: transparent;
   color: var(--text-primary);
@@ -37,9 +37,9 @@
   text-underline-offset: 3px;
   padding-inline: var(--sp-2);
 }
-.btn-text:hover:not(:disabled, [aria-disabled="true"]) { text-decoration-thickness: 2px; }
+.btn-text:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { text-decoration-thickness: 2px; }
 .btn-danger { background: var(--danger-tint); color: var(--danger); border-color: var(--danger); }
-.btn-danger:hover:not(:disabled, [aria-disabled="true"]) { background: var(--panel-hover); }
+.btn-danger:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { background: var(--panel-hover); }
 .btn:disabled, .btn[aria-disabled="true"] {
   background: transparent;
   color: var(--text-muted);
@@ -76,7 +76,7 @@
   color: var(--text-muted);
   transition: background-color var(--motion-micro), color var(--motion-micro);
 }
-.icon-btn:hover, .icon-btn[aria-expanded="true"] { color: var(--text-primary); background: var(--panel-hover); }
+.icon-btn:hover, .icon-btn:focus-visible, .icon-btn[aria-expanded="true"] { color: var(--text-primary); background: var(--panel-hover); }
 .icon-btn-round { border-radius: 50%; background: var(--panel); border: 1px solid var(--border-control); }
 
 /* Underlined inline action inside banners and text. */
@@ -90,7 +90,7 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.link-btn:hover { text-decoration-thickness: 2px; }
+.link-btn:hover, .link-btn:focus-visible { text-decoration-thickness: 2px; }
 
 /* ── Surfaces ──────────────────────────────────────────────────────────────── */
 .card {
@@ -125,6 +125,7 @@
   line-height: var(--leading-base);
 }
 .field::placeholder { color: var(--text-muted); opacity: 1; }
+.field:focus { border-color: var(--text-primary); }
 .field[aria-invalid="true"] { border-color: var(--danger); }
 
 /* ── Banner ────────────────────────────────────────────────────────────────── */
@@ -244,7 +245,6 @@
   color: var(--text-primary);
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel-hover); }
-.menu-item:focus-visible { outline-offset: -2px; }
 .menu-item-danger { color: var(--danger); }
 .menu-item svg { flex-shrink: 0; }
 .menu-sep { margin-block: var(--sp-1); border: none; border-block-start: 1px solid var(--border); }
@@ -311,7 +311,7 @@
   border-radius: var(--r-sm);
   color: var(--text-muted);
 }
-.toast-close:hover { color: var(--text-primary); background: var(--panel-hover); }
+.toast-close:hover, .toast-close:focus-visible { color: var(--text-primary); background: var(--panel-hover); }
 
 /* ── Toggle (input role=switch stretched over the track) ───────────────────── */
 .toggle {
@@ -361,7 +361,7 @@
 }
 .toggle-input:checked + .toggle-track { background: var(--accent); border-color: var(--accent); }
 .toggle-input:checked + .toggle-track .toggle-thumb { inset-inline-start: 1.25rem; background: var(--on-accent); }
-.toggle-input:focus-visible + .toggle-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle-input:focus-visible + .toggle-track { border-color: var(--text-primary); }
 .toggle-input:disabled { cursor: not-allowed; }
 .toggle-input:disabled + .toggle-track { border-color: var(--border); }
 @media (forced-colors: active) {
@@ -369,7 +369,7 @@
   .toggle-thumb { background: ButtonText; }
   .toggle-input:checked + .toggle-track { background: Highlight; border-color: Highlight; }
   .toggle-input:checked + .toggle-track .toggle-thumb { background: HighlightText; }
-  .toggle-input:focus-visible + .toggle-track { outline-color: Highlight; }
+  .toggle-input:focus-visible + .toggle-track { outline: 2px solid Highlight; outline-offset: 2px; }
 }
 
 /* ── RadioGroup (fieldset/legend, visible native radios) ───────────────────── */
@@ -390,7 +390,7 @@
   line-height: var(--leading-sm);
   cursor: pointer;
 }
-.radio-chip:hover { background: var(--panel-hover); }
+.radio-chip:hover, .radio-chip:has(:focus-visible) { background: var(--panel-hover); }
 .radio-chip[data-checked="true"] { border-color: var(--text-primary); font-weight: 600; }
 .radio-chip input {
   inline-size: 1.125rem;
@@ -442,7 +442,7 @@
   color: var(--text-muted);
 }
 @media (forced-colors: active) { .chip-btn { border-color: ButtonText; } }
-.chip-btn:hover { color: var(--text-primary); background: var(--panel-hover); }
+.chip-btn:hover, .chip-btn:focus-visible { color: var(--text-primary); background: var(--panel-hover); }
 .chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-1); color: var(--text-muted); }
 .chat-header-phase { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .chat-header-phase > span { display: inline-flex; }
@@ -500,9 +500,8 @@
   border: 1.5px solid var(--border-control);
   border-radius: var(--r-xl);
 }
-/* Focused nearly always, so a quiet ring, not ember (UX-8); system colour in forced colours. */
-.composer-field:focus-within { outline: 2px solid var(--text-muted); outline-offset: 2px; }
-@media (forced-colors: active) { .composer-field:focus-within { outline-color: Highlight; } }
+/* Focused nearly always: a quiet border, no ring. */
+.composer-field:focus-within { border-color: var(--text-muted); }
 .composer-input {
   flex: 1;
   min-inline-size: 0;
@@ -511,7 +510,6 @@
   padding-inline: var(--sp-4);
   background: transparent;
   border: none;
-  outline: none; /* the ring is on .composer-field:focus-within */
   font-size: var(--text-base);
   line-height: var(--leading-base);
   overflow-y: auto;
@@ -541,7 +539,7 @@
   color: var(--on-accent);
   transition: background-color var(--motion-micro);
 }
-.send-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.send-btn:is(:hover, :focus-visible):not(:disabled) { background: var(--accent-hover); }
 .send-btn:disabled { background: transparent; color: var(--text-muted); border: 1.5px solid var(--border-control); cursor: not-allowed; }
 
 /* ── Shell ─────────────────────────────────────────────────────────────────── */
@@ -681,7 +679,7 @@
   font-size: var(--text-sm);
   color: var(--text-primary);
 }
-.jump-btn:hover { background: var(--panel-hover); }
+.jump-btn:hover, .jump-btn:focus-visible { background: var(--panel-hover); }
 .ended-icon { color: var(--text-muted); }
 .ended-title { font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: 800; letter-spacing: -0.01em; }
 .ended-body { max-inline-size: 22rem; }
@@ -833,7 +831,7 @@
   color: var(--text-muted);
   opacity: 0;
 }
-.msg-actions-btn:hover { background: var(--panel-hover); color: var(--text-primary); }
+.msg-actions-btn:hover, .msg-actions-btn:focus-visible { background: var(--panel-hover); color: var(--text-primary); }
 /* Pointer and keyboard: shown on hover and focus (A11Y-1). Touch selects by tap instead (UX-7). */
 .msg:hover .msg-actions-btn, .msg:focus-within .msg-actions-btn { opacity: 1; }
 @media (hover: none) { .msg-actions-btn:not(:focus-visible) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
@@ -858,7 +856,7 @@
   padding-inline: var(--sp-3);
   border-radius: var(--r-md);
 }
-.action-bar-btn:hover { background: var(--panel-hover); }
+.action-bar-btn:hover, .action-bar-btn:focus-visible { background: var(--panel-hover); }
 .action-bar-danger { color: var(--danger); }
 .typing-status { display: flex; align-items: center; gap: var(--sp-2); padding-inline: var(--sp-4); min-block-size: 0; }
 .typing-status .typing { margin: 0; padding: var(--sp-2); }
@@ -912,18 +910,51 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .burn-glyph[data-step="3"] i:nth-child(n + 2) { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 @media (forced-colors: active) { .burn-glyph { forced-color-adjust: none; color: CanvasText; } }
 .msg-meta { flex-wrap: wrap; }
+/* A leaving message is eaten from the bottom by a rising burn line with an ember edge: --burn
+   is the line's height in the ghost. Without @property support it jumps, then fades. */
+@property --burn { syntax: "<percentage>"; inherits: false; initial-value: -10%; }
 @keyframes burnAway {
-  0% { opacity: 1; filter: none; transform: none; }
-  45% { opacity: 1; filter: sepia(1) brightness(1.15); }
-  100% { opacity: 0; filter: grayscale(1) blur(2px); transform: translateY(-4px) scale(0.97); }
+  0% { --burn: -10%; opacity: 1; transform: none; }
+  80% { opacity: 1; }
+  100% { --burn: 115%; opacity: 0; transform: translateY(-4px) scale(0.98); }
 }
 @keyframes fadeAway { to { opacity: 0; } }
-.msg-burning { animation: burnAway var(--motion-burn) var(--ease-in) forwards; pointer-events: none; }
-/* The ghost keeps a bubble's shape, not a square slab (ZUX-9). */
-.msg-burning .bubble { border-radius: 18px; }
-@media (prefers-reduced-motion: reduce) {
-  .msg-burning { animation: fadeAway 120ms linear forwards; }
+.msg-burning { pointer-events: none; }
+/* The ghost keeps a bubble's shape, not a square slab (ZUX-9). .msg.msg-burning outranks the
+   step backgrounds above, whose shorthand would reset the ember band. */
+.msg.msg-burning .bubble {
+  border-radius: 18px;
+  background-image: linear-gradient(to top, transparent calc(var(--burn) - 2%), var(--accent) var(--burn), transparent calc(var(--burn) + 18%));
+  mask-image: linear-gradient(to top, transparent calc(var(--burn) - 4%), #000 calc(var(--burn) + 6%));
+  animation: burnAway var(--motion-burn) var(--ease-in) var(--burn-delay, 0ms) both;
 }
+@media (prefers-reduced-motion: reduce) {
+  .msg.msg-burning .bubble { background-image: none; mask-image: none; animation: fadeAway 120ms linear both; }
+}
+/* The whole chat burning (wipe, block, its end, clearing the screen): an ember glow climbs the
+   log behind the ghosts. A scroll container's own background doesn't scroll with its content. */
+@keyframes logBurn {
+  from { background-position: 0 0%; }
+  to { background-position: 0 100%; }
+}
+.chat-log[data-burning] {
+  background-image: linear-gradient(to top, transparent 38%, var(--accent-tint) 50%, transparent 62%);
+  background-size: 100% 300%;
+  background-repeat: no-repeat;
+  animation: logBurn var(--motion-chat-burn) var(--ease-in) both;
+}
+@media (prefers-reduced-motion: reduce) { .chat-log[data-burning] { background-image: none; } }
+/* The ended screen settles in after the burn; a flame starts lit and cools to ash. */
+.ended-screen > * { animation: rise var(--motion-panel) var(--ease-out) both; }
+.ended-screen > :nth-child(2) { animation-delay: 60ms; }
+.ended-screen > :nth-child(3) { animation-delay: 120ms; }
+.ended-screen > :nth-child(4) { animation-delay: 180ms; }
+@keyframes cool {
+  from { color: var(--accent); filter: drop-shadow(0 0 10px var(--accent)); }
+  to { color: var(--text-muted); filter: none; }
+}
+.ended-screen > .ended-icon[data-ember] { animation: rise var(--motion-panel) var(--ease-out) both, cool 1400ms var(--ease-out) both; }
+@media (forced-colors: active) { .ended-screen > .ended-icon[data-ember] { animation: none; } }
 .chip-narrow { display: none; }
 @media (width < 24rem) {
   .chip-wide { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -946,4 +977,4 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   border: 1px solid var(--border-control);
   border-radius: var(--r-lg);
 }
-.return-row:hover { background: var(--panel-hover); }
+.return-row:hover, .return-row:focus-visible { background: var(--panel-hover); }

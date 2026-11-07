@@ -28,7 +28,7 @@ async function pair(browser: Browser, setup?: (p: Page) => Promise<void>): Promi
   if (setup) for (const p of [p1, p2]) await setup(p);
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
-  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 30_000 });
+  await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 30_000 });
   const code = ((await p1.locator(".chat-header-code").textContent()) ?? "").replace(/\s/g, "");
   await p2.goto(`/c#${code}`);
   await p2.getByRole("button", { name: "Join this chat" }).click();

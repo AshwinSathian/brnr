@@ -49,7 +49,7 @@ describe("join alert (O6)", () => {
 
   it("notifies and badges only while the tab is hidden, with no code in it", async () => {
     await alertJoined();
-    expect(shown).toEqual([["Your contact joined", { body: "Your chat is ready.", tag: "brnr-joined" }]]);
+    expect(shown).toEqual([["They joined", { body: "Your chat is ready.", tag: "brnr-joined" }]]);
     expect(badge.set).toHaveBeenCalledWith(1);
     visibility = "visible";
     await alertJoined();
@@ -62,7 +62,7 @@ describe("join alert (O6)", () => {
     const showNotification = vi.fn(() => Promise.resolve(undefined));
     vi.stubGlobal("navigator", { serviceWorker: { getRegistration: () => Promise.resolve({ active: {}, showNotification }) } });
     await alertJoined();
-    expect(showNotification).toHaveBeenCalledWith("Your contact joined", expect.objectContaining({ tag: "brnr-joined" }));
+    expect(showNotification).toHaveBeenCalledWith("They joined", expect.objectContaining({ tag: "brnr-joined" }));
     expect(shown).toEqual([]);
   });
 

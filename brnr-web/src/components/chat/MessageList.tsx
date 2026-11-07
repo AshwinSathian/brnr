@@ -119,10 +119,14 @@ type Props = {
 
 /** How long the burn moment lasts (Appendix A motion); reduced motion keeps 120 ms. */
 export const BURN_MS = 600;
+/** Many messages leaving at once burn newest first, the flame climbing the log, over this long. */
+export const BURN_STAGGER_MS = 400;
+/** The whole chat's burn moment: the last ghost starts after the stagger and burns for BURN_MS. */
+export const CHAT_BURN_MS = BURN_MS + BURN_STAGGER_MS;
 const DAY_MS = 24 * 3_600_000;
 
 /** A message that just left (burned, deleted, expired), shown for the burn moment. */
-type Ghost = { key: string; after: string | null; mine: boolean; size: number; lines: number; step: number | null };
+type Ghost = { key: string; after: string | null; mine: boolean; size: number; lines: number; step: number | null; delay: number };
 
 type ReactionList = { src: ReadonlyMap<string, string>; list: string[] };
 
@@ -192,15 +196,19 @@ function List({
         // About as tall as it was (ZUX-9): a long message doesn't collapse to one line first.
         lines: Math.min(Math.ceil(len / 40), 12),
         step: stepNow(r.msg),
+        delay: 0,
       });
     });
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // Oldest first in `gone`: the newest (bottom) burns first, so the flame climbs.
+    // 50 ms a row, so the rows on screen climb visibly; older ones all go at the cap.
+    if (!reduce) gone.forEach((g, i) => (g.delay = Math.min((gone.length - 1 - i) * 50, BURN_STAGGER_MS)));
     prev.current = rows;
     // A message that came back (Undo) drops its ghost; a second removal doesn't double it.
     setGhosts((g) => {
       const kept = g.filter((x) => !keys.has(x.key) && !gone.some((n) => n.key === x.key));
       return gone.length || kept.length !== g.length ? [...kept, ...gone] : g;
     });
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     for (const g of gone) {
       clearTimeout(timers.current.get(g.key));
       timers.current.set(
@@ -208,7 +216,7 @@ function List({
         setTimeout(() => {
           timers.current.delete(g.key);
           setGhosts((all) => all.filter((x) => x !== g));
-        }, reduce ? 120 : BURN_MS),
+        }, reduce ? 120 : BURN_MS + g.delay),
       );
     }
   }, [rows, sessionChat]);
@@ -218,7 +226,7 @@ function List({
     ghosts
       .filter((g) => (key === null ? g.after === null || !anchored.has(g.after) : g.after === key))
       .map((g) => (
-        <li key={`ghost-${g.key}`} className={`msg ${g.mine ? "msg-mine" : "msg-theirs"} msg-burning`} aria-hidden="true">
+        <li key={`ghost-${g.key}`} className={`msg ${g.mine ? "msg-mine" : "msg-theirs"} msg-burning`} aria-hidden="true" style={{ "--burn-delay": `${g.delay}ms` } as React.CSSProperties}>
           <div
             className={`bubble ${g.mine ? "bubble-mine" : "bubble-theirs"}`}
             data-step={g.step ?? undefined}

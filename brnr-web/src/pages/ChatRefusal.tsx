@@ -6,6 +6,9 @@ import type { Refusal } from "../lib/refusal";
 
 type Copy = { icon: React.ReactNode; title: string; body?: string };
 
+/** A chat that burned: its flame starts lit on the ended screen and cools. */
+const burned = (r: Refusal) => r.kind === "ended" && r.reason !== "left" && r.reason !== "frozen";
+
 const ENDED_LINE: Record<ChatEndReason, string> = {
   expired: "Its time ran out.",
   left: "You both left.",
@@ -17,7 +20,7 @@ const ENDED_LINE: Record<ChatEndReason, string> = {
 function copyFor(r: Refusal): Copy {
   switch (r.kind) {
     case "not_found":
-      return { icon: <SearchX size={40} />, title: "No chat with that code.", body: "Check it with your contact." };
+      return { icon: <SearchX size={40} />, title: "No chat with that code.", body: "Check it with whoever sent it." };
     case "gone":
       return { icon: <SearchX size={40} />, title: "This chat is gone.", body: "It ended, or BRNR restarted and lost it." };
     case "full":
@@ -27,7 +30,7 @@ function copyFor(r: Refusal): Copy {
     case "identity":
       return {
         icon: <KeyRound size={40} />,
-        title: "Your contact's keys changed.",
+        title: "Their keys changed.",
         body: "In BRNR that only happens if someone swapped in their own keys, so this chat is closed. Start a new chat and compare safety numbers.",
       };
     case "other_tab":
@@ -38,13 +41,13 @@ function copyFor(r: Refusal): Copy {
       if (r.reason === "wiped" && r.by)
         return {
           icon: <Flame size={40} />,
-          title: r.by === "you" ? "You wiped this chat" : "Your contact wiped this chat",
+          title: r.by === "you" ? "You wiped this chat" : "They wiped this chat",
           body: ENDED_LINE.wiped,
         };
       if (r.reason === "frozen" && r.by)
         return {
           icon: <Ban size={40} />,
-          title: r.by === "you" ? "You blocked this chat" : "Your contact blocked this chat",
+          title: r.by === "you" ? "You blocked this chat" : "They blocked this chat",
           body: ENDED_LINE.frozen,
         };
       return { icon: r.reason === "left" ? <LogOut size={40} /> : <Flame size={40} />, title: "This chat burned.", body: ENDED_LINE[r.reason] };
@@ -64,8 +67,8 @@ export function ChatRefusal({ refusal, onStartNew, onTakeOver }: Props): React.R
   useEffect(() => h1.current?.focus(), [refusal]);
   const c = copyFor(refusal);
   return (
-    <main className="center-screen">
-      <span className="ended-icon" aria-hidden="true">
+    <main className={refusal.kind === "ended" ? "center-screen ended-screen" : "center-screen"}>
+      <span className="ended-icon" aria-hidden="true" data-ember={burned(refusal) || undefined}>
         {c.icon}
       </span>
       <h1 ref={h1} tabIndex={-1} className="ended-title">

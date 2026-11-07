@@ -165,7 +165,7 @@ function Bubble({
         }
       }}
     >
-      <span className="sr-only">{mine ? "You: " : nick ? `Your contact (says they're ${nick}): ` : "Your contact: "}</span>
+      <span className="sr-only">{mine ? "You: " : nick ? `Them (says they're ${nick}): ` : "Them: "}</span>
       {nick && (
         <div className="meta msg-nick" dir="auto" aria-hidden="true">
           {nick}
@@ -221,9 +221,9 @@ function Bubble({
         <span className="error-text msg-inline msg-failed" aria-hidden={false}>
           <AlertCircle size={12} aria-hidden="true" />
           {msg.failReason === "view_once"
-            ? "Not sent. View once can't wait for your contact to join."
+            ? "Not sent. View once can't wait for them to join."
             : msg.failReason === "full"
-              ? "Not sent. Up to 20 messages can wait for your contact."
+              ? "Not sent. Up to 20 messages can wait for them."
               : "Not sent"}
           {msg.clientMessageId && msg.failReason !== "view_once" && (
             <button

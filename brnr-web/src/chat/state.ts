@@ -303,9 +303,9 @@ export function tabTitle(phase: RoomPhase, unread: number): string {
       return "Waiting · BRNR";
     case "paired":
     case "contactAway":
-      return "Contact joined · BRNR";
+      return "They joined · BRNR";
     case "contactLeft":
-      return "Contact left · BRNR";
+      return "They left · BRNR";
     case "reconnecting":
       return "Chat · BRNR";
   }

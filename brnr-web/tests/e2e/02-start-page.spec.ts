@@ -97,7 +97,7 @@ test.describe("Start Page", () => {
     await mockChatAvailability(page, "not_found");
     await page.getByLabel("Have a code or link?").fill("aabbccddeeff");
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.getByText("No chat with that code. Check it with your contact.")).toBeVisible();
+    await expect(page.getByText("No chat with that code. Check it with whoever sent it.")).toBeVisible();
     await expect(page).not.toHaveURL(/\/chat$/);
   });
 

@@ -53,7 +53,7 @@ export function CodeCard({ chatId, chatTtl, onShare, onCopyCode, notify, onNotif
         <QrCode text={chatLink(chatId, chatTtl)} label="QR code of the invite link" />
       </div>
       <p className="helper">
-        Waiting for your contact. Send them the link.
+        Waiting for them to join. Send them the link.
         {chatTtl === "session" && " Keep this tab open until they join."}
       </p>
       <p className="helper code-card-warn">

@@ -20,7 +20,7 @@ import { ChatRefusal } from "./ChatRefusal";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
-import { BURN_MS, MessageActionBar, MessageList } from "../components/chat/MessageList";
+import { CHAT_BURN_MS, MessageActionBar, MessageList } from "../components/chat/MessageList";
 import { EmptyState } from "../components/chat/EmptyState";
 import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
 import { useConnectivity } from "../hooks/useConnectivity";
@@ -42,9 +42,9 @@ function useRoomAnnouncement(phase: RoomPhase): string {
   // The joined row is in the log, which announces it; this region has the comings and goings.
   if (phase !== prevPhase) {
     setPrevPhase(phase);
-    if (phase === "contactAway") setText("Your contact stepped away.");
-    else if (phase === "contactLeft") setText("Your contact left this chat.");
-    else if (phase === "paired" && prevPhase === "contactAway") setText("Your contact is back.");
+    if (phase === "contactAway") setText("They stepped away.");
+    else if (phase === "contactLeft") setText("They left this chat.");
+    else if (phase === "paired" && prevPhase === "contactAway") setText("They're back.");
   }
   return text;
 }
@@ -102,19 +102,33 @@ function useCountdownNote(left: number | null): string {
 }
 
 function useDelayedRefusal(refusal: ChatState["refusal"], hadMessages: boolean): ChatState["refusal"] {
+  // Only a chat whose messages went with the end has ghosts to burn; a rejoin refused as
+  // ended keeps its rows in state, so it shows at once (no plaintext lingers for the delay).
   // Whether there were messages before the refusal came.
   const [had, setHad] = useState(hadMessages);
   if (!refusal && had !== hadMessages) setHad(hadMessages);
-  // Only a chat whose time ran out burns on screen; anything else shows in the same commit.
-  const delay = refusal?.kind === "ended" && refusal.reason === "expired" && had;
+  // A chat that ended (wiped, blocked, timed out, left) burns on screen first; a refusal that
+  // never had a chat on screen (identity, another tab, not found) shows in the same commit.
+  const delay = refusal?.kind === "ended" && had && !hadMessages;
   const [shown, setShown] = useState<ChatState["refusal"]>(null);
   useEffect(() => {
     if (!delay) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const t = setTimeout(() => setShown(refusal), reduce ? 120 : BURN_MS);
+    const t = setTimeout(() => setShown(refusal), reduce ? 120 : CHAT_BURN_MS);
     return () => clearTimeout(t);
   }, [delay, refusal]);
-  return delay ? shown : refusal;
+  return delay ? (shown === refusal ? shown : null) : refusal;
+}
+
+/** Clearing the screen burns the whole log for the chat's burn moment. */
+function useClearBurn(): [boolean, () => void] {
+  const [clearing, setClearing] = useState(false);
+  useEffect(() => {
+    if (!clearing) return;
+    const t = setTimeout(() => setClearing(false), CHAT_BURN_MS);
+    return () => clearTimeout(t);
+  }, [clearing]);
+  return [clearing, useCallback(() => setClearing(true), [])];
 }
 
 /** The contact's messages that arrived while this tab was hidden, for the title (L3). */
@@ -183,6 +197,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const [confirm, setConfirm] = useState<"wipe" | "clear" | "leave" | null>(null);
   /** Waiting for the server to answer the confirmed action; the dialog stays open meanwhile. */
   const [busy, setBusy] = useState(false);
+  const [clearing, burnLog] = useClearBurn();
   const [reportModalOpen, setReportModalOpen] = useState(false);
   /** Set when reporting one message; null when reporting the chat. */
   const [reportMessageId, setReportMessageId] = useState<string | null>(null);
@@ -232,7 +247,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
         }
         else if (n.kind === "delete_queued")
-          showToast({ message: "Deleted here. It goes for your contact when you're back online.", kind: "info", duration: 6000 });
+          showToast({ message: "Deleted here. It goes for them when you're back online.", kind: "info", duration: 6000 });
         else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
         else if (n.kind === "chat_full")
@@ -292,6 +307,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     if (confirm === "clear") {
       // D11: no server wipe offline; clear what this screen holds, keep the seat.
       session.clearScreen();
+      burnLog();
       setConfirm(null);
       showToast({ message: "Cleared from this screen. Wipe again when you're back online.", kind: "info" });
       return;
@@ -308,7 +324,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
         done(ok, "Couldn't leave the chat. Check your connection, then try again.");
         if (ok) void navigate("/", { replace: true });
       });
-  }, [busy, confirm, session, panicWipe, navigate, showToast]);
+  }, [busy, confirm, session, panicWipe, navigate, showToast, burnLog]);
 
   const composerFocus = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
 
@@ -411,9 +427,12 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const msLeft = state.chatEndsAt === null ? null : state.chatEndsAt - serverNow;
   const endNote = useCountdownNote(msLeft);
   const announcement = useRoomAnnouncement(phase);
-  // An ended chat that had messages shows its burn moment first (L7): 600 ms of the log
-  // burning, then the ended screen. Any other refusal shows at once.
+  // An ended chat that had messages shows its burn moment first (L7): the log burns, then
+  // the ended screen. Any other refusal shows at once.
   const shownRefusal = useDelayedRefusal(state.refusal, state.messages.length > 0);
+  /** The whole log is burning: the ended screen waits on it, or the screen was just cleared. */
+  const burningAll = clearing || (!!state.refusal && !shownRefusal);
+
   const { hiddenCount, rest } = useMemo(
     () => splitUnreadable(state.held.size ? state.messages.filter((m) => !state.held.has(m.messageId)) : state.messages),
     [state.messages, state.held],
@@ -475,7 +494,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       <meta name="robots" content="noindex" />
       <div className="chat-page">
         {/* Centered chat column: fills the viewport, only messages scroll */}
-        <main className="chat-column">
+        {/* Inert while the ended chat burns: nothing on it can be used any more. */}
+        <main className="chat-column" inert={(!!state.refusal && !shownRefusal) || undefined}>
           <ChatHeader
             chatId={chatId}
             phase={phase}
@@ -521,7 +541,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <p className="sr-only" role="status">{announcement}</p>
 
           {/* Messages: only this region scrolls. role=log announces additions only (A11Y-2). */}
-          <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions">
+          <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions" data-burning={burningAll || undefined}>
             {/* Kept while an expired chat shows its burn moment, so its messages can burn. */}
             {state.messages.length === 0 && !joinedRow && !(state.refusal && !shownRefusal) ? (
               !waiting && <EmptyState />
@@ -558,7 +578,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             {state.isPeerTyping && (
               <>
                 <TypingIndicator />
-                Your contact is typing
+                They're typing
               </>
             )}
           </p>
@@ -600,7 +620,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
             placeholder={
               state.peer?.state === "left"
-                ? "Your contact left this chat"
+                ? "They left this chat"
                 : waiting
                   ? "Write the first message…"
                   : undefined
@@ -658,7 +678,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             // The whole effect, in one place (ZUX-5): wipe is also what blocking did.
             <p className="body-text">
               Deletes this chat's messages from our server now and closes it for both of you. No one can rejoin
-              with this link. Copies or screenshots your contact made stay. You can't undo this.
+              with this link. Copies or screenshots they made stay. You can't undo this.
             </p>
           )}
           {confirm === "clear" && (
@@ -674,7 +694,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               {state.peer?.state === "left"
                 ? " Every message burns now."
                 : state.chatTtl === "session" && state.peer
-                  ? " It ends when your contact leaves too, or 10 minutes after they go."
+                  ? " It ends when they leave too, or 10 minutes after they go."
                   : ""}
             </p>
           )}

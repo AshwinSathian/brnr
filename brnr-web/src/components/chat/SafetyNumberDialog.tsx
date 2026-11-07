@@ -23,7 +23,7 @@ type Props = {
   returnFocus?: React.RefObject<HTMLElement | null>;
 };
 
-const MARK_FAILED = "Couldn't mark it verified. Your contact's keys may have changed.";
+const MARK_FAILED = "Couldn't mark it verified. Their keys may have changed.";
 
 /**
  * The one safety-number dialog (L4): opened from the header chip, the ⋮ menu and the joined
@@ -63,7 +63,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
               ))}
             </ol>
             <p className="body-text">
-              Read these 12 groups to your contact on a call or in person. If every group matches, no one is
+              Read these 12 groups to them on a call or in person. If every group matches, no one is
               sitting between you.
             </p>
             {verified ? (
@@ -119,7 +119,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
             {qr && (
               <div className="safety-qr">
                 <QrCode text={qr} label="QR code of your safety number" />
-                <p className="helper">Your contact scans this with BRNR on their phone.</p>
+                <p className="helper">They scan this with BRNR on their phone.</p>
               </div>
             )}
             {scanning && (
@@ -145,7 +145,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
           </>
         ) : (
           <p className="body-text">
-            Your safety number appears once your keys are exchanged, a few seconds after your contact joins.
+            Your safety number appears once your keys are exchanged, a few seconds after they join.
           </p>
         )}
         <p className={status?.error ? "error-text" : "helper"} role="status">

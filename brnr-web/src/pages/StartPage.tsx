@@ -65,7 +65,7 @@ export function StartPage(): React.ReactElement {
     try {
       if (await getSeat(id)) return openChat(navigate, id);
       const status = await checkChatAvailability(id);
-      if (status === "not_found") setCodeError("No chat with that code. Check it with your contact.");
+      if (status === "not_found") setCodeError("No chat with that code. Check it with whoever sent it.");
       else if (status === "unavailable") setCodeError("That chat already has two people, or it has ended.");
       else {
         await ensureSeat(id);

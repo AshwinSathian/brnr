@@ -30,7 +30,7 @@ async function create(browser: Browser): Promise<[Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
-  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   return [p1, await codeOf(p1)];
 }
 
@@ -82,7 +82,7 @@ test("ZCOR-1: a chat wiped while this browser was away leaves Your open chats on
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
 
   await list.getByRole("button").first().click();
-  await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 15_000 });
+  await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 15_000 });
   await p2.goto("/");
   await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
   await observe(p2, 500);

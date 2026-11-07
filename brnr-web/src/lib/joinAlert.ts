@@ -15,7 +15,7 @@ export async function askToNotify(): Promise<NotifyState> {
   return p === "granted" ? "on" : p === "denied" ? "blocked" : "off";
 }
 
-const TITLE = "Your contact joined";
+const TITLE = "They joined";
 const TAG = "brnr-joined";
 /** The page-made notification, when there was no active service worker to show it. */
 let shown: Notification | null = null;

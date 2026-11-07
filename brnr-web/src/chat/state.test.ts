@@ -160,9 +160,9 @@ describe("chat reducer", () => {
 
   it("tabTitle per phase, unread count first and never the code", () => {
     expect(tabTitle("waiting", 0)).toBe("Waiting · BRNR");
-    expect(tabTitle("paired", 0)).toBe("Contact joined · BRNR");
-    expect(tabTitle("contactAway", 0)).toBe("Contact joined · BRNR");
-    expect(tabTitle("contactLeft", 0)).toBe("Contact left · BRNR");
+    expect(tabTitle("paired", 0)).toBe("They joined · BRNR");
+    expect(tabTitle("contactAway", 0)).toBe("They joined · BRNR");
+    expect(tabTitle("contactLeft", 0)).toBe("They left · BRNR");
     expect(tabTitle("reconnecting", 0)).toBe("Chat · BRNR");
     expect(tabTitle("ended", 0)).toBe("Chat ended · BRNR");
     expect(tabTitle("paired", 3)).toBe("(3) BRNR");

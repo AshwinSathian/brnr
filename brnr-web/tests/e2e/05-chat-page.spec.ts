@@ -114,10 +114,10 @@ test.describe("Chat Page", () => {
   test("View once is off until the contact joins, and says why when pressed (D8, A11Y-15)", async ({ page }) => {
     const btn = page.getByRole("button", { name: "View once" });
     await expect(btn).toHaveAttribute("aria-disabled", "true");
-    await expect(btn).toHaveAccessibleDescription("View once works after your contact joins.");
+    await expect(btn).toHaveAccessibleDescription("View once works after they join.");
     await btn.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("View once works after your contact joins.", { exact: true }).last()).toBeVisible();
+    await expect(page.getByText("View once works after they join.", { exact: true }).last()).toBeVisible();
     await expect(btn).toHaveAttribute("aria-pressed", "false");
   });
 

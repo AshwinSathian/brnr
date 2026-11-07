@@ -49,7 +49,7 @@ export function JoinPage(): React.ReactElement {
         <title>Join chat · BRNR</title>
         <meta name="robots" content="noindex" />
         <h1 className="ended-title">This link has no chat code.</h1>
-        <p className="body-text ended-body">Ask your contact to send it again.</p>
+        <p className="body-text ended-body">Ask whoever sent it for a new link.</p>
         <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
       </main>
     );
@@ -73,12 +73,12 @@ function InviteBody({ code, ttl }: Invite): React.ReactElement {
       <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
       <ul className="invite-facts body-text">
         <li>
-          Only one person can join with this link. Anything they wrote while waiting arrives when you join, if their BRNR
+          Only one person can join with this link. Anything the sender wrote while waiting arrives when you join, if their BRNR
           is still open.
         </li>
         <li>
           {ttl
-            ? `Your contact's link says: ${burnLine(ttl).replace(/^./, (c) => c.toLowerCase())}`
+            ? `This link says: ${burnLine(ttl).replace(/^./, (c) => c.toLowerCase())}`
             : BURN_CAP_HOURS}
         </li>
         <li>No app or account needed. Messages are end-to-end encrypted.</li>

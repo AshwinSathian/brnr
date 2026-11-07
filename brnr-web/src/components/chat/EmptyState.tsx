@@ -8,7 +8,7 @@ export function EmptyState(): React.ReactElement {
       <Lock size={32} className="empty-icon" aria-hidden="true" />
       <div className="empty-text">
         <p className="toggle-label">End-to-end encrypted</p>
-        <p className="body-text">Only you and your contact can read what you write here.</p>
+        <p className="body-text">Only the two of you can read what you write here.</p>
       </div>
     </div>
   );

@@ -138,13 +138,15 @@ test.describe("Primitives", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test("Menu: arrowing through items shows the focus ring", async ({ page }) => {
+  test("Menu: arrowing through items tints the focused item, with no ring", async ({ page }) => {
     await goToChat(page);
     await page.getByRole("button", { name: "More options" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowDown");
-    const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
-    expect(outline).toBe("solid");
+    const style = (prop: "outlineStyle" | "backgroundColor") => page.evaluate((p) => getComputedStyle(document.activeElement!)[p], prop);
+    expect(await style("outlineStyle")).toBe("none");
+    // Polled: the tint fades in.
+    await expect.poll(() => style("backgroundColor")).not.toBe("rgba(0, 0, 0, 0)");
   });
 
   test("Menu: clicking the trigger again closes it", async ({ page }) => {

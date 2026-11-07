@@ -8,7 +8,7 @@ import type { ChatState } from "../../chat/state";
 export function joinedText(j: NonNullable<ChatState["joined"]>): string {
   if (j.by === "you") return "You joined the chat.";
   const sent = j.sent === 0 ? "" : j.sent === 1 ? " 1 message sent." : ` ${j.sent} messages sent.`;
-  return `Your contact is here.${sent}`;
+  return `They're here.${sent}`;
 }
 
 /** The log row for the joined moment (L3), replacing the toast (UX-24). The used code is struck. */

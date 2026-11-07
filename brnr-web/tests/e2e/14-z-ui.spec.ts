@@ -83,7 +83,7 @@ test.describe("real sockets", () => {
       await p1.getByRole("radio", { name: ttl, exact: true }).check();
     }
     await p1.getByRole("button", { name: "Start a chat" }).click();
-    await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+    await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
     const code = (await p1.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
     const p2 = await openPage(browser);
     await p2.goto(`/c#${code}`);
@@ -140,7 +140,7 @@ test.describe("real sockets", () => {
     expect(new Set(boxes.map((b) => Math.round(b.height))).size).toBe(1);
   });
 
-  test("view once: the revealed text shows its focus ring, and the burn leaves focus on a control (ZA11Y-3)", async ({ browser }) => {
+  test("view once: the revealed text takes focus, and the burn leaves focus on a control (ZA11Y-3)", async ({ browser }) => {
     const [p1, p2] = await startPair(browser);
     await send(p1, p2, "a normal one");
     await p1.getByRole("button", { name: "View once" }).click();
@@ -151,7 +151,8 @@ test.describe("real sockets", () => {
     await reveal.focus();
     await reveal.press("Enter");
     await expect.poll(() => p2.evaluate(() => document.activeElement?.classList.contains("bubble"))).toBe(true);
-    expect(await p2.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).toBe("solid");
+    // No focus rings (owner, 2026-11-07): focus sits on the revealed bubble, unringed.
+    expect(await p2.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).toBe("none");
     await expect(p2.getByText("read me once")).toHaveCount(0, { timeout: 5_000 });
     const active = await p2.evaluate(() => [document.activeElement?.tagName, document.activeElement?.getAttribute("aria-label")]);
     expect(active[0]).not.toBe("BODY");

@@ -56,7 +56,7 @@ async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   }
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(p1).toHaveURL(/\/chat$/);
-  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "Write the first message…");
   return [p1, await codeOf(p1)];
 }
@@ -164,21 +164,21 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   const p2 = await openPage(browser);
   await join(p2, code);
   const joinedAt = Date.now();
-  await expect(p1.locator(".joined-row")).toContainText("Your contact is here. 2 messages sent.", { timeout: 3_000 });
+  await expect(p1.locator(".joined-row")).toContainText("They're here. 2 messages sent.", { timeout: 3_000 });
   await expect(p2.locator(".joined-row")).toContainText("You joined the chat.", { timeout: 3_000 });
   expect(Date.now() - joinedAt).toBeLessThan(3_000);
   await expect(p1.locator(".joined-row s")).toHaveText(groups);
   await expect(card).toHaveCount(0);
-  await expect(p1.getByText("Your contact joined", { exact: true })).toHaveCount(0); // no toast (UX-24)
+  await expect(p1.getByText("They joined", { exact: true })).toHaveCount(0); // no toast (UX-24)
   await expect.poll(() => p1.evaluate(() => (window as unknown as { __notes: string[] }).__notes)).toEqual([
-    "Your contact joined|Your chat is ready.",
+    "They joined|Your chat is ready.",
   ]);
   await expect(p2.getByText("second queued")).toBeVisible({ timeout: 10_000 });
   await p2.getByLabel("Message input").fill("hello while hidden");
   await p2.getByLabel("Message input").press("Enter");
   await expect(p1).toHaveTitle("(1) BRNR", { timeout: 10_000 });
   await hide(p1, false);
-  await expect(p1).toHaveTitle("Contact joined · BRNR");
+  await expect(p1).toHaveTitle("They joined · BRNR");
   await expect(status(p1)).toHaveText("Encrypted");
 
   await p1.getByRole("button", { name: "Compare safety numbers" }).click();
@@ -191,10 +191,10 @@ test("the code card stays through a reconnect and never hides the composer on a 
   const [p1, code] = await create(browser);
   const card = p1.getByRole("region", { name: "Your code" });
   await p1.context().setOffline(true);
-  await expect(status(p1)).not.toHaveText("Waiting for your contact", { timeout: 30_000 });
+  await expect(status(p1)).not.toHaveText("Waiting for them to join", { timeout: 30_000 });
   await expect(card).toBeVisible();
   await p1.context().setOffline(false);
-  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   // Landscape phone height, QR open.
   await p1.setViewportSize({ width: 844, height: 390 });
   await card.getByRole("button", { name: "Show QR code" }).click();
@@ -216,7 +216,7 @@ test("the log: role=log over a list, sender and state in text, receipts add no c
   await send(p2, p1, "hello from the joiner");
   const log = p1.getByRole("log", { name: "Messages" });
   await expect(log.getByRole("list")).toHaveCount(1);
-  await expect(log.getByRole("listitem").filter({ hasText: "hello from the joiner" })).toContainText("Your contact:");
+  await expect(log.getByRole("listitem").filter({ hasText: "hello from the joiner" })).toContainText("Them:");
   await expect(log.getByRole("listitem").filter({ hasText: "before the join" })).toContainText("You:");
 
   // A receipt arriving changes text in place: no child is added to the list.
@@ -242,7 +242,7 @@ test("typing shows in a status region, even before any message (A11Y-4)", async 
   await p2.getByLabel("Message input").pressSequentially("hey", { delay: 30 });
   const typing = p1.locator(".typing-status");
   await expect(typing).toHaveAttribute("role", "status");
-  await expect(typing).toHaveText("Your contact is typing", { timeout: 5_000 });
+  await expect(typing).toHaveText("They're typing", { timeout: 5_000 });
   await p2.getByLabel("Message input").fill("");
   await expect(typing).toHaveText("", { timeout: 5_000 });
 });
@@ -292,7 +292,7 @@ test("keyboard only: start, join, send, open the message actions with Shift+F10,
   await p1.keyboard.press("Tab"); // Start a chat
   await expect(p1.getByRole("button", { name: "Start a chat" })).toBeFocused();
   await p1.keyboard.press("Enter");
-  await expect(status(p1)).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   const code = await codeOf(p1);
   const p2 = await openPage(browser);
   await p2.goto(`/c#${code}`);
@@ -369,7 +369,7 @@ test("the burn explainer says this chat's real timer, what no timer reaches, and
   await p1.getByRole("button", { name: /^Messages burn after 1 hour \(chat ends / }).click();
   const d = p1.getByRole("dialog", { name: "What happens when this chat burns?" });
   await expect(d.getByText("Messages burn 1 hour after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
-  await expect(d.getByText("Anything your contact screenshots or copies.")).toBeVisible();
+  await expect(d.getByText("Anything they screenshot or copy.")).toBeVisible();
   await expect(d.getByText("Messages either of you reports.", { exact: false })).toBeVisible();
   await expect(d.getByText("BRNR's encryption has not been independently audited.")).toBeVisible();
   await expect(d.getByText("24 hours", { exact: false })).toHaveCount(0);
@@ -413,7 +413,7 @@ test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", asy
             const ghost = document.querySelector(".msg-burning");
             if (!ghost) return;
             o.disconnect();
-            resolve(ghost.getAnimations().map((a) => Number(a.effect?.getTiming().duration)));
+            resolve(ghost.getAnimations({ subtree: true }).map((a) => Number(a.effect?.getTiming().duration)));
           }).observe(document.querySelector(".msg-list")!, { childList: true, subtree: true });
         }),
     );
@@ -512,7 +512,7 @@ test("a typo code finds nothing, and opening a link without tapping takes no sea
   await p2.goto("/");
   await p2.getByLabel("Have a code or link?").fill(typo);
   await p2.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(p2.getByText("No chat with that code. Check it with your contact.")).toBeVisible();
+  await expect(p2.getByText("No chat with that code. Check it with whoever sent it.")).toBeVisible();
 
   // Someone opens the link but never taps Join.
   const lurker = await openPage(browser);
@@ -602,9 +602,10 @@ test("wipe is one dialog, one confirm, resolves on the server ack, and both see 
   // Three actions from ⋮ to wiped: ⋮, Wipe chat, Wipe chat.
   const sentAt = Date.now();
   await dialog.getByRole("button", { name: "Wipe chat" }).click();
-  await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 2_000 });
-  expect(Date.now() - sentAt).toBeLessThan(2_000);
-  await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 2_000 });
+  // The log burns for 1 s first (CHAT_BURN_MS), then the ended screen.
+  await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 3_000 });
+  expect(Date.now() - sentAt).toBeLessThan(3_000);
+  await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 3_000 });
   await expect(p1.getByText("Couldn't wipe the chat")).toHaveCount(0);
   auditUrls(code);
 });
@@ -641,7 +642,7 @@ test("a contact offline during the wipe sees who wiped it, and no messages, when
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
   await p2.context().setOffline(false);
   // Socket.IO may still be in its reconnect backoff (up to 30 s).
-  await expect(p2.getByRole("heading", { name: "Your contact wiped this chat" })).toBeVisible({ timeout: 45_000 });
+  await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 45_000 });
   await expect(p2.locator(".bubble")).toHaveCount(0);
 });
 
@@ -687,7 +688,7 @@ test("Leave is one confirm, goes to Start, and the seat can't come back (D2, D22
   await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
   await dialog.getByRole("button", { name: "Leave chat" }).click();
   await expect(p2).toHaveURL(/\/$/);
-  await expect(status(p1)).toHaveText("Your contact left this chat", { timeout: 10_000 });
+  await expect(status(p1)).toHaveText("They left this chat", { timeout: 10_000 });
   await p2.goto(`/c#${code}`);
   await p2.getByRole("button", { name: "Join this chat" }).click();
   await expect(p2.getByRole("heading", { name: /This chat already has two people|This chat burned/ })).toBeVisible({ timeout: 10_000 });

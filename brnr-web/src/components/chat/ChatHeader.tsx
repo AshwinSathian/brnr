@@ -68,13 +68,13 @@ type Props = {
 function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolean, offline: boolean): [React.ReactNode, string] {
   switch (phase) {
     case "waiting":
-      return [<Hourglass size={12} />, "Waiting for your contact"];
+      return [<Hourglass size={12} />, "Waiting for them to join"];
     case "paired":
       return encrypted ? [<Lock size={12} />, "Encrypted"] : [<KeyRound size={12} />, "Exchanging keys…"];
     case "contactAway":
-      return [<Moon size={12} />, "Your contact stepped away"];
+      return [<Moon size={12} />, "They stepped away"];
     case "contactLeft":
-      return [<LogOut size={12} />, "Your contact left this chat"];
+      return [<LogOut size={12} />, "They left this chat"];
     case "reconnecting":
     case "ended":
       if (offline) return [<WifiOff size={12} />, "Offline"];
@@ -213,7 +213,7 @@ export function ChatHeader({
           <h3 className="section-label">What doesn't</h3>
           <div className="explainer-row">
             <Camera size={20} aria-hidden="true" />
-            <p className="body-text">Anything your contact screenshots or copies.</p>
+            <p className="body-text">Anything they screenshot or copy.</p>
           </div>
           <div className="explainer-row">
             <Flag size={20} aria-hidden="true" />

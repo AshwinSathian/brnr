@@ -114,7 +114,7 @@ export function Composer({
         </p>
       )}
       <p className="helper viewonce-hint" role="status">
-        {viewOnceDisabled && whyNoViewOnce ? "View once works after your contact joins." : ""}
+        {viewOnceDisabled && whyNoViewOnce ? "View once works after they join." : ""}
       </p>
 
       <div className="composer-row">
@@ -131,7 +131,7 @@ export function Composer({
           <Flame size={18} aria-hidden="true" />
         </button>
 
-        <span id={reasonId} className="sr-only">View once works after your contact joins.</span>
+        <span id={reasonId} className="sr-only">View once works after they join.</span>
         <div className="composer-field" data-armed={burnMode || undefined}>
           <textarea
             ref={textareaRef}

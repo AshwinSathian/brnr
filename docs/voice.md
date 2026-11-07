@@ -39,7 +39,7 @@ after the facts; a pun is not.
 | chat, code, message | conversation room, session token |
 | gone, burned, expired | deleted permanently, purged |
 | safety number | fingerprint, hash |
-| your contact / the other person | user, peer, participant |
+| they / them (the other person) | your contact, user, peer, participant |
 | "Couldn't…" plus what to do | "An error occurred" |
 | offline, can't reach BRNR | network error, ECONNREFUSED |
 

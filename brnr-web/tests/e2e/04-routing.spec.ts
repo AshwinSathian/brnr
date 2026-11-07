@@ -58,7 +58,7 @@ test.describe("Routing & Deep Links", () => {
     page.on("request", (r) => reqs.push({ url: r.url(), type: r.resourceType() }));
     await page.goto(`/c#${id}.4h`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Someone invited you to a burner chat");
-    await expect(page.getByText("Your contact's link says: messages burn 4 hours after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
+    await expect(page.getByText("This link says: messages burn 4 hours after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
     await expect(page.getByText("Only one person can join with this link.")).toBeVisible();
     await expect(page.getByRole("link", { name: "How BRNR handles your data" })).toBeVisible();
     await expect(page).toHaveTitle("Join chat · BRNR");

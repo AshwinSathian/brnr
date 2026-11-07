@@ -27,11 +27,11 @@ export function PrivacyPage(): React.ReactElement {
 
             <Section title="What we store">
               <ul className="doc-list">
-                <BulletItem>Your messages, encrypted. We can't read them; only you and your contact hold the keys.</BulletItem>
+                <BulletItem>Your messages, encrypted. We can't read them; only you and the person you chat with hold the keys.</BulletItem>
                 <BulletItem>Encrypted messages stay on our server until they burn: at most 24 hours, sooner on a shorter timer, or when you've both left a chat set to end that way.</BulletItem>
                 <BulletItem>Server logs keep chat activity for 2 days, without chat codes.</BulletItem>
                 <BulletItem>After a chat ends, a small record (when it started, its timer, how it ended and by whom) stays until 24 hours after it was due to end: at most 2 days after it started.</BulletItem>
-                <BulletItem>If you or your contact report messages, we keep those messages, which we can read, and the chat's code for 30 days.</BulletItem>
+                <BulletItem>If either of you reports messages, we keep those messages, which we can read, and the chat's code for 30 days.</BulletItem>
               </ul>
             </Section>
 

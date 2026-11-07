@@ -23,7 +23,7 @@ test("CQ-3: a typing event, a receipt and a presence change re-render no message
   const p1 = await open(browser);
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
-  await expect(p1.locator(".chat-header-phase")).toHaveText("Waiting for your contact", { timeout: 15_000 });
+  await expect(p1.locator(".chat-header-phase")).toHaveText("Waiting for them to join", { timeout: 15_000 });
   const code = (await p1.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
   const p2 = await open(browser);
   await p2.goto(`/c#${code}`);

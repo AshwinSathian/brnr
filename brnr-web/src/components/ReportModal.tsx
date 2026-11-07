@@ -137,7 +137,7 @@ export function ReportModal({
                   <li key={i} className="report-item" data-reported={reported || undefined}>
                     <div className="report-item-head">
                       <span className="toggle-label">
-                        {m.mine ? "You" : "Your contact"}
+                        {m.mine ? "You" : "Them"}
                         {reported ? " · reported" : ""}
                       </span>
                       <span className="meta">{formatSentAt(m.sentAt)}</span>

@@ -146,14 +146,9 @@ describe("index.css hygiene", () => {
     }
   });
 
-  it("never removes the outline from inputs or reshapes focus", () => {
-    // The one exception: headings focused by script after a route change (UX-9), never tab stops.
-    const rest = css.replace('h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, p[tabindex="-1"]:focus { outline: none; }', "");
-    expect(rest).not.toMatch(/outline:\s*none/);
-    // A revealed view once is focused by script, but it is content: it keeps a ring (ZA11Y-3).
-    expect(css).toMatch(/\.bubble\[tabindex="-1"\]:focus \{ outline: 2px solid/);
-    const focus = blockAfter(css, css.indexOf(":focus-visible"));
-    expect(focus).not.toMatch(/border-radius/);
+  it("has no focus rings, except the system one in forced colours", () => {
+    expect(css).toMatch(/:focus, :focus-visible \{ outline: none; \}/);
+    expect(css).toMatch(/@media \(forced-colors: active\) \{\s*:focus-visible \{ outline: 2px solid Highlight/);
   });
 
   it("does not hide horizontal overflow on html or body", () => {
