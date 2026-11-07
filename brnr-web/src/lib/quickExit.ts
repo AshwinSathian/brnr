@@ -15,8 +15,14 @@ export function exitedAt(): number {
   }
 }
 
-/** Drops the exit time once it hides nothing, so no lasting trace says a quick exit happened. */
-export function forgetExit(): void {
+/**
+ * Drops the exit time once no seat older than it can exist (the seat sweep deletes every seat by
+ * 2 days after it was made), so no lasting trace says a quick exit happened. Judged on the stored
+ * value, so a newer exit from another tab is never erased.
+ */
+export function forgetStaleExit(now = Date.now()): void {
+  const t = exitedAt();
+  if (!t || now <= t + 2 * 86_400_000) return;
   try {
     localStorage.removeItem(EXITED_KEY);
   } catch {

@@ -18,7 +18,3 @@ export function openSeats(seats: ReadonlyArray<SeatRecord>, now = Date.now(), ex
     .slice(0, RETURN_MAX);
 }
 
-/** Whether the quick-exit time still hides an open chat. Once not (≤ 24 h), it can go. */
-export function exitStillHides(seats: ReadonlyArray<SeatRecord>, now: number, exitedAt: number): boolean {
-  return seats.some((s) => s.createdAt <= exitedAt && isOpen(s, now));
-}

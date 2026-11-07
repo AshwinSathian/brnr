@@ -9,8 +9,8 @@ import { usePreferences } from "../hooks/usePreferences";
 import { checkChatAvailability, createChat } from "../api/chats";
 import { apiErrorKind } from "../api/client";
 import { ensureSeat, getSeat, listSeats, type SeatRecord } from "../crypto/e2ee";
-import { exitStillHides, openSeats } from "../lib/returnList";
-import { exitedAt, forgetExit } from "../lib/quickExit";
+import { openSeats } from "../lib/returnList";
+import { exitedAt, forgetStaleExit } from "../lib/quickExit";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { BURN_CAP_LINE, burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
@@ -41,12 +41,9 @@ export function StartPage(): React.ReactElement {
     let live = true;
     // A quick exit hides every chat opened before it, in every tab (O6): you need the code.
     const since = exitedAt();
+    forgetStaleExit();
     void listSeats().then(
-      (s) => {
-        const now = Date.now();
-        if (since && !exitStillHides(s, now, since)) forgetExit();
-        if (live) setOpen(openSeats(s, now, since));
-      },
+      (s) => live && setOpen(openSeats(s, Date.now(), since)),
       () => undefined,
     );
     return () => {

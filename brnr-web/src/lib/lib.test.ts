@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode, parseInvite } from "./chatCode";
 import { shareLink } from "./share";
-import { exitStillHides, openSeats, RETURN_MAX } from "./returnList";
+import { openSeats, RETURN_MAX } from "./returnList";
+import { EXITED_KEY, exitedAt, forgetStaleExit } from "./quickExit";
 import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
@@ -285,9 +286,23 @@ describe("return list (D17)", () => {
     const ids = openSeats(seats, now, now - 1_000).map((s) => (s as { chatId: string }).chatId);
     expect(ids).toEqual(["after"]);
   });
-  it("needs the exit time only while a chat opened before it is still open", () => {
-    expect(exitStillHides([seat("before", { createdAt: now - 5_000 })], now, now - 1_000)).toBe(true);
-    expect(exitStillHides([seat("ended", { createdAt: now - 5_000, chatEndsAt: now - 1 })], now, now - 1_000)).toBe(false);
-    expect(exitStillHides([seat("after", { createdAt: now - 10 })], now, now - 1_000)).toBe(false);
+  it("keeps the quick-exit time until every seat older than it is past the sweep's cap (2 days)", () => {
+    const t = Date.parse("2026-11-07T12:00:00Z");
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    localStorage.setItem(EXITED_KEY, String(t));
+    forgetStaleExit(t + 2 * 86_400_000);
+    expect(exitedAt()).toBe(t);
+    forgetStaleExit(t + 2 * 86_400_000 + 1);
+    expect(exitedAt()).toBe(0);
+    // A newer exit from another tab is never erased by an older read.
+    localStorage.setItem(EXITED_KEY, String(t + 3 * 86_400_000));
+    forgetStaleExit(t + 2 * 86_400_000 + 1);
+    expect(exitedAt()).toBe(t + 3 * 86_400_000);
+    vi.unstubAllGlobals();
   });
 });
