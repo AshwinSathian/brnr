@@ -389,12 +389,11 @@ test("expiry as material: every bubble burns down by shape, and a message near i
   await expect(mine).toHaveAttribute("data-step", "3");
   await expect(p1.locator(".msg-mine .burn-glyph")).toContainText(/Burns at \d/);
   await expect(p1.locator(".msg-mine .burn-glyph .meta")).toBeVisible();
-  // Without colour: one bar of four still filled.
-  // Without colour: one bar of four still solid, three only outlined.
+  // Without colour: one bar of four still solid, three only outlined (polled: the bars transition).
   const bars = () => p1.locator(".msg-mine .burn-glyph i").evaluateAll((els) => els.map((e) => [getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)", getComputedStyle(e).boxShadow !== "none"]));
-  expect(await bars()).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  await expect.poll(bars).toEqual([[false, false], [true, true], [true, true], [true, true]]);
   await p1.emulateMedia({ forcedColors: "active" });
-  expect(await bars()).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  await expect.poll(bars).toEqual([[false, false], [true, true], [true, true], [true, true]]);
   await p1.screenshot({ path: test.info().outputPath("forced-colors-step3.png") });
 });
 
@@ -459,14 +458,21 @@ test("return list: Start lists the open chat without its code, from local data o
   auditUrls(code);
 });
 
-test("after a quick exit, Start offers no way back to the chat (O6)", async ({ browser }) => {
-  const [, p2] = await startPair(browser);
+test("after a quick exit, Start offers no way back to the chat, in that tab or a new one (O6)", async ({ browser }) => {
+  const [, p2, code] = await startPair(browser);
   await p2.getByLabel("Message input").focus();
   await p2.keyboard.press("Escape");
   await p2.keyboard.press("Escape");
   await expect(p2).toHaveURL(/\/$/);
   await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
   await expect(p2.getByRole("region", { name: "Your open chats" })).toHaveCount(0);
+  // Another tab of the same browser doesn't list it either.
+  const tab = await p2.context().newPage();
+  await tab.goto("/");
+  await expect(tab.getByRole("button", { name: "Start a chat" })).toBeVisible();
+  await observe(tab, 500);
+  await expect(tab.getByRole("region", { name: "Your open chats" })).toHaveCount(0);
+  expect(await tab.evaluate(() => JSON.stringify(localStorage))).not.toContain(code);
 });
 
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {

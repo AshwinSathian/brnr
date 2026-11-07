@@ -1,8 +1,19 @@
 /** Set by quickExit: the page is leaving on purpose, so no "Leave site?" prompt holds it. */
 export let exiting = false;
 
-/** Set for this tab by a quick exit: Start then lists no open chats to go back to. */
-export const EXITED_KEY = "brnr.exited";
+/**
+ * When the last quick exit happened (localStorage, so every tab sees it; a time, never a code).
+ * Start lists no chat opened before it.
+ */
+export const EXITED_KEY = "brnr.exitedAt";
+
+export function exitedAt(): number {
+  try {
+    return Number(localStorage.getItem(EXITED_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Quick exit (O6, UX-17): leave the chat for the Start page in one step. The current history
@@ -14,7 +25,7 @@ export function quickExit(): void {
   exiting = true;
   try {
     sessionStorage.removeItem("brnr.chat");
-    sessionStorage.setItem(EXITED_KEY, "1");
+    localStorage.setItem(EXITED_KEY, String(Date.now()));
   } catch {
     // storage blocked: nothing was written either
   }

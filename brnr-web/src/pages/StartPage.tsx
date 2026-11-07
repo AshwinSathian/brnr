@@ -10,7 +10,7 @@ import { checkChatAvailability, createChat } from "../api/chats";
 import { apiErrorKind } from "../api/client";
 import { ensureSeat, getSeat, listSeats, type SeatRecord } from "../crypto/e2ee";
 import { openSeats } from "../lib/returnList";
-import { EXITED_KEY } from "../lib/quickExit";
+import { exitedAt } from "../lib/quickExit";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { BURN_CAP_LINE, burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
@@ -39,18 +39,12 @@ export function StartPage(): React.ReactElement {
   const [open, setOpen] = useState<SeatRecord[]>([]);
   useEffect(() => {
     let live = true;
-    let exited = false;
-    try {
-      exited = sessionStorage.getItem(EXITED_KEY) === "1";
-    } catch {
-      // storage blocked: show the list
-    }
-    // After a quick exit this tab shows no way back (you need the code), as Settings says.
-    if (!exited)
-      void listSeats().then(
-        (s) => live && setOpen(openSeats(s)),
-        () => undefined,
-      );
+    // A quick exit hides every chat opened before it, in every tab (O6): you need the code.
+    const since = exitedAt();
+    void listSeats().then(
+      (s) => live && setOpen(openSeats(s, Date.now(), since)),
+      () => undefined,
+    );
     return () => {
       live = false;
     };

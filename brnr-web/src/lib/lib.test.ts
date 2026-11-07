@@ -280,4 +280,9 @@ describe("return list (D17)", () => {
     // Our clock is 2 h behind the server's: a chat ending in 1 h by ours already ended.
     expect(openSeats([seat("a", { skewMs: 2 * 3_600_000 })], now)).toEqual([]);
   });
+  it("hides every chat opened before the last quick exit, in any tab (O6)", () => {
+    const seats = [seat("before", { createdAt: now - 5_000 }), seat("after", { createdAt: now - 10 })];
+    const ids = openSeats(seats, now, now - 1_000).map((s) => (s as { chatId: string }).chatId);
+    expect(ids).toEqual(["after"]);
+  });
 });
