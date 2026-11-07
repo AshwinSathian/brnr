@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Copy, QrCode as QrIcon, ScanLine, ShieldCheck } from "lucide-react";
 import { Dialog } from "../ui/Dialog";
 import { Button } from "../ui/Button";
@@ -159,8 +159,8 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
 /** Camera preview that reads QR codes until it finds a BRNR safety-number QR. */
 function Scanner({ onFound, onError }: { onFound: (text: string) => void; onError: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
-  const cb = useRef({ onFound, onError });
-  cb.current = { onFound, onError };
+  const found = useEffectEvent(onFound);
+  const failed = useEffectEvent(onError);
   useEffect(() => {
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -181,12 +181,12 @@ function Scanner({ onFound, onError }: { onFound: (text: string) => void; onErro
             const code = codes.find((c) => c.rawValue.startsWith("brnr-sn:"));
             if (code && live) {
               live = false;
-              cb.current.onFound(code.rawValue);
+              found(code.rawValue);
             }
           }, () => undefined);
         }, 300);
       })
-      .catch(() => live && cb.current.onError());
+      .catch(() => live && failed());
     return () => {
       live = false;
       if (timer) clearInterval(timer);

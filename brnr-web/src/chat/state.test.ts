@@ -53,7 +53,7 @@ describe("chat reducer", () => {
     ["patch changes only the unsent message with that cmid", base({ messages: [unsent("c1", { queued: true }), msg("m1", { clientMessageId: "c1" })] }),
       [{ t: "patch", cmid: "c1", patch: { queued: false, pending: true } }], (s) => {
         expect(s.messages[0]).toMatchObject({ pending: true, queued: false });
-        expect(s.messages[1].pending).toBeUndefined();
+        expect(s.messages[1]?.pending).toBeUndefined();
       }],
     ["upsert adds a new incoming message", base(), [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }], (s) => expect(s.messages).toHaveLength(1)],
     ["upsert keeps known text when a later decrypt has none, and clears unreadable on text",
@@ -61,7 +61,7 @@ describe("chat reducer", () => {
       [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }, { t: "upsert", msg: { ...env("m1"), plaintext: "now" } }],
       (s) => expect(s.messages[0]).toMatchObject({ plaintext: "now", unreadable: undefined })],
     ["upsert keeps unreadable while there is still no text", base({ messages: [{ ...env("m1"), plaintext: null, unreadable: true }] }),
-      [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }], (s) => expect(s.messages[0].unreadable).toBe(true)],
+      [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }], (s) => expect(s.messages[0]?.unreadable).toBe(true)],
     ["remove drops by id", base({ messages: [msg("a"), msg("b")] }), [{ t: "remove", messageId: "a" }], (s) => expect(s.messages.map((m) => m.messageId)).toEqual(["b"])],
     ["deleted: our view-once shows Burned, anything else goes (D13)",
       base({ messages: [msg("v", { burnAfterReading: true }), { ...env("x"), plaintext: "t" }] }),
@@ -118,7 +118,7 @@ describe("chat reducer", () => {
     ["requeue puts in-flight sends back in the queue", base({ messages: [unsent("c1", { pending: true }), msg("m1", { clientMessageId: "c2" })] }),
       [{ t: "requeue", cmids: ["c1", "c2"] }], (s) => {
         expect(s.messages[0]).toMatchObject({ queued: true, pending: false });
-        expect(s.messages[1].queued).toBeUndefined();
+        expect(s.messages[1]?.queued).toBeUndefined();
       }],
     ["end with clear drops every message", base({ messages: [msg("a")] }), [{ t: "end", refusal: { kind: "ended", reason: "wiped", by: "you" }, clear: true }],
       (s) => expect(s).toMatchObject({ status: "disconnected", messages: [], refusal: { kind: "ended" } })],

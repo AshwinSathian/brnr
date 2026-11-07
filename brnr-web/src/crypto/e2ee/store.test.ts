@@ -78,7 +78,7 @@ const stateOf = async (d: Dev, peer: Dev) => {
   return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
 };
 const noop = (d: Dev, peer: Dev) =>
-  withSession(d.e2ee, d.store, peer.self.deviceId, CONV, async () => ({ state: null, tracker: null, result: 0 }));
+  withSession(d.e2ee, d.store, peer.self.deviceId, CONV, () => Promise.resolve({ state: null, tracker: null, result: 0 }));
 
 describe("web KeyStore: first contact (SPEC §8.3, §8.5)", () => {
   it("accepts, persists, deletes the OTP only after the session is durable, records the replay digest", async () => {

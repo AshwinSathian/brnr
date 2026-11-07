@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake socket takes any event payload */
 // ChatSession against a fake socket and a mocked E2EE adapter: one behaviour per test.
-import { ChatEvents, type HelloOk, type MessageEnvelope } from "@brnr/contracts";
+import { ChatEvents, type ClientToServerEvents, type HelloOk, type MessageEnvelope } from "@brnr/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── Browser globals the session touches (vitest runs in node) ────────────────
@@ -23,6 +23,7 @@ vi.stubGlobal("sessionStorage", new Storage());
 
 const DROP = Symbol("drop");
 type Responder = (ev: string, p: any) => unknown;
+type Payload<Ev extends keyof ClientToServerEvents> = Parameters<ClientToServerEvents[Ev]>[0];
 
 class FakeSocket {
   static n = 0;
@@ -83,8 +84,8 @@ class FakeSocket {
     if (was) this.fire("disconnect");
     return this;
   }
-  sent(ev: string) {
-    return this.emitted.filter((e) => e[0] === ev).map((e) => e[1]);
+  sent<Ev extends keyof ClientToServerEvents>(ev: Ev): Payload<Ev>[] {
+    return this.emitted.filter((e) => e[0] === ev).map((e) => e[1] as Payload<Ev>);
   }
 }
 
@@ -105,10 +106,10 @@ vi.mock("socket.io-client", () => ({
   },
 }));
 const api = vi.hoisted(() => ({
-  tokenForDevice: vi.fn(async () => "tok"),
+  tokenForDevice: vi.fn(() => Promise.resolve("tok")),
   expireToken: vi.fn(),
-  blockChat: vi.fn(async () => ({ ok: true })),
-  submitReport: vi.fn(async () => ({ ok: true, reportId: "r" })),
+  blockChat: vi.fn(() => Promise.resolve({ ok: true })),
+  submitReport: vi.fn(() => Promise.resolve({ ok: true, reportId: "r" })),
   updateAndReload: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ tokenForDevice: api.tokenForDevice, expireToken: api.expireToken }));
@@ -171,9 +172,9 @@ const env = (id: string, extra: Partial<MessageEnvelope> = {}): MessageEnvelope 
 
 let seq = 0;
 /** The default server: every hello ok, every send stored. */
-function server(overrides: Partial<Record<string, (p: any) => unknown>> = {}): Responder {
+function server(overrides: { [Ev in keyof ClientToServerEvents]?: (p: Payload<Ev>) => unknown } = {}): Responder {
   return (ev, p) => {
-    const o = overrides[ev];
+    const o: ((p: any) => unknown) | undefined = overrides[ev as keyof ClientToServerEvents];
     if (o) return o(p);
     if (ev === ChatEvents.ClientHello) return helloOk();
     if (ev === ChatEvents.SendMessage)
@@ -196,6 +197,12 @@ async function open(opts: { steal?: boolean } = {}) {
   return s;
 }
 const st = () => s.getSnapshot();
+/** The first message on screen; the tests that use it have just put one there. */
+const firstMessage = () => {
+  const m = st().messages[0];
+  if (!m) throw new Error("no message on screen");
+  return m;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -211,13 +218,15 @@ beforeEach(() => {
   e2.getPin.mockResolvedValue(PIN);
   e2.peerSafetyGroups.mockResolvedValue(["11111"]);
   e2.prekeyPublishPayloads.mockResolvedValue({ bundle: { v: 2, kind: "bundle" }, otps: null });
-  e2.encryptOutgoing.mockImplementation(async (_c: string, text: string) => `enc:${text}`);
-  e2.decryptIncoming.mockImplementation(async (_c: string, _f: string, body: string) => ({
-    kind: "text",
-    text: body.replace("body:", "text:"),
-    message: {},
-    messageKey: new Uint8Array(1),
-  }));
+  e2.encryptOutgoing.mockImplementation((_c: string, text: string) => Promise.resolve(`enc:${text}`));
+  e2.decryptIncoming.mockImplementation((_c: string, _f: string, body: string) =>
+    Promise.resolve({
+      kind: "text",
+      text: body.replace("body:", "text:"),
+      message: {},
+      messageKey: new Uint8Array(1),
+    }),
+  );
   e2.maintain.mockResolvedValue({ control: null, needBundle: false });
   e2.observePeerBundle.mockResolvedValue({ verified: true, blocked: false });
   e2.forgetChat.mockResolvedValue(undefined);
@@ -569,7 +578,7 @@ describe("keys (COR-1, COR-6)", () => {
     expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(2);
     // The resend reuses the cmid, so the server's dedupe stores a control once (COR-7).
     const [a, b] = sock.sent(ChatEvents.SendMessage);
-    expect(b.clientMessageId).toBe(a.clientMessageId);
+    expect(b?.clientMessageId).toBe(a?.clientMessageId);
   });
 });
 
@@ -579,8 +588,8 @@ describe("sending", () => {
     s.sendMessage("hello", { burnAfterReading: true });
     await tick();
     const [p] = sock.sent(ChatEvents.SendMessage);
-    expect(p).toMatchObject({ chatId: CHAT, body: "enc:hello", burnAfterReading: true, clientMessageId: expect.any(String) });
-    expect(st().messages[0]).toMatchObject({ messageId: expect.stringMatching(/^srv-/), plaintext: "hello", pending: false });
+    expect(p).toMatchObject({ chatId: CHAT, body: "enc:hello", burnAfterReading: true, clientMessageId: expect.any(String) as unknown });
+    expect(st().messages[0]).toMatchObject({ messageId: expect.stringMatching(/^srv-/) as unknown, plaintext: "hello", pending: false });
   });
 
   it("COR-3: an encrypt that throws is Not sent, and Retry sends it with the same clientMessageId", async () => {
@@ -588,12 +597,12 @@ describe("sending", () => {
     await open();
     s.sendMessage("x");
     await tick();
-    const m = st().messages[0];
+    const m = firstMessage();
     expect(m).toMatchObject({ sendFailed: true, pending: false });
     s.retryMessage(m.clientMessageId!);
     await tick();
-    expect(st().messages[0]).toMatchObject({ sendFailed: false, pending: false, messageId: expect.stringMatching(/^srv-/) });
-    expect(sock.sent(ChatEvents.SendMessage)[0].clientMessageId).toBe(m.clientMessageId);
+    expect(st().messages[0]).toMatchObject({ sendFailed: false, pending: false, messageId: expect.stringMatching(/^srv-/) as unknown });
+    expect(sock.sent(ChatEvents.SendMessage)[0]?.clientMessageId).toBe(m.clientMessageId);
   });
 
   it("no session yet: the message waits in the queue and asks for the bundle", async () => {
@@ -612,7 +621,7 @@ describe("sending", () => {
     s.onNotice((x) => notices.push(x.kind));
     s.sendMessage("a");
     await tick();
-    expect(st().messages[0].sendFailed).toBe(true);
+    expect(st().messages[0]?.sendFailed).toBe(true);
     expect(notices).toEqual(["rate_limited"]);
     s.sendMessage("b");
     await tick();
@@ -627,7 +636,7 @@ describe("sending", () => {
     await tick(10);
     const sends = sock.sent(ChatEvents.SendMessage);
     expect(sends).toHaveLength(2);
-    expect(sends[1].clientMessageId).toBe(sends[0].clientMessageId);
+    expect(sends[1]?.clientMessageId).toBe(sends[0]?.clientMessageId);
     expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(2);
     expect(st().messages).toHaveLength(1);
     expect(st().messages[0]).toMatchObject({ messageId: "srv-x", pending: false });
@@ -638,7 +647,7 @@ describe("sending", () => {
     let first = true;
     respond = server({
       [ChatEvents.SendMessage]: (p) => {
-        cmid = p.clientMessageId;
+        cmid = p.clientMessageId ?? "";
         return first ? ((first = false), DROP) : { ok: true };
       },
       [ChatEvents.ClientHello]: () =>
@@ -657,7 +666,7 @@ describe("sending", () => {
     await open();
     s.sendMessage("oops");
     await tick();
-    s.deleteMessage(st().messages[0].messageId);
+    s.deleteMessage(firstMessage().messageId);
     expect(st().messages).toEqual([]);
     release({ ok: true, messageId: "srv-oops", createdAt: "", expiresAt: "", serverNow: Date.now() });
     await tick();
@@ -670,7 +679,7 @@ describe("sending", () => {
     let first = true;
     respond = server({
       [ChatEvents.SendMessage]: (p) => {
-        cmid = p.clientMessageId;
+        cmid = p.clientMessageId ?? "";
         return first ? ((first = false), new Promise(() => undefined)) : { ok: true };
       },
       [ChatEvents.ClientHello]: () => helloOk({ messages: cmid ? [env("landed", { senderDeviceId: ME, clientMessageId: cmid })] : [] }),
@@ -678,7 +687,7 @@ describe("sending", () => {
     await open();
     s.sendMessage("oops");
     await tick();
-    s.deleteMessage(st().messages[0].messageId);
+    s.deleteMessage(firstMessage().messageId);
     sock.disconnect().connect();
     await tick();
     expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([{ chatId: CHAT, messageId: "landed" }]);
@@ -724,7 +733,7 @@ describe("sending", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(st().messages).toEqual([]);
     expect(notices).toContain("delete_queued");
-    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: ["m1"], hidden: expect.arrayContaining(["m1"]) }));
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ deletes: ["m1"], hidden: expect.arrayContaining(["m1"]) as unknown }));
     expect(sock.sent(ChatEvents.DeleteMessage)).toEqual([]);
     sock.connect();
     await vi.advanceTimersByTimeAsync(200);
@@ -834,7 +843,7 @@ describe("review fixes", () => {
     sock.disconnect().connect();
     await tick();
     expect(st().messages[0]).toMatchObject({ sendFailed: true, queued: false, pending: false });
-    expect(st().messages[0].failReason).toBeUndefined();
+    expect(st().messages[0]?.failReason).toBeUndefined();
   });
 
   it("a reconnect while encrypting puts the message back in the queue, and it goes after the hello", async () => {
@@ -848,7 +857,7 @@ describe("review fixes", () => {
     release("enc:slow");
     await tick();
     expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(1);
-    expect(st().messages[0]).toMatchObject({ pending: false, sendFailed: false, messageId: expect.stringMatching(/^srv-/) });
+    expect(st().messages[0]).toMatchObject({ pending: false, sendFailed: false, messageId: expect.stringMatching(/^srv-/) as unknown });
   });
 
   it("view once with an unreachable contact is a plain Not sent that can be retried", async () => {
@@ -857,7 +866,7 @@ describe("review fixes", () => {
     s.sendMessage("v", { burnAfterReading: true });
     await tick();
     expect(st().messages[0]).toMatchObject({ sendFailed: true });
-    expect(st().messages[0].failReason).toBeUndefined();
+    expect(st().messages[0]?.failReason).toBeUndefined();
   });
 
   it("COR-3: a decrypt storage error is marked retrying and tried again on the tick", async () => {
@@ -897,7 +906,7 @@ describe("incoming", () => {
     expect(st().messages[0]).toMatchObject({ messageId: "m1", plaintext: null });
     sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {}, remainingOtpCount: 0 });
     await tick();
-    expect(st().messages[0].plaintext).toBe("text:m1");
+    expect(st().messages[0]?.plaintext).toBe("text:m1");
   });
 
   it("a failed decrypt is unreadable and starts recovery", async () => {
@@ -922,10 +931,12 @@ describe("incoming", () => {
 
   it("COR-10: control messages and reactions are hidden in the chat's database; a resync never shows them", async () => {
     e2.loadLocal.mockResolvedValue({ hidden: ["was-hidden", "hidden-cmid"], burns: [] });
-    e2.decryptIncoming.mockImplementation(async (_c: string, _f: string, body: string) =>
-      body === "body:ctl"
-        ? { kind: "control" }
-        : { kind: "text", text: body === "body:r" ? JSON.stringify({ _brnrReaction: { emoji: "🔥", targetMessageId: "m1" } }) : "t", message: {}, messageKey: new Uint8Array(1) },
+    e2.decryptIncoming.mockImplementation((_c: string, _f: string, body: string) =>
+      Promise.resolve(
+        body === "body:ctl"
+          ? { kind: "control" }
+          : { kind: "text", text: body === "body:r" ? JSON.stringify({ _brnrReaction: { emoji: "🔥", targetMessageId: "m1" } }) : "t", message: {}, messageKey: new Uint8Array(1) },
+      ),
     );
     respond = server({ [ChatEvents.ClientHello]: () => helloOk({ messages: [env("was-hidden"), env("x", { clientMessageId: "hidden-cmid" }), env("m1")] }) });
     await open();
@@ -935,7 +946,7 @@ describe("incoming", () => {
     await tick();
     expect(st().messages.map((m) => m.messageId)).toEqual(["m1"]);
     expect(st().reactions.get("m1")?.get(THEM)).toBe("🔥");
-    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: expect.arrayContaining(["ctl", "r"]), burns: [], deletes: [] });
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: expect.arrayContaining(["ctl", "r"]) as unknown, burns: [], deletes: [] });
   });
 
   it("presence, left, typing, seen and nicknames reach the state", async () => {
@@ -1031,7 +1042,7 @@ describe("view once (COR-9)", () => {
     await open();
     s.sendMessage("secret", { burnAfterReading: true });
     await tick();
-    const id = st().messages[0].messageId;
+    const id = firstMessage().messageId;
     sock.fire(ChatEvents.MessageDeleted, { chatId: CHAT, messageId: id, requesterDeviceId: THEM, deletedAt: "" });
     sock.fire(ChatEvents.MessageDeleted, { chatId: CHAT, messageId: "other", requesterDeviceId: THEM, deletedAt: "" });
     expect(st().messages[0]).toMatchObject({ burned: true });
@@ -1051,7 +1062,7 @@ describe("reactions (COR-12, CQ-18)", () => {
     expect(st().reactions.get("m1")?.get(ME)).toBe("😂");
     await tick();
     expect(st().reactions.get("m1")?.get(ME)).toBe("🔥");
-    expect(sock.sent(ChatEvents.SendMessage)[0]).toMatchObject({ body: expect.stringContaining("_brnrReaction") });
+    expect(sock.sent(ChatEvents.SendMessage)[0]).toMatchObject({ body: expect.stringContaining("_brnrReaction") as unknown });
   });
 
   it("does nothing while offline, and rolls back when encryption isn't possible", async () => {

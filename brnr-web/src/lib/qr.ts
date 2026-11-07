@@ -13,6 +13,21 @@ const ECL_BITS = 0;
 
 const bit = (x: number, i: number) => ((x >>> i) & 1) !== 0;
 
+/** Level M's table entries for a version (1–40). */
+function levelM(ver: number): { eccLen: number; numBlocks: number } {
+  const eccLen = ECC_PER_BLOCK[ver];
+  const numBlocks = BLOCKS[ver];
+  if (ver < 1 || eccLen === undefined || numBlocks === undefined) throw new RangeError("No such QR version");
+  return { eccLen, numBlocks };
+}
+
+/** Grid cells; every index used here is in range by construction. */
+const cell = (g: boolean[][], x: number, y: number) => g[y]?.[x] ?? false;
+const setCell = (g: boolean[][], x: number, y: number, v: boolean) => {
+  const row = g[y];
+  if (row) row[x] = v;
+};
+
 function rawModules(ver: number): number {
   let n = (16 * ver + 128) * ver + 64;
   if (ver >= 2) {
@@ -23,7 +38,10 @@ function rawModules(ver: number): number {
   return n;
 }
 
-const dataCodewords = (ver: number) => Math.floor(rawModules(ver) / 8) - ECC_PER_BLOCK[ver] * BLOCKS[ver];
+const dataCodewords = (ver: number) => {
+  const { eccLen, numBlocks } = levelM(ver);
+  return Math.floor(rawModules(ver) / 8) - eccLen * numBlocks;
+};
 
 function gfMul(x: number, y: number): number {
   let z = 0;
@@ -35,24 +53,22 @@ function gfMul(x: number, y: number): number {
 }
 
 function rsDivisor(degree: number): number[] {
-  const r = new Array<number>(degree - 1).fill(0).concat([1]);
+  let r = new Array<number>(degree - 1).fill(0).concat([1]);
   let root = 1;
   for (let i = 0; i < degree; i++) {
-    for (let j = 0; j < r.length; j++) {
-      r[j] = gfMul(r[j], root);
-      if (j + 1 < r.length) r[j] ^= r[j + 1];
-    }
+    // Each term takes the next one's old value, as the map reads the previous array.
+    r = r.map((c, j) => gfMul(c, root) ^ (r[j + 1] ?? 0));
     root = gfMul(root, 0x02);
   }
   return r;
 }
 
 function rsRemainder(data: number[], divisor: number[]): number[] {
-  const r = divisor.map(() => 0);
+  let r = divisor.map(() => 0);
   for (const b of data) {
-    const factor = b ^ (r.shift() as number);
+    const factor = b ^ (r.shift() ?? 0);
     r.push(0);
-    divisor.forEach((coef, i) => (r[i] ^= gfMul(coef, factor)));
+    r = r.map((x, i) => x ^ gfMul(divisor[i] ?? 0, factor));
   }
   return r;
 }
@@ -82,8 +98,7 @@ export function encodeQr(text: string, mask?: number): boolean[][] {
   for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
 
   // Split into blocks, add Reed–Solomon ECC, interleave.
-  const numBlocks = BLOCKS[ver];
-  const eccLen = ECC_PER_BLOCK[ver];
+  const { eccLen, numBlocks } = levelM(ver);
   const raw = Math.floor(rawModules(ver) / 8);
   const shortBlocks = numBlocks - (raw % numBlocks);
   const shortLen = Math.floor(raw / numBlocks);
@@ -97,17 +112,17 @@ export function encodeQr(text: string, mask?: number): boolean[][] {
     blocks.push(dat.concat(ecc));
   }
   const codewords: number[] = [];
-  for (let i = 0; i < blocks[0].length; i++)
+  for (let i = 0; i < (blocks[0]?.length ?? 0); i++)
     blocks.forEach((b, j) => {
-      if (i !== shortLen - eccLen || j >= shortBlocks) codewords.push(b[i]);
+      if (i !== shortLen - eccLen || j >= shortBlocks) codewords.push(b[i] ?? 0);
     });
 
   const size = ver * 4 + 17;
   const m = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
   const fn = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
   const setFn = (x: number, y: number, dark: boolean) => {
-    m[y][x] = dark;
-    fn[y][x] = true;
+    setCell(m, x, y, dark);
+    setCell(fn, x, y, true);
   };
 
   // Function patterns: timing, finders, alignment, format (placeholder), version.
@@ -115,7 +130,7 @@ export function encodeQr(text: string, mask?: number): boolean[][] {
     setFn(6, i, i % 2 === 0);
     setFn(i, 6, i % 2 === 0);
   }
-  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]] as const) {
     for (let dy = -4; dy <= 4; dy++)
       for (let dx = -4; dx <= 4; dx++) {
         const d = Math.max(Math.abs(dx), Math.abs(dy));
@@ -174,8 +189,8 @@ export function encodeQr(text: string, mask?: number): boolean[][] {
       for (let j = 0; j < 2; j++) {
         const x = right - j;
         const y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
-        if (!fn[y][x] && i < codewords.length * 8) {
-          m[y][x] = bit(codewords[i >>> 3], 7 - (i & 7));
+        if (!cell(fn, x, y) && i < codewords.length * 8) {
+          setCell(m, x, y, bit(codewords[i >>> 3] ?? 0, 7 - (i & 7)));
           i++;
         }
       }
@@ -194,7 +209,7 @@ export function encodeQr(text: string, mask?: number): boolean[][] {
           (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
           (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
         ][msk];
-        if (!fn[y][x] && inv) m[y][x] = !m[y][x];
+        if (!cell(fn, x, y) && inv) setCell(m, x, y, !cell(m, x, y));
       }
   };
 
@@ -227,9 +242,9 @@ function penalty(m: boolean[][]): number {
     h.unshift(run);
   };
   const countFinders = (h: number[]) => {
-    const n = h[1];
-    const core = n > 0 && h[2] === n && h[3] === n * 3 && h[4] === n && h[5] === n;
-    return (core && h[0] >= n * 4 && h[6] >= n ? 1 : 0) + (core && h[6] >= n * 4 && h[0] >= n ? 1 : 0);
+    const [h0 = 0, n = 0, h2, h3, h4, h5, h6 = 0] = h;
+    const core = n > 0 && h2 === n && h3 === n * 3 && h4 === n && h5 === n;
+    return (core && h0 >= n * 4 && h6 >= n ? 1 : 0) + (core && h6 >= n * 4 && h0 >= n ? 1 : 0);
   };
   const line = (get: (a: number, b: number) => boolean) => {
     for (let a = 0; a < size; a++) {
@@ -256,16 +271,14 @@ function penalty(m: boolean[][]): number {
       score += countFinders(h) * 40;
     }
   };
-  line((y, x) => m[y][x]);
-  line((x, y) => m[y][x]);
+  line((y, x) => cell(m, x, y));
+  line((x, y) => cell(m, x, y));
   let dark = 0;
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      if (m[y][x]) dark++;
-      if (y < size - 1 && x < size - 1) {
-        const c = m[y][x];
-        if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
-      }
+      const c = cell(m, x, y);
+      if (c) dark++;
+      if (y < size - 1 && x < size - 1 && c === cell(m, x + 1, y) && c === cell(m, x, y + 1) && c === cell(m, x + 1, y + 1)) score += 3;
     }
   const total = size * size;
   score += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;

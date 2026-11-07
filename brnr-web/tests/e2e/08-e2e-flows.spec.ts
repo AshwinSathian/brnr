@@ -21,7 +21,7 @@ test.describe("E2E Flows", () => {
   test("theme change in settings persists on navigation", async ({ page }) => {
     await goToStart(page);
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.waitForTimeout(350);
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.getByRole("radio", { name: "Light" }).check();
 
     // Navigate somewhere and back

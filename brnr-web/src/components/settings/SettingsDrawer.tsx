@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Moon, Sun, Monitor, ChevronRight } from "lucide-react";
 import { NICKNAME_MAX_LEN } from "@brnr/contracts";
@@ -53,9 +53,13 @@ export function SettingsDrawer({
   const nickId = useId();
   const nickHelpId = useId();
 
-  useEffect(() => {
+  // The draft starts over from the saved name whenever it changes or the drawer opens or
+  // closes, while rendering rather than a render later.
+  const [draftFrom, setDraftFrom] = useState({ myNickname, open });
+  if (draftFrom.myNickname !== myNickname || draftFrom.open !== open) {
+    setDraftFrom({ myNickname, open });
     setNicknameDraft(myNickname ?? "");
-  }, [myNickname, open]);
+  }
 
   return (
     <Dialog open={open} onClose={onClose} title="Settings" variant="drawer" returnFocus={returnFocus}>

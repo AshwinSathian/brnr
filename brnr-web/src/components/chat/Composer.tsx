@@ -33,15 +33,16 @@ export function Composer({
 }: Props): React.ReactElement {
   const [text, setText] = useState("");
   const [burnMode, setBurnMode] = useState(false);
-  // The contact left or isn't here yet: a view-once choice can't stand.
-  useEffect(() => {
-    if (viewOnceDisabled) setBurnMode(false);
-  }, [viewOnceDisabled]);
   const [focused, setFocused] = useState(false);
   const [whyNoViewOnce, setWhyNoViewOnce] = useState(false);
-  useEffect(() => {
-    if (!viewOnceDisabled) setWhyNoViewOnce(false);
-  }, [viewOnceDisabled]);
+  // The contact left or isn't here yet: a view-once choice can't stand. Once they're here,
+  // the reason it was off goes. Both happen while rendering, when the prop changes.
+  const [wasViewOnceDisabled, setWasViewOnceDisabled] = useState(viewOnceDisabled);
+  if (viewOnceDisabled !== wasViewOnceDisabled) {
+    setWasViewOnceDisabled(viewOnceDisabled);
+    if (viewOnceDisabled) setBurnMode(false);
+    else setWhyNoViewOnce(false);
+  }
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
   // The counter speaks only when it crosses 20, 10 and 0 (A11Y-14), with the real count then.

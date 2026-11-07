@@ -26,7 +26,6 @@ import {
   type ReportResponseDto,
   type SendMessagePayload,
   type ServerToClientEvents,
-  type UUID,
 } from "@brnr/contracts";
 import type { MessageV2 } from "brnr-e2ee";
 import { io, type Socket } from "socket.io-client";
@@ -85,6 +84,14 @@ const MAX_PENDING_CONTROLS = 5;
 const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? import.meta.env.VITE_API_BASE_URL ?? "";
 
 type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+/**
+ * socket.timeout(ms) for emitWithAck. That rejects on a timeout and resolves with the ack, so the
+ * plain event types fit; socket.io's own typing reads the timeout error as the ack and gives any.
+ */
+function withTimeout(socket: ChatSocket, ms: number): ChatSocket {
+  return socket.timeout(ms);
+}
 
 /** One-off happenings for the page to show (CQ-9). */
 export type Notice =
@@ -543,17 +550,14 @@ export class ChatSession {
     }
     if (!this.alive(gen)) return;
     if (!socket.connected || socket.id !== connectionId) return this.revive(gen);
-    const ack: ClientHelloAck | null = await socket
-      .timeout(HELLO_TIMEOUT_MS)
-      .emitWithAck(ChatEvents.ClientHello, {
-        accessToken: token,
-        chatId,
-        intent,
-        seatSecret: seat.secret,
-        e2eeProtocol: E2EE_PROTOCOL,
-        e2eeDeviceBundle: bundle,
-      })
-      .catch(() => null);
+    const ack: ClientHelloAck | null = await withTimeout(socket, HELLO_TIMEOUT_MS).emitWithAck(ChatEvents.ClientHello, {
+      accessToken: token,
+      chatId,
+      intent,
+      seatSecret: seat.secret,
+      e2eeProtocol: E2EE_PROTOCOL,
+      e2eeDeviceBundle: bundle,
+    }).catch(() => null);
     if (!this.alive(gen)) return;
     // Dropped by the server mid-hello: socket.id is gone, so retry later rather than stall.
     if (socket.id !== connectionId) {
@@ -762,8 +766,7 @@ export class ChatSession {
     const gen = this.gen;
     this.flushingControls = true;
     try {
-      while (this.controls.length > 0) {
-        const c = this.controls[0];
+      for (let c = this.controls[0]; c; c = this.controls[0]) {
         if (!(await this.sendHidden(c.body, c.cmid))) return;
         if (this.controls[0] === c) this.controls = this.controls.slice(1);
       }
@@ -868,10 +871,12 @@ export class ChatSession {
     if (!socket?.connected || !this.ready) return false;
     // Hidden before it's sent, so a resync after a lost ack still never shows it (COR-10).
     this.hide(cmid);
-    const ack = await socket
-      .timeout(SEND_TIMEOUT_MS)
-      .emitWithAck(ChatEvents.SendMessage, { chatId: this.chatId, clientMessageId: cmid, bodyType: MessageBodyType.E2EE, body })
-      .catch(() => null);
+    const ack = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.SendMessage, {
+      chatId: this.chatId,
+      clientMessageId: cmid,
+      bodyType: MessageBodyType.E2EE,
+      body,
+    }).catch(() => null);
     if (!ack?.ok) return false;
     this.hide(ack.messageId);
     return true;
@@ -916,12 +921,12 @@ export class ChatSession {
     }
     const payload: SendMessagePayload = {
       chatId: this.chatId,
-      clientMessageId: cmid as UUID,
+      clientMessageId: cmid,
       bodyType: MessageBodyType.E2EE,
       body,
       ...(msg.burnAfterReading ? { burnAfterReading: true } : {}),
     };
-    const ack = await socket.timeout(SEND_TIMEOUT_MS).emitWithAck(ChatEvents.SendMessage, payload).catch(() => null);
+    const ack = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.SendMessage, payload).catch(() => null);
     if (gen !== this.gen) return false;
     if (ack === null) {
       // No ack: stored or not, we can't tell. It stays "sending"; a fresh hello's sync shows
@@ -1111,10 +1116,7 @@ export class ChatSession {
   private async sendDelete(messageId: string): Promise<void> {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return;
-    const r = await socket
-      .timeout(SEND_TIMEOUT_MS)
-      .emitWithAck(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId })
-      .catch(() => null);
+    const r = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId }).catch(() => null);
     // Done, or refused for good (not ours, already gone). Busy or not ready: again after the next hello.
     const settled = r && (r.ok || !["RATE_LIMITED", "NOT_READY", "INTERNAL"].includes(r.code));
     if (settled && this.deletes.delete(messageId)) this.persistLocal();
@@ -1167,13 +1169,10 @@ export class ChatSession {
     const ok = await new Promise<boolean>((resolve) => {
       onEnded = (p) => resolve(p.reason === "wiped");
       socket.once(ChatEvents.Ended, onEnded);
-      socket
-        .timeout(WIPE_TIMEOUT_MS)
-        .emitWithAck(ChatEvents.PanicWipe, { chatId: this.chatId })
-        .then(
-          (r) => resolve(r.ok),
-          () => resolve(false),
-        );
+      withTimeout(socket, WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.PanicWipe, { chatId: this.chatId }).then(
+        (r) => resolve(r.ok),
+        () => resolve(false),
+      );
     });
     socket.off(ChatEvents.Ended, onEnded);
     if (!ok) return false;
@@ -1187,7 +1186,7 @@ export class ChatSession {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return false;
     await this.flushHeld(); // a delete in its Undo window lands before the seat goes
-    const r = await socket.timeout(WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.Leave, { chatId: this.chatId }).catch(() => null);
+    const r = await withTimeout(socket, WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.Leave, { chatId: this.chatId }).catch(() => null);
     if (!r?.ok) return false;
     this.stop(null, { clear: true });
     await this.forgetLocal();
@@ -1281,7 +1280,7 @@ export class ChatSession {
   private async sendBurn(messageId: string): Promise<void> {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return;
-    const r = await socket.timeout(SEND_TIMEOUT_MS).emitWithAck(ChatEvents.MessageBurn, { chatId: this.chatId, messageId }).catch(() => null);
+    const r = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.MessageBurn, { chatId: this.chatId, messageId }).catch(() => null);
     if (r?.ok && this.burns.delete(messageId)) {
       this.hidden.add(messageId);
       this.persistLocal();

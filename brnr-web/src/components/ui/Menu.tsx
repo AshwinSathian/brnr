@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from "react";
+import React, { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
 import { placeMenu } from "./placeMenu";
 
 type Ctx = { close: () => void };
@@ -47,38 +47,38 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
   }, [open]);
 
   // Popover state → `open`; place and focus on open; return focus on a keyboard close.
+  const onToggle = useEffectEvent((el: HTMLDivElement, e: Event) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    if (isOpen) {
+      const anchor = anchorRef.current?.getBoundingClientRect();
+      if (anchor) {
+        const { top, left } = placeMenu(
+          anchor,
+          { width: el.offsetWidth, height: el.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+          { align, rtl: getComputedStyle(el).direction === "rtl" },
+        );
+        el.style.top = `${top}px`;
+        el.style.left = `${left}px`;
+      }
+      el.dataset.placed = "true";
+      const before = document.activeElement;
+      focusedBefore.current = before instanceof HTMLElement && !el.contains(before) ? before : null;
+      el.querySelector<HTMLElement>(ITEMS)?.focus();
+    } else {
+      delete el.dataset.placed;
+      const active = document.activeElement;
+      if (!active || active === document.body || el.contains(active)) focusAnchor();
+    }
+    onOpenChange(isOpen);
+  });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const onToggle = (e: Event) => {
-      const isOpen = (e as ToggleEvent).newState === "open";
-      if (isOpen) {
-        const anchor = anchorRef.current?.getBoundingClientRect();
-        if (anchor) {
-          const { top, left } = placeMenu(
-            anchor,
-            { width: el.offsetWidth, height: el.offsetHeight },
-            { width: window.innerWidth, height: window.innerHeight },
-            { align, rtl: getComputedStyle(el).direction === "rtl" },
-          );
-          el.style.top = `${top}px`;
-          el.style.left = `${left}px`;
-        }
-        el.dataset.placed = "true";
-        const before = document.activeElement;
-        focusedBefore.current = before instanceof HTMLElement && !el.contains(before) ? before : null;
-        el.querySelector<HTMLElement>(ITEMS)?.focus();
-      } else {
-        delete el.dataset.placed;
-        const active = document.activeElement;
-        if (!active || active === document.body || el.contains(active)) focusAnchor();
-      }
-      onOpenChange(isOpen);
-    };
-    el.addEventListener("toggle", onToggle);
-    return () => el.removeEventListener("toggle", onToggle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onOpenChange, align]);
+    const toggle = (e: Event) => onToggle(el, e);
+    el.addEventListener("toggle", toggle);
+    return () => el.removeEventListener("toggle", toggle);
+  }, []);
 
   // Light dismiss closes the menu but lets the click through to whatever is under it (Send,
   // Leave, Share…). Swallow that one click, like the old full-screen overlay did. The trigger
@@ -140,7 +140,7 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
     const i = items.indexOf(document.activeElement as HTMLElement);
     const go = (n: number) => {
       e.preventDefault();
-      items[(n + items.length) % items.length].focus();
+      items[(n + items.length) % items.length]?.focus();
     };
     const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
     switch (e.key) {

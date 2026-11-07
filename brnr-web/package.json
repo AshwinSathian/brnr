@@ -13,8 +13,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && node ../scripts/release.mjs web",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint src tests vite.config.ts playwright.config.ts --max-warnings 0",
     "test": "vitest run --coverage"
   },
   "dependencies": {

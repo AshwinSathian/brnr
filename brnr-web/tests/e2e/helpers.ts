@@ -2,6 +2,12 @@ import type { Page, Route } from "@playwright/test";
 
 export const PREFS_KEY = "brnr.web.prefs";
 
+/**
+ * An observation window, not a wait for the UI: the test checks that something does NOT happen
+ * (no request, no burn, no error) over this long. Everything else uses web-first assertions.
+ */
+export const observe = (page: Page, ms: number) => page.waitForTimeout(ms);
+
 // Fake tokens for mocking auth (valid JWT-shaped strings)
 const FAKE_ACCESS = "fake.access.token";
 const FAKE_REFRESH = "fake.refresh.token";
@@ -133,7 +139,7 @@ export async function setPref<T>(page: Page, key: string, value: T): Promise<voi
       let prefs: Record<string, unknown> = {};
       try {
         const raw = localStorage.getItem(storageKey as string);
-        if (raw) prefs = JSON.parse(raw);
+        if (raw) prefs = JSON.parse(raw) as Record<string, unknown>;
       } catch { /* ignore */ }
       prefs[prefKey as string] = prefValue;
       localStorage.setItem(storageKey as string, JSON.stringify(prefs));

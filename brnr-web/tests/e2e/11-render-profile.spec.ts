@@ -1,3 +1,4 @@
+import { observe } from "./helpers";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 
 // Needs a VITE_PROFILE=1 build of dist-e2e and the local test stack (DEVELOPMENT.md).
@@ -33,15 +34,15 @@ test("CQ-3: a typing event, a receipt and a presence change re-render no message
     await p2.getByLabel("Message input").press("Enter");
     await expect(p1.getByText(`m${i}`, { exact: true })).toBeVisible();
   }
-  await p1.waitForTimeout(1500);
+  await observe(p1, 1500);
   await renders(p1);
 
   // The contact types (TypingStart, then TypingStop after the debounce).
   await p2.getByLabel("Message input").pressSequentially("typing", { delay: 50 });
-  await p1.waitForTimeout(500);
+  await observe(p1, 500);
   const typing = await renders(p1);
   await p2.getByLabel("Message input").fill("");
-  await p1.waitForTimeout(2500);
+  await observe(p1, 2500);
   const stop = await renders(p1);
   test.info().annotations.push({ type: "renders", description: `typing ${typing}, typing stop ${stop}` });
   console.log(`bubble renders: typing start ${typing}, typing stop ${stop}`);

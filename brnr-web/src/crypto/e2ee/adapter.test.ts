@@ -36,7 +36,7 @@ function otherTab(name: string, polite: boolean): Promise<IDBDatabase> {
       if (polite) r.result.onversionchange = () => r.result.close();
       resolve(r.result);
     };
-    r.onerror = () => reject(r.error);
+    r.onerror = () => reject(r.error ?? new Error("open failed"));
   });
 }
 

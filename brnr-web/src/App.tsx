@@ -85,7 +85,7 @@ function LaunchLinks(): null {
       const u = new URL(p.targetURL);
       // Only an invite moves the window; tapping the icon (start_url) keeps an open chat open.
       if (u.origin !== location.origin || u.pathname !== "/c" || u.href === location.href) return;
-      navigate(u.pathname + u.search + u.hash, { replace: true });
+      void navigate(u.pathname + u.search + u.hash, { replace: true });
     });
   }, [navigate]);
   return null;

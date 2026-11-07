@@ -26,7 +26,7 @@ export function JoinPage(): React.ReactElement {
   const code = invite?.code ?? null;
 
   useEffect(() => {
-    if (location.hash) navigate("/c", { replace: true, state: { invite } });
+    if (location.hash) void navigate("/c", { replace: true, state: { invite } });
   }, [location.hash, invite, navigate]);
 
   // This browser already holds a seat here (local check only): go straight in.
@@ -48,7 +48,7 @@ export function JoinPage(): React.ReactElement {
         <meta name="robots" content="noindex" />
         <h1 className="ended-title">This link has no chat code.</h1>
         <p className="body-text ended-body">Ask your contact to send it again.</p>
-        <Button onClick={() => navigate("/", { replace: true })}>Start a new chat</Button>
+        <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
       </main>
     );
   }

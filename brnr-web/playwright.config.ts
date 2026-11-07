@@ -4,7 +4,8 @@ export default defineConfig({
   testDir: "./tests/e2e",
   outputDir: "./test-results",
   fullyParallel: false,
-  forbidOnly: !!process.env.CI,
+  // A stray .only must never quietly skip the rest, locally or in CI.
+  forbidOnly: true,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],

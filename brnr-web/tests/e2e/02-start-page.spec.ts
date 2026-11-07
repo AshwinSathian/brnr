@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockAuth, mockChatAvailability, PREFS_KEY } from "./helpers";
+import { goToStart, mockAuth, mockChatAvailability, PREFS_KEY, observe } from "./helpers";
 
 test.describe("Start Page", () => {
   test.beforeEach(async ({ page }) => {
@@ -84,7 +84,7 @@ test.describe("Start Page", () => {
     const urls: string[] = [];
     page.on("request", (r) => urls.push(r.url()));
     await page.getByLabel("Have a code or link?").fill("https://brnr.ashwinsathian.com/c#aabbccddeeff.4h");
-    await page.waitForTimeout(500);
+    await observe(page, 500);
     expect(urls.filter((u) => u.includes("availability"))).toEqual([]);
     const req = page.waitForRequest("**/v1/chats/availability");
     await page.getByLabel("Have a code or link?").press("Enter");
@@ -124,7 +124,7 @@ test.describe("Boot without sign-in (WQ-4)", () => {
       });
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await page.waitForTimeout(1000);
+      await observe(page, 1000);
       expect(api).toEqual([]);
     });
   }

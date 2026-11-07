@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
   REPORT_CATEGORIES,
@@ -56,16 +56,19 @@ export function ReportModal({
   const [error, setError] = useState<string | null>(null);
 
   // Re-snapshot the bundle every time the modal opens — this is what's
-  // shown in the preview and exactly what gets sent on confirm.
-  useEffect(() => {
-    if (!open) return;
-    setCategory("SPAM");
-    setNote("");
-    setError(null);
-    setSubmitting(false);
-    setPreviewMessages(getReportableMessages());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  // shown in the preview and exactly what gets sent on confirm. Done while
+  // rendering, when `open` turns true, so the form never shows the last report's state.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setCategory("SPAM");
+      setNote("");
+      setError(null);
+      setSubmitting(false);
+      setPreviewMessages(getReportableMessages());
+    }
+  }
 
   async function handleConfirm() {
     if (previewMessages.length === 0) return;

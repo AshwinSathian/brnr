@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToChat, goToStart, mockAuth, randomChatId } from "./helpers";
+import { goToChat, goToStart, mockAuth, randomChatId, observe } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
   test("/start always shows start page", async ({ page }) => {
@@ -23,7 +23,6 @@ test.describe("Routing & Deep Links", () => {
   test("unknown route redirects to /", async ({ page }) => {
     await goToStart(page);
     await page.goto("/completely-unknown-page");
-    await page.waitForTimeout(1000);
     await expect(page).toHaveURL("/");
   });
 
@@ -43,7 +42,7 @@ test.describe("Routing & Deep Links", () => {
     await expect(page).toHaveURL(/\/c$/);
     expect(page.url()).not.toContain(id);
     await expect(page.getByText(`${id.slice(0, 4)} ${id.slice(4, 8)} ${id.slice(8)}`)).toBeVisible();
-    await page.waitForTimeout(500);
+    await observe(page, 500);
     expect(urls.filter((u) => u.includes("/v1/"))).toEqual([]);
     expect(urls.some((u) => u.includes(id))).toBe(false);
 
@@ -64,7 +63,7 @@ test.describe("Routing & Deep Links", () => {
     await expect(page.getByRole("link", { name: "How BRNR handles your data" })).toBeVisible();
     await expect(page).toHaveTitle("Join chat · BRNR");
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute("content", "noindex");
-    await page.waitForTimeout(1500);
+    await observe(page, 1500);
     // The page load itself fetches the app's own files; the app fetches nothing.
     const calls = reqs.filter((r) => ["fetch", "xhr", "websocket", "eventsource"].includes(r.type) || r.url.includes("/v1/"));
     expect(calls).toEqual([]);

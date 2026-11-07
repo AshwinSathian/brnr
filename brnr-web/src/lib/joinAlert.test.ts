@@ -4,14 +4,14 @@ import { alertJoined, askToNotify, clearJoinAlert, initialNotifyState } from "./
 const shown: Array<[string, NotificationOptions | undefined]> = [];
 class FakeNotification {
   static permission: NotificationPermission = "default";
-  static requestPermission = vi.fn(async () => "granted" as NotificationPermission);
+  static requestPermission = vi.fn(() => Promise.resolve<NotificationPermission>("granted"));
   onclick: (() => void) | null = null;
   close = vi.fn();
   constructor(title: string, opts?: NotificationOptions) {
     shown.push([title, opts]);
   }
 }
-const badge = { set: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) };
+const badge = { set: vi.fn(() => Promise.resolve(undefined)), clear: vi.fn(() => Promise.resolve(undefined)) };
 let visibility = "hidden";
 
 beforeEach(() => {
@@ -59,8 +59,8 @@ describe("join alert (O6)", () => {
   });
 
   it("goes through the service worker when there is one", async () => {
-    const showNotification = vi.fn(async () => undefined);
-    vi.stubGlobal("navigator", { serviceWorker: { getRegistration: async () => ({ active: {}, showNotification }) } });
+    const showNotification = vi.fn(() => Promise.resolve(undefined));
+    vi.stubGlobal("navigator", { serviceWorker: { getRegistration: () => Promise.resolve({ active: {}, showNotification }) } });
     await alertJoined();
     expect(showNotification).toHaveBeenCalledWith("Your contact joined", expect.objectContaining({ tag: "brnr-joined" }));
     expect(shown).toEqual([]);
@@ -68,8 +68,8 @@ describe("join alert (O6)", () => {
 
   it("clearing closes our shown notifications and the badge", async () => {
     const close = vi.fn();
-    const getNotifications = vi.fn(async () => [{ close }]);
-    vi.stubGlobal("navigator", { clearAppBadge: badge.clear, serviceWorker: { getRegistration: async () => ({ getNotifications }) } });
+    const getNotifications = vi.fn(() => Promise.resolve([{ close }]));
+    vi.stubGlobal("navigator", { clearAppBadge: badge.clear, serviceWorker: { getRegistration: () => Promise.resolve({ getNotifications }) } });
     clearJoinAlert();
     await new Promise((r) => setTimeout(r, 0));
     expect(getNotifications).toHaveBeenCalledWith({ tag: "brnr-joined" });

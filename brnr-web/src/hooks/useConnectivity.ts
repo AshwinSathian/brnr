@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * Why BRNR can't be reached, when it can't:
@@ -50,9 +50,8 @@ export function useConnectivity(suspect: boolean): {
   const waitRef = useRef(FIRST_WAIT_S);
   const runRef = useRef(0);
 
-  const run = useCallback(async () => {
-    const id = ++runRef.current;
-    setChecking(true);
+  /** Waits for probe `id`'s answer; a later probe or a reset makes it stale. */
+  const settle = useCallback(async (id: number) => {
     const r = await probeConnectivity();
     if (id !== runRef.current) return;
     setChecking(false);
@@ -66,31 +65,44 @@ export function useConnectivity(suspect: boolean): {
     waitRef.current = Math.min(waitRef.current * 2, MAX_WAIT_S);
   }, []);
 
+  const run = useCallback(() => {
+    setChecking(true);
+    void settle(++runRef.current);
+  }, [settle]);
+
   const checkNow = useCallback(() => {
     waitRef.current = FIRST_WAIT_S;
-    void run();
+    run();
   }, [run]);
 
-  // Probe when trouble starts; clear when it ends.
-  useEffect(() => {
-    if (suspect) void run();
+  // Probe when trouble starts; clear when it ends. The state follows `suspect` while rendering
+  // (null at first, so the first render clears too); the layout effect, in the same task as the
+  // commit, starts the probe or makes the one in flight stale before its answer can land.
+  const [seenSuspect, setSeenSuspect] = useState<boolean | null>(null);
+  if (suspect !== seenSuspect) {
+    setSeenSuspect(suspect);
+    if (suspect) setChecking(true);
     else {
-      runRef.current++;
       setState(null);
       setNext(null);
       setChecking(false);
+    }
+  }
+  useLayoutEffect(() => {
+    if (suspect) void settle(++runRef.current);
+    else {
+      runRef.current++;
       waitRef.current = FIRST_WAIT_S;
     }
-  }, [suspect, run]);
+  }, [suspect, settle]);
 
-  // Countdown to the next automatic check.
+  // Countdown to the next automatic check; the last tick starts it.
   useEffect(() => {
-    if (next === null) return;
-    if (next <= 0) {
-      void run();
-      return;
-    }
-    const t = setTimeout(() => setNext((n) => (n === null ? null : n - 1)), 1000);
+    if (next === null || next <= 0) return;
+    const t = setTimeout(() => {
+      setNext((n) => (n === null ? null : n - 1));
+      if (next === 1) run();
+    }, 1000);
     return () => clearTimeout(t);
   }, [next, run]);
 

@@ -165,7 +165,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
   withLock<T>(conv: string, fn: () => Promise<T>): Promise<T> {
     const name = `brnr-e2ee:${conv}`;
     if (typeof navigator !== "undefined" && navigator.locks?.request)
-      return navigator.locks.request(name, fn) as Promise<T>;
+      return navigator.locks.request(name, fn);
     const prev = this.tabLocks.get(name) ?? Promise.resolve();
     const run = prev.then(fn, fn);
     this.tabLocks.set(

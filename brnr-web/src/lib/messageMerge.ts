@@ -69,6 +69,6 @@ export function splitUnreadable(messages: ReadonlyArray<ChatMessage>): {
   rest: ChatMessage[];
 } {
   let i = 0;
-  while (i < messages.length && messages[i].unreadable) i++;
+  while (messages[i]?.unreadable) i++;
   return { hiddenCount: i, rest: messages.slice(i) };
 }

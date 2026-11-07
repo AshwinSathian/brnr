@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, Flag, Trash2, X } from "lucide-react";
 import { burnStep, messageKey, type ChatMessage, type Reactions } from "../../chat/state";
 import { isUnsent } from "../../lib/messageMerge";
@@ -103,6 +103,18 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-dig
 /** A message that just left (burned, deleted, expired), shown for the burn moment. */
 type Ghost = { key: string; after: string | null; mine: boolean; size: number; step: number | null };
 
+type ReactionList = { src: ReadonlyMap<string, string>; list: string[] };
+
+/** One list per message, reusing the one before when its reactions are the same map. */
+function reactionListsOf(reactions: Reactions, before: ReadonlyMap<string, ReactionList>): Map<string, ReactionList> {
+  const next = new Map<string, ReactionList>();
+  for (const [id, by] of reactions) {
+    const prev = before.get(id);
+    next.set(id, prev && prev.src === by ? prev : { src: by, list: [...by.values()] });
+  }
+  return next;
+}
+
 /**
  * The message log (L5): `role=log` around an `<ol>`, so new messages are announced and a
  * receipt or time change is not (A11Y-2). One Menu and one IntersectionObserver for the whole
@@ -136,10 +148,8 @@ export function MessageList({
   // The burn moment (L7): a message that leaves stays as an aria-hidden, text-free ghost of
   // its size for the burn (no plaintext lingers in the DOM, and nothing hidden shows).
   const prev = useRef<Row[]>(rows);
-  const skewRef = useRef(skew);
-  skewRef.current = skew;
-  const serverNowRef = useRef(serverNow);
-  serverNowRef.current = serverNow;
+  // The step a leaving message burns at, with the clock as it is now.
+  const stepNow = useEffectEvent((m: ChatMessage) => burnProps(m, skew, serverNow, sessionChat).step);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -156,7 +166,7 @@ export function MessageList({
         after: before ? messageKey(before.msg) : null,
         mine: r.mine,
         size: Math.min(r.msg.plaintext?.length ?? 12, 40),
-        step: burnProps(r.msg, skewRef.current, serverNowRef.current, sessionChat).step,
+        step: stepNow(r.msg),
       });
     });
     prev.current = rows;
@@ -190,16 +200,10 @@ export function MessageList({
         </li>
       ));
   // Same array per message while its own reactions don't change, so memo holds for the rest.
-  const listCache = useRef(new Map<string, { src: ReadonlyMap<string, string>; list: string[] }>());
-  const reactionLists = useMemo(() => {
-    const next = new Map<string, { src: ReadonlyMap<string, string>; list: string[] }>();
-    for (const [id, by] of reactions) {
-      const prev = listCache.current.get(id);
-      next.set(id, prev && prev.src === by ? prev : { src: by, list: [...by.values()] });
-    }
-    listCache.current = next;
-    return next;
-  }, [reactions]);
+  // The lists are rebuilt while rendering when `reactions` changes, from the ones before.
+  const [lists, setLists] = useState(() => ({ reactions, byId: reactionListsOf(reactions, new Map()) }));
+  if (lists.reactions !== reactions) setLists({ reactions, byId: reactionListsOf(reactions, lists.byId) });
+  const reactionLists = lists.byId;
 
   // One shared Menu, anchored to whichever bubble asked (CQ-3).
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -238,13 +242,13 @@ export function MessageList({
   const target = menuFor ? messages.find((m) => m.messageId === menuFor) : undefined;
   const can = target ? actionsFor(target, target.senderDeviceId === selfId, actions, revealed.has(target.messageId)) : null;
   // The message went (burned, deleted, expired) while its menu was open.
-  useEffect(() => {
-    if (menuOpen && !target) setMenuOpen(false);
-  }, [menuOpen, target]);
+  if (menuOpen && !target) setMenuOpen(false);
 
   // One IntersectionObserver for read receipts: a received message counts once half of it shows.
   const receipt = useRef(onReadReceipt);
-  receipt.current = onReadReceipt;
+  useLayoutEffect(() => {
+    receipt.current = onReadReceipt;
+  }, [onReadReceipt]);
   const sent = useRef(new Set<string>());
   const io = useRef<IntersectionObserver | null>(null);
   const observe = useCallback((el: HTMLElement | null) => {
@@ -289,8 +293,9 @@ export function MessageList({
         {rows.map((r, i) => {
           // The run's first message burns first: its time is the one to say (once, on the last).
           let start = i;
-          while (start > 0 && !rows[start].isFirst) start--;
-          const groupBurnsAt = r.isLast && start !== i ? burnProps(rows[start].msg, skew, serverNow, sessionChat).burnsAt : null;
+          while (start > 0 && !rows[start]?.isFirst) start--;
+          const first = rows[start] ?? r;
+          const groupBurnsAt = r.isLast && start !== i ? burnProps(first.msg, skew, serverNow, sessionChat).burnsAt : null;
           return (
           // Keyed by cmid first: the ack gives our message a new id, and a remount would make
           // the log announce it twice.

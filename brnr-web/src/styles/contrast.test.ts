@@ -21,7 +21,7 @@ function blockAfter(src: string, from: number): string {
 
 function declarations(block: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], m[2].trim());
+  for (const [, name, value] of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) if (name && value) out.set(name, value.trim());
   return out;
 }
 
@@ -33,28 +33,31 @@ type Scheme = "light" | "dark";
 type RGBA = [number, number, number, number];
 
 function parseColor(v: string): RGBA {
-  const hex = v.match(/^#([0-9a-f]{6})$/i);
+  const hex = v.match(/^#([0-9a-f]{6})$/i)?.[1];
   if (hex) {
-    const n = parseInt(hex[1], 16);
+    const n = parseInt(hex, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
   }
   const rgba = v.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/);
-  if (rgba) return [+rgba[1], +rgba[2], +rgba[3], +rgba[4]];
+  if (rgba) {
+    const [, r = 0, g = 0, b = 0, a = 0] = rgba.map(Number);
+    return [r, g, b, a];
+  }
   if (v === "transparent") return [0, 0, 0, 0];
   throw new Error(`unparsed colour ${v}`);
 }
 
 /** Splits `light-dark(a, b)` at its top-level comma. */
 function pick(value: string, scheme: Scheme): string {
-  const m = value.match(/^light-dark\((.*)\)$/);
-  if (!m) return value;
+  const inner = value.match(/^light-dark\((.*)\)$/)?.[1];
+  if (inner === undefined) return value;
   let depth = 0;
-  for (let i = 0; i < m[1].length; i++) {
-    const c = m[1][i];
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
     if (c === "(") depth++;
     else if (c === ")") depth--;
     else if (c === "," && depth === 0) {
-      const [l, d] = [m[1].slice(0, i).trim(), m[1].slice(i + 1).trim()];
+      const [l, d] = [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
       return scheme === "light" ? l : d;
     }
   }
@@ -65,15 +68,16 @@ function token(name: string, scheme: Scheme, moreContrast: boolean): RGBA {
   const raw = (moreContrast && more.get(name)) || base.get(name);
   if (!raw) throw new Error(`missing token ${name}`);
   let v = pick(raw, scheme);
-  const ref = v.match(/^var\((--[\w-]+)\)$/);
-  if (ref) return token(ref[1], scheme, moreContrast);
+  const ref = v.match(/^var\((--[\w-]+)\)$/)?.[1];
+  if (ref) return token(ref, scheme, moreContrast);
   v = v.trim();
   return parseColor(v);
 }
 
 function over(top: RGBA, under: RGBA): RGBA {
-  const a = top[3];
-  return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat(1) as RGBA;
+  const [r, g, b, a] = top;
+  const [ur, ug, ub] = under;
+  return [r * a + ur * (1 - a), g * a + ug * (1 - a), b * a + ub * (1 - a), 1];
 }
 
 function luminance([r, g, b]: RGBA): number {
@@ -85,8 +89,8 @@ function luminance([r, g, b]: RGBA): number {
 }
 
 function ratio(a: RGBA, b: RGBA): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
+  const [la, lb] = [luminance(a), luminance(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
 const SURFACES = ["--bg", "--panel", "--panel2"];
@@ -126,7 +130,7 @@ describe.each([
   ["light", true],
 ] as [Scheme, boolean][])("index.css tokens: %s, more contrast %s", (scheme, moreContrast) => {
   it.each(PAIRS)("%s on %s ≥ %d", (fg, bgSpec, min) => {
-    const [first, surface] = bgSpec.split("@");
+    const [first = "", surface] = bgSpec.split("@");
     let bg = token(first, scheme, moreContrast);
     if (surface) bg = over(bg, token(surface, scheme, moreContrast));
     expect(bg[3], `${bgSpec} must be opaque or composited`).toBe(1);

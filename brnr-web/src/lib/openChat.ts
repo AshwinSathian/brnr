@@ -10,7 +10,7 @@ export function openChat(navigate: NavigateFunction, chatId: ChatId, opts: { rep
   } catch {
     // history state still carries it
   }
-  navigate("/chat", { replace: opts.replace ?? true, state: { chatId } });
+  void navigate("/chat", { replace: opts.replace ?? true, state: { chatId } });
 }
 
 /** The chat this tab has open: history state first (Back/Forward), then this tab's storage (reload). */

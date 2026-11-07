@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { goToStart, goToChat } from "./helpers";
+import { goToStart, goToChat, observe } from "./helpers";
 
 test.describe("Accessibility & Responsiveness", () => {
   test("start page has no horizontal overflow", async ({ page }) => {
@@ -66,7 +66,7 @@ test.describe("Accessibility & Responsiveness", () => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     await goToStart(page);
-    await page.waitForTimeout(2000);
+    await observe(page, 2000);
     const critical = errors.filter(
       (e) => !e.includes("ResizeObserver") && !e.includes("Socket") && !e.includes("WebSocket"),
     );
@@ -77,7 +77,7 @@ test.describe("Accessibility & Responsiveness", () => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     await goToChat(page);
-    await page.waitForTimeout(3000);
+    await observe(page, 3000);
     const critical = errors.filter(
       (e) => !e.includes("ResizeObserver") && !e.includes("Socket") && !e.includes("WebSocket"),
     );

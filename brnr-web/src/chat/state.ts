@@ -121,7 +121,10 @@ export type Action =
 
 /** A message's key that survives its send: our cmid, else the server id. */
 export const messageKey = (m: Pick<ChatMessage, "clientMessageId" | "messageId">) => m.clientMessageId ?? m.messageId;
-const lastKey = (ms: ReadonlyArray<ChatMessage>) => (ms.length ? messageKey(ms[ms.length - 1]) : null);
+const lastKey = (ms: ReadonlyArray<ChatMessage>) => {
+  const last = ms.at(-1);
+  return last ? messageKey(last) : null;
+};
 
 /** Fewer messages; the joined row's anchor moves to the nearest earlier one that's left. */
 function withMessages(s: ChatState, messages: ChatMessage[]): ChatState {
@@ -131,7 +134,12 @@ function withMessages(s: ChatState, messages: ChatMessage[]): ChatState {
   if (kept.has(j.after)) return { ...s, messages };
   const i = s.messages.findIndex((m) => messageKey(m) === j.after);
   let after: string | null = null;
-  for (let k = i - 1; k >= 0 && after === null; k--) if (kept.has(messageKey(s.messages[k]))) after = messageKey(s.messages[k]);
+  for (const m of s.messages.slice(0, Math.max(i, 0)).reverse()) {
+    if (kept.has(messageKey(m))) {
+      after = messageKey(m);
+      break;
+    }
+  }
   return { ...s, messages, joined: { ...j, after } };
 }
 
@@ -163,8 +171,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
       };
     case "upsert": {
       const i = s.messages.findIndex((m) => m.messageId === a.msg.messageId && m.senderDeviceId === a.msg.senderDeviceId);
-      if (i < 0) return a.existingOnly ? s : { ...s, messages: [...s.messages, a.msg] };
       const prev = s.messages[i];
+      if (!prev) return a.existingOnly ? s : { ...s, messages: [...s.messages, a.msg] };
       const plaintext = a.msg.plaintext ?? prev.plaintext;
       const messages = [...s.messages];
       messages[i] = {

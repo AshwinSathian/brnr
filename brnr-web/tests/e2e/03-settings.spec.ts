@@ -5,7 +5,7 @@ test.describe("Settings Drawer", () => {
   test.beforeEach(async ({ page }) => {
     await goToStart(page);
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.waitForTimeout(350);
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   });
 
   test("drawer shows Appearance section header", async ({ page }) => {
@@ -24,8 +24,7 @@ test.describe("Settings Drawer", () => {
 
   test("switching to Light changes html data-theme to 'light'", async ({ page }) => {
     await page.getByRole("radio", { name: "Light" }).check();
-    await page.waitForTimeout(200);
-    expect(await page.locator("html").getAttribute("data-theme")).toBe("light");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   });
 
   test("System (the default) leaves html data-theme unset", async ({ page }) => {
@@ -37,22 +36,17 @@ test.describe("Settings Drawer", () => {
   test("switching to Dark resets html data-theme to 'dark'", async ({ page }) => {
     await page.getByRole("radio", { name: "Light" }).check();
     await page.getByRole("radio", { name: "Dark" }).check();
-    await page.waitForTimeout(200);
-    expect(await page.locator("html").getAttribute("data-theme")).toBe("dark");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   });
 
   test("System theme saves 'system' to localStorage", async ({ page }) => {
     await page.getByRole("radio", { name: "System" }).check();
-    await page.waitForTimeout(200);
-    const prefs = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), PREFS_KEY);
-    expect(prefs.themeMode).toBe("system");
+    await expect.poll(() => page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? "{}") as { themeMode?: string }).themeMode, PREFS_KEY)).toBe("system");
   });
 
   test("Light theme change persists to localStorage", async ({ page }) => {
     await page.getByRole("radio", { name: "Light" }).check();
-    await page.waitForTimeout(200);
-    const prefs = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), PREFS_KEY);
-    expect(prefs.themeMode).toBe("light");
+    await expect.poll(() => page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? "{}") as { themeMode?: string }).themeMode, PREFS_KEY)).toBe("light");
   });
 
   test("has no Sound row (#16)", async ({ page }) => {
@@ -87,7 +81,6 @@ test.describe("Settings Drawer", () => {
       }
     }
     if (!closed) await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
     await expect(page.getByRole("radio", { name: "Light" })).not.toBeVisible({ timeout: 3000 });
   });
 });

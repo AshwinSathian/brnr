@@ -86,7 +86,7 @@ describe("getFreshAccessToken", () => {
     expect(a).toBe("access-user-old-2");
     expect(b).toBe(a);
     expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
-    expect(calls[0].body).toEqual({ refreshToken: "refresh-user-old-1" });
+    expect(calls[0]?.body).toEqual({ refreshToken: "refresh-user-old-1" });
   });
 
   it("on a refresh 401, mints a new burner", async () => {
@@ -103,7 +103,7 @@ describe("getFreshAccessToken", () => {
     const { getFreshAccessToken } = await import("./client");
     await expect(getFreshAccessToken()).rejects.toThrow("HTTP_503");
     expect(calls.map((c) => c.path)).toEqual(["auth/refresh"]);
-    expect(JSON.parse(sessionStorage.getItem("brnr.web.auth")!).refreshToken).toBe(
+    expect((JSON.parse(sessionStorage.getItem("brnr.web.auth")!) as { refreshToken: string }).refreshToken).toBe(
       "refresh-user-old-1",
     );
   });
@@ -120,7 +120,7 @@ describe("tokenForDevice (D23)", () => {
       ["devices/register", "chat-device-a"],
       ["devices/register", "chat-device-b"],
     ]);
-    expect(calls[0].body).toEqual({ deviceId: "chat-device-a", platform: "web" });
+    expect(calls[0]?.body).toEqual({ deviceId: "chat-device-a", platform: "web" });
   });
 
   it("registers again under the new burner after a refresh 401", async () => {
@@ -136,7 +136,7 @@ describe("tokenForDevice (D23)", () => {
       "auth/burner",
       "devices/register",
     ]);
-    expect(calls[3].auth).toBe("Bearer access-user-new-1");
+    expect(calls[3]?.auth).toBe("Bearer access-user-new-1");
   });
 
   it("registers again when asked (the server forgot the device)", async () => {
@@ -209,9 +209,9 @@ describe("lazy sign-in (WQ-4, UX-11)", () => {
 
   it("gives up after three tries", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", async () => {
+    vi.stubGlobal("fetch", () => {
       calls.push({ path: "auth/burner", body: undefined, auth: null });
-      return json(502, {});
+      return Promise.resolve(json(502, {}));
     });
     const { getFreshAccessToken } = await import("./client");
     const token = getFreshAccessToken().catch((e: unknown) => e);
@@ -222,7 +222,7 @@ describe("lazy sign-in (WQ-4, UX-11)", () => {
   });
 
   it("does not retry a timeout or a 500", async () => {
-    for (const fail of [() => Promise.reject(new DOMException("t", "TimeoutError")), async () => json(500, {})]) {
+    for (const fail of [() => Promise.reject(new DOMException("t", "TimeoutError")), () => Promise.resolve(json(500, {}))]) {
       calls = [];
       vi.resetModules();
       vi.stubGlobal("fetch", async () => {

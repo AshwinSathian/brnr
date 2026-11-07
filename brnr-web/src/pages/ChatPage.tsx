@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Flame, Ban, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
 import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
@@ -37,17 +37,15 @@ import { usePreferences } from "../hooks/usePreferences";
  */
 function useRoomAnnouncement(phase: RoomPhase): string {
   const [text, setText] = useState("");
-  const prev = useRef({ phase });
-  useEffect(() => {
-    const p = prev.current;
-    prev.current = { phase };
-    // The joined row is in the log, which announces it; this region has the comings and goings.
-    if (phase !== p.phase) {
-      if (phase === "contactAway") setText("Your contact stepped away.");
-      else if (phase === "contactLeft") setText("Your contact left this chat.");
-      else if (phase === "paired" && p.phase === "contactAway") setText("Your contact is back.");
-    }
-  }, [phase]);
+  // Follows the phase while rendering, so the words change in the same commit.
+  const [prevPhase, setPrevPhase] = useState(phase);
+  // The joined row is in the log, which announces it; this region has the comings and goings.
+  if (phase !== prevPhase) {
+    setPrevPhase(phase);
+    if (phase === "contactAway") setText("Your contact stepped away.");
+    else if (phase === "contactLeft") setText("Your contact left this chat.");
+    else if (phase === "paired" && prevPhase === "contactAway") setText("Your contact is back.");
+  }
   return text;
 }
 
@@ -104,10 +102,11 @@ function useCountdownNote(left: number | null): string {
 }
 
 function useDelayedRefusal(refusal: ChatState["refusal"], hadMessages: boolean): ChatState["refusal"] {
-  const had = useRef(hadMessages);
-  if (!refusal) had.current = hadMessages;
+  // Whether there were messages before the refusal came.
+  const [had, setHad] = useState(hadMessages);
+  if (!refusal && had !== hadMessages) setHad(hadMessages);
   // Only a chat whose time ran out burns on screen; anything else shows in the same commit.
-  const delay = refusal?.kind === "ended" && refusal.reason === "expired" && had.current;
+  const delay = refusal?.kind === "ended" && refusal.reason === "expired" && had;
   const [shown, setShown] = useState<ChatState["refusal"]>(null);
   useEffect(() => {
     if (!delay) return;
@@ -121,13 +120,12 @@ function useDelayedRefusal(refusal: ChatState["refusal"], hadMessages: boolean):
 /** The contact's messages that arrived while this tab was hidden, for the title (L3). */
 function useHiddenUnread(messages: ChatMessage[], selfId: string): number {
   const theirs = messages.filter((m) => m.senderDeviceId !== selfId);
-  const theirsRef = useRef(theirs);
-  theirsRef.current = theirs;
+  const theirIds = useEffectEvent(() => new Set(theirs.map((m) => m.messageId)));
   /** Their message ids already on screen when the tab went out of sight. */
   const [base, setBase] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => {
     const on = () => {
-      if (document.visibilityState === "hidden") setBase(new Set(theirsRef.current.map((m) => m.messageId)));
+      if (document.visibilityState === "hidden") setBase(theirIds());
       else {
         setBase(null);
         clearJoinAlert();
@@ -196,14 +194,17 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [jumpVisible, setJumpVisible] = useState(false);
 
-  // Auto-scroll to bottom on new messages if near bottom
+  // Auto-scroll to bottom on new messages if near bottom; otherwise the jump button shows,
+  // set while rendering when the count or the position changes.
+  const messageCount = state.messages.length;
+  const [seenScroll, setSeenScroll] = useState({ messageCount, isNearBottom });
+  if (seenScroll.messageCount !== messageCount || seenScroll.isNearBottom !== isNearBottom) {
+    setSeenScroll({ messageCount, isNearBottom });
+    if (!isNearBottom) setJumpVisible(true);
+  }
   useEffect(() => {
-    if (isNearBottom) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    } else {
-      setJumpVisible(true);
-    }
-  }, [state.messages.length, isNearBottom]);
+    if (isNearBottom) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messageCount, isNearBottom]);
 
   const handleScroll = useCallback(() => {
     const el = listRef.current;
@@ -214,8 +215,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   }, []);
 
   const [notify, setNotify] = useState<NotifyState>(initialNotifyState);
-  const notifyRef = useRef(notify);
-  notifyRef.current = notify;
+  const notifyOn = useEffectEvent(() => notify === "on");
 
   // One-off notices from the session are events, not state (CQ-9). The join itself is a log
   // row (L3, UX-24); a hidden tab that opted in also gets a notification (O6).
@@ -223,7 +223,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     () =>
       session.onNotice((n) => {
         if (n.kind === "peer_joined") {
-          if (notifyRef.current === "on") void alertJoined();
+          if (notifyOn()) void alertJoined();
         } else if (n.kind === "burned") {
           showToast({ message: "View-once message burned", kind: "info" });
           // Its text had focus: keep the keyboard user's place.
@@ -273,7 +273,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const handleBack = useCallback(() => {
     // replace: a tab never keeps more than one chat entry in its history (quick exit, SEC-7).
     if (hasQueue(state)) setQueueWarnOpen(true);
-    else navigate("/", { replace: true });
+    else void navigate("/", { replace: true });
   }, [navigate, state]);
 
   const online = state.status === "connected";
@@ -303,7 +303,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     else
       void session.leaveChat().then((ok) => {
         done(ok, "Couldn't leave the chat. Check your connection, then try again.");
-        if (ok) navigate("/", { replace: true });
+        if (ok) void navigate("/", { replace: true });
       });
   }, [busy, confirm, session, panicWipe, blockCurrentChat, navigate, showToast]);
 
@@ -444,7 +444,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       <title>{refusal.kind === "other_tab" || refusal.kind === "moved" ? "Chat · BRNR" : tabTitle("ended", 0)}</title>
       <ChatRefusal
         refusal={refusal}
-        onStartNew={() => navigate("/", { replace: true })}
+        onStartNew={() => void navigate("/", { replace: true })}
         onTakeOver={takeOver}
       />
       </>
@@ -611,7 +611,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <Button variant="secondary" block data-autofocus onClick={() => setQueueWarnOpen(false)}>
             Stay
           </Button>
-          <Button variant="danger" block icon={<ArrowLeft size={16} className="icon-dir" />} onClick={() => navigate("/", { replace: true })}>
+          <Button variant="danger" block icon={<ArrowLeft size={16} className="icon-dir" />} onClick={() => void navigate("/", { replace: true })}>
             Go back
           </Button>
         </div>

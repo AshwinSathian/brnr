@@ -38,17 +38,15 @@ const listeners = new Set<Listener>();
 let _current: Preferences = load();
 
 export const preferencesStore = {
-  get(): Preferences {
-    return _current;
-  },
+  get: (): Preferences => _current,
 
-  set<K extends keyof Preferences>(key: K, value: Preferences[K]): void {
+  set: <K extends keyof Preferences>(key: K, value: Preferences[K]): void => {
     _current = { ..._current, [key]: value };
     save(_current);
     listeners.forEach((fn) => fn(_current));
   },
 
-  subscribe(fn: Listener): () => void {
+  subscribe: (fn: Listener): (() => void) => {
     listeners.add(fn);
     return () => listeners.delete(fn);
   },

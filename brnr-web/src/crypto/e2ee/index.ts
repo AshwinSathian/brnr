@@ -140,7 +140,7 @@ async function putSeat(seat: SeatRecord): Promise<void> {
 
 function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks?.request)
-    return navigator.locks.request(name, fn) as Promise<T>;
+    return navigator.locks.request(name, fn);
   return fn();
 }
 

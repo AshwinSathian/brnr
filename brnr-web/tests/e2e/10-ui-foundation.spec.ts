@@ -73,14 +73,14 @@ test.describe("Tokens and first paint", () => {
     const ratio = await enter.evaluate((el) => {
       const rgb = (s: string) => s.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
       const lum = (c: number[]) => {
-        const [r, g, b] = c.map((v) => {
+        const [r = 0, g = 0, b = 0] = c.map((v) => {
           const x = v / 255;
           return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
         });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
       const cs = getComputedStyle(el);
-      const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x);
+      const [a = 0, b = 0] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x);
       return (a + 0.05) / (b + 0.05);
     });
     expect(ratio).toBeGreaterThanOrEqual(4.5);
