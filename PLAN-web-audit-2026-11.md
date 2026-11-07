@@ -32,6 +32,7 @@
 - [x] *(done by the owner 2026-11-07: `state = running` under launchd, API reconnected by itself)* **Redis LaunchAgent (Phase R).** BRNR Redis on 6380 is running as a hand-started copy, so a reboot before this step leaves the API without Redis (site shows the fallback page). Run `bash infra/redis/install.sh` from the repo root. It writes `~/Library/LaunchAgents/com.brnr.redis.plist`, stops the hand-started copy (SIGTERM, drops current chats), and runs `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.brnr.redis.plist`. Passwords are kept, so `brnr-api/.env` stays valid. Verify: `launchctl print gui/$(id -u)/com.brnr.redis | grep state` → `running`; `curl -s http://127.0.0.1:3000/v1/health` → `"redis":"ok"` (node-redis reconnects by itself; if not, `pm2 restart brnr-api`).
 - [ ] Optional (Phase R): `tmutil addexclusion ~/.brnr/redis` before Time Machine is ever configured (nothing is persisted there today; belt and braces).
 - [ ] **Cloudflare Browser Cache TTL (found in Phase S).** The origin sends `Cache-Control: no-cache` for `/sw.js` and `/robots.txt`, but the edge answers `cache-control: max-age=14400` even on a fresh MISS (`curl -sI "https://brnr.ashwinsathian.com/sw.js?x=$RANDOM"`), so the "old edge copy expires" note from Phase H never comes true: it is a zone override. Dashboard → Caching → Configuration → **Browser Cache TTL → Respect Existing Headers** (or a Cache Rule for `brnr.ashwinsathian.com` with "Browser TTL: Respect origin"). Verify: `curl -sI https://brnr.ashwinsathian.com/sw.js | grep -i cache-control` → `no-cache` (same for `/sw-notify.js`, added in Phase 3). Then re-run Lighthouse on `/`, `/start`, `/privacy`.
+- [ ] Privacy page warrant canary: confirm it still holds and change "As of October 2026" to the current month (Phase 6 changed its wording, not its date: the date is your attestation).
 - [ ] iPhone check of the status-bar style and keyboard/composer behaviour (WQ-9, UX-4) after Phase 5.
 
 ---
@@ -108,9 +109,9 @@ Fold in, each with a vitest table or a failing test first:
 
 ## Phase 6 — Copy, claims, metadata (~1.5d) (L6)
 
-- [ ] L6 items (`ttlCopy`, Appendix B, manifest keys). New tagline (O5) written with copywriting + humanizing-writing; no three-fragment pattern.
-- [ ] Burn explainer per real timer; what can't be stopped (screenshots, photos); "Not independently audited" (UX-13).
-- [ ] `translate="no"` on wordmark, codes, digits (UX-22). OG/Twitter meta + `og:image` for invite previews, without the code (WQ-7). Manifest: light/dark colours, screenshots, precached (WQ-13); SVG favicon with outlined "B".
+- [x] L6 items (`ttlCopy`, Appendix B, manifest keys). New tagline (O5) written with copywriting + humanizing-writing; no three-fragment pattern.
+- [x] Burn explainer per real timer; what can't be stopped (screenshots, photos); "Not independently audited" (UX-13).
+- [x] *(manifest keeps one dark colour; see phase log)* `translate="no"` on wordmark, codes, digits (UX-22). OG/Twitter meta + `og:image` for invite previews, without the code (WQ-7). Manifest: light/dark colours, screenshots, precached (WQ-13); SVG favicon with outlined "B".
 
 ## Phase 7 — Ash & Ember finish + visible burn (~2.5d) (L7 + O5)
 

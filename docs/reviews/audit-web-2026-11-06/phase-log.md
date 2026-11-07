@@ -274,3 +274,37 @@
 - Owner: iPhone check of the keyboard/composer with `--vvh` and of the discreet tab-switcher snapshot.
 - Phase 7: the burn moment and visible burn will touch the same bubble; keep the memo props stable.
 - Phase 8: TO-6, sleeps → web-first assertions (the e2e helpers still use some fixed waits).
+
+## Phase 6 — Copy, claims, metadata (2026-11-07)
+
+**Done**
+- Copy written with the copywriting and humanizing-writing skills, against `docs/voice.md`. Start: "Burner chats for two" + "Send one link and they join from their browser, without an app or an account. Every message burns within a day." and "Messages are end-to-end encrypted. The encryption hasn't been independently audited." (the old "Two people. One code. Gone within a day." triplet is gone everywhere, including the OG description).
+- `lib/ttlCopy.ts` is the one source for timer words (`burnLine`, `TTL_LABEL`, `BURN_CAP_LINE`, `BURN_CAP_HOURS`). `burnLine` now says what the server does: on the 24-hour timer "Messages burn when the chat ends, 24 hours after it starts."; on 1 h/4 h "…after they're sent, or when the chat ends if that's sooner." (`expiresAt = min(now + ttl, chatEndsAt)`).
+- Burn explainer (UX-13), per the chat's real timer: **What burns** (the timer line and the chat's end; "When the chat ends, our server deletes its messages. Your private keys never leave this browser, which deletes them when the chat ends or the next time you open BRNR after that.") and **What doesn't** ("Anything your contact screenshots or copies.", "Messages either of you reports. We keep those for 30 days, and we can read them.", "Server logs keep chat activity for 2 days. They never include chat codes."), then "BRNR's encryption has not been independently audited."
+- Privacy page: every bullet checked against code: no email or phone; per-tab sign-in token in sessionStorage; per-chat keys deleted at the end or next open; metadata (connect times, chat, message times and sizes) and the IP for rate limits, kept up to a day; ciphertext until it burns (≤ 24 h); the ended-chat record (start, timer, how and by whom) until 24 h after its scheduled end; logs 2 days without codes; reports with the chat code, readable, 30 days. Section titles lost their colon reveals; the canary's description adds reported messages (its date is the owner's, see Owner-only steps).
+- Truth fixes found in review: the Block dialog said "Messages still burn on their timer" but a block deletes them from the server at once (now says so); the invite page's "They may have written to you already" could not be true (now "Anything they wrote while waiting arrives when you join, if their BRNR is still open."); "device name" and "throws it away" are gone from Privacy.
+- Link previews (WQ-7): OG title/description/type/url/site_name, a 1200×630 `og-image.png` (31 KB, no code, "Send one link. Every message burns within a day."), `twitter:card=summary_large_image` and alt. Canonical per page via React (`/` on Start, `/privacy` on Privacy). `robots.txt` now allows all so Slack/X/LinkedIn previewers can fetch `/c` (they run no JS and get no fragment); `/c`, `/chat` and the `/start` alias carry `<meta name="robots" content="noindex">`.
+- Manifest (WQ-13, L6): description = meta description, `launch_handler: {client_mode: "focus-existing"}`, `handle_links: "preferred"`, two screenshots (390×844 narrow, 1280×800 wide, Start page only). `App.tsx` `LaunchLinks` consumes `window.launchQueue`, so an invite tapped while the app is open still opens it (icon launches keep an open chat). Screenshots and the OG image are not precached; images get `Cache-Control: public, max-age=86400`.
+- `favicon.svg`: the "B" is an outlined path, not Georgia text. `translate="no"` on the wordmarks, codes, mono text and safety digits (UX-22), including Settings' "BRNR".
+- `src/lib/copy.test.ts` (runs in `npm test`): timer words only in ttlCopy/Privacy, banned and retired strings (incl. "device name", "Two people. One code"), `translate="no"` on every tag with a code/wordmark class, the head and manifest never naming a code, OG/Twitter keys, manifest keys and screenshots.
+
+**Deviations**
+- The manifest keeps one dark `background_color`/`theme_color` (WQ-13 asked for light and dark): manifests can't vary by colour scheme, and the dark splash matches the icon. The HTML's two theme-color metas already follow the OS.
+- `X-Robots-Tag` from serve.json can't work (serve matches header rules on the rewritten `index.html`), so noindex is a React-rendered meta; previewers that don't run JS don't index anyway.
+- "Every message burns within a day" stays as the one-line promise; the reported-copy exception is stated in the burn explainer and the Privacy page.
+- Appendix B strings changed where code proved them wrong or a review asked: Block dialog, Start audit line, burn lines, the invite page.
+
+**AC evidence**
+- `grep -rn "within 24 hours\|This session" brnr-web/src` outside ttlCopy: 0 (copy.test). `grep '"Ever\.\|throws it away\|Tap to copy\|Oops'`: 0. `manifest.json` has `launch_handler` and `handle_links`.
+- vitest web 407/407 (5 new copy/meta/manifest tests). `npm run check:all` exit 0.
+- e2e mocked 100/100; `09-lifecycle` 23/24 on the copy build (the one miss was a focus assertion checked before React's effect; fixed to poll, then 2/2), 24/24 on the previous build of this phase, incl. the new explainer test (1-hour chat: the 1-hour line, "Anything your contact screenshots or copies.", reports, "not been independently audited", no "24 hours").
+- Local headers: `/og-image.png` `Cache-Control: public, max-age=86400`, `image/png`.
+
+**Review findings**
+- Fixed (claims): Block dialog; burnLine overstated life on the 24 h timer; reports (readable, 30 days, with the code) undisclosed in Privacy, explainer and canary text; "keys leave our server" implied the server held private keys; key deletion only on the next open; the impossible "may have written to you"; IP retention and the ended-chat record undisclosed (and its length, up to 2 days after start); duplicate "No accounts." and fragment lines in Settings; the triad in the explainer; a clunky log line.
+- Fixed (UI/security): `focus-existing` with nothing consuming `launchQueue` (invites dropped), and then an icon tap pulling the user out of a chat; robots.txt blocking previewers; a fixed canonical on every route; no cache headers on images; `twitter:image:alt`; copy-test regex false negatives (24-hour phrasings, `=>` inside tags, URLs eaten as comments).
+- Recorded, not changed: the canary date (owner's attestation, now an owner step); the manifest's single colour.
+
+**Follow-ups**
+- Owner: refresh the warrant canary date on the Privacy page.
+- Phase 8: Lighthouse SEO on `/` with the new meta and canonical.
