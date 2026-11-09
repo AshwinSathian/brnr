@@ -103,7 +103,7 @@ export function renderPage({ title, lede, note }) {
 :root{--bg:#0D0B0A;--fg:#F5EDE8;--muted:#9C847A;--ember:#FF5C3A;--panel:#171311;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 html,body{min-height:100%;background:var(--bg);color:var(--fg)}
-body{display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:calc(32px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}
+body{display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:calc(32px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));font-family:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}
 main{max-width:30rem;text-align:center}
 .ember{position:relative;width:96px;height:96px;margin:0 auto 28px}
 .ember span{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 60%,rgba(255,92,58,.95),rgba(255,92,58,.25) 45%,transparent 70%);filter:blur(2px);animation:glow 3.2s ease-in-out infinite}
@@ -115,11 +115,11 @@ main{max-width:30rem;text-align:center}
 @keyframes spark{0%{opacity:0;transform:translateY(0)}15%{opacity:1}100%{opacity:0;transform:translateY(-46px)}}
 @media (prefers-reduced-motion:reduce){.ember span,.ember b{animation:none}.ember b{display:none}}
 .brand{font-weight:900;font-size:15px;letter-spacing:.32em;color:var(--ember);margin-bottom:18px}
-h1{font-size:clamp(26px,6vw,34px);font-weight:800;letter-spacing:-.02em;line-height:1.15;margin-bottom:14px}
+h1{font-family:"Bricolage Grotesque","Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:clamp(26px,6vw,34px);font-weight:700;letter-spacing:-.03em;line-height:1.1;text-wrap:balance;margin-bottom:14px}
 p{color:var(--muted);font-size:16px}
 .lede{color:var(--fg);opacity:.86;margin-bottom:22px}
 .status{display:inline-block;margin:6px 0 24px;padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid #2A221F;font-size:14px;color:var(--fg);min-height:38px}
-button{display:block;margin:0 auto 28px;padding:14px 28px;min-height:48px;border:0;border-radius:14px;background:var(--ember);color:#fff;font:700 15px/1 "Plus Jakarta Sans",system-ui,sans-serif;cursor:pointer}
+button{display:block;margin:0 auto 28px;padding:14px 28px;min-height:48px;border:0;border-radius:14px;background:var(--ember);color:#fff;font:700 15px/1 "Figtree",system-ui,sans-serif;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible{outline:3px solid #FFB199;outline-offset:3px}
 .note{font-size:14px}

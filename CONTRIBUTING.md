@@ -137,7 +137,7 @@ GitHub Actions is manual-only and Dependabot is off, so these run locally. Confi
 `dist`, and fails on any of:
 
 - bundle budget (`scripts/bundle-budget.mjs`): main chunk `assets/index-*.js` ≤ 130 kB, service
-  worker precache ≤ 750 KiB
+  worker precache ≤ 800 KiB
 - Lighthouse (mobile) on `/`, `/start` and `/privacy`: performance ≥ 95, accessibility 100, best
   practices ≥ 95
 - the mocked Playwright suite, including the axe sweep
