@@ -21,6 +21,21 @@ The source of truth is code: tokens in `brnr-web/src/index.css` (`:root`, light-
 - **Meaning:** `--danger` always comes with an icon and a verb; `--success` only on
   "Verified by you".
 
+### Type
+Three variable faces, self-hosted from `@fontsource-variable/*` with Latin `@font-face` rules
+in `index.css` (no CDN; CSP `font-src 'self'`). The display and body files are preloaded by
+`fontPreload` in `vite.config.ts`.
+- `--font-display`, Bricolage Grotesque: the wordmark, page titles (`.ended-title`), dialog
+  titles and `.doc-h2`. Weight 700, tracking -0.03em at display sizes and -0.02em at 1.25rem,
+  `text-wrap: balance`.
+- `--font-sans`, Figtree: everything else, including form controls (`font: inherit`) and small
+  `.section-label` headings. Body line-height 1.5; weights 400 and 600.
+- `--font-mono`, JetBrains Mono: only chat codes and safety digits (`.mono`, 500, ligatures
+  off). Changing times (message meta, the header chip, the retry countdown) use tabular figures.
+- Not on these faces: the PWA icon SVGs (a rasterised "B" in a system face) and the
+  Cloudflare fallback page (`infra/fallback-worker`), which loads no webfonts and names
+  Figtree and Bricolage only ahead of system fallbacks.
+
 ### Accent allowlist
 Ember (`--accent`) appears only on: the wordmark; one primary action per view; the enabled
 send button; sent bubbles at steps 0–2; the live code in a waiting code card; the focus ring,
@@ -65,7 +80,7 @@ deleted components (AmbientBackground, OnboardingPage, useFocusTrap).
 
 ## Mobile (brnr-mobile): Cinder — paused
 
-BRNR mobile is a React Native / Expo privacy-chat app. The visual language is "Cinder" — warm ember on deep charcoal, Plus Jakarta Sans typography, dark-first. All tokens, components, and copy live under `brnr-mobile/src/`.
+BRNR mobile is a React Native / Expo privacy-chat app. The visual language is "Cinder" — warm ember on deep charcoal, Plus Jakarta Sans typography, dark-first. (The web app moved to Bricolage Grotesque and Figtree in 2026-11; the paused app was not changed.) All tokens, components, and copy live under `brnr-mobile/src/`.
 
 ---
 

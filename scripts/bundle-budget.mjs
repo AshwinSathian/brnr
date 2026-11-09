@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const MAIN_MAX = 130_000; // assets/index-*.js, raw
-export const PRECACHE_MAX = 750 * 1024; // everything sw.js precaches
+export const PRECACHE_MAX = 800 * 1024; // everything sw.js precaches; three variable fonts (latin, ~100 kB) since 2026-11
 
 /** Sizes of the app chunk and the precache list in `dir`. */
 export function measure(dir) {

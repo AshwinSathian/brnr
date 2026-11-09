@@ -2,6 +2,18 @@ import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import type { Plugin } from "vite";
+
+// Preloads the display and body faces (src/index.css) so the first paint doesn't swap fonts.
+// Mono only shows chat codes, so it loads on demand.
+const PRELOAD = /^(bricolage-grotesque|figtree)-latin-wght-normal-.*\.woff2$/;
+const fontPreload = (): Plugin => ({
+  name: "brnr-font-preload",
+  transformIndexHtml: (_html, { bundle }) =>
+    Object.keys(bundle ?? {})
+      .filter((f) => PRELOAD.test(f.split("/").pop() ?? ""))
+      .map((f) => ({ tag: "link", injectTo: "head", attrs: { rel: "preload", href: `/${f}`, as: "font", type: "font/woff2", crossorigin: "" } })),
+});
 
 // index.html stamps <meta name="brnr-build">; scripts/release.mjs sets the release id.
 process.env.VITE_BUILD_ID ??= "dev";
@@ -9,6 +21,7 @@ process.env.VITE_BUILD_ID ??= "dev";
 export default defineConfig({
   plugins: [
     react(),
+    fontPreload(),
     VitePWA({
       // injectRegister: false — we handle registration ourselves in main.tsx
       // so we can show an update prompt

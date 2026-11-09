@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Web type.** brnr-web now sets headings and the wordmark in Bricolage Grotesque and UI text
+  in Figtree, with JetBrains Mono kept for codes and safety digits. All three are self-hosted
+  variable fonts (Latin), replacing Plus Jakarta Sans; the display and body files are preloaded.
+  Countdown and timestamp text uses tabular figures. The precache budget is now 800 KiB.
+
 ### Removed
 - **Error tracking.** brnr-api no longer includes `@sentry/node`, and the self-hosted
   GlitchTip services are gone from `docker-compose.yml`. `GLITCHTIP_DSN` is ignored.
