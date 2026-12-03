@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { bodyRgb, goToChat, goToStart, PREFS_KEY } from "./helpers";
+import { bodyRgb, goToChat, goToStart, PREFS_KEY, settle } from "./helpers";
 
 // UX overhaul (docs/plans/web-ux-overhaul/PLAN.md). Tags pick a slice's checks: @foundation,
 // @log, @bubble, @burn, @header, @rail, @start, @overlay. Mocked tests run anywhere; the
@@ -180,6 +180,8 @@ test.describe("@bubble bubble content and state", () => {
     const run = p2.locator("li.msg-theirs");
     await expect(run).toHaveCount(3);
     await expect(p2.locator("li.msg-theirs .msg-meta")).toHaveCount(1);
+    // Measured at rest, after the enter motion's scale.
+    await settle(p2);
     const boxes = await run.locator(".bubble").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
     for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top - boxes[i - 1]!.bottom).toBeLessThanOrEqual(4);
     // Only the run's last bubble has the tail on the sender's side.
@@ -266,5 +268,108 @@ test.describe("@bubble bubble content and state", () => {
     await input.pressSequentially("two");
     await expect(input).toHaveValue("one\ntwo");
     await expect(p.locator("li.msg-mine")).toHaveCount(0);
+  });
+});
+
+/** Watches the log: for each message added, the CSS properties its enter transitions move. */
+async function watchEnters(p: Page) {
+  await p.evaluate(() => {
+    const w = window as unknown as { __enters: string[][] };
+    w.__enters = [];
+    new MutationObserver((ms) => {
+      for (const m of ms)
+        for (const n of m.addedNodes)
+          if (n instanceof HTMLElement && n.matches("li.msg:not(.msg-burning)"))
+            requestAnimationFrame(() =>
+              w.__enters.push(n.getAnimations().map((a) => (a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName)),
+            );
+    }).observe(document.querySelector(".msg-list")!, { childList: true });
+  });
+}
+const enters = (p: Page) => p.evaluate(() => (window as unknown as { __enters: string[][] }).__enters);
+
+/** Deletes one of our own messages for both, then lets its 5 s Undo pass. */
+async function deleteForBoth(p: Page, text: string | RegExp) {
+  await p.locator(".msg-text").filter({ hasText: text }).click({ button: "right" });
+  await p.getByRole("menuitem", { name: "Delete for both" }).click();
+}
+
+test.describe("@burn enter motion and the burn", () => {
+  test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+  test.afterEach(async ({ browser }) => {
+    for (const c of browser.contexts()) await c.close();
+  });
+
+  test("a new message enters with travel; history on load doesn't move; reduced motion only fades", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 1280, height: 800 } });
+    await send(p1, p2, "first");
+    await watchEnters(p2);
+    await send(p1, p2, "arrives moving");
+    await expect.poll(() => enters(p2)).toHaveLength(1);
+    expect((await enters(p2))[0]).toEqual(expect.arrayContaining(["translate", "opacity"]));
+    // Our own send enters too, from our side.
+    await watchEnters(p1);
+    await send(p1, p2, "mine moves");
+    await expect.poll(() => enters(p1)).toHaveLength(1);
+    expect((await enters(p1))[0]).toContain("translate");
+    // A reload paints the history still.
+    await p2.reload();
+    await p2.locator(".msg").last().waitFor();
+    expect(await p2.evaluate(() => document.querySelectorAll(".msg-list .msg").length)).toBeGreaterThanOrEqual(3);
+    expect(await p2.evaluate(() => [...document.querySelectorAll(".msg-list .msg")].flatMap((e) => e.getAnimations()).length)).toBe(0);
+    // Reduced motion: an arrival fades in place.
+    await p2.emulateMedia({ reducedMotion: "reduce" });
+    await watchEnters(p2);
+    await send(p1, p2, "calm arrival");
+    await expect.poll(() => enters(p2)).toHaveLength(1);
+    expect((await enters(p2))[0]).not.toContain("translate");
+  });
+
+  test("a leaving message dissolves through a ragged ember line; reduced motion fades", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 1280, height: 800 } });
+    for (const t of ["to ash", "fades"]) await send(p1, p2, t);
+    const ghostMask = (p: Page) =>
+      p.evaluate(
+        () =>
+          new Promise<string>((resolve) => {
+            new MutationObserver((_ms, o) => {
+              const g = document.querySelector(".msg-burning .bubble");
+              if (!g) return;
+              o.disconnect();
+              resolve(getComputedStyle(g).maskImage);
+            }).observe(document.querySelector(".msg-list")!, { childList: true, subtree: true });
+          }),
+      );
+    let mask = ghostMask(p1);
+    await deleteForBoth(p1, "to ash");
+    // Three layers: solid above, a noise band, and the line below it.
+    const layers = await mask;
+    expect(layers.match(/gradient\(/g)?.length).toBe(2);
+    expect(layers).toMatch(/^linear-gradient\(.*\), url\(.*\), linear-gradient\(/);
+    await p1.emulateMedia({ reducedMotion: "reduce" });
+    mask = ghostMask(p1);
+    await deleteForBoth(p1, "fades");
+    expect(await mask).toBe("none");
+  });
+
+  test("a reader's place holds while messages above them burn", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    // Two lines each, so the log is tall enough for the reader to sit mid-way, not at the bottom.
+    for (let i = 0; i < 16; i++) await send(p1, p2, `line ${i}\nand more`);
+    // The reader sits mid-log: line 6 near the top of the view.
+    await p2.locator(".chat-log").evaluate((el) => {
+      el.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 }));
+      const target = [...el.querySelectorAll(".msg-text")].find((t) => t.textContent?.startsWith("line 6\n"))!;
+      el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 40;
+    });
+    const anchor = p2.locator(".msg-text").filter({ hasText: /^line 9\n/ });
+    // Mid-log for real: well away from the bottom.
+    expect(await gapToBottom(p2)).toBeGreaterThan(100); // past the 48 px pin slack
+    const y0 = (await anchor.boundingBox())!.y;
+    await deleteForBoth(p1, /^line 2\n/);
+    await deleteForBoth(p1, /^line 3\n/);
+    await expect(p2.locator(".msg-text").filter({ hasText: /^line 3\n/ })).toHaveCount(0, { timeout: 12_000 });
+    await expect(p2.locator(".msg-burning")).toHaveCount(0, { timeout: 3_000 });
+    expect(Math.abs((await anchor.boundingBox())!.y - y0)).toBeLessThanOrEqual(2);
   });
 });

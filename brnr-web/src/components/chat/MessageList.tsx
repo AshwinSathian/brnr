@@ -304,6 +304,9 @@ function List({
         </li>,
       );
     if (i === joinedIndex) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+    // Ghosts with no message left before them burn where they were: above the first message,
+    // below its date and the joined row.
+    if (i === 0) items.push(...ghostsAfter(null));
     items.push(
       // Keyed by cmid first: the ack gives our message a new id, and a remount would make the
       // log announce it twice.
@@ -335,11 +338,11 @@ function List({
     );
   });
   if (joinedIndex === rows.length) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+  if (rows.length === 0) items.push(...ghostsAfter(null));
 
   return (
     <>
       <ol className="msg-list" ref={listRef}>
-        {ghostsAfter(null)}
         {hiddenCount > 0 && (
           <li className="meta date-sep">
             {hiddenCount === 1 ? "1 earlier message can't be shown in this tab." : `${hiddenCount} earlier messages can't be shown in this tab.`}

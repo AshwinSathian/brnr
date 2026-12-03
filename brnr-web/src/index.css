@@ -128,6 +128,7 @@
   --travel-md: 14px;
   --travel-lg: 100%;
   --press-scale: 0.96;
+  --enter-scale: 0.94; /* a message grows in from its sender's corner */
 
   /* Layout */
   --chat-max-width: 46rem;
@@ -145,6 +146,7 @@
     --travel-md: 0px;
     --travel-lg: 0px;
     --press-scale: 1;
+    --enter-scale: 1;
     --spring: var(--ease-out);
   }
 }

@@ -158,3 +158,15 @@ export function bodyRgb(page: Page): Promise<string> {
     return `rgb(${r}, ${g}, ${b})`;
   });
 }
+
+/** Waits for every finite animation and transition to end (a cancelled one counts as ended). */
+export async function settle(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+}

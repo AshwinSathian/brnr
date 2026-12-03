@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { PREFS_KEY, observe } from "./helpers";
+import { PREFS_KEY, observe, settle } from "./helpers";
 
 // Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
 // dist-e2e on :4175 and the test API with JWT_ACCESS_TTL_SEC=60 and SESSION_GRACE_SEC=5.
@@ -202,7 +202,11 @@ test("the code card stays through a reconnect and never hides the composer on a 
   auditUrls(code);
 });
 
-const axe = async (p: Page) => (await new AxeBuilder({ page: p }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.length}`);
+// Audits the resting page: an entering message is mid-fade for 220 ms, which isn't its contrast.
+const axe = async (p: Page) => {
+  await settle(p);
+  return (await new AxeBuilder({ page: p }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.length}`);
+};
 
 test("the log: role=log over a list, sender and state in text, receipts add no child, axe 0 waiting/paired/receipts (L5)", async ({ browser }) => {
   const [p1, code] = await create(browser);

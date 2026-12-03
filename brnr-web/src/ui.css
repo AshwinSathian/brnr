@@ -681,6 +681,7 @@
   margin-inline: auto;
 }
 .chat-log {
+  overflow-anchor: none; /* useLogPin anchors the reader itself, the same in every browser */
   flex: 1;
   min-block-size: 0; /* lets this flex child shrink below its content */
   overflow-y: auto;
@@ -942,20 +943,29 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 @media (forced-colors: active) { .burn-glyph { forced-color-adjust: none; color: CanvasText; } }
 /* A leaving message is eaten from the bottom by a rising burn line with an ember edge: --burn
    is the line's height in the ghost. Without @property support it jumps, then fades. */
-@property --burn { syntax: "<percentage>"; inherits: false; initial-value: -10%; }
+@property --burn { syntax: "<length-percentage>"; inherits: false; initial-value: -26px; }
 @keyframes burnAway {
-  0% { --burn: -10%; opacity: 1; transform: none; }
-  80% { opacity: 1; }
-  100% { --burn: 115%; opacity: 0; transform: translateY(-4px) scale(0.98); }
+  0% { --burn: -26px; opacity: 1; }
+  85% { opacity: 1; }
+  100% { --burn: 102%; opacity: 0; }
 }
 @keyframes fadeAway { to { opacity: 0; } }
 .msg-burning { pointer-events: none; }
 /* The ghost keeps a bubble's shape, not a square slab (ZUX-9). .msg.msg-burning outranks the
    step backgrounds above, whose shorthand would reset the ember band. */
+/* It chars rather than fades: three mask layers make solid paper above a ragged band of char
+   flecks (fixed noise, char.svg) that the rising line eats; the band glows ember. */
 .msg.msg-burning .bubble {
   border-radius: var(--r-bubble);
-  background-image: linear-gradient(to top, transparent calc(var(--burn) - 2%), var(--accent) var(--burn), transparent calc(var(--burn) + 18%));
-  mask-image: linear-gradient(to top, transparent calc(var(--burn) - 4%), #000 calc(var(--burn) + 6%));
+  background-image: linear-gradient(to top, transparent var(--burn), var(--accent) calc(var(--burn) + 4px), var(--accent) calc(var(--burn) + 12px), transparent calc(var(--burn) + 30px));
+  mask-image:
+    linear-gradient(to top, transparent calc(var(--burn) + 22px), #000 calc(var(--burn) + 26px)),
+    url("./assets/char.svg"),
+    linear-gradient(to top, transparent var(--burn), #000 calc(var(--burn) + 1px));
+  mask-size: 100% 100%, 180px 180px, 100% 100%;
+  mask-repeat: no-repeat, repeat, no-repeat;
+  /* bottom up: noise ∩ line, then ∪ the solid part */
+  mask-composite: add, intersect;
   animation: burnAway var(--dur-burn) var(--ease-in) var(--burn-delay, 0ms) both;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1011,6 +1021,30 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 
 /* ── Hover: only where it is real (iOS keeps :hover after a tap). Keyboard focus gets the
    same tint from the rules above. ───────────────────────────────────────────── */
+/* ── S4: enter motion ──────────────────────────────────────────────────────── */
+/* A live message grows in from its sender's corner on the spring; history paints still (the log
+   is data-live only after the first sync has painted). Reduced motion: travel and scale are 0
+   and 1, so only the fade is left. Browsers without @starting-style show it at once. */
+.msg-list > .msg:not(.msg-burning),
+.typing-row {
+  /* Explicit, so reduced motion's 0 and 1 match them and make no transition at all. */
+  translate: 0 0;
+  scale: 1;
+  transform-origin: left bottom;
+  transition: opacity var(--dur-enter) var(--ease-out), translate var(--dur-enter) var(--spring), scale var(--dur-enter) var(--spring);
+}
+.msg-list > .msg-mine:not(.msg-burning) { transform-origin: right bottom; }
+:dir(rtl) .msg-list > .msg:not(.msg-burning), :dir(rtl) .typing-row { transform-origin: right bottom; }
+:dir(rtl) .msg-list > .msg-mine:not(.msg-burning) { transform-origin: left bottom; }
+@starting-style {
+  .chat-log[data-live] .msg-list > .msg:not(.msg-burning),
+  .chat-log[data-live] .typing-row {
+    opacity: 0;
+    translate: 0 var(--travel-md);
+    scale: var(--enter-scale);
+  }
+}
+
 /* ── S3: bubble content and state ──────────────────────────────────────────── */
 /* One to three emoji: large and bare, no bubble. */
 .msg .bubble[data-emoji] { background: none; border-color: transparent; padding: 0; font-size: 2.5rem; line-height: 1.15; }

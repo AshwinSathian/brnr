@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S4 next.
+Now: S5 next.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -66,9 +66,9 @@ Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/
 Checks: C3, C12
 - Risk: tombstone keeps plaintext in DOM. Detect: C12 asserts the burned item has no message text. Fallback: ghost-only, as today.
 
-### S4: Enter motion and the burn [todo]
+### S4: Enter motion and the burn [done]
 Goal: bubbles enter with the spring from their side (history and reduced motion don't travel); burn is the char-dissolve (noise mask) with ember edge, opacity-only under reduced motion; Safari keeps position when bubbles above burn.
-Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/src/assets/char.svg` (new), `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/src/index.css`, `brnr-web/src/assets/char.svg` (new), `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/helpers.ts`, `brnr-web/tests/e2e/09-lifecycle.spec.ts`
 Checks: C13
 - Risk: mask animation janks on low-end Android. Detect: 11-render-profile + Lighthouse in gates:web. Fallback: plain fade under `(update: slow)`.
 
@@ -120,3 +120,6 @@ Checks: C8, C9, C10
 - 2026-12-04: The 03:23 run above was a mis-invoked `jig verify` (no --slice), so it ran every slice's checks; S4–S9 checks fail because those slices aren't built. It did surface one real finding: C8's precache budget is over (812 KiB at b5a2276, 814 KiB with S3; budget 800 KiB). Cause: S1 switched Bricolage to the opsz file (77 kB). Owner decision pending before S9; not an S3 regression.
 - 2026-12-04: S3 done. logModel.ts holds the pure log rules (runs, a new day starts a run, seen-through index, emoji-only, http(s) link tokens). Receipts are monotonic in the reducer and in the view. A burned view once is a text-free ash line on both sides (new `burnt` action; the server's delete echo keeps it); the toast is gone and focus still moves off the burned item. Bubble corners come from CSS (tail on the sender's side), the pointer's actions button sits beside the bubble, the meta row shows once per run, queued sends are faint, the typing dots sit in the log with the words in a status region, the armed field is ember, and Return is a newline on coarse pointers. Touch grew session.test.ts (burn now leaves a tombstone) and 09-lifecycle.spec.ts (new burned copy; the burn is 700 ms since S1).
 - 2026-12-04: Precache budget fixed (owner chose the subset over raising the budget). JetBrains Mono is now a 16 kB file pinned to wght 500 and cut to Basic Latin (brnr-web/src/assets/fonts/jetbrains-mono-code-500.woff2, made with fonttools in a scratch venv, no repo dependency); precache 790.8 KiB of 800. Codes and safety digits only ever used 500.
+- 2026-12-04 04:00: jig verify S4: C13 pass
+- 2026-12-04 04:12: jig verify S4: C13 pass
+- 2026-12-04: S4 done. Live messages grow in from their sender's corner on the spring via @starting-style, gated by data-live on the log (set a frame after the first sync), so history and ghosts paint still; reduced motion leaves only the fade (new --enter-scale token). The burn chars: three composited mask layers (solid ∪ (char.svg noise ∩ rising line)) with an ember band sized in px; ghosts of the first message burn below the date and joined rows. The log owns scroll anchoring (overflow-anchor: none plus useLogPin's anchor) because Chrome's native anchoring drifted 6 px when a ghost left and Safari before 18 has none; a mutation run without it moved the reader 136 px. Unpinning now ignores a scrollTop fall no bigger than the content shrank (a reload's clamp read as the reader moving). Touch grew index.css, helpers.ts (settle: wait for finite animations) and 09-lifecycle (axe audits the resting page, not a message mid-fade).

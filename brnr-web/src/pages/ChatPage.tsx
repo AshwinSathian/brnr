@@ -168,13 +168,35 @@ function useLogPin() {
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
+  const lastHeight = useRef(0);
+  // Our own scroll anchoring (the log sets overflow-anchor: none; Safari before 18 has none, and
+  // Chrome's drifted when a burning ghost left): the first message in view and its offset from
+  // the log's top, so a message burning above the reader doesn't move them.
+  const anchor = useRef<{ el: Element; at: number } | null>(null);
+  const remember = useCallback(() => {
+    const el = log.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    const first = [...el.querySelectorAll(".msg-list > li:not(.msg-burning)")].find((li) => li.getBoundingClientRect().bottom > top);
+    anchor.current = first ? { el: first, at: first.getBoundingClientRect().top - top } : null;
+  }, [log]);
   const pin = useCallback(() => {
     const el = log.current;
-    if (el && pinned.current) {
+    if (!el) return;
+    if (pinned.current) {
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
+      lastHeight.current = el.scrollHeight;
+      return;
     }
-  }, [log]);
+    const a = anchor.current;
+    if (!a?.el.isConnected) return remember();
+    const moved = a.el.getBoundingClientRect().top - el.getBoundingClientRect().top - a.at;
+    if (Math.abs(moved) >= 1) {
+      el.scrollTop += moved;
+      lastTop.current = el.scrollTop; // ours, not the reader's: it doesn't unpin
+    }
+  }, [log, remember]);
   useLayoutEffect(() => {
     const el = log.current;
     const inner = content.current;
@@ -210,9 +232,13 @@ function useLogPin() {
     if (!el) return;
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_SLACK_PX;
     if (near) pinned.current = true;
-    else if (el.scrollTop < lastTop.current - 1) pinned.current = false;
+    // Content shrinking clamps scrollTop down by up to the amount it shrank; only a fall past
+    // that is the reader moving.
+    else if (el.scrollTop < lastTop.current - 1 - Math.max(0, lastHeight.current - el.scrollHeight)) pinned.current = false;
     lastTop.current = el.scrollTop;
-  }, [log]);
+    lastHeight.current = el.scrollHeight;
+    remember();
+  }, [log, remember]);
   const toBottom = useCallback(
     (smooth: boolean) => {
       pinned.current = true;
@@ -276,6 +302,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const { log: listRef, content: contentRef, pinned, onScroll: onLogScroll, toBottom } = useLogPin();
+  // Live once the first sync has painted: messages from then on enter moving; history doesn't.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (live || state.status !== "connected") return;
+    const id = requestAnimationFrame(() => setLive(true));
+    return () => cancelAnimationFrame(id);
+  }, [live, state.status]);
   const [jumpVisible, setJumpVisible] = useState(false);
 
   // A message arriving while the reader is up the log raises the pill.
@@ -609,7 +642,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <p className="sr-only" role="status">{announcement}</p>
 
           {/* Messages: only this region scrolls. role=log announces additions only (A11Y-2). */}
-          <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions" data-burning={burningAll || undefined}>
+          <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions" data-burning={burningAll || undefined} data-live={live || undefined}>
             <div ref={contentRef} className="chat-log-content">
             {/* Kept while an expired chat shows its burn moment, so its messages can burn. */}
             {state.messages.length === 0 && !joinedRow && !(state.refusal && !shownRefusal) ? (
