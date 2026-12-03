@@ -6,40 +6,10 @@ import { isUnsent } from "../../lib/messageMerge";
 import { endsAtLabel } from "../../lib/ttlCopy";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBubble } from "./MessageBubble";
+import { buildRows, seenThrough, type Row } from "./logModel";
 
 export const REACTION_EMOJIS = ["🔥", "❤️", "😂", "💀", "👁️"] as const;
 const EMPTY: ReadonlyArray<string> = [];
-const GROUP_GAP_MS = 2 * 60 * 1000;
-
-type Row = { msg: ChatMessage; mine: boolean; isFirst: boolean; isLast: boolean; date?: string };
-
-const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-function dateLabel(d: Date): string {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (sameDay(d, today)) return "Today";
-  if (sameDay(d, yesterday)) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
-}
-
-export function buildRows(messages: ReadonlyArray<ChatMessage>, selfId: string): Row[] {
-  return messages.map((msg, i) => {
-    const prev = messages[i - 1];
-    const next = messages[i + 1];
-    const t = Date.parse(msg.createdAt);
-    const near = (o: ChatMessage | undefined, dt: number) => !!o && o.senderDeviceId === msg.senderDeviceId && dt < GROUP_GAP_MS;
-    const date = !prev || !sameDay(new Date(msg.createdAt), new Date(prev.createdAt)) ? dateLabel(new Date(msg.createdAt)) : undefined;
-    return {
-      msg,
-      mine: msg.senderDeviceId === selfId,
-      isFirst: !near(prev, prev ? t - Date.parse(prev.createdAt) : 0),
-      isLast: !near(next, next ? Date.parse(next.createdAt) - t : 0),
-      date,
-    };
-  });
-}
-
 type Burn = { step: 0 | 1 | 2 | 3 | null; burnsAt: string | null };
 const NO_BURN: Burn = { step: null, burnsAt: null };
 
@@ -78,6 +48,7 @@ export type MessageActions = {
 };
 
 function actionsFor(m: ChatMessage, mine: boolean, a: MessageActions, revealed: boolean) {
+  if (m.burned) return { react: null, copy: null, report: null, remove: null };
   // An unrevealed view-once message offers nothing: copying or reporting it would read it unburned.
   const text = !mine && m.burnAfterReading && !revealed ? null : m.plaintext;
   return {
@@ -170,6 +141,8 @@ function List({
 }: Props): React.ReactElement {
   const rows = useMemo(() => buildRows(messages, selfId), [messages, selfId]);
   const burns = useMemo(() => burnsOf(rows, skew, serverNow, sessionChat), [rows, skew, serverNow, sessionChat]);
+  // Receipts never go back: everything of ours up to what they read counts as seen.
+  const seenAt = useMemo(() => seenThrough(messages, peerSeenMessageId), [messages, peerSeenMessageId]);
 
   // The burn moment (L7): a message that leaves stays as an aria-hidden, text-free ghost of
   // its size for the burn (no plaintext lingers in the DOM, and nothing hidden shows).
@@ -340,7 +313,7 @@ function List({
         mine={r.mine}
         isFirst={r.isFirst}
         isLast={r.isLast}
-        seen={r.mine && peerSeenMessageId === r.msg.messageId}
+        seen={r.mine && i <= seenAt}
         showReadReceipts={showReadReceipts}
         waitingForContact={waiting}
         reactions={reactionLists.get(r.msg.messageId)?.list ?? EMPTY}

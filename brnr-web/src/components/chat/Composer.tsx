@@ -7,6 +7,7 @@ function remainingThreshold(left: number): 20 | 10 | 0 | null {
 import { Send, Flame } from "lucide-react";
 import { MAX_MESSAGE_LEN } from "@brnr/contracts";
 import { isComposing } from "../ui/ime";
+import { coarsePointer } from "../../lib/pointer";
 
 type Props = {
   onSend: (text: string, opts?: { burnAfterReading?: boolean }) => void;
@@ -18,8 +19,8 @@ type Props = {
   viewOnceDisabled?: boolean;
 };
 
-/** Touch screens get no autofocus: it would pop the keyboard over the log (CQ-19). */
-const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+/** Touch screens get no autofocus (it would pop the keyboard over the log, CQ-19), and Return is a newline there. */
+const coarse = coarsePointer();
 
 const COUNTER_WARNING_THRESHOLD = 80;
 const MAX_ROWS = 5;
@@ -95,7 +96,8 @@ export function Composer({
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     // An IME's Enter confirms a candidate, not the message (keyCode 229: Safari's composing Enter).
     if (isComposing(e)) return;
-    if (e.key === "Enter" && !e.shiftKey) {
+    // On touch Return is a newline and the Send button sends, as in other messengers.
+    if (e.key === "Enter" && !e.shiftKey && !coarse) {
       e.preventDefault();
       handleSend();
     }
@@ -144,6 +146,7 @@ export function Composer({
             disabled={disabled}
             placeholder={burnMode ? "View once message…" : placeholder}
             rows={1}
+            enterKeyHint={coarse ? "enter" : "send"}
             autoFocus={!coarse}
             style={showCounter ? { paddingInlineEnd: "3rem" } : undefined}
             aria-label="Message input"

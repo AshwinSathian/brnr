@@ -63,10 +63,23 @@ describe("chat reducer", () => {
     ["upsert keeps unreadable while there is still no text", base({ messages: [{ ...env("m1"), plaintext: null, unreadable: true }] }),
       [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }], (s) => expect(s.messages[0]?.unreadable).toBe(true)],
     ["remove drops by id", base({ messages: [msg("a"), msg("b")] }), [{ t: "remove", messageId: "a" }], (s) => expect(s.messages.map((m) => m.messageId)).toEqual(["b"])],
-    ["deleted: our view-once shows Burned, anything else goes (D13)",
+    ["deleted: our view-once stays as a text-free Burned line, anything else goes (D13)",
       base({ messages: [msg("v", { burnAfterReading: true }), { ...env("x"), plaintext: "t" }] }),
       [{ t: "deleted", messageId: "v" }, { t: "deleted", messageId: "x" }],
-      (s) => expect(s.messages).toEqual([expect.objectContaining({ messageId: "v", burned: true })])],
+      (s) => expect(s.messages).toEqual([expect.objectContaining({ messageId: "v", burned: true, plaintext: "" })])],
+    ["burnt: a received view-once leaves a text-free tombstone in its place",
+      base({ messages: [{ ...env("v", THEM, { burnAfterReading: true }), plaintext: "secret" }, { ...env("y"), plaintext: "after" }] }),
+      // The server's delete echo after our burn keeps the tombstone.
+      [{ t: "burnt", messageId: "v" }, { t: "burnt", messageId: "y" }, { t: "deleted", messageId: "v" }],
+      (s) => {
+        expect(s.messages.map((m) => [m.messageId, m.plaintext, !!m.burned])).toEqual([["v", "", true], ["y", "after", false]]);
+      }],
+    ["seen never goes back: an older id after a newer one keeps the newer (S3)",
+      base({ messages: [msg("a"), msg("b"), msg("c")] }),
+      [{ t: "seen", messageId: "b" }, { t: "seen", messageId: "a" }, { t: "seen", messageId: "zz" }],
+      (s) => expect(s.peerSeenMessageId).toBe("b")],
+    ["seen moves forward", base({ messages: [msg("a"), msg("b")] }), [{ t: "seen", messageId: "a" }, { t: "seen", messageId: "b" }],
+      (s) => expect(s.peerSeenMessageId).toBe("b")],
     ["expire drops delivered messages past expiresAt, keeps unsent", base({ messages: [msg("old"), unsent("c", { queued: true })] }),
       [{ t: "expire", serverNow: t0 + 3_600_001 }], (s) => expect(s.messages.map((m) => m.messageId)).toEqual(["c"])],
     ["joined sets the peer online", base(), [{ t: "joined", participant: { ...them, online: false } }], (s) => {

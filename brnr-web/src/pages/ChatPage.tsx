@@ -305,13 +305,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       session.onNotice((n) => {
         if (n.kind === "peer_joined") {
           if (notifyOn()) void alertJoined();
-        } else if (n.kind === "burned") {
-          showToast({ message: "View-once message burned", kind: "info" });
-          // Its text had focus: keep the keyboard user's place.
-          if ((!document.activeElement || document.activeElement === document.body) && !coarsePointer())
-            document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
-        }
-        else if (n.kind === "delete_queued")
+        } else if (n.kind === "delete_queued")
           showToast({ message: "Deleted here. It goes for them when you're back online.", kind: "info", duration: 6000 });
         else if (n.kind === "rate_limited")
           showToast({ message: "You're sending too fast. Wait a moment, then try again.", kind: "error", duration: 5000 });
@@ -645,17 +639,18 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                 sessionChat={state.chatTtl === "session"}
               />
             )}
+            {/* After the newest message, where their reply will land; the words are below. */}
+            {state.isPeerTyping && (
+              <div className="msg msg-theirs msg-first typing-row" aria-hidden="true">
+                <TypingIndicator />
+              </div>
+            )}
             </div>
           </div>
 
-          {/* Outside the log, mounted always (A11Y-4): typing shows in an empty chat too. */}
-          <p className="typing-status meta" role="status">
-            {state.isPeerTyping && (
-              <>
-                <TypingIndicator />
-                They're typing
-              </>
-            )}
+          {/* Outside the log, mounted always (A11Y-4): typing is said in an empty chat too. */}
+          <p className="typing-status sr-only" role="status">
+            {state.isPeerTyping ? "They're typing" : ""}
           </p>
 
           {/* Not while a message is selected: it would cover the action bar (ZUX-2). */}

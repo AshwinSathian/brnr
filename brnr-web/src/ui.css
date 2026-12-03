@@ -470,8 +470,14 @@
   line-height: var(--leading-base);
   overflow-wrap: anywhere;
   border: 1px solid var(--edge);
-  transition: background-color var(--dur-micro) var(--ease-out);
+  /* A run reads as one shape: soft outside, tight where bubbles meet, a tail on the sender's side. */
+  border-radius: var(--r-bubble);
+  transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
 }
+.msg-mine .bubble { border-end-end-radius: var(--r-tail); }
+.msg-mine:not(.msg-first) .bubble { border-start-end-radius: var(--r-tail); }
+.msg-theirs .bubble { border-end-start-radius: var(--r-tail); }
+.msg-theirs:not(.msg-first) .bubble { border-start-start-radius: var(--r-tail); }
 .bubble-theirs { background: var(--panel); color: var(--text-primary); }
 .bubble-mine { background: var(--bubble-mine); color: var(--on-bubble-mine); border-color: transparent; }
 @media (forced-colors: active) {
@@ -850,7 +856,11 @@
 .msg-list > .msg { margin-block-start: var(--msg-gap-grouped); }
 .msg-list > .msg-first { margin-block-start: var(--msg-gap-ungrouped); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The bubble and, on its outer side, the actions button: a pointer's action takes no row. */
+.msg-body { display: flex; align-items: center; gap: var(--sp-1); inline-size: 100%; }
+.msg-mine .msg-body { flex-direction: row-reverse; }
 .msg-actions-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -887,8 +897,6 @@
 }
 .action-bar-btn:focus-visible { background: var(--panel-hover); }
 .action-bar-danger { color: var(--danger); }
-.typing-status { display: flex; align-items: center; gap: var(--sp-2); padding-inline: var(--sp-4); min-block-size: 0; }
-.typing-status .typing { margin: 0; padding: var(--sp-2); }
 .viewonce-hint { display: flex; align-items: center; gap: var(--sp-2); padding-inline: var(--sp-3); margin-block-end: var(--sp-1); }
 .viewonce-hint:empty { margin: 0; }
 .viewonce-btn[aria-disabled="true"] { color: var(--text-muted); opacity: 1; cursor: not-allowed; }
@@ -1003,6 +1011,17 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 
 /* ── Hover: only where it is real (iOS keeps :hover after a tap). Keyboard focus gets the
    same tint from the rules above. ───────────────────────────────────────────── */
+/* ── S3: bubble content and state ──────────────────────────────────────────── */
+/* One to three emoji: large and bare, no bubble. */
+.msg .bubble[data-emoji] { background: none; border-color: transparent; padding: 0; font-size: 2.5rem; line-height: 1.15; }
+/* Not yet sent: the bubble is there, faint until the server has it. */
+.msg[data-pending] .bubble { opacity: 0.6; }
+/* A burned view once: an ash outline holds its place, with no text. */
+.msg .bubble-ash { background: none; border: 1px dashed var(--border-control); color: var(--text-muted); font-size: var(--text-sm); }
+.msg-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+/* View once armed: the field itself turns ember. */
+.composer-field[data-armed] { border-color: var(--accent); background: var(--accent-tint); }
+
 @media (hover: hover) {
   .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
   .btn-secondary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--panel-hover); }

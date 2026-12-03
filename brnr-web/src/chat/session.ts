@@ -105,9 +105,7 @@ export type Notice =
   | Readonly<{ kind: "peer_joined" }>
   | Readonly<{ kind: "unreachable" }>
   /** A delete for both past its Undo window waits for the connection to come back. */
-  | Readonly<{ kind: "delete_queued" }>
-  /** A view-once message we revealed just burned. */
-  | Readonly<{ kind: "burned" }>;
+  | Readonly<{ kind: "delete_queued" }>;
 
 /** How long a delete for both waits for Undo before it leaves the browser (O6, UX-6). */
 export const UNDO_DELETE_MS = 5_000;
@@ -1365,7 +1363,6 @@ export class ChatSession {
       setTimeout(() => {
         this.viewOnceTimers.delete(messageId);
         this.burnMessage(messageId);
-        this.notice({ kind: "burned" });
       }, VIEW_ONCE_MS),
     );
   };
@@ -1387,7 +1384,8 @@ export class ChatSession {
     this.burns.add(messageId);
     this.plaintext.forEach((_, k) => k.endsWith(`|${messageId}`) && this.plaintext.delete(k));
     this.persistLocal();
-    this.dispatch({ t: "remove", messageId });
+    // A text-free tombstone keeps its place: nothing below jumps up under the reader.
+    this.dispatch({ t: "burnt", messageId });
     void this.sendBurn(messageId);
   };
 

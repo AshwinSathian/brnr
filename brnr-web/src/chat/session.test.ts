@@ -1117,7 +1117,8 @@ describe("view once (COR-9)", () => {
     await open();
     sock.disconnect();
     s.burnMessage("v");
-    expect(st().messages).toEqual([]);
+    // A text-free tombstone keeps its place until the chat is next loaded.
+    expect(st().messages).toEqual([expect.objectContaining({ messageId: "v", burned: true, plaintext: "" })]);
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([]);
     expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, { hidden: [], burns: ["v"], deletes: [] });
     sock.connect();
@@ -1151,8 +1152,7 @@ describe("view once (COR-9)", () => {
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([{ chatId: CHAT, messageId: "v" }]);
-    expect(st().messages).toEqual([]);
-    expect(notices).toContain("burned");
+    expect(st().messages).toEqual([expect.objectContaining({ messageId: "v", burned: true, plaintext: "" })]);
     s.revealViewOnce("nope");
     s.revealViewOnce("v");
   });

@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S3 next.
+Now: S4 next.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -60,9 +60,9 @@ Touch: `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests
 Checks: C2
 - Risk: pinning fights the reader. Detect: C2 scrolls up, receives, asserts position held and pill shown. Fallback: pin only within 48px of bottom.
 
-### S3: Bubble content and state [todo]
+### S3: Bubble content and state [done]
 Goal: runs group with one tail and one timestamp; desktop hover action takes no row; emoji-only renders large; queued sends look pending; links tappable; typing sits in the log after the last message; receipts monotonic in reducer and view; view-once sender sees "Opened" without the text, receiver keeps an ash "View once · Burned" tombstone (no reflow); armed composer styled from `data-armed`; Enter sends on fine pointers, Return is a newline on touch.
-Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/TypingIndicator.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/components/chat/logModel.test.ts` (new), `brnr-web/src/components/chat/Linkified.tsx` (new), `brnr-web/src/chat/state.ts`, `brnr-web/src/chat/state.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/TypingIndicator.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/components/chat/logModel.test.ts` (new), `brnr-web/src/components/chat/Linkified.tsx` (new), `brnr-web/src/chat/state.ts`, `brnr-web/src/chat/state.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/session.test.ts`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/09-lifecycle.spec.ts`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
 Checks: C3, C12
 - Risk: tombstone keeps plaintext in DOM. Detect: C12 asserts the burned item has no message text. Fallback: ghost-only, as today.
 
@@ -115,3 +115,7 @@ Checks: C8, C9, C10
 - 2026-12-04 02:55: jig verify S2: C2 pass
 - 2026-12-04 02:57: jig verify S2: C2 pass
 - 2026-12-04: S2 done. useLogPin (ChatPage) re-pins on any ResizeObserver change to the log or its content while pinned; only the reader moving up (scrollTop falling, a wheel or a drag) unpins, because a queued scroll event can land after content grew. Kept ResizeObserver over column-reverse: it passed chromium and mobile-safari with one hook and no reading-order risk. Short chats sit by the composer (content margin-top auto); the pill rides the composer; the page is fixed to the visual viewport (height and iOS offsetTop) and pads the safe area itself. The pill now rises from an effect, not a render-phase update, which dropped it in Chromium.
+- 2026-12-04 03:23: jig verify: C1 pass; C2 pass; C3 pass; C4 FAIL (exit 1 (expected 0): You may need to escape symbols like "$" or "*" and quote the arguments.); C5 FAIL (exit 1 (expected 0): You may need to escape symbols like "$" or "*" and quote the arguments.); C6 FAIL (exit 1 (expected 0): You may need to escape symbols like "$" or "*" and quote the arguments.); C7 FAIL (exit 1 (expected 0): You may need to escape symbols like "$" or "*" and quote the arguments.); C8 FAIL (exit 1 (expected 0): FAIL precache 833914 B > 819200 B); C9 pass; C10 FAIL (exit 1 (expected 0): Error: Cannot find module '/Users/ashwinsathian/Documents/Personal/brnr/docs/reviews/ux-overhaul-2026-12/after/check.mjs'); C11 pass; C12 pass; C13 FAIL (exit 1 (expected 0): You may need to escape symbols like "$" or "*" and quote the arguments.)
+- 2026-12-04 03:27: jig verify S3: C3 pass; C12 pass
+- 2026-12-04: The 03:23 run above was a mis-invoked `jig verify` (no --slice), so it ran every slice's checks; S4–S9 checks fail because those slices aren't built. It did surface one real finding: C8's precache budget is over (812 KiB at b5a2276, 814 KiB with S3; budget 800 KiB). Cause: S1 switched Bricolage to the opsz file (77 kB). Owner decision pending before S9; not an S3 regression.
+- 2026-12-04: S3 done. logModel.ts holds the pure log rules (runs, a new day starts a run, seen-through index, emoji-only, http(s) link tokens). Receipts are monotonic in the reducer and in the view. A burned view once is a text-free ash line on both sides (new `burnt` action; the server's delete echo keeps it); the toast is gone and focus still moves off the burned item. Bubble corners come from CSS (tail on the sender's side), the pointer's actions button sits beside the bubble, the meta row shows once per run, queued sends are faint, the typing dots sit in the log with the words in a status region, the armed field is ember, and Return is a newline on coarse pointers. Touch grew session.test.ts (burn now leaves a tombstone) and 09-lifecycle.spec.ts (new burned copy; the burn is 700 ms since S1).

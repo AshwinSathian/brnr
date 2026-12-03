@@ -92,8 +92,10 @@ export type Action =
   /** A decrypted (or undecryptable) incoming message: added, or merged into its row. */
   | Readonly<{ t: "upsert"; msg: ChatMessage; existingOnly?: boolean }>
   | Readonly<{ t: "remove"; messageId: string }>
-  /** The server deleted or burned it; our view-once message stays as "Burned" (D13). */
+  /** The server deleted or burned it; our view-once message stays as a text-free "Burned" line (D13). */
   | Readonly<{ t: "deleted"; messageId: string }>
+  /** We burned a received view-once message: a text-free tombstone keeps its place. */
+  | Readonly<{ t: "burnt"; messageId: string }>
   /** Server-time now: delivered messages past expiresAt go (D6). */
   | Readonly<{ t: "expire"; serverNow: number }>
   | Readonly<{ t: "joined"; participant: ChatParticipantPayload }>
@@ -193,11 +195,18 @@ export function reduce(s: ChatState, a: Action): ChatState {
         s.messages.flatMap((m) =>
           m.messageId !== a.messageId
             ? [m]
-            : m.senderDeviceId === s.selfId && m.burnAfterReading
-              ? [{ ...m, burned: true }]
-              : [],
+            : m.burned
+              ? [m] // our own burn's echo: the tombstone stays
+              : m.senderDeviceId === s.selfId && m.burnAfterReading
+                ? [{ ...m, burned: true, plaintext: "" }]
+                : [],
         ),
       );
+    case "burnt":
+      return {
+        ...s,
+        messages: s.messages.map((m) => (m.messageId === a.messageId && m.burnAfterReading && m.senderDeviceId !== s.selfId ? { ...m, burned: true, plaintext: "" } : m)),
+      };
     case "expire": {
       const messages = s.messages.filter((m) => isUnsent(m) || !m.expiresAt || Date.parse(m.expiresAt) > a.serverNow);
       return messages.length === s.messages.length ? s : withMessages(s, messages);
@@ -223,8 +232,12 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return { ...s, peer: { ...s.peer, online: false, state: "left" }, isPeerTyping: false };
     case "typing":
       return s.isPeerTyping === a.on ? s : { ...s, isPeerTyping: a.on };
-    case "seen":
+    case "seen": {
+      // Monotonic: a late or replayed older id never takes a receipt back.
+      const at = (id: string) => s.messages.findIndex((m) => m.messageId === id);
+      if (s.peerSeenMessageId && at(a.messageId) < at(s.peerSeenMessageId)) return s;
       return { ...s, peerSeenMessageId: a.messageId };
+    }
     case "nickname":
       if (a.participantId === s.selfId) return { ...s, myNickname: a.nickname || null };
       if (a.participantId === s.peer?.participantId) return { ...s, peerNickname: a.nickname || null };

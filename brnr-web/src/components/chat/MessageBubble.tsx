@@ -4,6 +4,8 @@ import { MessageBodyType, sanitizeNickname } from "@brnr/contracts";
 import type { ChatMessage } from "../../chat/state";
 import { RenderCount } from "../../lib/renderCount";
 import { coarsePointer } from "../../lib/pointer";
+import { Linkified } from "./Linkified";
+import { isEmojiOnly } from "./logModel";
 
 type Props = {
   msg: ChatMessage;
@@ -11,7 +13,7 @@ type Props = {
   /** First / last of a same-sender run: spacing and the tail. */
   isFirst: boolean;
   isLast: boolean;
-  /** Our message the contact has seen last (receipts on). */
+  /** Our message the contact has read, or read past (receipts on). */
   seen: boolean;
   showReadReceipts: boolean;
   /** No contact yet: queued messages wait for them to join (D8). */
@@ -38,14 +40,6 @@ type Props = {
   groupStep: 0 | 1 | 2 | 3 | null;
   groupBurnsAt: string | null;
 };
-
-function radius(mine: boolean, isFirst: boolean, isLast: boolean): React.CSSProperties {
-  const B = 18;
-  const T = 5;
-  return mine
-    ? { borderRadius: B, borderStartEndRadius: isFirst ? B : T, borderEndEndRadius: isLast ? T : B }
-    : { borderRadius: B, borderStartStartRadius: isFirst ? B : T, borderEndStartRadius: isLast ? T : B };
-}
 
 const focusComposer = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
 // One formatter for every bubble (ZCQ-2); "7:24 AM", not "07:24 AM" (ZUX-8).
@@ -102,8 +96,11 @@ function Bubble({
   const pending = !!msg.pending && mine;
   const queued = !!msg.queued && mine;
   const unreadable = msg.plaintext === null && msg.bodyType === MessageBodyType.E2EE;
-  const hiddenViewOnce = !mine && !!msg.burnAfterReading && !revealed && !unreadable;
-  const text = hiddenViewOnce ? null : msg.plaintext;
+  // A burned view once: a text-free ash line keeps its place (the text is gone from state).
+  const ash = !!msg.burned;
+  const hiddenViewOnce = !mine && !!msg.burnAfterReading && !revealed && !unreadable && !ash;
+  const text = hiddenViewOnce || ash ? null : msg.plaintext;
+  const emoji = !unreadable && isEmojiOnly(text);
   const nick = !mine && isFirst && senderNickname ? sanitizeNickname(senderNickname) : "";
   // After "reveal" the button is gone: focus goes to the text, not to <body> (2.4.3).
   const bubble = useRef<HTMLDivElement>(null);
@@ -128,6 +125,11 @@ function Bubble({
       if (li && li.contains(document.activeElement)) keepFocus(li);
     };
   }, []);
+  // Burned in place (the ash line has no controls): the same move, so focus never rests on ash.
+  useLayoutEffect(() => {
+    const li = item.current;
+    if (ash && li && li.contains(document.activeElement)) keepFocus(li);
+  }, [ash]);
 
   // The state, in words (A11Y-3, A11Y-5): what a sighted person reads from the meta line.
   const state = failed
@@ -151,14 +153,15 @@ function Bubble({
       aria-live={mine ? "off" : undefined}
       className={`msg ${mine ? "msg-mine" : "msg-theirs"}${isFirst ? " msg-first" : ""}`}
       data-selected={selected || undefined}
+      data-pending={pending || queued || undefined}
       onContextMenu={(e) => {
-        if (text === null && !mine) return;
+        if (ash || (text === null && !mine)) return;
         e.preventDefault();
         onOpenActions(msg.messageId, e.currentTarget.querySelector<HTMLElement>(".bubble") ?? e.currentTarget);
       }}
       onKeyDown={(e) => {
         // Shift+F10 and the ContextMenu key open the actions for the message in focus.
-        if (hiddenViewOnce) return;
+        if (hiddenViewOnce || ash) return;
         if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
           e.preventDefault();
           onOpenActions(msg.messageId, e.currentTarget.querySelector<HTMLElement>(".bubble") ?? e.currentTarget);
@@ -171,20 +174,21 @@ function Bubble({
           {nick}
         </div>
       )}
-      {msg.burnAfterReading && (
+      {msg.burnAfterReading && !ash && (
         <div className="meta msg-flag">
           <Flame size={12} aria-hidden="true" />
-          {!mine ? "View once" : msg.burned ? "Burned" : "Not opened yet"}
+          {mine ? "View once · not opened yet" : "View once"}
         </div>
       )}
+      <div className="msg-body">
       <div
-        className={["bubble", mine ? "bubble-mine" : "bubble-theirs", unreadable && "bubble-unreadable", failed && "bubble-failed"]
+        className={["bubble", mine ? "bubble-mine" : "bubble-theirs", unreadable && "bubble-unreadable", failed && "bubble-failed", ash && "bubble-ash"]
           .filter(Boolean)
           .join(" ")}
         ref={bubble}
-        data-step={step ?? undefined}
+        data-step={ash ? undefined : (step ?? undefined)}
+        data-emoji={emoji || undefined}
         tabIndex={revealed ? -1 : undefined}
-        style={radius(mine, isFirst, isLast)}
         dir="auto"
         // Touch: a tap selects (O5, UX-7); the action bar above the composer takes over. On the
         // click, after the tap's compatibility mousedown, so the bar's focus sticks (ZA11Y-7).
@@ -208,13 +212,34 @@ function Bubble({
             Show message. It burns 2 seconds after.
           </button>
         )}
+        {ash && (
+          <span className="msg-inline">
+            <Flame size={14} aria-hidden="true" />
+            {mine ? "Opened · burned" : "View once · burned"}
+          </span>
+        )}
         {text !== null && !unreadable && (
           // A revealed view once is read by the focus move; the log doesn't say it again (ZA11Y-3).
           <span id={textId} className="msg-text" aria-live={!mine && msg.burnAfterReading ? "off" : undefined}>
-            {text}
+            <Linkified text={text} />
           </span>
         )}
         {state && <span className="sr-only"> {state}</span>}
+      </div>
+        {/* Beside the bubble, not under it: on a pointer it shows on hover and takes no row. */}
+        {!hiddenViewOnce && !ash && (text !== null || mine) && (
+          <button
+            type="button"
+            className="msg-actions-btn"
+            aria-haspopup="menu"
+            aria-label="Message actions"
+            // Which message, for a list of buttons out of context (ZA11Y-5).
+            aria-describedby={text !== null && !unreadable ? textId : undefined}
+            onClick={(e) => onOpenActions(msg.messageId, e.currentTarget)}
+          >
+            <MoreHorizontal size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {failed && (
@@ -266,10 +291,11 @@ function Bubble({
         </div>
       )}
 
+      {isLast && (
       <div className="msg-meta" aria-live="off">
         {/* Sent time first, then when it burns: two times, never side by side unexplained. */}
-        {isLast && <span className="meta num">{time(msg.createdAt)}</span>}
-        {isLast && glyphStep !== null && (
+        <span className="meta num">{time(msg.createdAt)}</span>
+        {glyphStep !== null && !ash && (
           // Once per run, both sides (UX-5, ZUX-4): a timer that empties clockwise, by shape as
           // well as colour. In words too, for screen readers; shown at step 3.
           <span className="burn-glyph" data-step={glyphStep} title={burnWords || undefined}>
@@ -283,27 +309,15 @@ function Bubble({
             <span className={glyphStep === 3 ? "meta" : "sr-only"}>{burnWords}</span>
           </span>
         )}
-        {isLast && showReadReceipts && mine && !failed && (
+        {showReadReceipts && mine && !failed && (
           // Text, not an aria-label on a span (A11Y-5); mounted once, then only its text changes.
           <span className="meta receipt">
             {pending || queued ? null : seen ? <CheckCheck size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
             <span className="sr-only">{pending || queued ? "" : seen ? "Seen" : "Sent"}</span>
           </span>
         )}
-        {!hiddenViewOnce && (text !== null || mine) && (
-          <button
-            type="button"
-            className="msg-actions-btn"
-            aria-haspopup="menu"
-            aria-label="Message actions"
-            // Which message, for a list of buttons out of context (ZA11Y-5).
-            aria-describedby={text !== null && !unreadable ? textId : undefined}
-            onClick={(e) => onOpenActions(msg.messageId, e.currentTarget)}
-          >
-            <MoreHorizontal size={16} aria-hidden="true" />
-          </button>
-        )}
       </div>
+      )}
     </li>
     </RenderCount>
   );

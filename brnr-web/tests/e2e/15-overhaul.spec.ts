@@ -166,3 +166,105 @@ test.describe("@log the log stays with the conversation", () => {
     await expect.poll(() => gapToBottom(p1)).toBeLessThanOrEqual(2);
   });
 });
+
+test.describe("@bubble bubble content and state", () => {
+  test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+  test.afterEach(async ({ browser }) => {
+    for (const c of browser.contexts()) await c.close();
+  });
+
+  test("runs, emoji, links, receipts, typing and the armed field", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 1280, height: 800 } });
+    // A run: one timestamp, bubbles close together, and the hover action takes no row.
+    for (const t of ["run one", "run two", "run three"]) await send(p1, p2, t);
+    const run = p2.locator("li.msg-theirs");
+    await expect(run).toHaveCount(3);
+    await expect(p2.locator("li.msg-theirs .msg-meta")).toHaveCount(1);
+    const boxes = await run.locator(".bubble").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top - boxes[i - 1]!.bottom).toBeLessThanOrEqual(4);
+    // Only the run's last bubble has the tail on the sender's side.
+    const corners = await run.locator(".bubble").evaluateAll((els) => els.map((e) => getComputedStyle(e).borderEndStartRadius));
+    expect(corners).toEqual(["6px", "6px", "6px"]);
+    const tops = await run.locator(".bubble").evaluateAll((els) => els.map((e) => getComputedStyle(e).borderStartStartRadius));
+    expect(tops).toEqual(["20px", "6px", "6px"]);
+
+    // Emoji alone are large and bare; links open safely in a new tab, trailing dot left as text.
+    await send(p1, p2, "🔥🔥");
+    const emoji = p2.locator(".bubble[data-emoji]").last();
+    await expect(emoji).toBeVisible();
+    expect(parseFloat(await emoji.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(32);
+    await send(p1, p2, "see https://example.com/x.");
+    const link = p2.locator('.msg-text a[href="https://example.com/x"]');
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(link).toHaveText("https://example.com/x");
+
+    // Receipts: what they read counts for everything of ours before it, in every run.
+    await send(p2, p1, "a reply");
+    await send(p1, p2, "after the reply");
+    await expect(p1.locator(".msg-mine .receipt")).not.toHaveCount(0);
+    await expect.poll(async () => (await p1.locator(".msg-mine .receipt").allTextContents()).every((t) => t.includes("Seen")), { timeout: 10_000 }).toBe(true);
+
+    // Typing sits in the log after the newest message; the words stay in a status region.
+    await p2.getByLabel("Message input").fill("typing…");
+    const dots = p1.locator(".chat-log .typing");
+    await expect(dots).toBeVisible();
+    expect(await dots.evaluate((d) => {
+      const last = [...document.querySelectorAll(".chat-log .msg:not(.typing-row)")].at(-1)!;
+      return !!(last.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })).toBe(true);
+    await expect(p1.locator(".typing-status")).toHaveText("They're typing");
+    await p2.getByLabel("Message input").fill("");
+
+    // Arming view once changes the field itself.
+    const field = p1.locator(".composer-field");
+    const before = await field.evaluate((e) => getComputedStyle(e).borderColor);
+    await p1.getByRole("button", { name: "View once" }).click();
+    await expect(field).toHaveAttribute("data-armed", "true");
+    expect(await field.evaluate((e) => getComputedStyle(e).borderColor)).not.toBe(before);
+  });
+
+  test("view once: the sender sees Opened without the text; the receiver keeps an ash line in place", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    await p1.getByRole("button", { name: "View once" }).click();
+    await p1.getByLabel("Message input").fill("secret words");
+    await p1.getByRole("button", { name: "Send message" }).click();
+    await send(p1, p2, "after it");
+    const after = p2.locator(".msg-text").filter({ hasText: "after it" });
+    await p2.getByRole("button", { name: /Show message/ }).click();
+    await expect(p2.getByText("secret words")).toBeVisible();
+    const y0 = (await after.boundingBox())!.y;
+    await expect(p2.getByText("View once · burned")).toBeVisible({ timeout: 5_000 });
+    expect(Math.abs((await after.boundingBox())!.y - y0)).toBeLessThanOrEqual(4);
+    expect(await p2.content()).not.toContain("secret words");
+    await expect(p2.getByText("View-once message burned")).toHaveCount(0);
+    await expect(p1.getByText("Opened · burned")).toBeVisible({ timeout: 10_000 });
+    expect(await p1.content()).not.toContain("secret words");
+  });
+
+  test("Enter sends on a fine pointer, and a queued send looks pending", async ({ browser }) => {
+    const p = await openPage(browser, { viewport: { width: 1280, height: 800 } });
+    await p.goto("/");
+    await p.getByRole("button", { name: "Start a chat" }).click();
+    await expect(p.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+    test.skip(!(await p.evaluate(() => matchMedia("(pointer: fine)").matches)), "Enter sends only where the pointer is fine");
+    await p.getByLabel("Message input").fill("waits for them");
+    await p.getByLabel("Message input").press("Enter");
+    const item = p.locator("li.msg-mine").last();
+    await expect(item).toHaveAttribute("data-pending", "true");
+    expect(Number(await item.locator(".bubble").evaluate((e) => getComputedStyle(e).opacity))).toBeLessThan(1);
+  });
+
+  test("on touch, Return is a newline", async ({ browser }) => {
+    const p = await openPage(browser, { viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+    await p.goto("/");
+    await p.getByRole("button", { name: "Start a chat" }).click();
+    await expect(p.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+    const input = p.getByLabel("Message input");
+    await input.fill("one");
+    await input.press("Enter");
+    await input.pressSequentially("two");
+    await expect(input).toHaveValue("one\ntwo");
+    await expect(p.locator("li.msg-mine")).toHaveCount(0);
+  });
+});

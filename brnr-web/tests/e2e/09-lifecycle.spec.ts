@@ -281,8 +281,9 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   for (let i = 0; i < 6; i++) await p1.getByLabel("Message input").pressSequentially("a", { delay: 250 });
   await expect(p2.getByText("read me once")).toHaveCount(0, { timeout: 5_000 });
   expect(Date.now() - t0).toBeLessThan(4_000);
-  await expect(p2.getByText("View-once message burned")).toBeVisible();
-  await expect(p1.getByText("Burned", { exact: true })).toBeVisible({ timeout: 10_000 });
+  // An ash line keeps its place on both sides; no toast.
+  await expect(p2.getByText("View once · burned")).toBeVisible();
+  await expect(p1.getByText("Opened · burned")).toBeVisible({ timeout: 10_000 });
 });
 
 test("keyboard only: start, join, send, open the message actions with Shift+F10, react and report (L5, A11Y-1)", async ({ browser }) => {
@@ -402,7 +403,7 @@ test("expiry as material: every bubble burns down by shape, and a message near i
   await p1.screenshot({ path: test.info().outputPath("forced-colors-step3.png") });
 });
 
-test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", async ({ browser }) => {
+test("the burn moment: 700 ms (--dur-burn) on a delete, 120 ms with reduced motion (L7)", async ({ browser }) => {
   const [p1, p2] = await startPair(browser);
   for (const t of ["burn slow", "burn fast"]) await send(p1, p2, t);
   const watch = (p: Page) =>
@@ -420,7 +421,7 @@ test("the burn moment: 600 ms on a delete, 120 ms with reduced motion (L7)", asy
   let durations = watch(p1);
   await p1.getByText("burn slow").click({ button: "right" });
   await p1.getByRole("menuitem", { name: "Delete for both" }).click();
-  expect(await durations).toContain(600);
+  expect(await durations).toContain(700);
   await p1.emulateMedia({ reducedMotion: "reduce" });
   durations = watch(p1);
   await p1.getByText("burn fast").click({ button: "right" });
