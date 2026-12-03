@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S2 next.
+Now: S3 next.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -54,7 +54,7 @@ Checks: C1, C11
 - Risk: OKLCH conversion shifts a pair under 4.5:1. Detect: C1 parses oklch and fails. Fallback: nudge L for that token only.
 - Risk: `:hover` creeps back unguarded. Detect: web-tells.sh check for `:hover` outside `@media (hover: hover)`. Fallback: none needed; the check blocks.
 
-### S2: Log scroll and pinning [todo]
+### S2: Log scroll and pinning [done]
 Goal: the log stays pinned to the newest line when typing, composer growth or the keyboard shrink it; first paint lands at the bottom without smooth-scrolling; own sends scroll down; a reader scrolled up keeps position and sees the jump pill, which rides the composer; `--vvh` fixed for standalone PWA (safe-area) and iOS `offsetTop`.
 Touch: `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
 Checks: C2
@@ -112,3 +112,6 @@ Checks: C8, C9, C10
 - 2026-12-04 02:28: jig verify S1: C1 FAIL (exit 1 (expected 0): ./App.tsx:25:  return `rgb(${r}, ${g}, ${b})`;); C11 pass
 - 2026-12-04 02:29: jig verify S1: C1 pass; C11 pass
 - 2026-12-04: S1 done. Tokens are OKLCH at equal contrast (contrast.test.ts parses oklch); light ground is neutral paper; motion tokens (press/micro/enter/exit/sheet/burn, critically damped linear() spring, travel distances that reduced motion zeroes) replace the global !important kill; every :hover sits under (hover: hover); one press rule scales every control; buttons and fields are pills; Bricolage loads its opsz file. Outside Touch: App.tsx + lib/rgbOf.ts (theme-color from oklch), main.tsx (explicit theme before first paint: fixed a flaky contrast test and a real theme flash), helpers.ts + 10-ui-foundation.spec.ts (colours read through a canvas), public/manifest.json. IconButton primitive skipped: the shared press rule removed the duplication it was for. design-system.md rewrite moves to S9, once the system stops moving.
+- 2026-12-04 02:55: jig verify S2: C2 pass
+- 2026-12-04 02:57: jig verify S2: C2 pass
+- 2026-12-04: S2 done. useLogPin (ChatPage) re-pins on any ResizeObserver change to the log or its content while pinned; only the reader moving up (scrollTop falling, a wheel or a drag) unpins, because a queued scroll event can land after content grew. Kept ResizeObserver over column-reverse: it passed chromium and mobile-safari with one hook and no reading-order risk. Short chats sit by the composer (content margin-top auto); the pill rides the composer; the page is fixed to the visual viewport (height and iOS offsetTop) and pads the safe area itself. The pill now rises from an effect, not a render-phase update, which dropped it in Chromium.

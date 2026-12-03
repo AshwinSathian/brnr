@@ -652,8 +652,19 @@
 .explainer-row > svg { flex-shrink: 0; color: var(--text-muted); }
 
 /* ── Chat page ─────────────────────────────────────────────────────────────── */
-/* The keyboard: iOS sizes the page from the visual viewport (UX-4). */
-.chat-page { display: flex; flex-direction: column; block-size: var(--vvh, 100%); overflow: hidden; background: var(--bg); }
+/* Fixed to the visual viewport (UX-4): its height without the keyboard, and on iOS its
+   offset when the keyboard scrolls the layout viewport. It pads the safe area itself. */
+.chat-page {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-start: var(--vvtop, 0px);
+  block-size: var(--vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-block-start: var(--safe-area-top);
+  background: var(--bg);
+}
 .chat-column {
   position: relative;
   display: flex;
@@ -673,15 +684,20 @@
   padding-inline: var(--sp-3);
   overscroll-behavior: contain;
 }
+/* Short chats sit by the composer, as a conversation does, not under the header. */
+.chat-log-content { margin-block-start: auto; flex-shrink: 0; display: flex; flex-direction: column; }
+.chat-log-content:has(> .empty-state) { flex: 1; }
 .date-sep { display: flex; align-items: center; gap: var(--sp-3); margin-block: var(--sp-3) var(--sp-1); }
 .date-sep::before, .date-sep::after { content: ""; flex: 1; border-block-start: 1px solid var(--border); }
+.jump-anchor { position: relative; block-size: 0; }
 .jump-btn {
   position: absolute;
-  inset-block-end: 5rem;
+  inset-block-end: var(--sp-3);
   inset-inline: 0;
   margin-inline: auto;
   inline-size: max-content;
-  z-index: 50;
+  z-index: 1;
+  animation: rise var(--dur-enter) var(--spring) both;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);

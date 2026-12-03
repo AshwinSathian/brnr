@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Flame, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
 import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
@@ -154,6 +154,78 @@ function useHiddenUnread(messages: ChatMessage[], selfId: string): number {
   return base === null ? 0 : theirs.filter((m) => !base.has(m.messageId)).length;
 }
 
+/** Within this many pixels of the newest line, the log counts as pinned to it. */
+const PIN_SLACK_PX = 48;
+
+/**
+ * Keeps the log on its newest line while the reader is there (UX overhaul S2): whatever
+ * changes the log's size (a message, the typing line, the composer growing, the keyboard)
+ * re-pins it, with no smooth scroll through history. A reader who scrolled up keeps their
+ * place. Returns whether the reader is pinned, a scroll handler and a way back down.
+ */
+function useLogPin() {
+  const log = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const lastTop = useRef(0);
+  const pin = useCallback(() => {
+    const el = log.current;
+    if (el && pinned.current) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
+  }, [log]);
+  useLayoutEffect(() => {
+    const el = log.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    pin();
+    const ro = new ResizeObserver(pin);
+    ro.observe(el);
+    ro.observe(inner);
+    // A reader reaching up unpins before the scroll lands, so a message arriving in the same
+    // frame can't pull them back down.
+    const up = (e: WheelEvent) => {
+      if (e.deltaY < 0) pinned.current = false;
+    };
+    let touchY = 0;
+    const touchStart = (e: TouchEvent) => (touchY = e.touches[0]?.clientY ?? 0);
+    const touchMove = (e: TouchEvent) => {
+      if ((e.touches[0]?.clientY ?? 0) > touchY) pinned.current = false;
+    };
+    el.addEventListener("wheel", up, { passive: true });
+    el.addEventListener("touchstart", touchStart, { passive: true });
+    el.addEventListener("touchmove", touchMove, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", up);
+      el.removeEventListener("touchstart", touchStart);
+      el.removeEventListener("touchmove", touchMove);
+    };
+  }, [log, content, pin]);
+  // Only the reader moving up unpins: a scroll event can land after content grew under it,
+  // when the gap looks large but nobody moved (Safari and Chrome both queue it a frame late).
+  const onScroll = useCallback(() => {
+    const el = log.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_SLACK_PX;
+    if (near) pinned.current = true;
+    else if (el.scrollTop < lastTop.current - 1) pinned.current = false;
+    lastTop.current = el.scrollTop;
+  }, [log]);
+  const toBottom = useCallback(
+    (smooth: boolean) => {
+      pinned.current = true;
+      const el = log.current;
+      if (!el) return;
+      if (smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      else el.scrollTop = el.scrollHeight;
+    },
+    [log],
+  );
+  return { log, content, pinned, onScroll, toBottom };
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 
 
@@ -203,32 +275,25 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const [reportMessageId, setReportMessageId] = useState<string | null>(null);
 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const [isNearBottom, setIsNearBottom] = useState(true);
+  const { log: listRef, content: contentRef, pinned, onScroll: onLogScroll, toBottom } = useLogPin();
   const [jumpVisible, setJumpVisible] = useState(false);
 
-  // Auto-scroll to bottom on new messages if near bottom; otherwise the jump button shows,
-  // set while rendering when the count or the position changes.
+  // A message arriving while the reader is up the log raises the pill.
   const messageCount = state.messages.length;
-  const [seenScroll, setSeenScroll] = useState({ messageCount, isNearBottom });
-  if (seenScroll.messageCount !== messageCount || seenScroll.isNearBottom !== isNearBottom) {
-    setSeenScroll({ messageCount, isNearBottom });
-    if (!isNearBottom) setJumpVisible(true);
-  }
+  const seenCount = useRef(messageCount);
   useEffect(() => {
-    if (isNearBottom) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messageCount, isNearBottom]);
+    if (messageCount > seenCount.current && !pinned.current) setJumpVisible(true);
+    seenCount.current = messageCount;
+  }, [messageCount, pinned]);
 
   const handleScroll = useCallback(() => {
+    onLogScroll();
     const el = listRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    setIsNearBottom(nearBottom);
     // Seen once the newest item's top is on screen, not only at the very bottom (ZUX-2).
     const newest = el.querySelector(".msg-list")?.lastElementChild;
-    if (nearBottom || (newest && newest.getBoundingClientRect().top < el.getBoundingClientRect().bottom)) setJumpVisible(false);
-  }, []);
+    if (pinned.current || (newest && newest.getBoundingClientRect().top < el.getBoundingClientRect().bottom)) setJumpVisible(false);
+  }, [onLogScroll, listRef, pinned]);
 
   const [notify, setNotify] = useState<NotifyState>(initialNotifyState);
   const notifyOn = useEffectEvent(() => notify === "on");
@@ -263,14 +328,23 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   // The keyboard (UX-4, CQ-19): Chromium resizes the layout itself (interactive-widget in
   // index.html); iOS Safari doesn't, so the page takes the visual viewport's height.
   useEffect(() => {
+    // The page is fixed to the visual viewport: its height, and on iOS its offset when the
+    // keyboard scrolls the layout viewport, so the header never slides out of sight.
     const vv = window.visualViewport;
     if (!vv) return;
-    const fit = () => document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+    const root = document.documentElement.style;
+    const fit = () => {
+      root.setProperty("--vvh", `${vv.height}px`);
+      root.setProperty("--vvtop", `${vv.offsetTop}px`);
+    };
     fit();
     vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
     return () => {
       vv.removeEventListener("resize", fit);
-      document.documentElement.style.removeProperty("--vvh");
+      vv.removeEventListener("scroll", fit);
+      root.removeProperty("--vvh");
+      root.removeProperty("--vvtop");
     };
   }, []);
 
@@ -492,7 +566,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     <>
       <title>{tabTitle(phase, unread)}</title>
       <meta name="robots" content="noindex" />
-      <div className="chat-page">
+      <div className="chat-page" data-phase={phase}>
         {/* Centered chat column: fills the viewport, only messages scroll */}
         {/* Inert while the ended chat burns: nothing on it can be used any more. */}
         <main className="chat-column" inert={(!!state.refusal && !shownRefusal) || undefined}>
@@ -542,6 +616,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
           {/* Messages: only this region scrolls. role=log announces additions only (A11Y-2). */}
           <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions" data-burning={burningAll || undefined}>
+            <div ref={contentRef} className="chat-log-content">
             {/* Kept while an expired chat shows its burn moment, so its messages can burn. */}
             {state.messages.length === 0 && !joinedRow && !(state.refusal && !shownRefusal) ? (
               !waiting && <EmptyState />
@@ -570,7 +645,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                 sessionChat={state.chatTtl === "session"}
               />
             )}
-            <div ref={messagesEndRef} />
+            </div>
           </div>
 
           {/* Outside the log, mounted always (A11Y-4): typing shows in an empty chat too. */}
@@ -584,19 +659,22 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           </p>
 
           {/* Not while a message is selected: it would cover the action bar (ZUX-2). */}
-          {jumpVisible && !selected && (
-            <button
-              type="button"
-              className="jump-btn"
-              onClick={() => {
-                messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-                setJumpVisible(false);
-              }}
-            >
-              <ArrowDown size={14} aria-hidden="true" />
-              New messages
-            </button>
-          )}
+          {/* Rides the top of the composer, however tall it grows. */}
+          <div className="jump-anchor">
+            {jumpVisible && !selected && (
+              <button
+                type="button"
+                className="jump-btn"
+                onClick={() => {
+                  toBottom(true);
+                  setJumpVisible(false);
+                }}
+              >
+                <ArrowDown size={14} aria-hidden="true" />
+                New messages
+              </button>
+            )}
+          </div>
 
           {selected && (
             <MessageActionBar
@@ -613,7 +691,12 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           )}
 
           <Composer
-            onSend={(text, opts) => sendMessage(text, opts)}
+            onSend={(text, opts) => {
+              // Your own message always takes you to it.
+              toBottom(false);
+              setJumpVisible(false);
+              sendMessage(text, opts);
+            }}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
             disabled={state.peer?.state === "left" || !!state.refusal}
