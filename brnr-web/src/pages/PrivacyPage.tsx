@@ -72,7 +72,7 @@ export function PrivacyPage(): React.ReactElement {
             <div className="card doc-canary">
               <h2 className="section-label">Warrant canary</h2>
               <p>
-                As of <strong>October 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, any reported messages for 30 days, and the metadata listed above.
+                As of <strong>December 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, any reported messages for 30 days, and the metadata listed above.
               </p>
             </div>
           </div>

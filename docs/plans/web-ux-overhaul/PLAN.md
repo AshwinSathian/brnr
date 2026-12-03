@@ -1,0 +1,110 @@
+# BRNR web UX overhaul (Dec 2026)
+
+Status: approved · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
+Now: approved; S1 next.
+
+## Outcome
+BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
+turns to ash) carried through every screen; sending, receiving, burning, opening and closing all move
+with one motion system; the chat header is one row with a live status sentence; joins, leaves and
+verification are events in the log; desktop uses its width; light theme leaves the cream-and-rust
+look. Every finding ranked Major in review-live.md and the top 12 in review-code.md is fixed or
+logged with a reason. Live at brnr.ashwinsathian.com.
+Done when:
+- `npm run check:all` exits 0 (tells, verify, web typecheck/lint/test, gates:web)
+- `npx -w brnr-web vitest run src/styles/contrast.test.ts src/components/chat/logModel.test.ts` passes (C1, C3)
+- `E2E_LOCAL_STACK=1 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium` passes (C2, C4–C7, C11–C13)
+- `node docs/reviews/ux-overhaul-2026-12/after/check.mjs` finds every shot in its manifest and after-review.md starts `Verdict: ready` (C10)
+- `node scripts/smoke-prod.mjs` passes after deploy (C9)
+
+## Decisions
+- Art direction "Fuse": a thin lifetime line under the header shortens toward the chat's end (ember tip, ash behind); the same fuse is the TTL picker on Start; bubbles keep ember→ash by age; burning is a char-dissolve (animated noise mask), not a fade. Reason: the subject's own material, already half-present; competitors (Signal, Snapchat) show timers as icons, none as the screen's frame.
+- Keep Bricolage Grotesque + Figtree + JetBrains Mono (codes only); fix the wordmark and titles with Bricolage's opsz (96) and wdth (75–85) axes; new type scale 12/14/16/20/28/44 + one display size. Reason: owner picked the faces last week; review faults their use (default opsz), not the faces. Alternative rejected: Mona Sans (another 60 kB, loses the brand's warmth).
+- Colour tokens move to OKLCH at equal contrast; the light theme ground goes from cream to a neutral warm paper and the sent bubble from rust to the ember ramp at light lightness; "Verified" drops the off-palette green for ink + check. Reason: cream+rust reads as the generic assistant palette; contrast.test.ts gains an oklch() parser first so the gate never goes blind.
+- Motion: tokens for press 90 / micro 120 / enter 220 / exit 140 / sheet 300 / burn 700 ms; `--ease-out`, `--ease-in`, `--ease-inout` and one critically damped `linear()` spring; no overshoot (design-system.md rule kept). Exits at ~0.6× enter. Only opacity, transform and mask animate. Reduced motion keeps opacity-only versions per token instead of the global `!important` kill. Reason: one vocabulary makes every move consistent; the global kill erases the designed fallbacks today.
+- Platform, progressive: `@starting-style` + `transition-behavior: allow-discrete` for dialog/popover/message enter-exit; `document.startViewTransition` for route changes with the chat code morphing Start→waiting; `field-sizing: content` on the composer with the current JS resize kept only where unsupported. Browser floor (chrome123/safari17.5/firefox125) unchanged; anything above it degrades to an instant change. Reason: floor is an owner decision; all of these degrade safely.
+- Log pinning: S2 spikes both a ResizeObserver pin and a column-reverse scroller around one wrapper (DOM order unchanged) and keeps the one that holds position on all four e2e projects with less code. Reason: column-reverse pins natively (Safari too) but shifts a reader scrolled up when a message arrives; ResizeObserver needs hand-written Safari compensation.
+- Header: one row (back, code/name, live status sentence, actions) plus the fuse; the three chips and the joined row go; joins, leaves, verification, key changes and burn policy become timestamped system lines in the log. Reason: review-live rework A; fixes stale "They're here".
+- Desktop ≥1100px: a side rail (chat facts: code, fuse, safety-number state, burn rule; actions: verify, report, leave, wipe) beside a centred log column; the rail is the header menu's content on a phone sheet. Reason: desktop is a stretched phone today; one component serves both.
+- Read receipts become monotonic in the reducer (keep the later seen id by log position) and in the view. Reason: they go backwards today, and a replayed older id would undo a view-only fix.
+- Invite for an `unavailable` code says one honest line ("This chat already has two people, or it has ended") before any Join button; no wiped/full split. Reason: the API's availability status can't tell them apart and API changes are out of scope.
+- QR stays behind its button at every width. Reason: earlier owner-reviewed decision (CodeCard.tsx): a visible QR can be read from across a room or a screen share.
+- Links in messages become tappable (`rel="noopener noreferrer"`, `target=_blank`), no previews. Reason: previews leak to third parties; plain links are expected.
+- Deploy once, after S9 (build = deploy). Reason: slices are verified on the e2e stack; one release keeps the live app coherent. Rollback: `scripts/rollback.sh`.
+
+## Out of scope
+- Logged, not fixed: invite copy that knows a 1 h/4 h timer before joining (live #22 half; needs the TTL in the availability API).
+- brnr-mobile, API or protocol changes, new message types (images, voice), multi-chat inbox.
+- Owner rules stay: no focus rings, they/them copy, accent allowlist (re-counted), no overshoot.
+
+## Questions
+- None.
+
+## Assumptions
+- Owner's "full autonomy, ship it" covers the production deploy; nothing here is one-way (code-only, rollback exists).
+- 1100px is the rail breakpoint; container queries on the chat shell decide it.
+- Linkify without a confirm step; the referrer is stripped.
+
+## Slices
+
+### S1: Foundation v3: tokens, type, motion, press and hover [todo]
+Goal: OKLCH tokens at equal contrast, neutral light ground, new type and space scale, Bricolage axes, motion tokens with per-token reduced motion (global `!important` kill removed), `:active` press on every control, hover only under `(hover: hover)`, IconButton primitive, dead/duplicate CSS gone, burn duration read from one source, design-system.md rewritten for v3.
+Touch: `brnr-web/src/index.css`, `brnr-web/src/ui.css`, `brnr-web/src/styles/contrast.test.ts`, `brnr-web/src/components/ui/Button.tsx`, `brnr-web/src/components/ui/IconButton.tsx (new)`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/index.html`, `docs/design-system.md`, `scripts/web-tells.sh`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C1, C11
+- Risk: OKLCH conversion shifts a pair under 4.5:1. Detect: C1 parses oklch and fails. Fallback: nudge L for that token only.
+- Risk: `:hover` creeps back unguarded. Detect: web-tells.sh check for `:hover` outside `@media (hover: hover)`. Fallback: none needed; the check blocks.
+
+### S2: Log scroll and pinning [todo]
+Goal: the log stays pinned to the newest line when typing, composer growth or the keyboard shrink it; first paint lands at the bottom without smooth-scrolling; own sends scroll down; a reader scrolled up keeps position and sees the jump pill, which rides the composer; `--vvh` fixed for standalone PWA (safe-area) and iOS `offsetTop`.
+Touch: `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C2
+- Risk: pinning fights the reader. Detect: C2 scrolls up, receives, asserts position held and pill shown. Fallback: pin only within 48px of bottom.
+
+### S3: Bubble content and state [todo]
+Goal: runs group with one tail and one timestamp; desktop hover action takes no row; emoji-only renders large; queued sends look pending; links tappable; typing sits in the log after the last message; receipts monotonic in reducer and view; view-once sender sees "Opened" without the text, receiver keeps an ash "View once · Burned" tombstone (no reflow); armed composer styled from `data-armed`; Enter sends on fine pointers, Return is a newline on touch.
+Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/TypingIndicator.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/components/chat/logModel.test.ts` (new), `brnr-web/src/components/chat/Linkified.tsx` (new), `brnr-web/src/chat/state.ts`, `brnr-web/src/chat/state.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C3, C12
+- Risk: tombstone keeps plaintext in DOM. Detect: C12 asserts the burned item has no message text. Fallback: ghost-only, as today.
+
+### S4: Enter motion and the burn [todo]
+Goal: bubbles enter with the spring from their side (history and reduced motion don't travel); burn is the char-dissolve (noise mask) with ember edge, opacity-only under reduced motion; Safari keeps position when bubbles above burn.
+Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/src/assets/char.svg` (new), `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C13
+- Risk: mask animation janks on low-end Android. Detect: 11-render-profile + Lighthouse in gates:web. Fallback: plain fade under `(update: slow)`.
+
+### S5: Header, status sentence, fuse, log events, leaving [todo]
+Goal: one-row header (≤64px at 390) with the fuse; one live status sentence (Waiting / Here / Away / Left / Reconnecting, debounced 1 s); join, leave, verify, key change as log lines; when they leave, the composer is disabled with the reason and offers Wipe now / Start a new chat; the leaver lands on the ended screen ("You left the chat"); burn glyph becomes a depleting ring; verified state in ink.
+Touch: `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/chat/Fuse.tsx` (new), `brnr-web/src/components/chat/JoinedRow.tsx`, `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/lib/refusal.ts`, `brnr-web/src/chat/state.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C4
+- Risk: losing a fact the chips showed. Detect: C4 asserts Encrypted and verification state are reachable from the header. Fallback: keep one compact lock+state token.
+
+### S6: Desktop rail and phone sheet [todo]
+Goal: at ≥1100px a side rail holds chat facts and actions; on phone the same content opens as a sheet from the header; the kebab menu keeps only what the rail doesn't hold.
+Touch: `brnr-web/src/components/chat/ChatRail.tsx` (new), `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C5
+- Risk: duplicate actions. Detect: C5 asserts each action appears once per viewport. Fallback: hide menu items the rail shows.
+
+### S7: Start, waiting, invite, join, ended, privacy [todo]
+Goal: Start recomposed around the wordmark and one action, TTL as an inline fuse segmented control (no Change/Done); waiting screen states the code once, no internal scroll; /c shows the honest unavailable line instead of an invite; ended/refusal pages get a designed close with the wordmark and a next step; privacy has a back link.
+Touch: `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/PrivacyPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/EmptyState.tsx`, `brnr-web/src/lib/ttlCopy.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/02-start-page.spec.ts`
+Checks: C6
+- Risk: /c pre-check consumes the seat. Detect: C6 opens /c#code twice, then joins once. Fallback: availability endpoint only (it claims nothing).
+
+### S8: Overlays and transitions [todo]
+Goal: dialogs stay mounted through exit; menus/popovers exit; phone sheets rise from the edge and desktop drawer slides; toasts and update banner in the top layer; route changes use view transitions with the code morph; safety-number dialog's primary is "Compare", verify secondary; settings on phone is a sheet; quick-exit help matches input type.
+Touch: `brnr-web/src/components/ui/Dialog.tsx`, `brnr-web/src/components/ui/Menu.tsx`, `brnr-web/src/components/ui/Toast.tsx`, `brnr-web/src/lib/openChat.ts`, `brnr-web/src/lib/viewTransition.ts` (new), `brnr-web/src/App.tsx`, `brnr-web/src/components/chat/SafetyNumberDialog.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/src/components/ReportModal.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/10-ui-foundation.spec.ts`
+Checks: C7
+- Risk: focus return breaks with deferred unmount. Detect: C7 + 07-accessibility. Fallback: unmount at once under reduced motion or without transition support.
+
+### S9: Review, visual verification, ship [todo]
+Goal: fresh-context code review and loupe review of the result; fixes; screenshots of every journey per manifest; docs/voice/design-system current; release and smoke.
+Touch: `docs/reviews/ux-overhaul-2026-12/after-review.md` (new), `docs/reviews/ux-overhaul-2026-12/after/check.mjs` (new), `docs/reviews/ux-overhaul-2026-12/after/manifest.json` (new), `docs/design-system.md`, `docs/voice.md`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Checks: C8, C9, C10
+- Risk: deploy breaks live. Detect: C9 smoke. Fallback: `bash scripts/rollback.sh`.
+
+## Log
+- 2026-12-04: Plan started at f9072aa.
+- 2026-12-04: Drafted from research-external.md, review-live.md, review-code.md (docs/reviews/ux-overhaul-2026-12/).
+- 2026-12-04: jig-reviewer round 1 (9 findings) applied: leaving fix corrected to after-leave ended screen + composer; vvh, data-armed, receiver tombstone added; honest unavailable line (API can't split wiped/full); C10 manifest + verdict line; S1 gets C11; S2 split into S2a/b/c; burn duration single source; reducer-level monotonic receipts; pinning reason restated, spike in S2a. QR stays behind button (prior decision).
+- 2026-12-04: Approved by agent; no gate applied (no one-way doors, no open questions; owner gave full autonomy incl. ship).
+- 2026-12-04: Slices renumbered S1–S9 (S2a/b/c became S2–S4) for the plan format.

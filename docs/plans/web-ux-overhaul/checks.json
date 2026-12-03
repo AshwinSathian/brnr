@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "npx -w brnr-web vitest run src/styles/contrast.test.ts && bash scripts/web-tells.sh",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/styles/contrast.test.ts"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S2",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @log",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C3",
+      "slice": "S3",
+      "kind": "property",
+      "cmd": "npx -w brnr-web vitest run src/components/chat/logModel.test.ts src/chat/state.test.ts",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/components/chat/logModel.test.ts"
+      ]
+    },
+    {
+      "id": "C4",
+      "slice": "S5",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @header",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C5",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @rail",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C6",
+      "slice": "S7",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @start",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C7",
+      "slice": "S8",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @overlay",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C8",
+      "slice": "S9",
+      "kind": "regression",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C9",
+      "slice": "S9",
+      "kind": "e2e",
+      "cmd": "node scripts/smoke-prod.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C10",
+      "slice": "S9",
+      "kind": "acceptance",
+      "cmd": "node docs/reviews/ux-overhaul-2026-12/after/check.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 10,
+      "fast": true
+    },
+    {
+      "id": "C11",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @foundation",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C12",
+      "slice": "S3",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @bubble",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C13",
+      "slice": "S4",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @burn",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    }
+  ]
+}
