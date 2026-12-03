@@ -79,7 +79,7 @@ async function startPair(browser: Browser, ttl?: string): Promise<[Page, Page, s
 
 async function send(from: Page, to: Page, text: string) {
   await from.getByLabel("Message input").fill(text);
-  await from.getByLabel("Message input").press("Enter");
+  await from.getByRole("button", { name: "Send message" }).click();
   await expect(to.getByText(text)).toBeVisible({ timeout: 10_000 });
 }
 
@@ -133,7 +133,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   });
   for (const t of ["first queued", "second queued"]) {
     await p1.getByLabel("Message input").fill(t);
-    await p1.getByLabel("Message input").press("Enter");
+    await p1.getByRole("button", { name: "Send message" }).click();
   }
   const card = p1.getByRole("region", { name: "Your code" });
   await expect(card).toBeVisible();
@@ -175,7 +175,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   ]);
   await expect(p2.getByText("second queued")).toBeVisible({ timeout: 10_000 });
   await p2.getByLabel("Message input").fill("hello while hidden");
-  await p2.getByLabel("Message input").press("Enter");
+  await p2.getByRole("button", { name: "Send message" }).click();
   await expect(p1).toHaveTitle("(1) BRNR", { timeout: 10_000 });
   await hide(p1, false);
   await expect(p1).toHaveTitle("They joined · BRNR");
@@ -211,7 +211,7 @@ const axe = async (p: Page) => {
 test("the log: role=log over a list, sender and state in text, receipts add no child, axe 0 waiting/paired/receipts (L5)", async ({ browser }) => {
   const [p1, code] = await create(browser);
   await p1.getByLabel("Message input").fill("before the join");
-  await p1.getByLabel("Message input").press("Enter");
+  await p1.getByRole("button", { name: "Send message" }).click();
   expect(await axe(p1)).toEqual([]); // waiting, with a queued message
   const p2 = await openPage(browser);
   await join(p2, code);
@@ -255,7 +255,7 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   const [p1, p2] = await startPair(browser);
   await p1.getByRole("button", { name: "View once" }).click();
   await p1.getByLabel("Message input").fill("read me once");
-  await p1.getByLabel("Message input").press("Enter");
+  await p1.getByRole("button", { name: "Send message" }).click();
   const reveal = p2.getByRole("button", { name: /Show message/ });
   await expect(reveal).toBeVisible({ timeout: 10_000 });
   await expect(p2.getByText("read me once")).toHaveCount(0);
@@ -399,11 +399,12 @@ test("expiry as material: every bubble burns down by shape, and a message near i
   await expect(mine).toHaveAttribute("data-step", "3");
   await expect(p1.locator(".msg-mine .burn-glyph")).toContainText(/Burns at \d/);
   await expect(p1.locator(".msg-mine .burn-glyph .meta")).toBeVisible();
-  // Without colour: one bar of four still solid, three only outlined (polled: the bars transition).
-  const bars = () => p1.locator(".msg-mine .burn-glyph i").evaluateAll((els) => els.map((e) => [getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)", getComputedStyle(e).boxShadow !== "none"]));
-  await expect.poll(bars).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  // Without colour: the ring keeps one quarter of four (polled: the ring transitions), and
+  // forced colours keep it drawn.
+  const ring = () => p1.locator(".msg-mine .burn-glyph .burn-ring-fill").evaluate((e) => getComputedStyle(e).strokeDasharray.replace(/px/g, ""));
+  await expect.poll(ring).toBe("1, 4");
   await p1.emulateMedia({ forcedColors: "active" });
-  await expect.poll(bars).toEqual([[false, false], [true, true], [true, true], [true, true]]);
+  await expect.poll(ring).toBe("1, 4");
   await p1.screenshot({ path: test.info().outputPath("forced-colors-step3.png") });
 });
 
@@ -538,7 +539,7 @@ test("messages written before the contact joins arrive in order when they do (D8
   const [p1, code] = await create(browser);
   for (const t of ["queued one", "queued two", "queued three"]) {
     await p1.getByLabel("Message input").fill(t);
-    await p1.getByLabel("Message input").press("Enter");
+    await p1.getByRole("button", { name: "Send message" }).click();
   }
   await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(3);
   await observe(p1, 20_000);
@@ -684,7 +685,7 @@ test("safety numbers: one dialog from the chip, a 4-column grid, Mark verified s
   expect(rows320.size).toBe(4);
 });
 
-test("Leave is one confirm, goes to Start, and the seat can't come back (D2, D22)", async ({ browser }) => {
+test("Leave is one confirm, ends on You left with the way to Start, and the seat can't come back (D2, D22)", async ({ browser }) => {
   const [p1, p2, code] = await startPair(browser);
   await p2.getByRole("button", { name: "More options" }).click();
   await p2.getByRole("menuitem", { name: "Leave chat" }).click();
@@ -692,6 +693,8 @@ test("Leave is one confirm, goes to Start, and the seat can't come back (D2, D22
   await expect(dialog.getByText("You can't come back to it after leaving.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
   await dialog.getByRole("button", { name: "Leave chat" }).click();
+  await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+  await p2.getByRole("button", { name: "Start a new chat" }).click();
   await expect(p2).toHaveURL(/\/$/);
   await expect(status(p1)).toHaveText("They left this chat", { timeout: 10_000 });
   await p2.goto(`/c#${code}`);

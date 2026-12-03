@@ -28,6 +28,7 @@ import { burnLine, endsAtLabel } from "../../lib/ttlCopy";
 import { chipWords } from "./chipWords";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
+import { Fuse } from "./Fuse";
 import type { ConnectionStatus, RoomPhase } from "../../chat/state";
 
 type Props = {
@@ -59,6 +60,8 @@ type Props = {
   endsIn: string | null;
   /** 1 h and 4 h chats: countdownLabel of the next message's burn, null with none (ZUX-3). */
   nextBurnIn: string | null;
+  /** What's left of the chat's 24 hours, 0–1, for the fuse; null until the server has said. */
+  lifeLeft: number | null;
   peerNickname: string | null;
   /** The ⋮ trigger; dialogs opened from the menu return focus here. */
   menuTriggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -103,6 +106,7 @@ export function ChatHeader({
   endsAt,
   endsIn,
   nextBurnIn,
+  lifeLeft,
   peerNickname,
   menuTriggerRef,
 }: Props): React.ReactElement {
@@ -141,18 +145,6 @@ export function ChatHeader({
                 <span className="sr-only"> ({burnsBeforeEnd ? `chat ends ${ends}` : ends})</span>
               </button>
             )}
-            {encrypted && (
-              <button
-                type="button"
-                className={verified ? "chip-btn chip-verified" : "chip-btn"}
-                aria-haspopup="dialog"
-                aria-label={verified ? "Safety number: verified by you" : "Safety number: not verified"}
-                onClick={onShowSafety}
-              >
-                {verified ? <ShieldCheck size={12} aria-hidden="true" /> : <Shield size={12} aria-hidden="true" />}
-                {verified ? "Verified by you" : "Not verified"}
-              </button>
-            )}
           </div>
           {/* SEC-9: set by the contact (or the server), so never inside the trust line. */}
           {nick && (
@@ -161,6 +153,21 @@ export function ChatHeader({
             </p>
           )}
         </div>
+
+        {encrypted && (
+          // The trust state as one button: a plain shield, or ink with a check once verified.
+          <button
+            type="button"
+            className="icon-btn safety-btn"
+            data-verified={verified || undefined}
+            aria-haspopup="dialog"
+            aria-label={verified ? "Safety number: verified by you" : "Safety number: not verified"}
+            title={verified ? "Verified by you" : "Not verified"}
+            onClick={onShowSafety}
+          >
+            {verified ? <ShieldCheck size={18} aria-hidden="true" /> : <Shield size={18} aria-hidden="true" />}
+          </button>
+        )}
 
         {canShare && (
           <button type="button" className="icon-btn" onClick={onShare} aria-label="Share chat">
@@ -190,6 +197,7 @@ export function ChatHeader({
           <MenuItem icon={<LogOut size={16} />} onSelect={onLeave} danger>Leave chat</MenuItem>
           <MenuItem icon={<Flame size={16} />} onSelect={onPanicWipe} danger>Wipe chat</MenuItem>
         </Menu>
+        <Fuse left={lifeLeft} />
       </header>
 
       <Dialog open={explainerOpen} onClose={() => setExplainerOpen(false)} title="What happens when this chat burns?">

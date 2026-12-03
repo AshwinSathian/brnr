@@ -39,7 +39,7 @@ async function pair(browser: Browser, setup?: (p: Page) => Promise<void>): Promi
 
 async function send(from: Page, text: string) {
   await from.getByLabel("Message input").fill(text);
-  await from.getByLabel("Message input").press("Enter");
+  await from.getByRole("button", { name: "Send message" }).click();
 }
 
 test.afterEach(async () => {

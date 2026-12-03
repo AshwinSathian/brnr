@@ -118,12 +118,16 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
     };
   }, [open, id, anchorRef]);
 
-  // Top-layer menus don't follow their trigger: hide on scroll (outside the menu) and resize.
+  // Top-layer menus don't follow their trigger: hide once a scroll (outside the menu) or a
+  // resize moves the trigger. A scroll event that moved nothing (the log re-pinning) keeps it.
   useEffect(() => {
     if (!open) return;
+    const at = anchorRef.current?.getBoundingClientRect();
     const hide = (e: Event) => {
       const el = ref.current;
       if (el && e.target instanceof Node && el.contains(e.target)) return;
+      const now = anchorRef.current?.getBoundingClientRect();
+      if (e.type === "scroll" && at && now && Math.abs(now.top - at.top) < 1 && Math.abs(now.left - at.left) < 1) return;
       if (el?.matches(":popover-open")) el.hidePopover();
     };
     document.addEventListener("scroll", hide, true);
@@ -132,7 +136,7 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
       document.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
     };
-  }, [open]);
+  }, [open, anchorRef]);
 
   function close() {
     focusAnchor();

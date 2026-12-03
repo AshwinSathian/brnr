@@ -1,5 +1,5 @@
 import React from "react";
-import { Shield } from "lucide-react";
+import { LogOut, Shield, ShieldCheck } from "lucide-react";
 import { Button } from "../ui/Button";
 import { formatChatCode } from "../../lib/chatCode";
 import type { ChatState } from "../../chat/state";
@@ -33,6 +33,23 @@ export function JoinedRow({
       <Button variant="secondary" icon={<Shield size={16} />} onClick={onCompare}>
         Compare safety numbers
       </Button>
+    </li>
+  );
+}
+
+const HM = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
+
+/** Something that happened in the chat, as a quiet line in the log with its time. */
+export function LogEventRow({ event }: { event: ChatState["events"][number] }): React.ReactElement {
+  const [icon, words] =
+    event.kind === "left" ? [<LogOut key="i" size={14} />, "They left the chat"] : [<ShieldCheck key="i" size={14} />, "You verified their safety number"];
+  return (
+    <li className="log-event meta" data-kind={event.kind}>
+      <span aria-hidden="true">{icon}</span>
+      <span>{words}</span>
+      <time className="num" dateTime={new Date(event.at).toISOString()}>
+        {HM.format(event.at)}
+      </time>
     </li>
   );
 }

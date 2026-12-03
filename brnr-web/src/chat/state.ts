@@ -43,6 +43,11 @@ export type ChatState = Readonly<{
    * first when null. `sent` counts our messages that go to them; `by` is who arrived.
    */
   joined: Readonly<{ after: string | null; sent: number; by: "contact" | "you" }> | null;
+  /**
+   * Things that happened in the chat, as lines in the log anchored like the joined row: they
+   * left, or this person verified the safety number. Held only in this tab.
+   */
+  events: ReadonlyArray<LogEvent>;
   /** The person marked the safety numbers as matching (L4); cleared by a key change. */
   verified: boolean;
   /** Our deletes for both waiting out their 5 s Undo (O6): hidden here, not yet sent. */
@@ -50,6 +55,8 @@ export type ChatState = Readonly<{
   /** Received view-once messages the person chose to reveal; each burns 2 s later (A11Y-13). */
   revealed: ReadonlySet<string>;
 }>;
+
+export type LogEvent = Readonly<{ kind: "left" | "verified"; after: string | null; at: number }>;
 
 export const initialState = (): ChatState => ({
   status: "connecting",
@@ -67,6 +74,7 @@ export const initialState = (): ChatState => ({
   refusal: null,
   outdated: false,
   joined: null,
+  events: [],
   verified: false,
   held: new Set(),
   revealed: new Set(),
@@ -114,7 +122,8 @@ export type Action =
   /** The tab leaves the chat. `clear` drops every message (ended, wiped); identity discards the queue. */
   | Readonly<{ t: "end"; refusal: Refusal | null; clear?: boolean }>
   | Readonly<{ t: "outdated" }>
-  | Readonly<{ t: "verified"; on: boolean }>
+  /** `now`: the person just marked it (a line in the log), not a restore on load. */
+  | Readonly<{ t: "verified"; on: boolean; now?: boolean }>
   /** A delete for both starts (on) or ends (off) its Undo window. */
   | Readonly<{ t: "hold"; messageId: string; on: boolean }>
   /** "Clear this screen" (D11): every message here goes; the seat stays. */
@@ -128,22 +137,21 @@ const lastKey = (ms: ReadonlyArray<ChatMessage>) => {
   return last ? messageKey(last) : null;
 };
 
-/** Fewer messages; the joined row's anchor moves to the nearest earlier one that's left. */
+/** Fewer messages; the joined row's and the events' anchors move to the nearest earlier one that's left. */
 function withMessages(s: ChatState, messages: ChatMessage[]): ChatState {
-  const j = s.joined;
-  if (!j?.after) return { ...s, messages };
   const kept = new Set(messages.map(messageKey));
-  if (kept.has(j.after)) return { ...s, messages };
-  const i = s.messages.findIndex((m) => messageKey(m) === j.after);
-  let after: string | null = null;
-  for (const m of s.messages.slice(0, Math.max(i, 0)).reverse()) {
-    if (kept.has(messageKey(m))) {
-      after = messageKey(m);
-      break;
-    }
-  }
-  return { ...s, messages, joined: { ...j, after } };
+  const anchor = (after: string | null): string | null => {
+    if (after === null || kept.has(after)) return after;
+    const i = s.messages.findIndex((m) => messageKey(m) === after);
+    for (const m of s.messages.slice(0, Math.max(i, 0)).reverse()) if (kept.has(messageKey(m))) return messageKey(m);
+    return null;
+  };
+  const j = s.joined;
+  const joined = j && anchor(j.after) !== j.after ? { ...j, after: anchor(j.after) } : j;
+  const events = s.events.some((e) => anchor(e.after) !== e.after) ? s.events.map((e) => ({ ...e, after: anchor(e.after) })) : s.events;
+  return { ...s, messages, joined, events };
 }
+const withEvent = (s: ChatState, kind: LogEvent["kind"]): ChatState["events"] => [...s.events, { kind, after: lastKey(s.messages), at: Date.now() }];
 
 const peerOf = (p: ChatParticipantPayload): Peer => ({ participantId: p.participantId, online: p.online, state: p.state });
 
@@ -229,7 +237,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return { ...s, peer: { ...s.peer, online: a.online }, ...(a.online ? {} : { isPeerTyping: false }) };
     case "left":
       if (s.peer?.participantId !== a.participantId) return s;
-      return { ...s, peer: { ...s.peer, online: false, state: "left" }, isPeerTyping: false };
+      if (s.peer.state === "left") return s;
+      return { ...s, peer: { ...s.peer, online: false, state: "left" }, isPeerTyping: false, events: withEvent(s, "left") };
     case "typing":
       return s.isPeerTyping === a.on ? s : { ...s, isPeerTyping: a.on };
     case "seen": {
@@ -254,7 +263,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
     case "safety":
       return { ...s, peerSafetyGroups: a.groups, ...(a.groups ? {} : { verified: false }) };
     case "verified":
-      return s.verified === a.on ? s : { ...s, verified: a.on };
+      if (s.verified === a.on) return s;
+      return { ...s, verified: a.on, ...(a.on && a.now ? { events: withEvent(s, "verified") } : {}) };
     case "hold": {
       if (s.held.has(a.messageId) === a.on) return s;
       const held = new Set(s.held);
@@ -265,7 +275,7 @@ export function reduce(s: ChatState, a: Action): ChatState {
     case "reveal":
       return s.revealed.has(a.messageId) ? s : { ...s, revealed: new Set(s.revealed).add(a.messageId) };
     case "clear":
-      return { ...s, messages: [], held: new Set(), joined: s.joined && { ...s.joined, after: null } };
+      return { ...s, messages: [], held: new Set(), joined: s.joined && { ...s.joined, after: null }, events: s.events.map((e) => ({ ...e, after: null })) };
     case "requeue": {
       const ids = new Set(a.cmids);
       return {

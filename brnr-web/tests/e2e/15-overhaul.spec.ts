@@ -373,3 +373,59 @@ test.describe("@burn enter motion and the burn", () => {
     expect(Math.abs((await anchor.boundingBox())!.y - y0)).toBeLessThanOrEqual(2);
   });
 });
+
+test.describe("@header header, fuse, log events, leaving", () => {
+  test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+  test.afterEach(async ({ browser }) => {
+    for (const c of browser.contexts()) await c.close();
+  });
+
+  test("one row at 390 with the fuse; trust is reachable; verifying writes a line in the log", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    await send(p2, p1, "hello");
+    const header = p1.locator(".chat-header");
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(64);
+    // The chat's life as a line: nearly whole at the start of a 24 h chat.
+    const fuse = p1.locator(".fuse");
+    await expect(fuse).toBeVisible();
+    const left = Number(await fuse.evaluate((e) => getComputedStyle(e).getPropertyValue("--left")));
+    expect(left).toBeGreaterThan(0.95);
+    expect(left).toBeLessThanOrEqual(1);
+    await expect(p1.locator(".chat-header-phase")).toHaveText("Encrypted");
+    // Safety: one button in the header, its state in its name; no chip.
+    const safety = header.getByRole("button", { name: "Safety number: not verified" });
+    await expect(safety).toBeVisible();
+    await safety.click();
+    await p1.getByRole("button", { name: "They match. Mark verified." }).click();
+    await p1.keyboard.press("Escape");
+    await expect(header.getByRole("button", { name: "Safety number: verified by you" })).toBeVisible();
+    await expect(p1.locator(".log-event").filter({ hasText: "You verified their safety number" })).toBeVisible();
+    // Their side doesn't learn it.
+    await expect(p2.locator(".log-event").filter({ hasText: "verified" })).toHaveCount(0);
+  });
+
+  test("they leave: a line in the log and the composer offers Wipe now or a new chat; the leaver sees You left", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    await send(p1, p2, "bye?");
+    await p2.getByRole("button", { name: "More options" }).click();
+    await p2.getByRole("menuitem", { name: "Leave chat" }).click();
+    await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+    await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+    await expect(p2.getByRole("button", { name: "Start a new chat" })).toBeVisible();
+
+    await expect(p1.locator(".log-event").filter({ hasText: "They left the chat" })).toBeVisible({ timeout: 10_000 });
+    await expect(p1.getByLabel("Message input")).toHaveCount(0);
+    const bar = p1.getByRole("group", { name: "They left" });
+    await expect(bar.getByRole("button", { name: "Start a new chat" })).toBeVisible();
+    await bar.getByRole("button", { name: "Wipe now" }).click();
+    await expect(p1.getByRole("dialog", { name: "Wipe this chat?" })).toBeVisible();
+  });
+
+  test("the burn glyph is a ring that empties by step", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    await send(p1, p2, "ring");
+    const glyph = p1.locator(".msg-mine .burn-glyph").last();
+    await expect(glyph.locator("svg circle")).toHaveCount(2);
+    await expect(glyph).toHaveAttribute("data-step", "0");
+  });
+});

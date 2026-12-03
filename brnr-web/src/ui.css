@@ -437,7 +437,9 @@
 .chat-header-code { font-size: var(--text-sm); line-height: var(--leading-sm); letter-spacing: 0.08em; }
 .chat-header-status {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  white-space: nowrap;
   align-items: center;
   gap: var(--sp-1);
   font-size: var(--text-xs);
@@ -692,7 +694,9 @@
   overscroll-behavior: contain;
 }
 /* Short chats sit by the composer, as a conversation does, not under the header. */
-.chat-log-content { margin-block-start: auto; flex-shrink: 0; display: flex; flex-direction: column; }
+/* Clipped on the block axis: an entering message's translate and scale would otherwise add
+   scrollable overflow that no ResizeObserver sees, and the log's pin would chase it. */
+.chat-log-content { margin-block-start: auto; flex-shrink: 0; display: flex; flex-direction: column; overflow: visible clip; }
 .chat-log-content:has(> .empty-state) { flex: 1; }
 .date-sep { display: flex; align-items: center; gap: var(--sp-3); margin-block: var(--sp-3) var(--sp-1); }
 .date-sep::before, .date-sep::after { content: ""; flex: 1; border-block-start: 1px solid var(--border); }
@@ -930,16 +934,6 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
    greyscale): step 0 has four filled, step 3 one, the quarter before twelve. A clock runs
    clockwise in every script, so the corners are physical. */
 .burn-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); }
-.burn-glyph > span[aria-hidden] { display: inline-grid; grid-template: repeat(2, 5px) / repeat(2, 5px); gap: 1px; }
-/* A filled quarter is solid; an empty one is a 1px outline. */
-.burn-glyph i { display: block; background: currentColor; }
-.burn-glyph i:nth-child(1) { grid-area: 1 / 1; border-top-left-radius: 5px; }
-.burn-glyph i:nth-child(2) { grid-area: 2 / 1; border-bottom-left-radius: 5px; }
-.burn-glyph i:nth-child(3) { grid-area: 2 / 2; border-bottom-right-radius: 5px; }
-.burn-glyph i:nth-child(4) { grid-area: 1 / 2; border-top-right-radius: 5px; }
-.burn-glyph[data-step="1"] i:nth-child(4),
-.burn-glyph[data-step="2"] i:nth-child(n + 3),
-.burn-glyph[data-step="3"] i:nth-child(n + 2) { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 @media (forced-colors: active) { .burn-glyph { forced-color-adjust: none; color: CanvasText; } }
 /* A leaving message is eaten from the bottom by a rising burn line with an ember edge: --burn
    is the line's height in the ghost. Without @property support it jumps, then fades. */
@@ -1044,6 +1038,72 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
     scale: var(--enter-scale);
   }
 }
+
+/* ── S5: header, fuse, log events, leaving ───────────────────────────────── */
+/* The header's foot is the fuse: what's left of the chat's 24 hours, an ember tip at now and
+   ash behind. It burns from the end toward the start. */
+.fuse { position: absolute; inset-inline: 0; inset-block-end: -1px; block-size: 2px; pointer-events: none; }
+.fuse-line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--left) * 100%);
+  background: linear-gradient(to var(--fuse-to, right), var(--border-control), var(--accent) calc(100% - 3rem), var(--accent));
+  border-radius: var(--r-full);
+  transition: inline-size var(--dur-sheet) var(--ease-out);
+}
+:dir(rtl) .fuse { --fuse-to: left; }
+.fuse-tip {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(var(--left) * 100%);
+  inline-size: 6px;
+  block-size: 6px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px 1px var(--accent);
+  transition: inset-inline-start var(--dur-sheet) var(--ease-out);
+}
+:dir(rtl) .fuse-tip { translate: 50% -50%; }
+@media (forced-colors: active) { .fuse-line, .fuse-tip { background: CanvasText; box-shadow: none; } }
+/* Trust in ink: the shield is quiet until verified, then it reads as the text does. */
+.safety-btn { color: var(--text-muted); }
+.safety-btn[data-verified] { color: var(--text-primary); }
+/* What happened in the chat: a quiet centred line with its time, like the date. */
+.log-event {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-block: var(--sp-4) var(--sp-2);
+  text-align: center;
+}
+.log-event > span[aria-hidden] { display: inline-flex; }
+.log-event time { opacity: 0.8; }
+.log-event[data-kind="verified"] { color: var(--text-primary); }
+/* They left: where the composer was, the reason and two ways on. */
+.left-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--safe-area-bottom));
+  background: var(--bg);
+  border-block-start: 1px solid var(--border);
+  animation: rise var(--dur-enter) var(--spring) both;
+}
+.left-bar-actions { display: flex; gap: var(--sp-2); }
+.left-bar-actions > * { flex: 1; }
+/* The burn ring: a track and the part still left, a quarter less each step, clockwise from 12. */
+.burn-ring { display: block; rotate: -90deg; }
+.burn-ring circle { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.burn-ring-track { opacity: 0.3; }
+.burn-ring-fill { stroke-dasharray: 4 4; transition: stroke-dasharray var(--dur-sheet) var(--ease-out); }
+.burn-glyph[data-step="1"] .burn-ring-fill { stroke-dasharray: 3 4; }
+.burn-glyph[data-step="2"] .burn-ring-fill { stroke-dasharray: 2 4; }
+.burn-glyph[data-step="3"] .burn-ring-fill { stroke-dasharray: 1 4; }
+.burn-glyph[data-step="3"] { color: var(--accent); }
 
 /* ── S3: bubble content and state ──────────────────────────────────────────── */
 /* One to three emoji: large and bare, no bubble. */

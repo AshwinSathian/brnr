@@ -15,12 +15,12 @@ import { chatLink } from "../lib/chatCode";
 import { copyText, shareLink } from "../lib/share";
 import { alertJoined, askToNotify, clearJoinAlert, initialNotifyState, type NotifyState } from "../lib/joinAlert";
 import { CodeCard } from "../components/chat/CodeCard";
-import { JoinedRow } from "../components/chat/JoinedRow";
+import { JoinedRow, LogEventRow } from "../components/chat/JoinedRow";
 import { ChatRefusal } from "./ChatRefusal";
 import { ChatHeader } from "../components/chat/ChatHeader";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
-import { CHAT_BURN_MS, MessageActionBar, MessageList } from "../components/chat/MessageList";
+import { CHAT_BURN_MS, MessageActionBar, MessageList, type LogInsert } from "../components/chat/MessageList";
 import { EmptyState } from "../components/chat/EmptyState";
 import { ConnectivityBanner } from "../components/chat/ConnectivityBanner";
 import { useConnectivity } from "../hooks/useConnectivity";
@@ -43,10 +43,26 @@ function useRoomAnnouncement(phase: RoomPhase): string {
   if (phase !== prevPhase) {
     setPrevPhase(phase);
     if (phase === "contactAway") setText("They stepped away.");
-    else if (phase === "contactLeft") setText("They left this chat.");
+    // They left: the log's own line says it.
     else if (phase === "paired" && prevPhase === "contactAway") setText("They're back.");
   }
   return text;
+}
+
+/**
+ * The header's phase, settled: away and reconnecting show only after a second, so a blip
+ * (a tab switch, a dropped packet) doesn't flash in the header. Everything else is at once.
+ */
+function useSettledPhase(phase: RoomPhase): RoomPhase {
+  const blip = phase === "contactAway" || phase === "reconnecting";
+  const [shown, setShown] = useState(phase);
+  if (!blip && shown !== phase) setShown(phase);
+  useEffect(() => {
+    if (!blip) return;
+    const t = setTimeout(() => setShown(phase), 1000);
+    return () => clearTimeout(t);
+  }, [phase, blip]);
+  return blip ? shown : phase;
 }
 
 /** The connection status region's words: transitions only (A11Y-6). */
@@ -156,6 +172,8 @@ function useHiddenUnread(messages: ChatMessage[], selfId: string): number {
 
 /** Within this many pixels of the newest line, the log counts as pinned to it. */
 const PIN_SLACK_PX = 48;
+/** Every chat ends 24 hours after it starts (D6): the fuse's full length. */
+const DAY_MS = 24 * 3_600_000;
 
 /**
  * Keeps the log on its newest line while the reader is there (UX overhaul S2): whatever
@@ -293,6 +311,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const [safetyOpen, setSafetyOpen] = useState(false);
   /** The one destructive dialog open, if any: each flow has exactly one confirm (CQ-16, D12). */
   const [confirm, setConfirm] = useState<"wipe" | "clear" | "leave" | null>(null);
+  /** We left: the ended screen says so, with the way to a new chat. */
+  const [youLeft, setYouLeft] = useState(false);
   /** Waiting for the server to answer the confirmed action; the dialog stays open meanwhile. */
   const [busy, setBusy] = useState(false);
   const [clearing, burnLog] = useClearBurn();
@@ -423,9 +443,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     else
       void session.leaveChat().then((ok) => {
         done(ok, "Couldn't leave the chat. Check your connection, then try again.");
-        if (ok) void navigate("/", { replace: true });
+        if (ok) setYouLeft(true);
       });
-  }, [busy, confirm, session, panicWipe, navigate, showToast, burnLog]);
+  }, [busy, confirm, session, panicWipe, showToast, burnLog]);
 
   const composerFocus = () => document.querySelector<HTMLElement>('[aria-label="Message input"]')?.focus();
 
@@ -528,6 +548,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const msLeft = state.chatEndsAt === null ? null : state.chatEndsAt - serverNow;
   const endNote = useCountdownNote(msLeft);
   const announcement = useRoomAnnouncement(phase);
+  const headerPhase = useSettledPhase(phase);
   // An ended chat that had messages shows its burn moment first (L7): the log burns, then
   // the ended screen. Any other refusal shows at once.
   const shownRefusal = useDelayedRefusal(state.refusal, state.messages.length > 0);
@@ -539,20 +560,20 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     [state.messages, state.held],
   );
   const renderList = rest;
-  /** The joined row goes right after the message that was last when they joined. */
-  const joinedIndex = useMemo(() => {
-    if (!state.joined) return -1;
-    const after = state.joined.after;
-    if (after === null) return 0;
-    const i = renderList.findIndex((m) => messageKey(m) === after);
-    return i < 0 ? 0 : i + 1;
-  }, [renderList, state.joined]);
   const openSafety = useCallback(() => setSafetyOpen(true), []);
-  // The same element while the join doesn't change, so the memoised list holds (ZCQ-2).
-  const joinedRow = useMemo(
-    () => state.joined && <JoinedRow joined={state.joined} chatId={chatId} onCompare={openSafety} />,
-    [state.joined, chatId, openSafety],
-  );
+  // The joined row and the events, each right after the message that was last when it
+  // happened. The same elements while they don't change, so the memoised list holds (ZCQ-2).
+  const inserts = useMemo(() => {
+    const at = (after: string | null) => {
+      if (after === null) return 0;
+      const i = renderList.findIndex((m) => messageKey(m) === after);
+      return i < 0 ? 0 : i + 1;
+    };
+    const out: LogInsert[] = [];
+    if (state.joined) out.push({ key: "joined", index: at(state.joined.after), node: <JoinedRow joined={state.joined} chatId={chatId} onCompare={openSafety} /> });
+    for (const e of state.events) out.push({ key: `event-${e.kind}-${e.at}`, index: at(e.after), node: <LogEventRow event={e} /> });
+    return out;
+  }, [renderList, state.joined, state.events, chatId, openSafety]);
   // On 1 h and 4 h chats, messages burn long before the chat ends: the header says when the
   // next one goes (ZUX-3). On 24 h and session chats, the chat's end is what decides.
   const timed = state.chatTtl === "1h" || state.chatTtl === "4h";
@@ -572,6 +593,15 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
         <title>BRNR</title>
         <h1 className="ended-title">BRNR updated. Reloading…</h1>
       </main>
+    );
+  }
+
+  if (youLeft) {
+    return (
+      <>
+        <title>{tabTitle("ended", 0)}</title>
+        <ChatRefusal refusal={{ kind: "left" }} onStartNew={() => void navigate("/", { replace: true })} />
+      </>
     );
   }
 
@@ -599,7 +629,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
         <main className="chat-column" inert={(!!state.refusal && !shownRefusal) || undefined}>
           <ChatHeader
             chatId={chatId}
-            phase={phase}
+            phase={headerPhase}
             status={state.status}
             offline={conn.state === "offline"}
             encrypted={!!state.peerSafetyGroups}
@@ -618,6 +648,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             endsAt={state.chatEndsAt === null ? null : state.chatEndsAt - session.skewMs}
             endsIn={msLeft === null ? null : countdownLabel(msLeft)}
             nextBurnIn={nextBurnLeft === null ? null : countdownLabel(nextBurnLeft)}
+            lifeLeft={msLeft === null ? null : msLeft / DAY_MS}
             peerNickname={state.peerNickname}
             menuTriggerRef={menuTriggerRef}
           />
@@ -645,7 +676,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           <div ref={listRef} onScroll={handleScroll} className="chat-log" role="log" aria-label="Messages" aria-relevant="additions" data-burning={burningAll || undefined} data-live={live || undefined}>
             <div ref={contentRef} className="chat-log-content">
             {/* Kept while an expired chat shows its burn moment, so its messages can burn. */}
-            {state.messages.length === 0 && !joinedRow && !(state.refusal && !shownRefusal) ? (
+            {state.messages.length === 0 && inserts.length === 0 && !(state.refusal && !shownRefusal) ? (
               !waiting && <EmptyState />
             ) : (
               <MessageList
@@ -659,8 +690,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
                 revealed={state.revealed}
                 peerNickname={state.peerNickname}
                 selectedId={selectedId}
-                joinedRow={joinedRow}
-                joinedIndex={joinedIndex}
+                inserts={inserts}
                 actions={messageActions}
                 onRetry={retryMessage}
                 onDeleteUnsent={deleteMessage}
@@ -718,6 +748,20 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             />
           )}
 
+          {state.peer?.state === "left" && !state.refusal ? (
+            // They left: nothing can be sent. Say so where the composer was, with what to do next.
+            <div className="left-bar" role="group" aria-label="They left">
+              <p className="body-text">They left. Nothing more can be sent here.</p>
+              <div className="left-bar-actions">
+                <Button variant="danger" icon={<Flame size={16} />} onClick={openWipe}>
+                  Wipe now
+                </Button>
+                <Button variant="secondary" onClick={() => void navigate("/", { replace: true })}>
+                  Start a new chat
+                </Button>
+              </div>
+            </div>
+          ) : (
           <Composer
             onSend={(text, opts) => {
               // Your own message always takes you to it.
@@ -729,14 +773,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onTypingStop={typingStop}
             disabled={state.peer?.state === "left" || !!state.refusal}
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
-            placeholder={
-              state.peer?.state === "left"
-                ? "They left this chat"
-                : waiting
-                  ? "Write the first message…"
-                  : undefined
-            }
+            placeholder={waiting ? "Write the first message…" : undefined}
           />
+          )}
         </main>
       </div>
 

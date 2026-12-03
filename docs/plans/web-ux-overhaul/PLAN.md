@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S5 next.
+Now: S6 doing.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -72,13 +72,13 @@ Touch: `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/
 Checks: C13
 - Risk: mask animation janks on low-end Android. Detect: 11-render-profile + Lighthouse in gates:web. Fallback: plain fade under `(update: slow)`.
 
-### S5: Header, status sentence, fuse, log events, leaving [todo]
+### S5: Header, status sentence, fuse, log events, leaving [done]
 Goal: one-row header (≤64px at 390) with the fuse; one live status sentence (Waiting / Here / Away / Left / Reconnecting, debounced 1 s); join, leave, verify, key change as log lines; when they leave, the composer is disabled with the reason and offers Wipe now / Start a new chat; the leaver lands on the ended screen ("You left the chat"); burn glyph becomes a depleting ring; verified state in ink.
-Touch: `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/chat/Fuse.tsx` (new), `brnr-web/src/components/chat/JoinedRow.tsx`, `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/lib/refusal.ts`, `brnr-web/src/chat/state.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Touch: `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/chat/Fuse.tsx` (new), `brnr-web/src/components/chat/JoinedRow.tsx`, `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/logModel.ts` (new), `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/lib/refusal.ts`, `brnr-web/src/chat/state.ts`, `brnr-web/src/chat/state.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/components/ui/Menu.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/09-lifecycle.spec.ts`, `brnr-web/tests/e2e/14-z-ui.spec.ts`, `brnr-web/tests/e2e/05-chat-page.spec.ts`, `brnr-web/tests/e2e/07-accessibility.spec.ts`, `brnr-web/tests/e2e/11-render-profile.spec.ts`, `brnr-web/tests/e2e/12-chaos.spec.ts`, `brnr-web/tests/e2e/13-z-logic.spec.ts`
 Checks: C4
 - Risk: losing a fact the chips showed. Detect: C4 asserts Encrypted and verification state are reachable from the header. Fallback: keep one compact lock+state token.
 
-### S6: Desktop rail and phone sheet [todo]
+### S6: Desktop rail and phone sheet [doing]
 Goal: at ≥1100px a side rail holds chat facts and actions; on phone the same content opens as a sheet from the header; the kebab menu keeps only what the rail doesn't hold.
 Touch: `brnr-web/src/components/chat/ChatRail.tsx` (new), `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
 Checks: C5
@@ -123,3 +123,6 @@ Checks: C8, C9, C10
 - 2026-12-04 04:00: jig verify S4: C13 pass
 - 2026-12-04 04:12: jig verify S4: C13 pass
 - 2026-12-04: S4 done. Live messages grow in from their sender's corner on the spring via @starting-style, gated by data-live on the log (set a frame after the first sync), so history and ghosts paint still; reduced motion leaves only the fade (new --enter-scale token). The burn chars: three composited mask layers (solid ∪ (char.svg noise ∩ rising line)) with an ember band sized in px; ghosts of the first message burn below the date and joined rows. The log owns scroll anchoring (overflow-anchor: none plus useLogPin's anchor) because Chrome's native anchoring drifted 6 px when a ghost left and Safari before 18 has none; a mutation run without it moved the reader 136 px. Unpinning now ignores a scrollTop fall no bigger than the content shrank (a reload's clamp read as the reader moving). Touch grew index.css, helpers.ts (settle: wait for finite animations) and 09-lifecycle (axe audits the resting page, not a message mid-fade).
+- 2026-12-04 05:00: jig verify S5: C4 pass
+- 2026-12-04: S5 done. The header is one row: code, one status sentence (away and reconnecting debounced 1 s so a blip doesn't flash), the trust state as one shield button (ink with a check once verified), and the fuse along its foot. Leaving and verifying are timestamped lines in the log; key-change lines are moot because a key change closes the chat (D9). When they leave, the composer becomes a bar with Wipe now and Start a new chat; the leaver lands on "You left the chat." The burn glyph is a ring that empties by quarter.
+- 2026-12-04: S5 also fixed two things the slice exposed. The header and message menus closed themselves when a scroll event moved nothing (the log re-pinning); Menu now hides on scroll only when its trigger moved. And on WebKit an entering message's translate and scale added scrollable overflow that no ResizeObserver saw, so the pin chased it and lost; .chat-log-content now clips its block axis. Specs that sent with Enter now press Send, since S3 made Enter a newline on touch; those runs found it on mobile-safari.

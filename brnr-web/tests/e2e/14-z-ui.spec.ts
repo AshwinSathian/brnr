@@ -18,7 +18,10 @@ test.describe("mocked chat", () => {
     await composingEnter(page, '[aria-label="Message input"]');
     await expect(input).toHaveValue("にほんご");
     await expect(page.locator(".bubble")).toHaveCount(0);
+    // A plain Enter sends where the pointer is fine; on touch it is a new line (S3).
+    const fine = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
     await input.press("Enter");
+    if (!fine) return expect(page.locator(".bubble")).toHaveCount(0);
     await expect(page.locator(".bubble")).toHaveCount(1);
     await expect(input).toHaveValue("");
   });
@@ -95,7 +98,7 @@ test.describe("real sockets", () => {
 
   async function send(from: Page, to: Page, text: string) {
     await from.getByLabel("Message input").fill(text);
-    await from.getByLabel("Message input").press("Enter");
+    await from.getByRole("button", { name: "Send message" }).click();
     await expect(to.getByText(text)).toBeVisible({ timeout: 10_000 });
   }
 
@@ -119,7 +122,7 @@ test.describe("real sockets", () => {
     // The actions button says which message it is for; the menu it opens is not in the log.
     const actions = p1.getByRole("button", { name: "Message actions" }).last();
     await expect(actions).toHaveAccessibleDescription("second from the joiner");
-    await actions.click();
+    await actions.press("Enter"); // on touch the button sits under the bubble: hold opens the bar
     await expect(p1.getByRole("menu", { name: "Message actions" })).toBeVisible();
     expect(await p1.evaluate(() => !!document.getElementById("message-actions")?.closest('[role="log"]'))).toBe(false);
   });
@@ -133,11 +136,11 @@ test.describe("real sockets", () => {
     await expect(p1.locator(".burn-glyph")).toHaveCount(1);
     await expect(p1.locator(".msg-mine").last().locator(".burn-glyph")).toHaveCount(1);
     await expect(p1.locator(".burn-glyph").first()).toContainText(/Burns (from )?tomorrow at \d/);
-    // Four quarters in a 2×2 grid, not bars in a row.
-    const boxes = await p1.locator(".burn-glyph i").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
-    expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(2);
-    expect(new Set(boxes.map((b) => Math.round(b.left))).size).toBe(2);
-    expect(new Set(boxes.map((b) => Math.round(b.height))).size).toBe(1);
+    // A ring (a track and what's left), square, not bars in a row (UX overhaul S5).
+    const ring = p1.locator(".burn-glyph .burn-ring");
+    await expect(ring.locator("circle")).toHaveCount(2);
+    const box = (await ring.boundingBox())!;
+    expect(Math.round(box.width)).toBe(Math.round(box.height));
   });
 
   test("view once: the revealed text takes focus, and the burn leaves focus on a control (ZA11Y-3)", async ({ browser }) => {
@@ -145,7 +148,7 @@ test.describe("real sockets", () => {
     await send(p1, p2, "a normal one");
     await p1.getByRole("button", { name: "View once" }).click();
     await p1.getByLabel("Message input").fill("read me once");
-    await p1.getByLabel("Message input").press("Enter");
+    await p1.getByRole("button", { name: "Send message" }).click();
     const reveal = p2.getByRole("button", { name: /Show message/ });
     await expect(reveal).toBeVisible({ timeout: 10_000 });
     await reveal.focus();

@@ -37,6 +37,8 @@ function copyFor(r: Refusal): Copy {
       return { icon: <MonitorSmartphone size={40} />, title: "This chat is open in another tab." };
     case "moved":
       return { icon: <MonitorSmartphone size={40} />, title: "Moved to another tab." };
+    case "left":
+      return { icon: <LogOut size={40} />, title: "You left the chat.", body: "You can't come back to it. It burns when they leave too, or when its time runs out." };
     case "ended":
       if (r.reason === "wiped" && r.by)
         return {

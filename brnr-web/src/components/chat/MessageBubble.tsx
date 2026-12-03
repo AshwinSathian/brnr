@@ -296,15 +296,14 @@ function Bubble({
         {/* Sent time first, then when it burns: two times, never side by side unexplained. */}
         <span className="meta num">{time(msg.createdAt)}</span>
         {glyphStep !== null && !ash && (
-          // Once per run, both sides (UX-5, ZUX-4): a timer that empties clockwise, by shape as
-          // well as colour. In words too, for screen readers; shown at step 3.
+          // Once per run, both sides (UX-5, ZUX-4): a ring that empties clockwise. In words too,
+          // for screen readers; shown at step 3.
           <span className="burn-glyph" data-step={glyphStep} title={burnWords || undefined}>
-            <span aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
+            {/* A ring that empties a quarter a step, by shape as well as colour. */}
+            <svg aria-hidden="true" className="burn-ring" viewBox="0 0 12 12" width="12" height="12">
+              <circle className="burn-ring-track" cx="6" cy="6" r="4.5" />
+              <circle className="burn-ring-fill" cx="6" cy="6" r="4.5" pathLength="4" />
+            </svg>
             {/* One node whose class changes at step 3, so the log never sees an addition. */}
             <span className={glyphStep === 3 ? "meta" : "sr-only"}>{burnWords}</span>
           </span>

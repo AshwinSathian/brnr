@@ -127,7 +127,7 @@ test.describe("Chat Page", () => {
     await page.getByRole("switch", { name: "Discreet mode" }).check();
     await page.keyboard.press("Escape");
     await page.getByLabel("Message input").fill("secret words");
-    await page.getByLabel("Message input").press("Enter");
+    await page.getByRole("button", { name: "Send message" }).click();
     const text = page.locator(".msg-text", { hasText: "secret words" });
     await expect(text).toHaveCSS("filter", /blur/);
     await text.hover();

@@ -93,7 +93,7 @@ test("ZCOR-2: Use it here takes the other tab's queued messages along, and the c
   const [p1, code] = await create(browser);
   for (const t of ["handed one", "handed two"]) {
     await p1.getByLabel("Message input").fill(t);
-    await p1.getByLabel("Message input").press("Enter");
+    await p1.getByRole("button", { name: "Send message" }).click();
   }
   await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(2);
 

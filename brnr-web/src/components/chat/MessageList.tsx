@@ -38,6 +38,9 @@ function burnsOf(rows: ReadonlyArray<Row>, skew: number, serverNow: number, sess
   });
 }
 
+/** A row in the log that isn't a message, placed before the message at `index` (or last). */
+export type LogInsert = { key: string; index: number; node: React.ReactNode };
+
 /** What can be done to one message: the shared Menu and the touch action bar use the same list. */
 export type MessageActions = {
   /** Null while not connected: a reaction can't be sent (COR-12). */
@@ -71,9 +74,8 @@ type Props = {
   revealed: ReadonlySet<string>;
   peerNickname: string | null;
   selectedId: string | null;
-  /** The joined row, and the index of the message it goes before (L3). */
-  joinedRow: React.ReactNode;
-  joinedIndex: number;
+  /** Rows that aren't messages (the joined row, events), each before the message at `index` (L3). */
+  inserts: ReadonlyArray<LogInsert>;
   actions: MessageActions;
   onRetry: (cmid: string) => void;
   onDeleteUnsent: (messageId: string) => void;
@@ -127,8 +129,7 @@ function List({
   revealed,
   peerNickname,
   selectedId,
-  joinedRow,
-  joinedIndex,
+  inserts,
   actions,
   onRetry,
   onDeleteUnsent,
@@ -303,7 +304,7 @@ function List({
           {r.date}
         </li>,
       );
-    if (i === joinedIndex) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+    for (const x of inserts) if (x.index === i) items.push(<React.Fragment key={x.key}>{x.node}</React.Fragment>);
     // Ghosts with no message left before them burn where they were: above the first message,
     // below its date and the joined row.
     if (i === 0) items.push(...ghostsAfter(null));
@@ -337,7 +338,7 @@ function List({
       ...ghostsAfter(messageKey(r.msg)),
     );
   });
-  if (joinedIndex === rows.length) items.push(<React.Fragment key="joined">{joinedRow}</React.Fragment>);
+  for (const x of inserts) if (x.index >= rows.length) items.push(<React.Fragment key={x.key}>{x.node}</React.Fragment>);
   if (rows.length === 0) items.push(...ghostsAfter(null));
 
   return (

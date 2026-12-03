@@ -1199,7 +1199,7 @@ export class ChatSession {
   /** "They match. Mark verified." (L4). False if the pin isn't ok (a key change, or none yet). */
   markVerified = async (): Promise<boolean> => {
     const ok = await markPinVerified(this.chatId);
-    if (ok) this.dispatch({ t: "verified", on: true });
+    if (ok) this.dispatch({ t: "verified", on: true, now: true });
     return ok;
   };
 

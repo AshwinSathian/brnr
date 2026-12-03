@@ -125,7 +125,7 @@ test.describe("axe sweep (TO-9, L5)", () => {
   test("Chat (not connected) with a queued message, and each dialog it opens", async ({ page }) => {
     await goToChat(page);
     await page.getByLabel("Message input").fill("queued for the axe");
-    await page.getByLabel("Message input").press("Enter");
+    await page.getByRole("button", { name: "Send message" }).click();
     expect(await scan(page)).toEqual([]);
     for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Wipe chat"]) {
       await page.getByRole("button", { name: "More options" }).click();
@@ -154,7 +154,7 @@ test.describe("reflow and forced colours (L5)", () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await goToChat(page);
     await page.getByLabel("Message input").fill("x".repeat(300));
-    await page.getByLabel("Message input").press("Enter");
+    await page.getByRole("button", { name: "Send message" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     // The actions stay on the code's row (A11Y-9).
     const tops = await page.locator(".chat-header > button").evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
@@ -165,7 +165,7 @@ test.describe("reflow and forced colours (L5)", () => {
     await page.emulateMedia({ forcedColors: "active" });
     await goToChat(page);
     await page.getByLabel("Message input").fill("bordered");
-    await page.getByLabel("Message input").press("Enter");
+    await page.getByRole("button", { name: "Send message" }).click();
     const style = await page.locator(".bubble").first().evaluate((el) => getComputedStyle(el).borderStyle);
     expect(style).not.toBe("none");
   });

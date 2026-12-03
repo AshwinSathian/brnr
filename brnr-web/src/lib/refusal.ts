@@ -14,7 +14,9 @@ export type Refusal =
   /** Another tab took the seat. */
   | Readonly<{ kind: "moved" }>
   /** A rejoin found no chat: it ended, or the server lost it (a restart). Not a typo'd code. */
-  | Readonly<{ kind: "gone" }>;
+  | Readonly<{ kind: "gone" }>
+  /** This person left the chat just now. */
+  | Readonly<{ kind: "left" }>;
 
 /** The screen for a final hello refusal, or null when the hello may simply be retried. */
 export function refusalFor(r: HelloRefusal, selfId: string): Refusal | null {

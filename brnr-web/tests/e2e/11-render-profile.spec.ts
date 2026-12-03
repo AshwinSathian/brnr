@@ -31,7 +31,7 @@ test("CQ-3: a typing event, a receipt and a presence change re-render no message
   await expect(p1.locator(".chat-header-phase")).toHaveText("Encrypted", { timeout: 15_000 });
   for (let i = 0; i < 5; i++) {
     await p2.getByLabel("Message input").fill(`m${i}`);
-    await p2.getByLabel("Message input").press("Enter");
+    await p2.getByRole("button", { name: "Send message" }).click();
     await expect(p1.getByText(`m${i}`, { exact: true })).toBeVisible();
   }
   await observe(p1, 1500);
