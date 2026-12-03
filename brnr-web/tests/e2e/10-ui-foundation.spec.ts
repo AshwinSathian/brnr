@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { goToChat, goToStart } from "./helpers";
+import { bodyRgb, goToChat, goToStart } from "./helpers";
 
 // Phase 1 (PLAN-web-loupe-remediation.md): tokens, type, primitives.
 
@@ -12,8 +12,8 @@ async function focusedName(page: Page): Promise<string | null> {
 
 test.describe("Tokens and first paint", () => {
   for (const [scheme, rgb] of [
-    ["light", "rgb(250, 245, 242)"],
-    ["dark", "rgb(13, 11, 10)"],
+    ["light", "rgb(252, 251, 250)"],
+    ["dark", "rgb(14, 12, 10)"],
   ] as const) {
     test(`a fresh ${scheme} profile paints the ${scheme} page colour before the app loads`, async ({ browser }) => {
       const ctx = await browser.newContext({ colorScheme: scheme });
@@ -21,7 +21,7 @@ test.describe("Tokens and first paint", () => {
       // No app JS at all: only index.html's inline style can paint.
       await page.route(/\.(js|tsx?)(\?|$)/, (r) => r.abort());
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(rgb);
+      expect(await bodyRgb(page)).toBe(rgb);
       expect(await page.locator("#root").innerHTML()).toBe("");
       await ctx.close();
     });
@@ -33,13 +33,13 @@ test.describe("Tokens and first paint", () => {
     await goToStart(page);
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("radio", { name: "Light" }).check();
-    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(250, 245, 242)");
+    expect(await bodyRgb(page)).toBe("rgb(252, 251, 250)");
     const metas = await page.locator('meta[name="theme-color"]').evaluateAll((ms) =>
       ms.map((m) => (m as HTMLMetaElement).content),
     );
-    expect(metas).toEqual(["rgb(250, 245, 242)", "rgb(250, 245, 242)"]);
+    expect(metas).toEqual(["rgb(252, 251, 250)", "rgb(252, 251, 250)"]);
     await page.getByRole("radio", { name: "System" }).check();
-    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(13, 11, 10)");
+    expect(await bodyRgb(page)).toBe("rgb(14, 12, 10)");
     await ctx.close();
   });
 
@@ -71,7 +71,12 @@ test.describe("Tokens and first paint", () => {
     await goToStart(page);
     const enter = page.getByRole("button", { name: "Start a chat" });
     const ratio = await enter.evaluate((el) => {
-      const rgb = (s: string) => s.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const rgb = (s: string) => {
+        ctx.fillStyle = s;
+        ctx.fillRect(0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
       const lum = (c: number[]) => {
         const [r = 0, g = 0, b = 0] = c.map((v) => {
           const x = v / 255;

@@ -6,7 +6,8 @@
   font-style: normal;
   font-display: swap;
   font-weight: 200 800;
-  src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations");
+  /* The opsz file: weight and optical size, so display sizes get the display cut. */
+  src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 @font-face {
@@ -26,50 +27,53 @@
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
-/* ── Ash & Ember tokens (PLAN-web-loupe-remediation.md, Appendix A) ─────────
-   light-dark(LIGHT, DARK). "System" leaves data-theme unset, so color-scheme
-   follows the OS; explicit Light/Dark pin it. src/styles/contrast.test.ts
-   checks every pair below. */
+/* ── Ash & Ember v3 tokens (docs/design-system.md) ───────────────────────────
+   OKLCH, light-dark(LIGHT, DARK). Ash is a warm neutral (hue 50–60, almost no chroma);
+   ember is one hue (33) that cools toward ash by losing chroma at a fixed lightness.
+   "System" leaves data-theme unset, so color-scheme follows the OS; explicit Light/Dark
+   pin it. src/styles/contrast.test.ts checks every pair below. */
 :root {
   color-scheme: light dark;
 
-  --bg:             light-dark(#FAF5F2, #0D0B0A);
-  --panel:          light-dark(#F2EBE6, #161210);
-  --panel2:         light-dark(#E8DDD8, #1E1713);
-  --panel-hover:    light-dark(#E2D6D0, #2A201B);
-  --text-primary:   light-dark(#1E1410, #F5EDE8);
-  --text-muted:     light-dark(#6B4E44, #A88D80);
-  --border:         light-dark(#E0C8BF, #2D201A);
-  --border-control: light-dark(#8C6E62, #86695C);
-  --accent:         light-dark(#A8361B, #FF5C3A);
-  --accent-hover:   light-dark(#8C2D17, #FF7452);
-  --on-accent:      light-dark(#FFFFFF, #0D0B0A);
-  --accent-tint:    light-dark(rgba(168, 54, 27, 0.12), rgba(255, 92, 58, 0.12));
-  --bubble-mine:    light-dark(#A8361B, #9A3119);
-  --bubble-mine-1:  light-dark(#964935, #823B2B);
-  --bubble-mine-2:  light-dark(#825649, #694137);
-  --bubble-mine-3:  light-dark(#6B605A, #4E4440);
-  --on-bubble-mine: light-dark(#FFFFFF, #F5EDE8);
-  --danger:         light-dark(#8E1F4F, #FF94B4);
-  --danger-tint:    light-dark(rgba(142, 31, 79, 0.12), rgba(255, 148, 180, 0.12));
-  --success:        light-dark(#186A32, #30D158);
-  --overlay:        light-dark(rgba(30, 20, 16, 0.45), rgba(0, 0, 0, 0.68));
-  --selection:      light-dark(rgba(168, 54, 27, 0.2), rgba(255, 92, 58, 0.3));
+  --bg:             light-dark(oklch(0.988 0.0015 70), oklch(0.155 0.005 50));
+  --panel:          light-dark(oklch(0.963 0.003 60), oklch(0.198 0.007 50));
+  --panel2:         light-dark(oklch(0.938 0.004 60), oklch(0.236 0.009 50));
+  --panel-hover:    light-dark(oklch(0.912 0.005 60), oklch(0.272 0.011 50));
+  --text-primary:   light-dark(oklch(0.21 0.008 45), oklch(0.955 0.007 65));
+  --text-muted:     light-dark(oklch(0.47 0.014 45), oklch(0.745 0.018 55));
+  --border:         light-dark(oklch(0.905 0.005 60), oklch(0.262 0.01 50));
+  --border-control: light-dark(oklch(0.6 0.012 50), oklch(0.56 0.018 50));
+  --accent:         light-dark(oklch(0.52 0.175 33), oklch(0.69 0.19 35));
+  --accent-hover:   light-dark(oklch(0.465 0.16 33), oklch(0.74 0.165 38));
+  --on-accent:      light-dark(oklch(0.99 0.002 60), oklch(0.155 0.005 50));
+  --accent-tint:    light-dark(oklch(0.52 0.175 33 / 0.1), oklch(0.69 0.19 35 / 0.13));
+  /* Expiry as material: one lightness per scheme, chroma burns away. */
+  --bubble-mine:    light-dark(oklch(0.52 0.175 33), oklch(0.47 0.15 34));
+  --bubble-mine-1:  light-dark(oklch(0.515 0.115 38), oklch(0.455 0.1 38));
+  --bubble-mine-2:  light-dark(oklch(0.51 0.062 44), oklch(0.44 0.055 44));
+  --bubble-mine-3:  light-dark(oklch(0.505 0.014 55), oklch(0.425 0.014 55));
+  --on-bubble-mine: light-dark(oklch(0.99 0.002 60), oklch(0.97 0.006 65));
+  --danger:         light-dark(oklch(0.47 0.16 0), oklch(0.8 0.11 355));
+  --danger-tint:    light-dark(oklch(0.47 0.16 0 / 0.1), oklch(0.8 0.11 355 / 0.12));
+  --overlay:        light-dark(oklch(0.21 0.008 45 / 0.38), oklch(0 0 0 / 0.62));
+  --selection:      light-dark(oklch(0.52 0.175 33 / 0.2), oklch(0.69 0.19 35 / 0.32));
   /* Forced colours swap this to a 1px transparent border on floating surfaces. */
   --edge:   var(--border);
 
-  /* Type: rem so it follows the user's font size. */
+  /* Type: rem so it follows the user's font size. Bricolage carries its opsz axis, so
+     font-optical-sizing tightens the wordmark and titles on its own. */
   --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Figtree Variable", "Figtree", system-ui, sans-serif;
   --font-sans: "Figtree Variable", "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-xs: 0.75rem;       --leading-xs: 1rem;
   --text-sm: 0.875rem;      --leading-sm: 1.25rem;
   --text-base: 1rem;        --leading-base: 1.5rem;
-  --text-lg: 1.25rem;       --leading-lg: 1.75rem;
-  --text-xl: 1.75rem;       --leading-xl: 2.25rem;
-  --text-display: clamp(2.75rem, 1.75rem + 4vw, 4.5rem);
+  --text-lg: 1.25rem;       --leading-lg: 1.625rem;
+  --text-xl: 1.75rem;       --leading-xl: 2.125rem;
+  --text-2xl: 2.75rem;      --leading-2xl: 1;
+  --text-display: clamp(4.5rem, 2rem + 11vw, 9rem);
 
-  /* Spacing */
+  /* Spacing: a 4px base. */
   --sp-1: 0.25rem;
   --sp-2: 0.5rem;
   --sp-3: 0.75rem;
@@ -79,36 +83,65 @@
   --sp-8: 2rem;
   --sp-10: 2.5rem;
   --sp-12: 3rem;
+  --sp-16: 4rem;
 
-  /* Radius */
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --r-xl: 18px;
-  --r-2xl: 24px;
+  /* Radius: soft and bimodal. Controls are pills; surfaces step down as they nest. */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 28px;
   --r-full: 9999px;
+  --r-bubble: 20px;
+  --r-tail: 6px;
 
-  /* Elevation: floating surfaces only, never focus rings. */
-  --shadow-color: light-dark(rgba(30, 20, 16, 0.14), rgba(0, 0, 0, 0.45));
+  /* Icons: three sizes. */
+  --icon-sm: 14px;
+  --icon-md: 18px;
+  --icon-lg: 22px;
+
+  /* Elevation: floating surfaces only, never focus rings or resting cards. */
+  --shadow-color: light-dark(oklch(0.21 0.008 45 / 0.14), oklch(0 0 0 / 0.5));
   --shadow-md: 0 4px 16px var(--shadow-color);
-  --shadow-lg: 0 8px 32px var(--shadow-color);
+  --shadow-lg: 0 12px 40px var(--shadow-color);
 
-  /* Motion */
-  --motion-micro: 120ms;
-  --motion-panel: 200ms;
-  --motion-burn: 600ms;
-  --motion-chat-burn: 1000ms; /* CHAT_BURN_MS in MessageList.tsx */
+  /* Motion. Exits run at about 0.6 of their entrance; only opacity, transform and mask
+     move. --spring is critically damped (no overshoot), sampled for linear(). */
+  --dur-press: 90ms;
+  --dur-micro: 120ms;
+  --dur-enter: 220ms;
+  --dur-exit: 140ms;
+  --dur-sheet: 300ms;
+  --dur-burn: 700ms;     /* BURN_MS in MessageList.tsx reads this */
+  --dur-chat-burn: 1100ms; /* --dur-burn + the 400 ms stagger: CHAT_BURN_MS */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --spring: linear(0, 0.054, 0.17, 0.305, 0.435, 0.552, 0.65, 0.731, 0.795, 0.845, 0.884, 0.913, 0.936, 0.953, 0.965, 0.975, 0.981, 0.986, 0.99, 0.993, 1);
+  /* How far things travel; reduced motion sets these to 0 and keeps the fades. */
+  --travel-sm: 6px;
+  --travel-md: 14px;
+  --travel-lg: 100%;
+  --press-scale: 0.96;
 
   /* Layout */
-  --chat-max-width: 45rem;
-  --header-h: 56px;
+  --chat-max-width: 46rem;
+  --header-h: 3.5rem;
   --hit: 2.75rem;
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --msg-gap-grouped: 2px;
-  --msg-gap-ungrouped: 12px;
+  --msg-gap-ungrouped: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --travel-sm: 0px;
+    --travel-md: 0px;
+    --travel-lg: 0px;
+    --press-scale: 1;
+    --spring: var(--ease-out);
+  }
 }
 
 [data-theme="light"] { color-scheme: light; }
@@ -116,15 +149,14 @@
 
 @media (prefers-contrast: more) {
   :root {
-    --text-muted:     light-dark(#4F362D, #CDB8AE);
-    --border-control: light-dark(#6B4E44, #A88D80);
+    --text-muted:     light-dark(oklch(0.36 0.014 45), oklch(0.85 0.015 55));
+    --border-control: light-dark(oklch(0.47 0.014 45), oklch(0.745 0.018 55));
     --border:         var(--border-control);
-    --accent:         light-dark(#8C2D17, #FF5C3A);
+    --accent:         light-dark(oklch(0.465 0.16 33), oklch(0.69 0.19 35));
     --accent-tint:    transparent;
-    --bubble-mine:    #8C2D17;
-    --danger:         light-dark(#74183F, #FFB3C8);
+    --bubble-mine:    light-dark(oklch(0.465 0.16 33), oklch(0.42 0.14 34));
+    --danger:         light-dark(oklch(0.4 0.14 0), oklch(0.86 0.08 355));
     --danger-tint:    transparent;
-    --success:        light-dark(#0F4F24, #30D158);
   }
 }
 
@@ -148,7 +180,6 @@
     --on-bubble-mine: CanvasText;
     --danger: CanvasText;
     --danger-tint: transparent;
-    --success: CanvasText;
     --selection: Highlight;
     --edge: transparent;
   }
@@ -261,31 +292,26 @@ img, svg {
   font-variant-ligatures: none;
 }
 
-/* ── Keyframes (the only ones left; see plan-review-ui.md "Motion") ────────── */
+/* ── Keyframes ─────────────────────────────────────────────────────────────── */
 @keyframes fadeIn {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 
 @keyframes rise {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(var(--travel-sm)); }
   to   { opacity: 1; transform: none; }
 }
 
 @keyframes typingDot {
-  0%, 60%, 100% { opacity: 0.4; }
-  30%           { opacity: 1; }
+  0%, 60%, 100% { opacity: 0.35; transform: none; }
+  30%           { opacity: 1; transform: translateY(calc(-0.5 * var(--travel-sm))); }
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to { rotate: 360deg; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0s !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+@keyframes pulse {
+  50% { opacity: 0.4; }
 }

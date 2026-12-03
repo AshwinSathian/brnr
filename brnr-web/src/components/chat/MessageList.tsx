@@ -118,7 +118,7 @@ type Props = {
 };
 
 /** How long the burn moment lasts (Appendix A motion); reduced motion keeps 120 ms. */
-export const BURN_MS = 600;
+export const BURN_MS = 700; // --dur-burn in index.css (contrast.test.ts keeps them equal)
 /** Many messages leaving at once burn newest first, the flame climbing the log, over this long. */
 export const BURN_STAGGER_MS = 400;
 /** The whole chat's burn moment: the last ghost starts after the stagger and burns for BURN_MS. */

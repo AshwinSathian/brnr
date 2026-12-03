@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
-Status: approved · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: approved; S1 next.
+Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
+Now: S2 next.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -47,7 +47,7 @@ Done when:
 
 ## Slices
 
-### S1: Foundation v3: tokens, type, motion, press and hover [todo]
+### S1: Foundation v3: tokens, type, motion, press and hover [done]
 Goal: OKLCH tokens at equal contrast, neutral light ground, new type and space scale, Bricolage axes, motion tokens with per-token reduced motion (global `!important` kill removed), `:active` press on every control, hover only under `(hover: hover)`, IconButton primitive, dead/duplicate CSS gone, burn duration read from one source, design-system.md rewritten for v3.
 Touch: `brnr-web/src/index.css`, `brnr-web/src/ui.css`, `brnr-web/src/styles/contrast.test.ts`, `brnr-web/src/components/ui/Button.tsx`, `brnr-web/src/components/ui/IconButton.tsx (new)`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/chat/Composer.tsx`, `brnr-web/src/components/chat/MessageBubble.tsx`, `brnr-web/src/components/chat/MessageList.tsx`, `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/index.html`, `docs/design-system.md`, `scripts/web-tells.sh`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
 Checks: C1, C11
@@ -108,3 +108,7 @@ Checks: C8, C9, C10
 - 2026-12-04: jig-reviewer round 1 (9 findings) applied: leaving fix corrected to after-leave ended screen + composer; vvh, data-armed, receiver tombstone added; honest unavailable line (API can't split wiped/full); C10 manifest + verdict line; S1 gets C11; S2 split into S2a/b/c; burn duration single source; reducer-level monotonic receipts; pinning reason restated, spike in S2a. QR stays behind button (prior decision).
 - 2026-12-04: Approved by agent; no gate applied (no one-way doors, no open questions; owner gave full autonomy incl. ship).
 - 2026-12-04: Slices renumbered S1–S9 (S2a/b/c became S2–S4) for the plan format.
+- 2026-12-04 02:22: jig verify S1: C1 pass; C11 pass
+- 2026-12-04 02:28: jig verify S1: C1 FAIL (exit 1 (expected 0): ./App.tsx:25:  return `rgb(${r}, ${g}, ${b})`;); C11 pass
+- 2026-12-04 02:29: jig verify S1: C1 pass; C11 pass
+- 2026-12-04: S1 done. Tokens are OKLCH at equal contrast (contrast.test.ts parses oklch); light ground is neutral paper; motion tokens (press/micro/enter/exit/sheet/burn, critically damped linear() spring, travel distances that reduced motion zeroes) replace the global !important kill; every :hover sits under (hover: hover); one press rule scales every control; buttons and fields are pills; Bricolage loads its opsz file. Outside Touch: App.tsx + lib/rgbOf.ts (theme-color from oklch), main.tsx (explicit theme before first paint: fixed a flaky contrast test and a real theme flash), helpers.ts + 10-ui-foundation.spec.ts (colours read through a canvas), public/manifest.json. IconButton primitive skipped: the shared press rule removed the duplication it was for. design-system.md rewrite moves to S9, once the system stops moving.

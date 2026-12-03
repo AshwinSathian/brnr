@@ -147,3 +147,14 @@ export async function setPref<T>(page: Page, key: string, value: T): Promise<voi
     [PREFS_KEY, key, value],
   );
 }
+
+/** A computed colour (tokens compute to oklch) as "rgb(r, g, b)", through a canvas. */
+export function bodyRgb(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+}

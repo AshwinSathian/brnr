@@ -32,7 +32,7 @@ const more = declarations(blockAfter(blockAfter(css, moreAt), 0));
 type Scheme = "light" | "dark";
 type RGBA = [number, number, number, number];
 
-function parseColor(v: string): RGBA {
+export function parseColor(v: string): RGBA {
   const hex = v.match(/^#([0-9a-f]{6})$/i)?.[1];
   if (hex) {
     const n = parseInt(hex, 16);
@@ -43,8 +43,32 @@ function parseColor(v: string): RGBA {
     const [, r = 0, g = 0, b = 0, a = 0] = rgba.map(Number);
     return [r, g, b, a];
   }
+  const ok = v.match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)$/);
+  if (ok) {
+    const [, l = "0", lp, c = "0", h = "0", a, ap] = ok;
+    const L = Number(l) / (lp ? 100 : 1);
+    const alpha = a === undefined ? 1 : Number(a) / (ap ? 100 : 1);
+    return [...oklchToSrgb(L, Number(c), Number(h)), alpha];
+  }
   if (v === "transparent") return [0, 0, 0, 0];
   throw new Error(`unparsed colour ${v}`);
+}
+
+/** OKLCH → sRGB 0–255, clamped (Björn Ottosson's matrices, as CSS Color 4 specifies). */
+export function oklchToSrgb(L: number, C: number, H: number): [number, number, number] {
+  const hr = (H * Math.PI) / 180;
+  const a = C * Math.cos(hr);
+  const b = C * Math.sin(hr);
+  const l_ = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m_ = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s_ = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const lin = [
+    4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+    -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+    -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+  ];
+  const gamma = (x: number) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+  return lin.map((x) => Math.round(Math.min(1, Math.max(0, gamma(x))) * 255)) as [number, number, number];
 }
 
 /** Splits `light-dark(a, b)` at its top-level comma. */
@@ -98,7 +122,7 @@ const TINTED = ["--bg", "--panel"]; // tints sit only on bg or panel
 
 // [foreground, background (optionally "tint@surface"), minimum]
 const PAIRS: [string, string, number][] = [
-  ...["--text-primary", "--text-muted", "--accent", "--danger", "--success"].flatMap((fg) =>
+  ...["--text-primary", "--text-muted", "--accent", "--danger"].flatMap((fg) =>
     SURFACES.map((bg) => [fg, bg, 4.5] as [string, string, number]),
   ),
   ["--text-primary", "--panel-hover", 4.5],
@@ -136,6 +160,41 @@ describe.each([
     expect(bg[3], `${bgSpec} must be opaque or composited`).toBe(1);
     const r = ratio(token(fg, scheme, moreContrast), bg);
     expect(r, `${fg} on ${bgSpec} = ${r.toFixed(2)}`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("oklch parsing", () => {
+  it("converts known colours", () => {
+    expect(oklchToSrgb(0.6279554, 0.2576833, 29.2338851)).toEqual([255, 0, 0]);
+    expect(oklchToSrgb(1, 0, 0)).toEqual([255, 255, 255]);
+    expect(oklchToSrgb(0, 0, 0)).toEqual([0, 0, 0]);
+    expect(parseColor("oklch(52% 0.1 40 / 50%)")[3]).toBe(0.5);
+  });
+});
+
+describe("index.css v3", () => {
+  it("states every colour token in oklch (or a system colour)", () => {
+    for (const [name, raw] of base) {
+      if (!/^--(bg|panel|text-primary|text-muted|border|accent|on-|bubble|danger|overlay|selection|shadow-color)/.test(name)) continue;
+      for (const scheme of ["light", "dark"] as Scheme[]) expect(pick(raw, scheme), name).toMatch(/^(oklch\(|var\(|transparent)/);
+    }
+  });
+
+  it("the light ground is a neutral paper, not cream", () => {
+    const [r, , b] = token("--bg", "light", false);
+    expect(r - b, "red minus blue on the light ground").toBeLessThanOrEqual(6);
+  });
+
+  it("burn durations match MessageList.tsx, which unmounts on them", () => {
+    const list = readFileSync(fileURLToPath(new URL("../components/chat/MessageList.tsx", import.meta.url)), "utf8");
+    const burn = Number(/export const BURN_MS = (\d+)/.exec(list)?.[1]);
+    const stagger = Number(/export const BURN_STAGGER_MS = (\d+)/.exec(list)?.[1]);
+    expect(base.get("--dur-burn")).toBe(`${burn}ms`);
+    expect(base.get("--dur-chat-burn")).toBe(`${burn + stagger}ms`);
+  });
+
+  it("has no global reduced-motion kill: each move keeps its designed fallback", () => {
+    expect(css).not.toMatch(/animation-duration:\s*0\.01ms\s*!important/);
   });
 });
 

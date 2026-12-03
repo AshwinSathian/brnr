@@ -12,8 +12,8 @@
     "standalone",
     "browser"
   ],
-  "background_color": "#0D0B0A",
-  "theme_color": "#0D0B0A",
+  "background_color": "#0E0C0A",
+  "theme_color": "#0E0C0A",
   "orientation": "any",
   "categories": [
     "social",

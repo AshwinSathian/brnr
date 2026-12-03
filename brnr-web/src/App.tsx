@@ -1,3 +1,4 @@
+import { rgbOf } from "./lib/rgbOf";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
@@ -28,7 +29,7 @@ function ThemeApplier(): null {
       return;
     }
     root.setAttribute("data-theme", prefs.themeMode);
-    const bg = getComputedStyle(document.body).backgroundColor;
+    const bg = rgbOf(getComputedStyle(document.body).backgroundColor);
     metas.forEach((m) => {
       m.dataset.base ??= m.content;
       m.content = bg;
