@@ -45,7 +45,6 @@ const CHAT = "a1b2c3d4e5f6";
 const ALICE_PID = "aliceParticipant01";
 const lib = createE2ee();
 const OTHER = "zzzzzzzzzzzz";
-const live = true;
 
 function deleteDb(name: string): Promise<void> {
   return new Promise((r) => {
@@ -94,7 +93,7 @@ describe("web adapter", () => {
     const m = alice.send(await bobBundle(), "hello bob");
     // 3-DH: there is no OTP pool, so no founding message names one.
     expect(m.handshake!.otpId).toBeUndefined();
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({ kind: "text", text: "hello bob" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m))).toMatchObject({ kind: "text", text: "hello bob" });
     // And the reply rides the session the 3-DH handshake founded.
     const reply = lib.parseMessage((await encryptOutgoing(CHAT, "hi alice"))!);
     expect(reply.handshake).toBeUndefined();
@@ -107,22 +106,34 @@ describe("web adapter", () => {
     const mallory = peer(alice.self.deviceId);
     const m = mallory.send(await bobBundle(), "it's alice, honest");
     expect(m.handshake!.initiatorBoxPk).not.toBe(alice.self.boxPk);
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m))).toMatchObject({
       kind: "failed",
       code: "E2EE_IDENTITY_MISMATCH",
-      recovery: false,
     });
     // The genuine Alice still gets through afterwards.
     const ok = alice.send(await bobBundle(), "real");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(ok), live)).toMatchObject({ kind: "text", text: "real" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(ok))).toMatchObject({ kind: "text", text: "real" });
+  });
+
+  it("a failed decrypt drops only that message: the session stays and the next message decrypts", async () => {
+    const alice = peer();
+    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(alice.send(await bobBundle(), "1")))).toMatchObject({ kind: "text" });
+    const m = alice.send(await bobBundle(), "2");
+    const flip = m.ciphertext.startsWith("A") ? "B" : "A";
+    const tampered = { ...m, ciphertext: flip + m.ciphertext.slice(1) };
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(tampered))).toEqual({ kind: "failed", code: "E2EE_DECRYPT_FAILED" });
+    // The session is still there: a reply needs no new handshake.
+    expect(lib.parseMessage((await encryptOutgoing(CHAT, "reply"))!).handshake).toBeUndefined();
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(alice.send(await bobBundle(), "3")))).toMatchObject({ kind: "text", text: "3" });
   });
 
   it("keeps messages from an unpinned sender pending instead of trusting the message", async () => {
     const alice = peer();
     const m = alice.send(await bobBundle(), "early");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "no-pin" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m))).toEqual({ kind: "pending", reason: "no-pin" });
     await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({ kind: "text", text: "early" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m))).toMatchObject({ kind: "text", text: "early" });
   });
 
   it("rejects tampered bundles and blocks on a key change for good (D9)", async () => {
@@ -134,7 +145,7 @@ describe("web adapter", () => {
     expect(await isPeerBlocked(CHAT)).toBe(true);
     expect(await encryptOutgoing(CHAT, "x")).toBeNull();
     const m = rekeyed.send(await bobBundle(), "new keys");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "blocked" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m))).toEqual({ kind: "pending", reason: "blocked" });
   });
 
   it("D9: closing a seat spends it and drops sessions, but keeps the pin", async () => {
@@ -172,10 +183,10 @@ describe("web adapter", () => {
     expect(await observePeerBundle(CHAT, "someoneElse000001", intruder.bundle)).toEqual({ verified: true, blocked: true });
     expect(await hasPeerPin(CHAT)).toBe(true);
     const m = intruder.send(await bobBundle(), "hi");
-    expect(await decryptIncoming(CHAT, "intruder-dev", lib.canonicalJson(m), live)).toEqual({ kind: "pending", reason: "blocked" });
+    expect(await decryptIncoming(CHAT, "intruder-dev", lib.canonicalJson(m))).toEqual({ kind: "pending", reason: "blocked" });
     // Messages from the old device are not accepted either: the pin moved.
     const old = alice.send(await bobBundle(), "old");
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(old), live)).toEqual({ kind: "pending", reason: "no-pin" });
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(old))).toEqual({ kind: "pending", reason: "no-pin" });
   });
 
   it("H2: pins live per chat in IndexedDB, so another tab's writes never erase them", async () => {
@@ -218,8 +229,8 @@ describe("web adapter", () => {
       suite: SUITES[0],
       v: 2,
     });
-    const control = alice.send(await bobBundle(), '{"_brnrControl":"session-refresh"}');
-    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(control), live)).toEqual({ kind: "control" });
+    const control = alice.send(await bobBundle(), '{"_brnrControl":"connect"}');
+    expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(control))).toEqual({ kind: "control" });
   });
 });
 

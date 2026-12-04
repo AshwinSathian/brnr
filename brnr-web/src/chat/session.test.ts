@@ -127,7 +127,6 @@ const e2 = vi.hoisted(() => ({
   prekeyPublishPayload: vi.fn(),
   encryptOutgoing: vi.fn(),
   decryptIncoming: vi.fn(),
-  maintain: vi.fn(),
   observePeerBundle: vi.fn(),
   forgetChat: vi.fn(),
   closeSeat: vi.fn(),
@@ -227,7 +226,6 @@ beforeEach(() => {
       messageKey: new Uint8Array(1),
     }),
   );
-  e2.maintain.mockResolvedValue({ control: null, needBundle: false });
   e2.observePeerBundle.mockResolvedValue({ verified: true, blocked: false });
   e2.forgetChat.mockResolvedValue(undefined);
   e2.closeSeat.mockResolvedValue(undefined);
@@ -635,27 +633,6 @@ describe("keys (COR-1, COR-6)", () => {
     expect(st().joined).toMatchObject({ by: "contact", sent: 0 });
     expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
   });
-
-  it("COR-4: a recovery control that fails to send is kept and sent after the next hello", async () => {
-    let drop = true;
-    respond = server({ [ChatEvents.SendMessage]: (p) => (drop ? DROP : { ok: true, messageId: "ctl", createdAt: "", expiresAt: "", serverNow: Date.now(), p }) });
-    e2.decryptIncoming.mockResolvedValueOnce({ kind: "failed", recovery: true, skipTooLarge: false, code: "E2EE_HANDSHAKE_REQUIRED" });
-    e2.maintain.mockResolvedValueOnce({ control: "CONTROL", needBundle: false });
-    await open();
-    sock.fire(ChatEvents.MessageCreated, env("bad"));
-    await tick();
-    expect(sock.sent(ChatEvents.SendMessage).map((p) => p.body)).toEqual(["CONTROL"]);
-    drop = false;
-    sock.disconnect().connect();
-    await tick();
-    expect(sock.sent(ChatEvents.SendMessage).map((p) => p.body)).toEqual(["CONTROL", "CONTROL"]);
-    sock.disconnect().connect();
-    await tick();
-    expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(2);
-    // The resend reuses the cmid, so the server's dedupe stores a control once (COR-7).
-    const [a, b] = sock.sent(ChatEvents.SendMessage);
-    expect(b?.clientMessageId).toBe(a?.clientMessageId);
-  });
 });
 
 describe("sending", () => {
@@ -1024,13 +1001,23 @@ describe("incoming", () => {
     expect(st().messages[0]?.plaintext).toBe("text:m1");
   });
 
-  it("a failed decrypt is unreadable and starts recovery", async () => {
-    e2.decryptIncoming.mockResolvedValue({ kind: "failed", recovery: false, skipTooLarge: true, code: "E2EE_SKIP_TOO_LARGE" });
+  it("a failed decrypt only drops that message: nothing is sent or deleted, and the next one decrypts", async () => {
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "failed", code: "E2EE_DECRYPT_FAILED" });
     await open();
-    sock.fire(ChatEvents.MessageCreated, env("m1"));
+    const emitted = sock.emitted.length;
+    sock.fire(ChatEvents.MessageCreated, env("bad"));
     await tick();
-    expect(st().messages[0]).toMatchObject({ unreadable: true });
-    expect(e2.maintain).toHaveBeenCalled();
+    expect(st().messages[0]).toMatchObject({ messageId: "bad", plaintext: null, unreadable: true });
+    expect(sock.emitted.slice(emitted)).toEqual([]);
+    expect(e2.forgetChat).not.toHaveBeenCalled();
+    expect(e2.closeSeat).not.toHaveBeenCalled();
+    sock.fire(ChatEvents.MessageCreated, env("good"));
+    await tick();
+    expect(st().messages.map((m) => [m.messageId, m.plaintext])).toEqual([
+      ["bad", null],
+      ["good", "text:good"],
+    ]);
+    expect(st().status).toBe("connected");
   });
 
   it("events before the hello ack wait for its sync (P-A5)", async () => {

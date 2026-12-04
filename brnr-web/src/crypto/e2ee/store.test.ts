@@ -1,9 +1,8 @@
 // The web KeyStore against the shared BRNR flows: crash injection (ported from the library's
-// test/store.ts crash points), the pinned-key check, recovery and the delete path.
+// test/store.ts crash points), the pinned-key check, a failed decrypt and the delete path.
 import "fake-indexeddb/auto";
 import {
   deleteConversationSession,
-  maintainSession,
   receiveMessage,
   currentSpk,
   sendText,
@@ -68,7 +67,7 @@ async function device(name: string, c = clock()): Promise<Dev> {
 
 const send = (from: Dev, to: Dev, text: string, bundle: DeviceBundleV2 | null = null) =>
   sendText(from, CONV, to.pin, text, () => bundle);
-const recv = (at: Dev, from: Dev, m: MessageV2, live = true) => receiveMessage(at, CONV, from.pin, m, live);
+const recv = (at: Dev, from: Dev, m: MessageV2) => receiveMessage(at, CONV, from.pin, m);
 const stateOf = async (d: Dev, peer: Dev) => {
   const raw = (await d.store.getSession(peer.self.deviceId, CONV))?.serialized;
   return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
@@ -147,7 +146,7 @@ describe("pinned peer key (SPEC §19.4, F-4)", () => {
     const forger: Dev = { ...mallory, self: fake };
     const m = (await send(forger, b, "i am alice", await b.bundle()))!;
     expect(m.handshake!.initiatorBoxPk).not.toBe(a.pin.boxPk);
-    expect(await recv(b, a, m)).toEqual({ ok: false, code: "E2EE_IDENTITY_MISMATCH", recovery: false });
+    expect(await recv(b, a, m)).toEqual({ ok: false, code: "E2EE_IDENTITY_MISMATCH" });
     expect(await stateOf(b, a)).toBeNull();
   });
 
@@ -156,7 +155,7 @@ describe("pinned peer key (SPEC §19.4, F-4)", () => {
     const blocked: PinnedPeer = { ...b.pin, status: "blocked" };
     expect(await sendText(a, CONV, blocked, "x", () => null)).toBeNull();
     const m = (await send(a, b, "x", await b.bundle()))!;
-    expect(await receiveMessage(b, CONV, { ...a.pin, status: "blocked" }, m, true)).toMatchObject({
+    expect(await receiveMessage(b, CONV, { ...a.pin, status: "blocked" }, m)).toMatchObject({
       ok: false,
       code: "PEER_BLOCKED",
     });
@@ -169,43 +168,17 @@ describe("pinned peer key (SPEC §19.4, F-4)", () => {
   });
 });
 
-describe("recovery and the control message (SPEC §8.4)", () => {
-  it("lost session: two sightings 10 min apart, re-initiation, control message, delivery restored", async () => {
-    const c = clock();
-    const [a, b] = [await device("alice", c), await device("bob", c)];
-    const opts = (bundle: DeviceBundleV2 | null) => ({
-      live: true,
-      servedSpkId: null,
-      skipTooLargeRepeated: false,
-      takeBundle: () => bundle,
-      now: c.t,
-    });
+describe("a failed decrypt", () => {
+  it("drops only that message: the stored session is untouched and the next message decrypts", async () => {
+    const [a, b] = [await device("alice"), await device("bob")];
     await recv(b, a, (await send(a, b, "1", await b.bundle()))!);
     await recv(a, b, (await send(b, a, "2"))!);
-    await deleteConversationSession(b.e2ee, b.store, a.self.deviceId, CONV);
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toBeNull();
-
-    expect(await recv(b, a, (await send(a, b, "lost 1"))!)).toMatchObject({ code: "E2EE_HANDSHAKE_REQUIRED", recovery: true });
-    expect(await maintainSession(b, CONV, a.pin, opts(await a.bundle()))).toEqual({ control: null, needBundle: false });
-    c.advance(10 * 60 * 1000);
-    expect(await recv(b, a, (await send(a, b, "lost 2"))!)).toMatchObject({ recovery: true });
-    expect(await maintainSession(b, CONV, a.pin, opts(null))).toEqual({ control: null, needBundle: true });
-    const r = await maintainSession(b, CONV, a.pin, opts(await a.bundle()));
-    expect(r.control?.handshake).toBeDefined();
-    expect(await recv(a, b, r.control!)).toMatchObject({ ok: true, text: '{"_brnrControl":"session-refresh"}', control: true });
-    expect(await recv(b, a, (await send(a, b, "restored"))!)).toMatchObject({ ok: true, text: "restored" });
-    const t = JSON.parse((await b.store.getSession(a.self.deviceId, CONV))!.tracker!) as { attempts: number };
-    expect(t.attempts).toBe(0);
-  });
-
-  it("null-state recovery needs the conversation to be live", async () => {
-    const c = clock();
-    const [a, b] = [await device("alice", c), await device("bob", c)];
-    await recv(b, a, (await send(a, b, "1", await b.bundle()))!);
-    await recv(a, b, (await send(b, a, "2"))!); // Alice's session is no longer pending
-    await deleteConversationSession(b.e2ee, b.store, a.self.deviceId, CONV);
-    expect(await recv(b, a, (await send(a, b, "x"))!, false)).toMatchObject({ code: "E2EE_HANDSHAKE_REQUIRED", recovery: false });
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toBeNull();
+    const before = await b.store.getSession(a.self.deviceId, CONV);
+    const m = (await send(a, b, "3"))!;
+    const tampered = { ...m, ciphertext: (m.ciphertext.startsWith("A") ? "B" : "A") + m.ciphertext.slice(1) };
+    expect(await recv(b, a, tampered)).toEqual({ ok: false, code: "E2EE_DECRYPT_FAILED" });
+    expect(await b.store.getSession(a.self.deviceId, CONV)).toEqual(before);
+    expect(await recv(b, a, (await send(a, b, "4"))!)).toMatchObject({ ok: true, text: "4" });
   });
 });
 

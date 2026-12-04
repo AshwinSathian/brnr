@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
 Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S3 next (delete recovery and refresh).
+Now: S4 next (server seat and bundle rules).
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -58,7 +58,7 @@ Touch: `brnr-api/src/chat/chat.gateway.ts`, `brnr-api/src/chat/chat.gateway.spec
 Checks: C2, C3
 - Risk: a 1.x bundle without an OTP fails somewhere. Detect: C3, the web adapter round trip with no OTP. Fallback: keep the S2 deletions, and fix the caller that assumed `otp`.
 
-### S3: Delete recovery and refresh (still on 1.1.0) [todo]
+### S3: Delete recovery and refresh (still on 1.1.0) [done]
 Goal: maintainSession, the session-refresh control, the recovery tracker use, runMaintain and skipTooLarge are gone. The control resend queue stays, because S5's connect controls use it. A failed decrypt only drops that message.
 Touch: `brnr-contracts/src/e2ee/session.ts`, `brnr-web/src/crypto/e2ee/index.ts`, `brnr-web/src/crypto/e2ee/adapter.test.ts`, `brnr-web/src/crypto/e2ee/store.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/session.test.ts`
 Checks: C4
@@ -111,3 +111,5 @@ Checks: C19, C20
 - 2026-12-04: S1 done. chatLink takes an optional invite and writes `#code.ttl.commitment.psk`. parseInvite returns `invite: null` for old, cut, non-canonical or damaged links, never throws, and trims whitespace and trailing punctuation. No caller passes an invite yet; S5 wires it. jig:review was skipped for S1 (one pure function, 26 cases plus a 500-link randomized round trip); the full review covers it with S2.
 - 2026-12-04 14:20: jig verify S2: C2 pass; C3 pass
 - 2026-12-04: S2 done (also deleted brnr-api/src/chat/one-time-prekey.repo.ts and its spec, removed from Touch so lint passes): 973 lines deleted, 154 added. The OTP pool, events, metric and SPK rotation are gone, and each chat identity has one SPK (id 1). 1.1.0's KeyStore type still needs getOtp/deleteOtp, so they are stubs in WebKeyStore until S5. check:all passed: 147 api tests, 475 web, 123 Playwright, Lighthouse 100. Left for S3: SPK_ROTATION_MS and SPK_RETENTION_MS in session.ts. Left for S5: one gateway spec still calls generateOneTimePrekeys.
+- 2026-12-04 14:28: jig verify S3: C4 pass
+- 2026-12-04: S3 done. maintainSession, the refresh control, the recovery-signal recording, `live` and the SPK timers are gone. A failed decrypt now writes nothing and sends nothing, pinned by tests in adapter, store and session. isControlMessage matches any `{"_brnrControl":"…"}`. The control queue and sendHidden stay, without a producer until S5. This commit also has the S1+S2 review's one Nit: the comment now says 2 spare bits, not 4 (review verdict: ready). check:all passed: 147 api tests, 474 web, 123 Playwright.

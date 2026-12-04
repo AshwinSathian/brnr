@@ -28,7 +28,7 @@ export function chatLink(
 
 const isTtl = (s: string): s is ChatTtlOption => (CHAT_TTL_OPTIONS as readonly string[]).includes(s);
 
-/** Canonical base64url of 32 bytes: 43 chars, and the last one leaves the 4 spare bits zero. */
+/** Canonical base64url of 32 bytes: 43 chars, and the last one leaves the 2 spare bits zero. */
 const B64U_32 = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
 /**

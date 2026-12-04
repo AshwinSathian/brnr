@@ -19,7 +19,6 @@ import {
   brnrSafetyNumber,
   currentSpk,
   deleteConversationSession,
-  maintainSession,
   nextChatPin,
   receiveMessage,
   sendText,
@@ -477,32 +476,27 @@ export type DecryptOutcome =
   /** Keep the message: no verified pin for its sender yet, or the pin is blocked. */
   | Readonly<{ kind: "pending"; reason: "no-pin" | "blocked" }>
   /** `code` is for local decisions and tests only; never send it to the server (SPEC §19.10). */
-  | Readonly<{ kind: "failed"; recovery: boolean; skipTooLarge: boolean; code: string }>;
+  | Readonly<{ kind: "failed"; code: string }>;
 
 /**
  * Decrypts one E2EE body from `senderDeviceId` (the server-attested envelope field; the AD
- * binds it). `live` tells whether the peer holds an active seat.
+ * binds it). A failure drops the message and has no other effect.
  */
-export async function decryptIncoming(
-  chatId: ChatId,
-  senderDeviceId: string,
-  body: string,
-  live: boolean,
-): Promise<DecryptOutcome> {
+export async function decryptIncoming(chatId: ChatId, senderDeviceId: string, body: string): Promise<DecryptOutcome> {
   const c = await ctx(chatId);
   let message: MessageV2;
   try {
     message = c.e2ee.parseMessage(body);
   } catch (err) {
-    if (isE2eeError(err)) return { kind: "failed", recovery: false, skipTooLarge: false, code: err.code };
+    if (isE2eeError(err)) return { kind: "failed", code: err.code };
     throw err;
   }
   const pin = await readPin(c);
   if (!pin || pin.deviceId !== senderDeviceId) return { kind: "pending", reason: "no-pin" };
   if (pin.status !== "ok") return { kind: "pending", reason: "blocked" };
-  const r = await receiveMessage(c, chatId, pin, message, live);
+  const r = await receiveMessage(c, chatId, pin, message);
   if (r.ok) return r.control ? { kind: "control" } : { kind: "text", text: r.text, message, messageKey: r.messageKey };
-  return { kind: "failed", recovery: r.recovery, skipTooLarge: r.code === "E2EE_SKIP_TOO_LARGE", code: r.code };
+  return { kind: "failed", code: r.code };
 }
 
 /** Builds report disclosures (D14) for messages this tab decrypted. */
@@ -512,32 +506,6 @@ export function buildDisclosures(
   return e2ee.buildReportDisclosure(
     items.map((i) => ({ ...i, plaintext: new TextEncoder().encode(i.plaintext) })),
   ).items;
-}
-
-/**
- * Recovery and refresh (SPEC §8.4). Returns the control message body to send, and whether a
- * fresh peer bundle is needed first.
- */
-export async function maintain(
-  chatId: ChatId,
-  live: boolean,
-  skipTooLargeRepeated: boolean,
-): Promise<{ control: string | null; needBundle: boolean }> {
-  const c = await ctx(chatId);
-  const pin = await readPin(c);
-  if (!pin || pin.status !== "ok") return { control: null, needBundle: false };
-  try {
-    const r = await maintainSession(c, chatId, pin, {
-      live,
-      servedSpkId: bundles.get(chatId)?.bundle.spkId ?? null,
-      skipTooLargeRepeated,
-      takeBundle: takeBundle(chatId),
-    });
-    return { control: r.control ? c.e2ee.canonicalJson(r.control) : null, needBundle: r.needBundle };
-  } catch (err) {
-    if (isE2eeError(err)) return { control: null, needBundle: false };
-    throw err;
-  }
 }
 
 // ── Safety numbers ───────────────────────────────────────────────────────────

@@ -51,7 +51,7 @@ describe("parseInvite", () => {
     [`#4vm6kbk6hk55.24h.${C}.${P}A`, { code: "4vm6kbk6hk55", ttl: "24h", invite: null }],
     [`#4vm6kbk6hk55.24h.${C}.${P.slice(0, 42)}+`, { code: "4vm6kbk6hk55", ttl: "24h", invite: null }],
     [`#4vm6kbk6hk55.24h.${C}.${P}.extra`, { code: "4vm6kbk6hk55", ttl: "24h", invite: null }],
-    // Non-canonical base64url: the last char must leave the 4 spare bits zero.
+    // Non-canonical base64url: the last char must leave the 2 spare bits zero.
     [`#4vm6kbk6hk55.24h.${C}.${P.slice(0, 42)}R`, { code: "4vm6kbk6hk55", ttl: "24h", invite: null }],
     // The same secret twice is a corrupted link.
     [`#4vm6kbk6hk55.24h.${P}.${P}`, { code: "4vm6kbk6hk55", ttl: "24h", invite: null }],

@@ -42,7 +42,6 @@ import {
   getSeat,
   helloBundle,
   loadLocal,
-  maintain,
   markPinVerified,
   markSeatClaimed,
   observePeerBundle,
@@ -64,8 +63,8 @@ import { updateAndReload } from "../lib/swUpdate";
 import { VIEW_ONCE_MS } from "../lib/viewOnce";
 import { initialState, reduce, type Action, type ChatState } from "./state";
 
-/** Recovery and refresh are re-checked on this interval while connected (SPEC §8.4). */
-const MAINTAIN_INTERVAL_MS = 60_000;
+/** Undecrypted messages and a missing peer bundle are retried on this interval. */
+const RETRY_INTERVAL_MS = 60_000;
 /** The server keeps a published bundle 30 min; republish well inside that. */
 const REPUBLISH_INTERVAL_MS = 20 * 60_000;
 /** Bundle requests are spaced out: the server rate-limits them. */
@@ -80,8 +79,6 @@ const TYPING_STOP_DEBOUNCE_MS = 1500;
 const OUTDATED_RELOAD_GAP_MS = 60_000;
 /** A remount's lock request can race the release of the run before it. */
 const LOCK_RETRY_MS = 100;
-/** ponytail: unsent recovery controls kept for a resend; older ones are superseded anyway. */
-const MAX_PENDING_CONTROLS = 5;
 
 const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -190,17 +187,18 @@ export class ChatSession {
   private pendingDecrypt = new Map<string, MessageEnvelope>();
   /** Incoming envelopes are decrypted one at a time, in arrival order. */
   private decryptChain: Promise<unknown> = Promise.resolve();
-  private maintainChain: Promise<unknown> = Promise.resolve();
   private flushing = false;
   private flushAgain = false;
   /** Room events that arrive before the hello ack; applied after its sync (P-A5 race). */
   private early: Array<() => void> = [];
-  private skipTooLarge = 0;
   /** Never shown again after a resync (COR-10): kept in the chat's database. */
   private hidden = new Set<string>();
   /** View-once messages we burned that the server hasn't confirmed (COR-9). */
   private burns = new Set<string>();
-  /** Recovery controls not yet acked (COR-4), each with the cmid every resend reuses (COR-7 dedupe). */
+  /**
+   * Hidden controls not yet acked (COR-4), each with the cmid every resend reuses (COR-7 dedupe).
+   * Nothing queues one yet: S5 adds the producer (the connect controls).
+   */
   private controls: Array<{ cmid: string; body: string }> = [];
   private flushingControls = false;
   /** Our messages deleted while their send was in flight: deleted for both once acked (COR-7). */
@@ -279,18 +277,17 @@ export class ChatSession {
       this.flushReveals();
     };
     window.addEventListener("pagehide", pagehide);
-    const maintainTimer = setInterval(() => {
+    const retryTimer = setInterval(() => {
       if (this.ready) this.retryPending();
-      void this.runMaintain().catch(() => undefined);
       if (this.state.peer?.state === "active") void this.ensurePeerBundle();
-    }, MAINTAIN_INTERVAL_MS);
+    }, RETRY_INTERVAL_MS);
     const republishTimer = setInterval(() => void this.publishPrekeys().catch(() => undefined), REPUBLISH_INTERVAL_MS);
     this.cleanups.push(() => {
       channel?.close();
       window.removeEventListener("online", wake);
       window.removeEventListener("pagehide", pagehide);
       document.removeEventListener("visibilitychange", wake);
-      clearInterval(maintainTimer);
+      clearInterval(retryTimer);
       clearInterval(republishTimer);
     });
     return () => this.dispose();
@@ -324,7 +321,6 @@ export class ChatSession {
     this.plaintext = new Map();
     this.pendingDecrypt = new Map();
     this.early = [];
-    this.skipTooLarge = 0;
     this.hidden = new Set();
     this.burns = new Set();
     this.controls = [];
@@ -504,7 +500,6 @@ export class ChatSession {
         this.dispatch({ t: "safety", groups: await peerSafetyGroups(chatId) });
         if (await pinVerified(chatId)) this.dispatch({ t: "verified", on: true });
         this.retryPending();
-        await this.runMaintain();
         await this.flushQueue();
       })().catch(() => undefined);
     });
@@ -793,25 +788,9 @@ export class ChatSession {
     this.stop({ kind: "identity" });
   }
 
-  private runMaintain(): Promise<void> {
-    const next = this.maintainChain.then(async () => {
-      const peer = this.state.peer;
-      if (!peer || peer.state !== "active" || !this.ready) return;
-      const r = await maintain(this.chatId, true, this.skipTooLarge > 1);
-      if (r.needBundle) this.requestPeerBundle(peer.participantId);
-      if (r.control) {
-        this.skipTooLarge = 0;
-        this.controls = [...this.controls, { cmid: crypto.randomUUID(), body: r.control }].slice(-MAX_PENDING_CONTROLS);
-      }
-      await this.flushControls();
-    });
-    this.maintainChain = next.catch(() => undefined);
-    return next;
-  }
-
-  /** Recovery controls go until each is acked; a failure keeps it for the next hello or tick (COR-4). */
+  /** Controls go until each is acked; a failure keeps it for the next hello (COR-4). */
   private async flushControls(): Promise<void> {
-    // One sender at a time: the hello and the tick must not both send controls[0].
+    // One sender at a time: two hellos must not both send controls[0].
     if (this.flushingControls) return;
     const gen = this.gen;
     this.flushingControls = true;
@@ -853,7 +832,7 @@ export class ChatSession {
     }
     const cached = this.plaintext.get(cacheKey(envelope));
     if (cached) return { ...envelope, plaintext: cached.text };
-    const outcome = await decryptIncoming(this.chatId, envelope.senderDeviceId, envelope.body, this.state.peer?.state === "active");
+    const outcome = await decryptIncoming(this.chatId, envelope.senderDeviceId, envelope.body);
     if (outcome.kind === "control") return null;
     if (outcome.kind === "text") {
       this.pendingDecrypt.delete(envelope.messageId);
@@ -867,8 +846,7 @@ export class ChatSession {
       if (this.state.peer) this.requestPeerBundle(this.state.peer.participantId);
       return { ...envelope, plaintext: null };
     }
-    if (outcome.skipTooLarge) this.skipTooLarge += 1;
-    if (outcome.recovery || outcome.skipTooLarge) void this.runMaintain().catch(() => undefined);
+    // Failed: only this message is dropped (SPEC §8).
     return { ...envelope, plaintext: null, unreadable: true };
   }
 
