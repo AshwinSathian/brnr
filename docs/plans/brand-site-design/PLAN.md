@@ -1,7 +1,7 @@
 # Brand site: Ash & Ember as material
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
-Now: S4. Next: S5.
+Now: S5. Next: none.
 
 ## Outcome
 brnr.ashwinsathian.com opens and closes at the app's volume: charcoal bands, display type sized to its column, and a hero drawing that shows a message burning. The proof (what the server sees, the key after `#`) is the page's second anchor, and the page ends with a way to start a chat. Facts, privacy posture, accessibility and budgets stay where SPEC.md puts them. REVIEW.md has the findings this answers.
@@ -56,12 +56,12 @@ Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/index.html`, `brnr-site/te
 Checks: C7
 - Risk: the closing CTA turns ember and breaks the two-per-view rule. Detect: the strengthened ember test, which C7 runs. Fallback: ink, as decided.
 
-### S4: Trust pages and the 404 [doing]
+### S4: Trust pages and the 404 [done]
 Goal: /security has a contents list linking its six sections; both doc pages carry the band from S1 with their spec sheets set as sheets; the 404 says one dry line and links home.
 Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/security.html`, `brnr-site/src/pages/privacy.html`, `brnr-site/src/pages/404.html`, `brnr-site/tests/site.spec.mjs`, `docs/plans/brand-site-design/`
 Checks: C8
 
-### S5: Whole-site gates, second loupe pass, review [todo]
+### S5: Whole-site gates, second loupe pass, review [doing]
 Goal: C1–C4 pass; loupe runs again on the four pages at 390 and 1440 in both schemes and its findings are fixed or declined with a reason; after screenshots are saved; a fresh jig-reviewer diff pass on the branch has its Important findings fixed.
 Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/index.html`, `brnr-site/src/pages/security.html`, `brnr-site/src/pages/privacy.html`, `brnr-site/src/pages/404.html`, `brnr-site/build.mjs`, `brnr-site/tests/site.spec.mjs`, `brnr-site/README.md`, `docs/plans/brand-site/SPEC.md`, `docs/plans/brand-site-design/`
 Checks: C1, C2, C3, C4
@@ -76,3 +76,5 @@ Checks: C1, C2, C3, C4
 - 2026-12-05: S2 done. The hero drawing is a sample chat: two messages from them, then your gate code sent view once, which cools through the four `--bubble-mine` steps and chars away bottom up (`@property --burn` in a gradient mask, no image), leaving the app's ash line "Opened · burned" in the same grid cell, so nothing moves. Resting and reduced-motion state is the end state. SPEC.md's hero, ember and motion lines are amended.
 - 2026-12-05 03:34: jig verify S3: C7 pass
 - 2026-12-05: S3 done. Home sections are full-bleed with display-size h2s: How it works is four numbered steps on one fuse line (a row at 60rem, a column below, the ink tip at It burns); What the server sees is a panel band that draws the link split at `#` above the table; the two honest sections are a pair; Questions sit beside their heading; the page closes on the band with "Say it, then let it burn." and an ink Start a chat. Step text moved from muted to primary (REVIEW.md 6). The empty "Can't see" cell (REVIEW.md 8) stays: no sourced fact fills it.
+- 2026-12-05 03:36: jig verify S4: C8 pass
+- 2026-12-05: S4 done. /security's band carries a numbered contents list ("On this page", 44 px rows) beside the title on wide screens; its suite facts are a panel sheet with ruled rows; the 404 reads "Nothing here." then "Not even ash." at display size, its band meeting the footer. Privacy keeps no contents list: seven short sections.

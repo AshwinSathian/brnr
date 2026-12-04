@@ -393,6 +393,41 @@ test.describe("home sections with their own forms @s3", () => {
   });
 });
 
+test.describe("trust pages and the 404 @s4", () => {
+  test("/security lists its sections under the title, each linking to its heading", async ({ page }) => {
+    await page.goto("/security");
+    const toc = page.getByRole("navigation", { name: "On this page" });
+    const links = await toc.getByRole("link").evaluateAll((as) => as.map((a) => [a.getAttribute("href"), a.textContent.trim()]));
+    const headings = await page.locator(".doc-sections h2").evaluateAll((hs) => hs.map((h) => [`#${h.id}`, h.textContent.trim()]));
+    expect(links).toEqual(headings);
+    expect(headings.length).toBe(6);
+    // It sits in the band, with the title.
+    expect(await toc.evaluate((n) => !!n.closest(".band"))).toBe(true);
+  });
+
+  test("/security's suite facts are set as a sheet on the panel ground", async ({ page }) => {
+    await page.goto("/security");
+    const [bg, panel] = await page.locator("dl.facts").evaluate((dl) => {
+      const probe = document.createElement("i");
+      probe.style.background = "var(--panel)";
+      dl.append(probe);
+      const p = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(dl).backgroundColor, p];
+    });
+    expect(bg).toBe(panel);
+  });
+
+  test("the 404 says one dry line, links home, and its band meets the footer", async ({ page }) => {
+    await page.goto("/404-test-missing");
+    await expect(page.locator("main h1")).toHaveText("Nothing here.");
+    await expect(page.locator("main p").first()).toHaveText("Not even ash.");
+    await expect(page.locator("main").getByRole("link", { name: "Go to the BRNR home page" })).toHaveAttribute("href", "/");
+    const gap = await page.evaluate(() => document.querySelector(".site-foot").getBoundingClientRect().top - document.querySelector(".notfound-band").getBoundingClientRect().bottom);
+    expect(gap).toBe(0);
+  });
+});
+
 test.describe("accessibility @a11y", () => {
   for (const scheme of ["light", "dark"]) {
     for (const width of [390, 1440]) {

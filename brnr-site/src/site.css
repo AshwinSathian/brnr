@@ -435,18 +435,33 @@ main > .section + .section:not(.proof), main > .pair + .section { border-block-s
 }
 
 /* ── Doc pages (/security, /privacy) ────────────────────────────────────── */
-.doc-band > .wrap { container-type: inline-size; }
-.doc-head { padding-block: var(--sp-10) var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); max-inline-size: 48rem; }
+.doc-band > .wrap { container-type: inline-size; padding-block-end: var(--sp-12); }
+@media (min-width: 60rem) {
+  .doc-band > .wrap:has(.toc) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); column-gap: var(--sp-16); align-items: end; }
+}
+/* Contents of a long doc page: a numbered list, each line a full-size target. */
+.toc ol { list-style: none; counter-reset: toc; border-block-start: 1px solid var(--border); }
+.toc li { counter-increment: toc; border-block-end: 1px solid var(--border); }
+.toc a { display: flex; align-items: center; gap: var(--sp-3); min-block-size: var(--hit); padding-block: var(--sp-1); text-decoration: none; }
+.toc a::before { content: counter(toc, decimal-leading-zero); color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+.toc a:focus-visible { background: none; text-decoration: underline 2px; text-underline-offset: 0.2em; }
+@media (hover: hover) { .toc a:hover { background: none; text-decoration: underline 2px; text-underline-offset: 0.2em; } }
+.doc-head { padding-block: var(--sp-10) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-5); max-inline-size: 48rem; }
 .doc-head h1 { font-size: clamp(2.5rem, calc(0.5rem + 7cqi), 5.5rem); line-height: 0.98; letter-spacing: -0.04em; }
 .doc-sections .section:first-child { border-block-start: 0; }
 .card { background: var(--panel); border-radius: var(--r-xl); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); }
-dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-2) var(--sp-6); }
+/* The suite, as a spec sheet: a panel with ruled rows. */
+dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-6); background: var(--panel); border-radius: var(--r-xl); padding: var(--sp-2) var(--sp-5); }
+dl.facts dt, dl.facts dd { padding-block: var(--sp-3); border-block-end: 1px solid var(--border); }
+dl.facts dt:last-of-type, dl.facts dd:last-of-type { border-block-end: 0; }
 dl.facts dt { color: var(--text-muted); }
-@media (max-width: 30rem) { dl.facts { grid-template-columns: 1fr; gap: 0; } dl.facts dd { margin-block-end: var(--sp-3); } }
+@media (max-width: 30rem) { dl.facts { grid-template-columns: minmax(0, 1fr); } dl.facts dt { padding-block-end: 0; border: 0; } }
 
 main:has(.notfound) { display: flex; flex-direction: column; }
 .notfound-band { flex: 1; }
-.notfound { padding-block: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); align-items: flex-start; }
+.notfound { padding-block: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); align-items: flex-start; container-type: inline-size; }
+.notfound h1 { font-size: clamp(3rem, calc(0.5rem + 12cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; }
+.notfound h1 + p { font-size: var(--text-lg); line-height: var(--leading-lg); }
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
 main { padding-block-end: var(--sp-16); }
