@@ -786,7 +786,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onTypingStop={typingStop}
             disabled={state.peer?.state === "left" || !!state.refusal}
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
-            placeholder={waiting && state.messages.length === 0 ? "Write the first message…" : undefined}
+            placeholder={waiting && state.messages.length === 0 ? "First message…" : undefined}
           />
           )}
         </main>

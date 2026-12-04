@@ -194,7 +194,10 @@ export function ChatHeader({
         <Menu id={menuId} label="More options" open={menuOpen} onOpenChange={setMenuOpen} anchorRef={menuTriggerRef}>
           <MenuItem icon={<DoorOpen size={16} />} onSelect={onQuickExit}>Quick exit</MenuItem>
           <MenuItem icon={<Copy size={16} />} onSelect={onCopyCode}>Copy code</MenuItem>
-          <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
+          {/* Offered once there are keys to compare, as the shield is (loupe #11). */}
+          {encrypted && phase !== "contactLeft" && (
+            <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
+          )}
           <MenuItem icon={<Settings size={16} />} onSelect={onOpenSettings}>Settings</MenuItem>
           <MenuItem icon={<Flag size={16} />} onSelect={onReport}>Report</MenuItem>
           <MenuSeparator />

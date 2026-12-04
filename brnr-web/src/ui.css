@@ -1316,8 +1316,11 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 /* A long status and timer share one line: the chip gives way first, with an ellipsis (its
    name keeps the whole phrase), so it never runs under the header's buttons. */
 .chat-header-phase { flex-shrink: 0; }
-.chip-btn { min-inline-size: 0; overflow: hidden; }
-.chip-btn > :is(.chip-wide, .chip-narrow) { overflow: hidden; text-overflow: ellipsis; }
+.chip-btn { min-inline-size: 0; position: relative; }
+.chip-btn > :is(.chip-wide, .chip-narrow) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The chip draws 24 px tall to keep the header one row; its tap is 44 px (loupe #10). The text
+   spans clip, not the button, so this reaches past it. */
+.chip-btn::before { content: ""; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - 44px) / 2)); }
 /* Ink fuses, where ember would spend a third accent: Start's choice (wordmark, Start a chat),
    the rail's resting copy (the header's fuse is the live one), and the header's while waiting
    (the code and Share link). The fuse lights when they join. */
@@ -1343,3 +1346,13 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .chat-column:has(.code-card) .chat-header-share, .chat-page:has(.code-card) .rail-code .icon-btn { display: none; }
 /* Policy links (the contact address) wrap rather than widen the page at 200% text. */
 .doc a { overflow-wrap: anywhere; }
+
+/* ── Follow-ups: short phones ─────────────────────────────────────────────── */
+/* Under 760 px tall (an SE, 320×700) the waiting card tightens and may take more of the
+   height, so it never scrolls inside itself (loupe #8); landscape keeps the 45dvh guard. */
+@media (height < 760px) {
+  .code-card { gap: var(--sp-2); padding-block: var(--sp-3); }
+}
+@media (height < 760px) and (orientation: portrait) {
+  .code-card { max-block-size: 60dvh; }
+}

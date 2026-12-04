@@ -88,7 +88,8 @@ export function ChatRail(p: Props): React.ReactElement {
               {p.verified ? <ShieldCheck size={16} aria-hidden="true" /> : <Shield size={16} aria-hidden="true" />}
               {!p.encrypted ? "Not connected yet" : p.verified ? "Verified by you" : "Not verified yet"}
             </p>
-            {action("Safety number", <Shield size={16} aria-hidden="true" />, p.onShowSafety)}
+            {/* Nothing to compare until keys are exchanged (loupe #11). */}
+            {p.encrypted && action("Safety number", <Shield size={16} aria-hidden="true" />, p.onShowSafety)}
           </>
         )}
       </section>

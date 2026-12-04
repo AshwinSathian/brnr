@@ -431,8 +431,9 @@ test.describe("@header header, fuse, log events, leaving", () => {
 });
 
 test.describe("@rail desktop rail", () => {
-  // Waiting, the code card holds Copy code (the rail's copy steps aside).
-  const ACTIONS = ["Copy code", "Safety number", "Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
+  // Waiting, the code card holds Copy code (the rail's copy steps aside). Safety number waits for
+  // keys (loupe #11), which a mocked chat never has; @deferred checks it with real sockets.
+  const ACTIONS = ["Copy code", "Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
 
   test("at 1100px and wider the rail holds the facts and actions, each once, beside the log", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -699,5 +700,134 @@ test.describe("@overlay overlays and transitions", () => {
       await expect(dialog.locator(".btn-primary")).toHaveText(/Show QR|Scan their QR/);
       await expect(dialog.getByRole("button", { name: "They match. Mark verified." })).toHaveClass(/btn-secondary/);
     });
+  });
+});
+
+// Follow-ups (docs/plans/ux-overhaul-followups/PLAN.md): @deferred is S1, @ended is S2.
+test.describe("@followup @deferred loupe #8, #10, #11", () => {
+  test("narrower, the ⋮ menu offers no Safety number before there are keys", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).click();
+    const menu = page.getByRole("menu", { name: "More options" });
+    await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Safety number" })).toHaveCount(0);
+  });
+
+  test.describe("real sockets", () => {
+    test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+    test.afterEach(async ({ browser }) => {
+      for (const c of browser.contexts()) await c.close();
+    });
+
+    test("#8 at 320×700 the waiting card never scrolls inside itself; the composer stays in view", async ({ browser }) => {
+      const p1 = await openPage(browser, { viewport: { width: 320, height: 700 } });
+      await p1.goto("/");
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      await settle(p1);
+      const card = p1.locator(".code-card");
+      await p1.screenshot({ path: "test-results/followup-320x700-waiting.png" });
+      expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(card.getByText(/first person to join/)).toBeInViewport({ ratio: 1 });
+      await expect(p1.getByLabel("Message input")).toBeInViewport({ ratio: 1 });
+      // The header already says it's waiting; the card doesn't say it again.
+      await expect(p1.getByText("Waiting for them to join", { exact: true })).toHaveCount(1);
+    });
+
+    test("#10 the timer chip takes a 44 px tall tap and still ellipsizes; the code above isn't covered", async ({ browser }) => {
+      const p1 = await openPage(browser, { viewport: { width: 320, height: 700 } });
+      await p1.goto("/");
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      await settle(p1); // hit-testing during the route's view transition finds its snapshot
+      const chip = p1.locator(".chip-btn");
+      const hit = await chip.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        let n = 0;
+        for (let y = r.top - 30; y < r.bottom + 30; y++) if (document.elementFromPoint(x, y)?.closest(".chip-btn") === el) n++;
+        return n;
+      });
+      expect(hit).toBeGreaterThanOrEqual(44);
+      expect(await chip.evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
+      const clip = await chip.evaluate((el) =>
+        [...el.querySelectorAll<HTMLElement>(".chip-wide, .chip-narrow")].filter((s) => s.offsetWidth > 1).map((s) => getComputedStyle(s).textOverflow),
+      );
+      expect(clip).toEqual(["ellipsis"]);
+      // The back button keeps its own tap.
+      const back = p1.getByRole("button", { name: "Back to start" });
+      const b = (await back.boundingBox())!;
+      expect(await p1.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button")?.getAttribute("aria-label"), [b.x + b.width / 2, b.y + b.height / 2])).toBe("Back to start");
+    });
+
+    test("#11 the rail offers Safety number only once there are keys to compare", async ({ browser }) => {
+      const p1 = await openPage(browser, { viewport: { width: 1280, height: 800 } });
+      await p1.goto("/");
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      const rail = p1.getByRole("complementary", { name: "Chat details" });
+      await expect(rail.getByText("Not connected yet")).toBeVisible();
+      await expect(rail.getByRole("button", { name: "Safety number" })).toHaveCount(0);
+      const code = (await p1.locator("[data-code]").first().textContent())!.replace(/\s/g, "");
+      const p2 = await openPage(browser, { viewport: { width: 1024, height: 800 } });
+      await p2.goto(`/c#${code}`);
+      await p2.getByRole("button", { name: "Join this chat" }).click();
+      await expect(rail.getByRole("button", { name: "Safety number" })).toBeVisible({ timeout: 15_000 });
+      await expect(p2.getByRole("button", { name: /^Safety number: / })).toBeVisible({ timeout: 15_000 });
+      await p2.getByRole("button", { name: "More options" }).click();
+      await expect(p2.getByRole("menu", { name: "More options" }).getByRole("menuitem", { name: "Safety number" })).toBeVisible();
+    });
+  });
+});
+
+test.describe("@followup @ended the burned code and the cooling fuse", () => {
+  test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+  test.afterEach(async ({ browser }) => {
+    for (const c of browser.contexts()) await c.close();
+  });
+
+  test("the ended screens show the chat's code, struck and cooled to ash", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    const code = (await p1.locator(".chat-header-code").textContent())!.trim();
+    await chatAction(p2, "Leave chat");
+    await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+    await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+    const struck = p2.locator(".ended-code s");
+    await expect(struck).toHaveText(code);
+    // Read as "Chat code …": the strike is visual, the words say which chat it was.
+    expect((await p2.locator(".ended-code").textContent())!.replace(/\s+/g, " ").trim()).toBe(`Chat code ${code}`);
+    const ash = await styleOf(p2, '<p style="color: var(--text-muted)">x</p>', "p", "color");
+    await expect.poll(() => struck.evaluate((el) => getComputedStyle(el).color), { timeout: 4000 }).toBe(ash);
+
+    await p1.getByRole("group", { name: "They left" }).getByRole("button", { name: "Wipe now" }).click();
+    await p1.getByRole("dialog", { name: "Wipe this chat?" }).getByRole("button", { name: "Wipe chat" }).click();
+    await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 10_000 });
+    await expect(p1.locator(".ended-code s")).toHaveText(code);
+  });
+
+  test("forced colours and reduced motion keep the strike as a plain line-through", async ({ browser }) => {
+    const [, p2] = await pair(browser, { viewport: { width: 390, height: 700 }, forcedColors: "active", reducedMotion: "reduce" });
+    await chatAction(p2, "Leave chat");
+    await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+    await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+    expect(await p2.locator(".ended-code s").evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("line-through");
+  });
+
+  test("when they leave, the header's fuse cools from ember to ash", async ({ browser }) => {
+    const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+    const tip = p1.locator(".chat-header .fuse-tip");
+    const ember = await styleOf(p1, '<p style="color: var(--accent)">x</p>', "p", "color");
+    const ash = await styleOf(p1, '<p style="color: var(--text-muted)">x</p>', "p", "color");
+    expect(await tip.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ember);
+    await chatAction(p2, "Leave chat");
+    await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+    await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "contactLeft", { timeout: 10_000 });
+    // Mid-way it is neither: it cools, it doesn't jump.
+    await p1.waitForTimeout(300);
+    const mid = await tip.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(mid === ember || mid === ash).toBe(false);
+    await expect.poll(() => tip.evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 4000 }).toBe(ash);
+    expect(await tip.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   });
 });

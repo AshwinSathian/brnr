@@ -52,10 +52,8 @@ export function CodeCard({ chatId, chatTtl, onShare, onCopyCode, notify, onNotif
       <div id={qrId} className="qr-wrap" data-open={qrOpen}>
         <QrCode text={chatLink(chatId, chatTtl)} label="QR code of the invite link" />
       </div>
-      <p className="helper">
-        Waiting for them to join. Send them the link.
-        {chatTtl === "session" && " Keep this tab open until they join."}
-      </p>
+      {/* The header already says it's waiting (loupe #8: every line here costs a short phone). */}
+      {chatTtl === "session" && <p className="helper">Keep this tab open until they join.</p>}
       <p className="helper code-card-warn">
         <TriangleAlert size={16} aria-hidden="true" />
         <span>The first person to join with this link gets the seat. Send it to one person.</span>

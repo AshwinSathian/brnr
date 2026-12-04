@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @deferred",
+      "expect": { "exit": 0 },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C2",
+      "slice": "S2",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=chromium --grep @followup",
+      "expect": { "exit": 0 },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C3",
+      "slice": "S2",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx -w brnr-web playwright test tests/e2e/15-overhaul.spec.ts --project=webkit --grep @followup",
+      "expect": { "exit": 0 },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C4",
+      "slice": "S3",
+      "kind": "acceptance",
+      "cmd": "npm run check:all",
+      "expect": { "exit": 0 },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C5",
+      "slice": "S3",
+      "kind": "e2e",
+      "cmd": "node scripts/smoke-prod.mjs",
+      "expect": { "exit": 0 },
+      "timeout_s": 300,
+      "fast": false
+    }
+  ]
+}

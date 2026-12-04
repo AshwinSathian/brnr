@@ -66,7 +66,7 @@ async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(p1).toHaveURL(/\/chat$/);
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
-  await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "Write the first message…");
+  await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "First message…");
   return [p1, await codeOf(p1)];
 }
 
