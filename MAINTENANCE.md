@@ -94,20 +94,24 @@ has externally managed DNS records" (code 100117; rehearsed on a throwaway hostn
 record is deleted first, and the zone's negative TTL is 1800 s: a resolver that asks during the
 gap remembers "no such name" for up to 30 minutes. The steps keep the gap to seconds. Run them
 from the repo root, on `main`:
-1. `npx -y wrangler@4.130.0 whoami && npm -w brnr-site run build && node scripts/site-gates.mjs`
-   (login, build and gates before anything changes; the waiter only uploads).
+1. `npx -y wrangler@4.130.0 whoami && npm -w brnr-site run build && node scripts/site-gates.mjs && cp scripts/brnr-probe.sh ~/.brnr/brnr-probe.sh`
+   (login, build and gates before anything changes, so the waiter only uploads; and the
+   watchdog's probe moves to chat.brnr., so nothing on this machine asks for brnr. during the
+   gap and caches "no such name").
 2. `(cd infra/fallback-worker && npx -y wrangler@4.130.0 deploy)` (its `brnr.` route goes).
 3. Start the waiter. It uploads the moment Cloudflare's own nameserver stops answering, and
    retries until the upload succeeds:
    `until [ -z "$(dig +short brnr.ashwinsathian.com @donald.ns.cloudflare.com)" ]; do sleep 1; done; until (cd brnr-site && npx -y wrangler@4.130.0 deploy); do sleep 2; done`
 4. Owner: DNS > Records for ashwinsathian.com, delete the `brnr` CNAME (target
    `7fbd8076-83de-4140-a17f-bc091a2bfeb3.cfargotunnel.com`).
-5. When `curl -sI https://brnr.ashwinsathian.com/` answers 200 (about 20 s for the certificate):
-   `node scripts/site-live.mjs` (C6).
+5. Only after the waiter's upload has printed the Custom Domain, wait for
+   `curl -sI --doh-url https://cloudflare-dns.com/dns-query https://brnr.ashwinsathian.com/` to
+   answer 200 (about 20 s for the certificate), then `node scripts/site-live.mjs` (C6). If only
+   this machine fails (`dig brnr.ashwinsathian.com @1.1.1.1` has an answer), its resolver cached
+   the gap: `sudo killall -HUP mDNSResponder`, then retry; don't roll back for that.
 6. `npm -w brnr-web run deploy`: the app release whose Privacy links point at the site. Not before
    step 5: on the PM2 copy at brnr., `/privacy` would redirect to itself.
-7. `node scripts/smoke-prod.mjs` (C9), then `bash scripts/server-setup.sh` so the watchdog's copy
-   of the probe watches chat.brnr.
+7. `node scripts/smoke-prod.mjs` (C9).
 
 Rollback, on any failure, from the repo root (PM2 still serves the app on 4174, and the tunnel
 keeps its ingress):
