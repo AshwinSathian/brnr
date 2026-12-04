@@ -164,7 +164,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 700; text-wrap: bala
 h1 { font-size: clamp(2.5rem, 1.55rem + 4.2vw, 4.75rem); line-height: 1.02; letter-spacing: -0.035em; }
 /* Display lines are sized to their column (cqi), with a rem part so they follow the reader's
    font size: about 12% of the column holds the longest line of the home h1 ("that burns out"). */
-.hero h1 { font-size: clamp(2.75rem, calc(0.5rem + 12cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 11ch; }
+.hero h1 { font-size: clamp(2.75rem, calc(0.5rem + 12cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 6.55em; }
 h2 { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: -0.025em; }
 h3 { font-family: var(--font-sans); font-size: var(--text-base); line-height: var(--leading-base); letter-spacing: 0; font-weight: 600; }
 p, li, dd, td, summary { text-wrap: pretty; }
@@ -311,7 +311,7 @@ h1, h2 { overflow-wrap: break-word; }
 main > .section, .pair > .section { padding-block: clamp(4rem, 2rem + 5vw, 7rem); }
 main > .section > .wrap, .pair > .section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-5); }
 main > .section > .wrap > :not(h2, .steps, .link-drawing), .pair > .section > :not(h2) { max-inline-size: var(--measure); }
-main > .section h2, .pair h2 { font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.75rem); line-height: 1; letter-spacing: -0.035em; max-inline-size: 16ch; margin-block-end: var(--sp-5); }
+main > .section h2, .pair h2 { font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.75rem); line-height: 1; letter-spacing: -0.035em; max-inline-size: 10em; margin-block-end: var(--sp-5); }
 main > .section + .section:not(.proof), main > .pair + .section { border-block-start: 1px solid var(--border); }
 .proof { background: var(--panel); }
 .proof-aside { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--text-lg); line-height: var(--leading-lg); }
@@ -379,7 +379,7 @@ main > .section + .section:not(.proof), main > .pair + .section { border-block-s
    is already spent on the wordmark and the hero's button: design-system.md). */
 .closing { border-block-start: 1px solid var(--border); }
 .closing .wrap { container-type: inline-size; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); padding-block: clamp(5rem, 3rem + 7vw, 10rem) var(--sp-8); }
-.closing h2 { font-size: clamp(3rem, calc(0.5rem + 9cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 12ch; }
+.closing h2 { font-size: clamp(3rem, calc(0.5rem + 9cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 7.15em; }
 .cta-ink { background: var(--text-primary); color: var(--bg); }
 .cta-ink:focus-visible { background: var(--text-muted); }
 @media (hover: hover) { .cta-ink:hover { background: var(--text-muted); } }
@@ -441,9 +441,10 @@ main > .section + .section:not(.proof), main > .pair + .section { border-block-s
 }
 /* Contents of a long doc page: a numbered list, each line a full-size target. */
 .toc ol { list-style: none; counter-reset: toc; border-block-start: 1px solid var(--border); }
-.toc li { counter-increment: toc; border-block-end: 1px solid var(--border); }
-.toc a { display: flex; align-items: center; gap: var(--sp-3); min-block-size: var(--hit); padding-block: var(--sp-1); text-decoration: none; }
-.toc a::before { content: counter(toc, decimal-leading-zero); color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+/* The number is on the row, outside the link, so it isn't read as part of the link's name. */
+.toc li { counter-increment: toc; border-block-end: 1px solid var(--border); display: flex; align-items: center; gap: var(--sp-3); }
+.toc li::before { content: counter(toc, decimal-leading-zero); color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+.toc a { flex: 1; display: flex; align-items: center; min-block-size: var(--hit); padding-block: var(--sp-1); text-decoration: none; }
 .toc a:focus-visible { background: none; text-decoration: underline 2px; text-underline-offset: 0.2em; }
 @media (hover: hover) { .toc a:hover { background: none; text-decoration: underline 2px; text-underline-offset: 0.2em; } }
 .doc-head { padding-block: var(--sp-10) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-5); max-inline-size: 48rem; }

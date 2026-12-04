@@ -133,3 +133,22 @@ content order are right for the job (SPEC.md, "The job of the site").
 - Safari and Firefox rendering of the redesign beyond C3's `@engines` tests. Verify on a device.
 - VoiceOver reading of the hero drawing. It is one `role="img"` with a label, so it should read
   as one sentence.
+
+## Second pass (after S1–S4)
+
+loupe's runners on `/`, `/security` and `/privacy` at 390 and 1440: 0 fail. The Start a chat focus
+warning (finding 10) is gone. One warning remains on each page, 1.4.4: display lines sized in
+container units grow less than 200% when only the root font size doubles. Declined, as in S1:
+browser zoom scales them fully, and doubling a 96 px line would push the page's only action off a
+laptop screen. Screenshots after: `design/after/` (reduced motion, so the hero shows its end
+state; `demo-<width>-<ms>.png` are frames of the burn with motion).
+
+Red-team pass on the result, by eye at 390 and 1440 in both schemes:
+- In dark mode the band and the page share one ground, so the band shows only through the
+  display type, the proof band's panel and the rules between sections. Kept: lightening the page
+  in dark mode would break the app's own ground.
+- The reserved row above the ash line (the "View once" flag keeps its space) leaves a slightly
+  larger gap before "Opened · burned" than between messages. Kept: removing it would move the
+  log when the flag goes, which is the layout shift the drawing avoids.
+- The empty "Can't see" cell (finding 8) stays. No sourced fact fills it, and the key now has its
+  own drawing above the table.

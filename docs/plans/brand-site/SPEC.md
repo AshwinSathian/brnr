@@ -142,7 +142,7 @@ The page should look edited, not assembled. Specifically:
   `pretty` on paragraphs. No gradients, glass, glows, blobs or stock illustration.
 - The "what the server sees" table is the second visual anchor: real table markup, set like a spec
   sheet.
-- Motion: the hero drawing's one burn and its fuse, plus cross-document view transitions between the three pages
+- Motion: the hero drawing's one sequence (the three messages arrive, the view-once message burns) and its fuse, plus cross-document view transitions between the three pages
   (`@view-transition { navigation: auto; }`). Everything respects `prefers-reduced-motion`.
 - Touch targets at least 44 px; focus follows design-system.md (a focused control shows its hover
   state; forced colours get a 2px `Highlight` outline); contrast AA at least (aim AAA for body

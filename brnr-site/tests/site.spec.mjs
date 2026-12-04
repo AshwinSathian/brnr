@@ -301,7 +301,7 @@ test.describe("the hero drawing burns @s2", () => {
   test("with motion the view-once message burns once to 'Opened · burned', and nothing moves", async ({ page }) => {
     await page.goto("/");
     const start = await state(page);
-    expect(start.bubble || start.anims.length > 0, "the bubble is there to burn").toBe(true);
+    expect(start.bubble, "the bubble is there to burn").toBe(true);
     expect(start.anims.length, "the drawing animates").toBeGreaterThan(3);
     expect(start.anims.every((n) => n === 1), `every animation runs once: ${start.anims}`).toBe(true);
     await page.locator(".demo").evaluate((d) => d.getAnimations({ subtree: true }).forEach((a) => a.finish()));
