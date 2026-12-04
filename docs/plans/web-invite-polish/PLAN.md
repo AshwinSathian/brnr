@@ -1,7 +1,7 @@
 # Web polish after the invite-link cutover
 
-Status: approved · Tier: brief · Baseline: 272c19d · Updated: 2026-12-04
-Now: deploy web.
+Status: shipped · Tier: brief · Baseline: 272c19d · Updated: 2026-12-04
+Now: shipped.
 
 ## Outcome
 After the move to invite links, no web screen asks people to use a code, and a chat that can't connect stops offering actions that can never work. A loupe review and a design review of main 272c19d found both problems; this plan fixes the ones worth fixing now and records the rest.
@@ -53,3 +53,4 @@ Checks: `npm run verify && npm run check:all`, `E2E_LOCAL_STACK=1 npm -w brnr-we
 - 2026-12-04: Diff review (fix first: no checks on this tree; four nits). Fixed: Report's rail gate is dropped rather than copied to the ⋮ menu (see Decisions); Send report says why it is off; View once disarms and focus moves to the stuck banner when the composer turns off. Touch gains RadioGroup.tsx and the e2e specs whose copy or labels changed.
 - 2026-12-04 20:53: jig verify S1: C1 pass; C2 pass; C3 pass
 - 2026-12-04: S1 done. The waiting card leads with the link, a chat that can't connect stops offering what can't work, the copy talks about links, and keyStatus reads its three stores in one transaction so a reopened creator is never wrongly told the chat is lost.
+- 2026-12-04: Merged to main (84c9273) and deployed web only: release 20261204T152844-84c9273 is live; `node scripts/smoke-prod.mjs` PASS. Status shipped.
