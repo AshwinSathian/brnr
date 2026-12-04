@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { bodyRgb, chatAction, goToChat, goToStart, PREFS_KEY, settle } from "./helpers";
 
 // UX overhaul (docs/plans/web-ux-overhaul/PLAN.md). Tags pick a slice's checks: @foundation,
@@ -601,7 +602,9 @@ test.describe("@overlay overlays and transitions", () => {
         }),
       );
     });
-    expect(after).toEqual([false, true, true, true]);
+    // Without `overlay` (Safari) there is no exit: it is gone at once, and the page still takes keys.
+    const exits = await page.evaluate(() => CSS.supports("overlay", "auto"));
+    expect(after).toEqual(exits ? [false, true, true, true] : [false, false, false, true]);
     await expect(dialog).toBeHidden();
     await expect(page.locator("dialog[data-leaving]")).toHaveCount(0);
   });
@@ -637,7 +640,8 @@ test.describe("@overlay overlays and transitions", () => {
       el.hidePopover();
       return el.getAnimations().length;
     });
-    expect(running).toBeGreaterThan(0);
+    // Without `overlay` (Safari) the menu simply goes.
+    if (await page.evaluate(() => CSS.supports("overlay", "auto"))) expect(running).toBeGreaterThan(0);
     await expect(menu).toBeHidden();
   });
 
@@ -699,11 +703,24 @@ test.describe("@overlay overlays and transitions", () => {
       const dialog = p1.getByRole("dialog", { name: "Safety number" });
       await expect(dialog.locator(".btn-primary")).toHaveText(/Show QR|Scan their QR/);
       await expect(dialog.getByRole("button", { name: "They match. Mark verified." })).toHaveClass(/btn-secondary/);
+      // The axe pass for this dialog lives here: it needs real keys (07's mocked chat has none).
+      await settle(p1);
+      const v = (await new AxeBuilder({ page: p1 }).analyze()).violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+      expect(v).toEqual([]);
     });
   });
 });
 
 // Follow-ups (docs/plans/ux-overhaul-followups/PLAN.md): @deferred is S1, @ended is S2.
+
+/** An element's colour as sRGB bytes: an animated colour reads as oklab, a resting one as oklch. */
+const colourOf = (l: import("@playwright/test").Locator) =>
+  l.evaluate((el) => {
+    const c = document.createElement("canvas").getContext("2d")!;
+    c.fillStyle = getComputedStyle(el).color;
+    c.fillRect(0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data].join(",");
+  });
 test.describe("@followup @deferred loupe #8, #10, #11", () => {
   test("narrower, the ⋮ menu offers no Safety number before there are keys", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
@@ -731,6 +748,11 @@ test.describe("@followup @deferred loupe #8, #10, #11", () => {
       expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(card.getByText(/first person to join/)).toBeInViewport({ ratio: 1 });
       await expect(p1.getByLabel("Message input")).toBeInViewport({ ratio: 1 });
+      // With the QR open too.
+      await card.getByRole("button", { name: "Show QR code" }).click();
+      await settle(p1);
+      expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(p1.getByLabel("Message input")).toBeInViewport({ ratio: 1 });
       // The header already says it's waiting; the card doesn't say it again.
       await expect(p1.getByText("Waiting for them to join", { exact: true })).toHaveCount(1);
     });
@@ -755,6 +777,9 @@ test.describe("@followup @deferred loupe #8, #10, #11", () => {
         [...el.querySelectorAll<HTMLElement>(".chip-wide, .chip-narrow")].filter((s) => s.offsetWidth > 1).map((s) => getComputedStyle(s).textOverflow),
       );
       expect(clip).toEqual(["ellipsis"]);
+      // The code's own line keeps its middle (a long-press there selects the code).
+      const h1 = (await p1.locator(".chat-header-code").boundingBox())!;
+      expect(await p1.evaluate(([x, y]) => !document.elementFromPoint(x!, y!)?.closest(".chip-btn"), [h1.x + 4, h1.y + h1.height / 2])).toBe(true);
       // The back button keeps its own tap.
       const back = p1.getByRole("button", { name: "Back to start" });
       const b = (await back.boundingBox())!;
@@ -797,22 +822,40 @@ test.describe("@followup @ended the burned code and the cooling fuse", () => {
     await expect(struck).toHaveText(code);
     // Read as "Chat code …": the strike is visual, the words say which chat it was.
     expect((await p2.locator(".ended-code").textContent())!.replace(/\s+/g, " ").trim()).toBe(`Chat code ${code}`);
-    const ash = await styleOf(p2, '<p style="color: var(--text-muted)">x</p>', "p", "color");
-    await expect.poll(() => struck.evaluate((el) => getComputedStyle(el).color), { timeout: 4000 }).toBe(ash);
+    await p2.evaluate(() => {
+      const p = document.createElement("p");
+      p.id = "ash-probe";
+      p.style.color = "var(--text-muted)";
+      document.body.append(p);
+    });
+    const ash = await colourOf(p2.locator("#ash-probe"));
+    await expect.poll(() => colourOf(struck), { timeout: 4000 }).toBe(ash);
+    // With motion the strike is a drawn line, not the text decoration.
+    const line = await struck.evaluate((el) => {
+      const a = getComputedStyle(el, "::after");
+      return [a.animationName, a.blockSize, getComputedStyle(el).textDecorationLine];
+    });
+    expect(line).toEqual(["strike", "2px", "none"]);
 
     await p1.getByRole("group", { name: "They left" }).getByRole("button", { name: "Wipe now" }).click();
     await p1.getByRole("dialog", { name: "Wipe this chat?" }).getByRole("button", { name: "Wipe chat" }).click();
     await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 10_000 });
     await expect(p1.locator(".ended-code s")).toHaveText(code);
+    // A burned chat's code starts warm and cools with the flame; it doesn't start as ash.
+    const burnt = p1.locator(".ended-code");
+    expect(await colourOf(burnt)).not.toBe(ash);
+    await expect.poll(() => colourOf(burnt), { timeout: 4000 }).toBe(ash);
   });
 
-  test("forced colours and reduced motion keep the strike as a plain line-through", async ({ browser }) => {
-    const [, p2] = await pair(browser, { viewport: { width: 390, height: 700 }, forcedColors: "active", reducedMotion: "reduce" });
-    await chatAction(p2, "Leave chat");
-    await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
-    await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
-    expect(await p2.locator(".ended-code s").evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("line-through");
-  });
+  for (const mode of [{ forcedColors: "active" as const }, { reducedMotion: "reduce" as const }]) {
+    test(`${Object.keys(mode)[0]} keeps the strike as a plain line-through`, async ({ browser }) => {
+      const [, p2] = await pair(browser, { viewport: { width: 390, height: 700 }, ...mode });
+      await chatAction(p2, "Leave chat");
+      await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+      await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+      expect(await p2.locator(".ended-code s").evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("line-through");
+    });
+  }
 
   test("when they leave, the header's fuse cools from ember to ash", async ({ browser }) => {
     const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });

@@ -195,8 +195,9 @@ test.describe("Primitives", () => {
   test("Backdrop click closes a dialog", async ({ page }) => {
     await goToChat(page);
     await page.getByRole("button", { name: "More options" }).click();
-    await page.getByRole("menuitem", { name: "Safety number" }).click();
-    const dialog = page.getByRole("dialog", { name: "Safety number" });
+    // Safety number waits for keys, which a mocked chat never has: Report is a plain dialog.
+    await page.getByRole("menuitem", { name: "Report" }).click();
+    const dialog = page.getByRole("dialog", { name: /^Report/ });
     await expect(dialog).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(dialog).toBeHidden();

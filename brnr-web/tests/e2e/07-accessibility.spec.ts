@@ -125,7 +125,8 @@ test.describe("axe sweep (TO-9, L5)", () => {
     await page.getByLabel("Message input").fill("queued for the axe");
     await page.getByRole("button", { name: "Send message" }).click();
     expect(await scan(page)).toEqual([]);
-    for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Wipe chat"]) {
+    // Safety number waits for keys (none here); 15-overhaul's real-socket safety test scans it.
+    for (const item of ["Settings", "Report", "Leave chat", "Wipe chat"]) {
       await chatAction(page, item, "click");
       await expect(page.getByRole("dialog")).toBeVisible();
       expect(await scan(page), item).toEqual([]);

@@ -54,7 +54,8 @@ toggle-on track and `accent-color`; the pressed View once toggle; the armed comp
 most two, sent bubbles aside. Where ember would spend a third, the second thing goes ink: Start's
 timer fuse (wordmark, Start a chat), the rail's resting fuse (the header's is the live one), the
 header fuse while waiting (code, Share link; it lights when they join), and Send while View once
-is armed (the field carries the warning).
+is armed (the field carries the warning). A burned chat's code on its ended screen cools from
+ink, not ember (the wordmark, the flame and Start a new chat are already there).
 
 ### Expiry as material
 - **Bubbles** move ember to ash as they age: with f = time left ÷ lifetime, f > .5 is step 0,
@@ -63,7 +64,13 @@ is armed (the field carries the warning).
   step, so the state never depends on colour. Its words are screen-reader text until step 3.
 - **The fuse** is the chat's life as a line: along the header's foot on every width (ember once
   they join), at rest in ink in the rail, and on Start, lit as far as the chosen timer. It never animates while idle; it moves
-  only when the 60 s tick changes what's left.
+  only when the 60 s tick changes what's left. Its ember is a registered colour
+  (`@property --fuse-ember`), so it warms from ink when they join and cools to ash over
+  `--dur-cool` when they leave, tip glow and all. Firefox before 128 lacks `@property` and
+  switches without the fade.
+- **Ended:** the ended and left screens show the chat's code struck through. With motion the
+  strike draws across and a burned chat's code cools as its flame does; reduced motion and
+  forced colours show a plain line-through. The log's "Used" line strikes the code the same way.
 - **Burning:** a message that leaves (expiry, view once, delete for both) burns to char in
   `--dur-burn` (700 ms): three mask layers (solid, a char noise, a rising line) with an ember
   band, on an aria-hidden, text-free shape of the bubble, so no plaintext lingers. Reduced
@@ -71,7 +78,7 @@ is armed (the field carries the warning).
 
 ### Motion
 Tokens: `--dur-press` 90, `--dur-micro` 120, `--dur-enter` 220, `--dur-exit` 140,
-`--dur-sheet` 300, `--dur-burn` 700 ms; `--ease-out`, `--ease-in`, `--ease-inout`; `--spring`, a
+`--dur-sheet` 300, `--dur-burn` 700, `--dur-cool` 1400 ms (ember to ash); `--ease-out`, `--ease-in`, `--ease-inout`; `--spring`, a
 critically damped `linear()` curve (no overshoot, ever); `--travel-sm/md/lg` and
 `--enter-scale`, which reduced motion sets to zero and 1.
 - **Press:** every control scales on `:active` with `--dur-press`; hover rules sit under
@@ -98,7 +105,11 @@ scrolling up unpins); short chats sit by the composer. From 1100px a rail (`Chat
 centred log holds the code, the timer, the safety state and every action, and the header drops
 its chip, shield and ⋮, so each action lives in one place per width. While the code card shows,
 it owns Share and Copy. After they leave, the rail keeps Quick exit, Settings and Report; the
-composer's bar owns Wipe now and Start a new chat.
+composer's bar owns Wipe now and Start a new chat. Safety number is offered (shield, ⋮ menu,
+rail) only while there are keys to compare and they are still here. The header's timer chip
+draws 24 px tall to keep one row and takes a 44 px tap through a `::before`; its text spans clip,
+not the button. Under 760 px tall the waiting card tightens and, in portrait, may take 75dvh, so
+it never scrolls inside itself, QR open included.
 
 ### Components (ui.css, src/components/ui)
 Button (primary / secondary / text / danger), Dialog (native `<dialog>`, one confirm for

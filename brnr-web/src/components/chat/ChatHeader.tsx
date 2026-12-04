@@ -120,6 +120,8 @@ export function ChatHeader({
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
   const [chipWide, chipNarrow] = chipWords(chatTtl, endsIn, nextBurnIn);
   const burnsBeforeEnd = chatTtl === "1h" || chatTtl === "4h";
+  // Keys to compare, with someone still here: the shield, the menu and the rail agree (loupe #11).
+  const canCompare = encrypted && phase !== "contactLeft";
 
   return (
     <header className="chat-header">
@@ -158,7 +160,7 @@ export function ChatHeader({
           )}
         </div>
 
-        {encrypted && (
+        {canCompare && (
           // The trust state as one button: a plain shield, or ink with a check once verified.
           <button
             type="button"
@@ -194,8 +196,7 @@ export function ChatHeader({
         <Menu id={menuId} label="More options" open={menuOpen} onOpenChange={setMenuOpen} anchorRef={menuTriggerRef}>
           <MenuItem icon={<DoorOpen size={16} />} onSelect={onQuickExit}>Quick exit</MenuItem>
           <MenuItem icon={<Copy size={16} />} onSelect={onCopyCode}>Copy code</MenuItem>
-          {/* Offered once there are keys to compare, as the shield is (loupe #11). */}
-          {encrypted && phase !== "contactLeft" && (
+          {canCompare && (
             <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
           )}
           <MenuItem icon={<Settings size={16} />} onSelect={onOpenSettings}>Settings</MenuItem>

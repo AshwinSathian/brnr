@@ -77,3 +77,29 @@ Distinctiveness (loupe): distinctive; slop scan clean.
   - Forced colours and increased contrast were not re-run after S8.
   - Offline, reconnect and toast states were not driven in the loupe run.
 - **The deploy:** smoke is C9.
+
+## Follow-ups (2026-12-04, plan `docs/plans/ux-overhaul-followups/PLAN.md`)
+
+The Deferred list above is done:
+
+- **#8:** the card no longer repeats "Waiting for them to join" (the header says it). Under
+  760 px tall it tightens and, in portrait, may take 75dvh. At 320×700 it never scrolls inside
+  itself, with the QR open too.
+- **#10:** the chip's text spans clip, not the button. A `::before` gives it a 44 px tall tap
+  and leaves the code's line and the back button their own taps.
+- **#11:** Safety number shows in the shield, the ⋮ menu and the rail only while there are keys
+  to compare and they are still here.
+- **Burned code:** the ended and left screens strike the chat's code. A burned chat's code cools
+  from ink, not ember, to keep the accent count.
+- **Cooling fuse:** the fuse's ember is a registered colour. It cools to ash when they leave and
+  warms from ink when they join; before, it jumped.
+- **Found on the way:** the waiting placeholder wrapped out of a 320 px field and is now "First
+  message…". Two mocked specs (07, 10) opened Safety number in a chat with no keys. Its axe scan
+  moved to a real-socket test.
+- **WebKit:** the follow-up tests and the @overlay tests now run on WebKit. Without `overlay`,
+  dialogs and menus close at once with no exit, and the page takes keys. The tests assert that
+  fallback where `overlay` is unsupported.
+
+Still not verified: real-device iPhone keyboard and Return-as-newline; screen-reader output for
+the struck code (it reads "Chat code …"); Firefox 125–127, where the fuse switches without its
+fade.

@@ -1045,6 +1045,8 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .ended-screen > :nth-child(2) { animation-delay: 60ms; }
 .ended-screen > :nth-child(3) { animation-delay: 120ms; }
 .ended-screen > :nth-child(4) { animation-delay: 180ms; }
+.ended-screen > :nth-child(5) { animation-delay: 240ms; }
+.ended-screen > :nth-child(6) { animation-delay: 300ms; }
 @keyframes cool {
   from { color: var(--accent); }
   to { color: var(--text-muted); }
@@ -1360,7 +1362,7 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   .code-card { gap: var(--sp-2); padding-block: var(--sp-3); }
 }
 @media (height < 760px) and (orientation: portrait) {
-  .code-card { max-block-size: 60dvh; }
+  .code-card { max-block-size: 75dvh; } /* room for the QR too, and still the composer */
 }
 
 /* ── Follow-ups: the chat cools ───────────────────────────────────────────── */
@@ -1385,6 +1387,10 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
     animation: strike var(--dur-sheet) var(--ease-out) var(--dur-enter) both;
   }
   :dir(rtl) .ended-code s::after { transform-origin: right; }
-  .ended-code[data-ember] { animation: cool var(--dur-cool) var(--ease-out) both; }
+  /* Ink, not ember: the wordmark, the flame and Start a new chat already spend the accent. */
+  .ended-screen > .ended-code[data-ember] {
+    animation: rise var(--dur-enter) var(--ease-out) 120ms both, coolInk var(--dur-cool) var(--ease-out) both;
+  }
 }
 @keyframes strike { from { scale: 0 1; } }
+@keyframes coolInk { from { color: var(--text-primary); } }
