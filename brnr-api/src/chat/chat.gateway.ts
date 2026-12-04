@@ -81,8 +81,8 @@ type SocketData = {
   chatId?: string;
   chatEndsAt?: number;
   ttlSec?: number;
-  /** The seat's bound signing key (D1): every bundle this socket publishes must carry it. */
-  signPk?: string;
+  /** The seat's bound box key (D1): every bundle this socket publishes must carry it. */
+  boxPk?: string;
   helloInFlight?: boolean;
   /** Its disconnect is not a presence change: the seat moved to another tab, left, or the chat ended. */
   quiet?: boolean;
@@ -584,7 +584,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
     const claim = await this.seats.claim(dto.chatId, {
       participantId,
-      signPk: bundle.deviceSignPk,
+      boxPk: bundle.deviceBoxPk,
       seatSecret: dto.seatSecret,
       intent: dto.intent,
     });
@@ -647,7 +647,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     client.data.chatId = dto.chatId;
     client.data.chatEndsAt = record.chatEndsAt;
     client.data.ttlSec = record.ttlSec;
-    client.data.signPk = bundle.deviceSignPk;
+    client.data.boxPk = bundle.deviceBoxPk;
 
     // Gone while touch ran (a concurrent hello may have moved the seat): don't kick the winner.
     if (!client.connected) {
@@ -1016,13 +1016,21 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     // M-1: refuse a bundle that fails the strict parse or a signature, carries an OTP, or
     // names another device, before it reaches Redis (SPEC §5.4).
     const bundle = verifiedPublishedBundle(dto.bundle, seat.participantId);
-    // Same device id, other keys: a key swap on a seat bound to its signing key (D1, P-B3).
-    if (bundle === null || bundle.deviceSignPk !== client.data.signPk)
+    // Same device id, other keys: a key swap on a seat bound to its box key (D1, P-B3).
+    if (bundle === null || bundle.deviceBoxPk !== client.data.boxPk)
       return this.refuse(client, 'BAD_PAYLOAD');
 
     // A write racing the chat's end would outlive it.
     if (!(await this.seats.isOpen(seat.chatId))) return;
-    await this.prekeyRepo.upsert(dto.chatId, dto.participantId, bundle);
+    // First publish wins until the chat ends; a different bundle is refused (the prekey
+    // never rotates). Both seats still publish on 1.x; S5 limits it to the creator's.
+    const stored = await this.prekeyRepo.upsert(
+      dto.chatId,
+      dto.participantId,
+      bundle,
+      client.data.chatEndsAt ?? Date.now(),
+    );
+    if (stored === 'conflict') return this.refuse(client, 'BAD_PAYLOAD');
     await this.deliverToWaiter(dto.chatId, dto.participantId);
   }
 

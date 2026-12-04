@@ -2,7 +2,7 @@
  * Chat lifecycle scripts. Each runs atomically in Redis, so seat claims, grace and ending a
  * chat can't race each other (P-A3, P-A4, C4).
  *
- * Seat JSON: {deviceId, signPk, secretHash, state: "active"|"left", claimedAt}. Seat secrets
+ * Seat JSON: {deviceId, boxPk, secretHash, state: "active"|"left", claimedAt, creator?}. Seat secrets
  * are compared as SHA-256 hex digests; timing on a digest comparison reveals nothing usable.
  */
 
@@ -16,7 +16,7 @@ redis.call('PEXPIREAT', KEYS[2], ARGV[4])
 return 1`;
 
 /**
- * KEYS record, seats. ARGV participantId, signPk, secretHash, intent, now, seatJson.
+ * KEYS record, seats. ARGV participantId, boxPk, secretHash, intent, now, seatJson.
  * Returns {result, reason?, by?}. Left seats still count toward two (D2), and only intent
  * "claim" may take a free seat (P-B5).
  */
@@ -30,7 +30,8 @@ local cur = redis.call('HGET', KEYS[2], 'p:' .. ARGV[1])
 if cur then
   local s = cjson.decode(cur)
   if s.state ~= 'active' or s.secretHash == '' or s.secretHash ~= ARGV[3] then return {'NOT_SEATED'} end
-  if s.signPk ~= ARGV[2] then return {'SEAT_MISMATCH'} end
+  -- A seat stored before boxPk existed has none (nil ~= ARGV[2]): SEAT_MISMATCH.
+  if s.boxPk ~= ARGV[2] then return {'SEAT_MISMATCH'} end
   return {'REJOIN'}
 end
 if ARGV[4] ~= 'claim' then return {'NOT_SEATED'} end

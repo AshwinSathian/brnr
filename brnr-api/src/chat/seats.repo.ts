@@ -28,10 +28,13 @@ export const CHAT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 export type Seat = Readonly<{
   participantId: string;
   deviceId: string;
-  signPk: string;
+  /** The seat's X25519 box key: every hello and bundle on this seat must carry it. */
+  boxPk: string;
   secretHash: string;
   state: SeatState;
   claimedAt: number;
+  /** Set on the seat CREATE_CHAT made; claimed seats leave it out. Nothing enforces it yet (S5). */
+  creator?: boolean;
 }>;
 
 export type ChatRecord = Readonly<{
@@ -89,7 +92,7 @@ export class SeatsRepo {
   async create(
     chatId: string,
     ttlOption: ChatTtlOption,
-    seat: Omit<Seat, 'state' | 'claimedAt'>,
+    seat: Omit<Seat, 'state' | 'claimedAt' | 'creator'>,
     now = Date.now(),
   ): Promise<{ chatEndsAt: number } | null> {
     const k = this.keys(chatId);
@@ -104,7 +107,7 @@ export class SeatsRepo {
         String(now),
         String(chatEndsAt),
         seat.participantId,
-        seatJson(seat, now),
+        seatJson({ ...seat, creator: true }, now),
       ],
     );
     return Number(created) === 1 ? { chatEndsAt } : null;
@@ -129,7 +132,7 @@ export class SeatsRepo {
     chatId: string,
     input: Readonly<{
       participantId: string;
-      signPk: string;
+      boxPk: string;
       seatSecret: string;
       intent: HelloIntent;
     }>,
@@ -142,7 +145,7 @@ export class SeatsRepo {
       [k.record, k.seats],
       [
         input.participantId,
-        input.signPk,
+        input.boxPk,
         secretHash,
         input.intent,
         String(now),
@@ -150,7 +153,7 @@ export class SeatsRepo {
           {
             participantId: input.participantId,
             deviceId: input.participantId,
-            signPk: input.signPk,
+            boxPk: input.boxPk,
             secretHash,
           },
           now,
@@ -332,9 +335,10 @@ function seatJson(
 ): string {
   return JSON.stringify({
     deviceId: seat.deviceId,
-    signPk: seat.signPk,
+    boxPk: seat.boxPk,
     secretHash: seat.secretHash,
     state: 'active',
     claimedAt,
+    ...(seat.creator ? { creator: true } : {}),
   });
 }

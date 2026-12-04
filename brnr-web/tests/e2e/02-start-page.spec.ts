@@ -44,7 +44,7 @@ test.describe("Start Page", () => {
     const body = (await created).postDataJSON() as Record<string, string>;
     expect(body.chatTtl).toBe("1h");
     expect(body.deviceId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(body.signPk).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(body.boxPk).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body.seatSecretHash).toMatch(/^[a-f0-9]{64}$/);
     await expect(page).toHaveURL(/\/chat$/);
     await expect(page.locator('[aria-label="Message input"]')).toBeVisible();

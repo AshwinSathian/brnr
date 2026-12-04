@@ -188,7 +188,7 @@ async function harness(env: { SESSION_GRACE_SEC?: number } = {}) {
     await seats.create(chatId, ttl, {
       participantId: creator.deviceId,
       deviceId: creator.deviceId,
-      signPk: creator.bundle.deviceSignPk,
+      boxPk: creator.bundle.deviceBoxPk,
       secretHash: hashSeatSecret(creator.secret),
     });
     return { chatId, creator };
@@ -319,7 +319,7 @@ describe('ChatGateway (real Redis)', () => {
       });
     });
 
-    it('refuses a stranger who asks to rejoin, and a seat with another signing key', async () => {
+    it('refuses a stranger who asks to rejoin, and a seat with another box key', async () => {
       const { chatId, creator } = await h.createChat();
       expect(await h.hello(h.socket(), chatId, member())).toEqual({
         ok: false,
@@ -1045,7 +1045,10 @@ describe('ChatGateway (real Redis)', () => {
       ).toBeNull();
     });
 
-    it("refuses a bundle for the seat's device id with another signing key (D1)", async () => {
+    const stored = (chatId: string, pid: string) =>
+      new PrekeyBundleRepo(h.redis, h.config).get(chatId, pid);
+
+    it("refuses a bundle publish for the seat's device id with another box key", async () => {
       const { chatId, joiner, b } = await h.pairedChat();
       const other = lib.generateDeviceIdentity(joiner.deviceId);
       const swapped = lib.buildDeviceBundle({
@@ -1059,12 +1062,48 @@ describe('ChatGateway (real Redis)', () => {
         bundle: swapped,
       });
       expect(b.events(ChatEvents.Error)).toEqual([{ code: 'BAD_PAYLOAD' }]);
-      expect(
-        await new PrekeyBundleRepo(h.redis, h.config).get(
+      expect(await stored(chatId, joiner.deviceId)).toBeNull();
+    });
+
+    it('refuses a different second bundle publish: the first one wins until the chat ends', async () => {
+      const { chatId, joiner, b } = await h.pairedChat();
+      const publish = (bundle: unknown) =>
+        h.gateway.onPrekeyBundlePublish(b, {
+          v: 2,
           chatId,
-          joiner.deviceId,
-        ),
-      ).toBeNull();
+          participantId: joiner.deviceId,
+          bundle,
+        });
+      await publish(joiner.bundle);
+      // Same device keys, a new signed prekey: a valid bundle, but not the first one.
+      const rotated = lib.buildDeviceBundle({
+        device: joiner.device,
+        spk: lib.generateSignedPrekey(joiner.device, 1),
+      });
+      expect(rotated.spkPk).not.toBe(joiner.bundle.spkPk);
+      await publish(rotated);
+      expect(b.events(ChatEvents.Error)).toEqual([{ code: 'BAD_PAYLOAD' }]);
+      expect((await stored(chatId, joiner.deviceId))?.bundle).toEqual(
+        joiner.bundle,
+      );
+      const key = (await h.keys()).find((k) => k.includes(':prekey:'))!;
+      const { chatEndsAt } = (await h.seats.getRecord(chatId))!;
+      expect(await h.redis.raw.pExpireTime(key)).toBe(chatEndsAt);
+    });
+
+    it('accepts an identical bundle publish again as a no-op', async () => {
+      const { chatId, joiner, b } = await h.pairedChat();
+      for (let i = 0; i < 2; i++)
+        await h.gateway.onPrekeyBundlePublish(b, {
+          v: 2,
+          chatId,
+          participantId: joiner.deviceId,
+          bundle: joiner.bundle,
+        });
+      expect(b.events(ChatEvents.Error)).toEqual([]);
+      expect((await stored(chatId, joiner.deviceId))?.bundle).toEqual(
+        joiner.bundle,
+      );
     });
   });
 

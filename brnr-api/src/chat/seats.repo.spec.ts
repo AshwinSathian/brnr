@@ -2,8 +2,8 @@ import { CHAT_ID_REGEX } from '@brnr/contracts';
 import { realRedis } from '../test/real-redis';
 import { hashSeatSecret, newChatCode, SeatsRepo } from './seats.repo';
 
-const SIGN = 'A'.repeat(43);
-const OTHER_SIGN = 'B'.repeat(43);
+const BOX = 'A'.repeat(43);
+const OTHER_BOX = 'B'.repeat(43);
 const secret = (n: number) => `s${String(n).padStart(42, '0')}`;
 
 describe('SeatsRepo (real Redis)', () => {
@@ -18,7 +18,7 @@ describe('SeatsRepo (real Redis)', () => {
     await seats.create(code, '24h', {
       participantId: 'creator-device-0001',
       deviceId: 'creator-device-0001',
-      signPk: SIGN,
+      boxPk: BOX,
       secretHash: hashSeatSecret(secret(0)),
     });
   });
@@ -33,7 +33,7 @@ describe('SeatsRepo (real Redis)', () => {
     const again = await seats.create(code, '1h', {
       participantId: 'x'.repeat(16),
       deviceId: 'x'.repeat(16),
-      signPk: SIGN,
+      boxPk: BOX,
       secretHash: hashSeatSecret(secret(9)),
     });
     expect(again).toBeNull();
@@ -44,7 +44,7 @@ describe('SeatsRepo (real Redis)', () => {
       Array.from({ length: 10 }, (_, i) =>
         seats.claim(code, {
           participantId: `joiner-device-${String(i).padStart(4, '0')}`,
-          signPk: SIGN,
+          boxPk: BOX,
           seatSecret: secret(i + 1),
           intent: 'claim',
         }),
@@ -58,22 +58,61 @@ describe('SeatsRepo (real Redis)', () => {
     expect(await seats.list(code)).toHaveLength(2);
   });
 
-  it('rejoins with the right secret and signPk', async () => {
+  it('rejoins with the right secret and boxPk', async () => {
     expect(
       await seats.claim(code, {
         participantId: 'creator-device-0001',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(0),
         intent: 'rejoin',
       }),
     ).toEqual({ result: 'REJOIN' });
   });
 
-  it('refuses the right secret with another signPk: SEAT_MISMATCH', async () => {
+  it('refuses the right secret with another boxPk: SEAT_MISMATCH', async () => {
     expect(
       await seats.claim(code, {
         participantId: 'creator-device-0001',
-        signPk: OTHER_SIGN,
+        boxPk: OTHER_BOX,
+        seatSecret: secret(0),
+        intent: 'rejoin',
+      }),
+    ).toEqual({ result: 'SEAT_MISMATCH' });
+  });
+
+  it('binds the box key and marks only the seat CREATE_CHAT made as creator', async () => {
+    await seats.claim(code, {
+      participantId: 'joiner-device-0001',
+      boxPk: OTHER_BOX,
+      seatSecret: secret(1),
+      intent: 'claim',
+    });
+    expect(await seats.get(code, 'creator-device-0001')).toMatchObject({
+      boxPk: BOX,
+      creator: true,
+    });
+    const joiner = await seats.get(code, 'joiner-device-0001');
+    expect(joiner).toMatchObject({ boxPk: OTHER_BOX });
+    expect(joiner?.creator).toBeFalsy();
+  });
+
+  it('answers SEAT_MISMATCH, not a crash, for a stored seat with no boxPk (pre-change chat)', async () => {
+    const k = seats.keys(code);
+    await ctx.redis.raw.hSet(
+      k.seats,
+      'p:creator-device-0001',
+      JSON.stringify({
+        deviceId: 'creator-device-0001',
+        signPk: BOX,
+        secretHash: hashSeatSecret(secret(0)),
+        state: 'active',
+        claimedAt: 1,
+      }),
+    );
+    expect(
+      await seats.claim(code, {
+        participantId: 'creator-device-0001',
+        boxPk: BOX,
         seatSecret: secret(0),
         intent: 'rejoin',
       }),
@@ -85,7 +124,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(code, {
         participantId: 'creator-device-0001',
-        signPk: OTHER_SIGN,
+        boxPk: OTHER_BOX,
         seatSecret: secret(7),
         intent: 'claim',
       }),
@@ -97,7 +136,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(code, {
         participantId: 'stranger-device-01',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(3),
         intent: 'rejoin',
       }),
@@ -108,7 +147,7 @@ describe('SeatsRepo (real Redis)', () => {
   it('counts a left seat: a new claimer after a Leave gets FULL', async () => {
     await seats.claim(code, {
       participantId: 'joiner-device-0001',
-      signPk: SIGN,
+      boxPk: BOX,
       seatSecret: secret(1),
       intent: 'claim',
     });
@@ -116,7 +155,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(code, {
         participantId: 'third-device-0001',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(2),
         intent: 'claim',
       }),
@@ -125,7 +164,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(code, {
         participantId: 'joiner-device-0001',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(1),
         intent: 'rejoin',
       }),
@@ -136,7 +175,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(newChatCode(), {
         participantId: 'joiner-device-0001',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(1),
         intent: 'claim',
       }),
@@ -147,7 +186,7 @@ describe('SeatsRepo (real Redis)', () => {
     expect(
       await seats.claim(code, {
         participantId: 'joiner-device-0001',
-        signPk: SIGN,
+        boxPk: BOX,
         seatSecret: secret(1),
         intent: 'claim',
       }),
@@ -161,7 +200,7 @@ describe('SeatsRepo (real Redis)', () => {
         code,
         {
           participantId: 'joiner-device-0001',
-          signPk: SIGN,
+          boxPk: BOX,
           seatSecret: secret(1),
           intent: 'claim',
         },
@@ -174,7 +213,7 @@ describe('SeatsRepo (real Redis)', () => {
     const s = await seats.create(newChatCode(), 'session', {
       participantId: 'p'.repeat(16),
       deviceId: 'p'.repeat(16),
-      signPk: SIGN,
+      boxPk: BOX,
       secretHash: hashSeatSecret(secret(0)),
     });
     expect(s).not.toBeNull();
@@ -212,7 +251,7 @@ describe('SeatsRepo (real Redis)', () => {
     await seats.create(sid, 'session', {
       participantId: 'p'.repeat(16),
       deviceId: 'p'.repeat(16),
-      signPk: SIGN,
+      boxPk: BOX,
       secretHash: hashSeatSecret(secret(0)),
     });
     const t0 = await seats.markAbsent(sid, 1000, 5_000);

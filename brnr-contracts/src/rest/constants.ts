@@ -31,8 +31,8 @@ export const BRNR_CHATS_ROUTES = {
 export const SEAT_SECRET_REGEX = /^[A-Za-z0-9_-]{43}$/;
 /** SHA-256 hex of the seat secret's UTF-8 text. */
 export const SEAT_SECRET_HASH_REGEX = /^[a-f0-9]{64}$/;
-/** An Ed25519 public key, base64url without padding. */
-export const SIGN_PK_REGEX = /^[A-Za-z0-9_-]{43}$/;
+/** An X25519 public key, base64url without padding. */
+export const BOX_PK_REGEX = /^[A-Za-z0-9_-]{43}$/;
 
 export const BRNR_DEVICES_ROUTES = {
   root: "devices",

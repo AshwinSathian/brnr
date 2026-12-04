@@ -1,10 +1,10 @@
 import { IsIn, IsString, IsUUID, Matches } from "class-validator";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "../limits";
-import { SEAT_SECRET_HASH_REGEX, SIGN_PK_REGEX } from "./constants";
+import { BOX_PK_REGEX, SEAT_SECRET_HASH_REGEX } from "./constants";
 
 /**
  * Creates a chat and claims its first seat for the caller (D23): the server generates the
- * code, registers `deviceId` for the calling burner and binds seat 1 to `signPk` and
+ * code, registers `deviceId` for the calling burner and binds seat 1 to `boxPk` and
  * `seatSecretHash`.
  */
 export class CreateChatRequestDto {
@@ -16,8 +16,8 @@ export class CreateChatRequestDto {
   deviceId!: string;
 
   @IsString()
-  @Matches(SIGN_PK_REGEX)
-  signPk!: string;
+  @Matches(BOX_PK_REGEX)
+  boxPk!: string;
 
   @IsString()
   @Matches(SEAT_SECRET_HASH_REGEX)

@@ -23,7 +23,7 @@ export async function createChat(chatTtl: ChatTtlOption): Promise<ChatId> {
     body: {
       chatTtl,
       deviceId: identity.deviceId,
-      signPk: identity.signPk,
+      boxPk: identity.boxPk,
       seatSecretHash: await seatSecretHash(secret),
     },
     auth: true,

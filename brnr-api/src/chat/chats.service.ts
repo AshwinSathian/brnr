@@ -75,7 +75,7 @@ export class ChatsService {
       const created = await this.seats.create(code, dto.chatTtl, {
         participantId: dto.deviceId,
         deviceId: dto.deviceId,
-        signPk: dto.signPk,
+        boxPk: dto.boxPk,
         secretHash: dto.seatSecretHash,
       });
       if (created) {

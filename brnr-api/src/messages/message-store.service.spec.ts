@@ -36,14 +36,14 @@ describe('MessageStoreService (real Redis)', () => {
     const created = await seats.create(chatId, '1h', {
       participantId: SENDER,
       deviceId: SENDER,
-      signPk: 'A'.repeat(43),
+      boxPk: 'A'.repeat(43),
       secretHash: hashSeatSecret('s'),
     });
     chat = { ttlSec: 3600, chatEndsAt: created!.chatEndsAt };
     // Messages are stored only once both seats are taken (ZSEC-1).
     await seats.claim(chatId, {
       participantId: PEER,
-      signPk: 'B'.repeat(43),
+      boxPk: 'B'.repeat(43),
       seatSecret: 'p',
       intent: 'claim',
     });
@@ -145,7 +145,7 @@ describe('MessageStoreService (real Redis)', () => {
     const created = await seats.create(lone, '1h', {
       participantId: SENDER,
       deviceId: SENDER,
-      signPk: 'A'.repeat(43),
+      boxPk: 'A'.repeat(43),
       secretHash: hashSeatSecret('s'),
     });
     await expect(

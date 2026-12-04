@@ -127,7 +127,7 @@ describe('ChatsController (real Redis)', () => {
   const createBody = (m: Member, chatTtl = '1h') => ({
     chatTtl,
     deviceId: m.deviceId,
-    signPk: m.bundle.deviceSignPk,
+    boxPk: m.bundle.deviceBoxPk,
     seatSecretHash: hashSeatSecret(m.secret),
   });
 
@@ -139,7 +139,7 @@ describe('ChatsController (real Redis)', () => {
       expect(res.body.chatEndsAt).toBeGreaterThan(Date.now() + 23 * 3_600_000);
       expect(await seats.get(res.body.code, m.deviceId)).toMatchObject({
         state: 'active',
-        signPk: m.bundle.deviceSignPk,
+        boxPk: m.bundle.deviceBoxPk,
       });
       expect(
         await devices.getByUserDevice('burner-1', m.deviceId),
@@ -191,7 +191,7 @@ describe('ChatsController (real Redis)', () => {
       expect(await status(body.code)).toBe('waiting');
       await seats.claim(body.code, {
         participantId: 'joiner-device-0001',
-        signPk: 'A'.repeat(43),
+        boxPk: 'A'.repeat(43),
         seatSecret: 's',
         intent: 'claim',
       });
@@ -316,7 +316,7 @@ describe('ChatsController (real Redis)', () => {
       const { body } = await post('/chats', createBody(a)).expect(201);
       await seats.claim(body.code, {
         participantId: b.deviceId,
-        signPk: b.bundle.deviceSignPk,
+        boxPk: b.bundle.deviceBoxPk,
         seatSecret: b.secret,
         intent: 'claim',
       });

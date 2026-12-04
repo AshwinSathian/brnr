@@ -3,8 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
 import { RedisService } from '../redis/redis.service';
+import { e2ee } from './e2ee';
 
-export const PREKEY_TTL_SEC = 30 * 60; // 30-minute TTL matches the original in-memory value
+/** stored: first publish. same: an identical republish (no-op). conflict: another bundle holds the key. */
+export type UpsertResult = 'stored' | 'same' | 'conflict';
 
 type StoredPrekey = {
   bundle: PublishedDeviceBundle;
@@ -34,14 +36,27 @@ export class PrekeyBundleRepo {
     return this.config.get('REDIS_KEY_PREFIX', { infer: true });
   }
 
+  /**
+   * First publish wins, and the key lives until `untilMs` (the chat's end): the prekey never
+   * rotates, so a republish must be the same bundle (canonical JSON equal).
+   */
   async upsert(
     chatId: string,
     participantId: ParticipantId,
     bundle: PublishedDeviceBundle,
-  ): Promise<void> {
+    untilMs: number,
+  ): Promise<UpsertResult> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
     const stored: StoredPrekey = { bundle, createdAtMs: Date.now() };
-    await this.redis.setJsonEx(key, PREKEY_TTL_SEC, stored);
+    const set = await this.redis.raw.set(key, JSON.stringify(stored), {
+      NX: true,
+      PXAT: untilMs,
+    });
+    if (set === 'OK') return 'stored';
+    const cur = await this.get(chatId, participantId);
+    return cur && e2ee.canonicalJson(cur.bundle) === e2ee.canonicalJson(bundle)
+      ? 'same'
+      : 'conflict';
   }
 
   async get(

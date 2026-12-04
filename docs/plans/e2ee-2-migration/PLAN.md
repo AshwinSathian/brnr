@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
 Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S4 next (server seat and bundle rules).
+Now: S5 next (the 2.0 bump; design in S5-design.md).
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -64,9 +64,9 @@ Touch: `brnr-contracts/src/e2ee/session.ts`, `brnr-web/src/crypto/e2ee/index.ts`
 Checks: C4
 - Risk: deleting the control queue also drops reaction sends that share `sendHidden`. Detect: the existing reaction tests in session.test.ts. Fallback: keep `sendHidden` and delete only the recovery callers.
 
-### S4: Server seat and bundle rules (still on 1.1.0) [todo]
+### S4: Server seat and bundle rules (still on 1.1.0) [done]
 Goal: seats bind `boxPk` and record `creator`. The bundle key expires at the chat's end (PXAT). Only the creator's seat may publish, first publish wins, and a different republish is refused. The AD recipient check is added.
-Touch: `brnr-api/src/chat/seats.repo.ts`, `brnr-api/src/chat/seats.repo.spec.ts`, `brnr-api/src/chat/lua.ts`, `brnr-api/src/chat/chats.service.ts`, `brnr-api/src/chat/chats.controller.spec.ts`, `brnr-api/src/chat/prekey-bundle.repo.ts`, `brnr-api/src/chat/prekey-bundle.repo.spec.ts (new)`, `brnr-api/src/chat/chat.gateway.ts`, `brnr-api/src/chat/chat.gateway.spec.ts`, `brnr-api/src/chat/e2ee.ts`, `brnr-contracts/src/rest/chats.dto.ts`, `brnr-web/src/api/chats.ts`
+Touch: `brnr-api/src/chat/seats.repo.ts`, `brnr-api/src/chat/seats.repo.spec.ts`, `brnr-api/src/chat/lua.ts`, `brnr-api/src/chat/chats.service.ts`, `brnr-api/src/chat/chats.controller.spec.ts`, `brnr-api/src/chat/prekey-bundle.repo.ts`, `brnr-api/src/chat/prekey-bundle.repo.spec.ts (new)`, `brnr-api/src/chat/chat.gateway.ts`, `brnr-api/src/chat/chat.gateway.spec.ts`, `brnr-api/src/chat/e2ee.ts`, `brnr-contracts/src/rest/chats.dto.ts`, `brnr-contracts/src/rest/constants.ts`, `brnr-api/src/messages/message-store.service.spec.ts`, `brnr-web/tests/e2e/02-start-page.spec.ts`, `brnr-web/src/api/chats.ts`
 Checks: C5, C6
 - Risk: until S5, the joiner also needs a bundle on 1.x, so "creator only" breaks chats. Detect: C6. Fallback: S4 keeps both seats publishing, and the creator-only rule moves into S5.
 - Risk: the bundle outlives the chat, or dies before it. Detect: C5 asserts the PEXPIRETIME of the bundle key equals chatEndsAt. Fallback: compute the expiry from the chat record inside the upsert.
@@ -113,3 +113,6 @@ Checks: C19, C20
 - 2026-12-04: S2 done (also deleted brnr-api/src/chat/one-time-prekey.repo.ts and its spec, removed from Touch so lint passes): 973 lines deleted, 154 added. The OTP pool, events, metric and SPK rotation are gone, and each chat identity has one SPK (id 1). 1.1.0's KeyStore type still needs getOtp/deleteOtp, so they are stubs in WebKeyStore until S5. check:all passed: 147 api tests, 475 web, 123 Playwright, Lighthouse 100. Left for S3: SPK_ROTATION_MS and SPK_RETENTION_MS in session.ts. Left for S5: one gateway spec still calls generateOneTimePrekeys.
 - 2026-12-04 14:28: jig verify S3: C4 pass
 - 2026-12-04: S3 done. maintainSession, the refresh control, the recovery-signal recording, `live` and the SPK timers are gone. A failed decrypt now writes nothing and sends nothing, pinned by tests in adapter, store and session. isControlMessage matches any `{"_brnrControl":"…"}`. The control queue and sendHidden stay, without a producer until S5. This commit also has the S1+S2 review's one Nit: the comment now says 2 spare bits, not 4 (review verdict: ready). check:all passed: 147 api tests, 474 web, 123 Playwright.
+- 2026-12-04 14:44: jig verify S4: C5 pass; C6 pass
+- 2026-12-04: S4 done. Seats bind boxPk, and CREATE_CHAT marks `creator: true`. A legacy seat with no boxPk gets SEAT_MISMATCH. The bundle key expires at chatEndsAt (PXAT). First publish wins, an identical republish is a no-op, and a different one is refused. The AD recipient check moved to S5, because 1.x suite-v1 AD has no recipient. Added to Touch: constants.ts (SIGN_PK_REGEX renamed BOX_PK_REGEX), message-store.service.spec.ts and 02-start-page.spec.ts. check:all passed: 154 api tests, 474 web, 123 Playwright.
+- 2026-12-04: Changed S5 by design note (S5-design.md). The joiner gets the verified bundle from the availability check, so S5 deletes PrekeyBundleRequest/Response and the waiter instead of keeping them. Nothing would call them.
