@@ -5,6 +5,7 @@
  * (CQ-9).
  */
 import type { ChatParticipantPayload, ChatTtlOption, MessageEnvelope, ParticipantId, SyncPayload } from "@brnr/contracts";
+import type { KeyStatus } from "../crypto/e2ee";
 import type { InviteSecret } from "../lib/chatCode";
 import { isUnsent, mergeSync, type ChatMessage } from "../lib/messageMerge";
 import type { Refusal } from "../lib/refusal";
@@ -31,6 +32,14 @@ export type ChatState = Readonly<{
    * Memory only: never history state, storage or the server.
    */
   invite: InviteSecret | null;
+  /** Where the chat's one session stands, from the session's last check; null before it. */
+  keys: KeyStatus | null;
+  /**
+   * They're here but the session never formed: 60 s with the contact present and no ready
+   * session (a damaged link, or a frame that never arrived). A notice, not an end: it goes
+   * when the session becomes ready.
+   */
+  stuck: boolean;
   reactions: Reactions;
   isPeerTyping: boolean;
   peerSeenMessageId: string | null;
@@ -71,6 +80,8 @@ export const initialState = (): ChatState => ({
   peer: null,
   peerSafetyGroups: null,
   invite: null,
+  keys: null,
+  stuck: false,
   reactions: new Map(),
   isPeerTyping: false,
   peerSeenMessageId: null,
@@ -126,6 +137,9 @@ export type Action =
   | Readonly<{ t: "safety"; groups: string[] | null }>
   /** The creator's bundle is published: the link can show. */
   | Readonly<{ t: "invite"; invite: InviteSecret }>
+  | Readonly<{ t: "keys"; keys: KeyStatus }>
+  /** The connect clock ran out (connectClockRuns). */
+  | Readonly<{ t: "stuck" }>
   /** Our unsent messages with these clientMessageIds go back to the queue. */
   | Readonly<{ t: "requeue"; cmids: ReadonlyArray<string> }>
   /** The tab leaves the chat. `clear` drops every message (ended, wiped); a lost session discards the queue. */
@@ -273,6 +287,11 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return { ...s, peerSafetyGroups: a.groups, ...(a.groups ? {} : { verified: false }) };
     case "invite":
       return { ...s, invite: a.invite };
+    case "keys":
+      if (s.keys === a.keys) return s;
+      return { ...s, keys: a.keys, ...(a.keys === "ready" ? { stuck: false } : {}) };
+    case "stuck":
+      return s.stuck || s.keys === "ready" ? s : { ...s, stuck: true };
     case "verified":
       if (s.verified === a.on) return s;
       return { ...s, verified: a.on, ...(a.on && a.now ? { events: withEvent(s, "verified") } : {}) };
@@ -324,6 +343,22 @@ export function roomPhase(s: ChatState): RoomPhase {
   if (!s.peer) return "waiting";
   return s.peer.online ? "paired" : "contactAway";
 }
+
+/** Messages are end-to-end encrypted to them: the one session is founded and answered (or accepted). */
+export const isEncrypted = (s: ChatState) => s.keys === "ready" && !!s.peerSafetyGroups;
+
+/**
+ * Whether the 60 s "couldn't connect" clock should be running: we're connected, the contact is
+ * here, and the session isn't ready. Any of those breaking stops it, and it starts over from
+ * zero, since every hello on either side sends the connect again.
+ */
+export const connectClockRuns = (s: ChatState) =>
+  !s.stuck &&
+  !s.refusal &&
+  s.status === "connected" &&
+  s.peer?.state === "active" &&
+  s.peer.online &&
+  (s.keys === "waiting" || s.keys === "connecting");
 
 /** Connected, and no one has claimed the other seat yet. */
 export const isWaiting = (s: ChatState) => roomPhase(s) === "waiting";

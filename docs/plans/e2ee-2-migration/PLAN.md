@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
 Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S6 next (adversarial flows and UX states).
+Now: S7 next (docs on branch s7-docs to merge, then code citations and READMEs).
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -24,7 +24,7 @@ Done when:
 - One session per chat. The joiner founds it the moment it has the bundle, by sending a hidden `{"_brnrControl":"connect"}`. On accepting, the creator sends the same control (SPEC §8 consumer rule) and then flushes its queued messages. Errors on incoming messages drop that message and are never reported. Reason: SPEC §8; messages the creator wrote while waiting still arrive.
 - TOFU pins, `PEER_BLOCKED`, the "identity" refusal (D9) and closeSeat are deleted. The commitment authenticates the creator and psk authenticates the joiner. `verifiedAt` stays as its own kv entry. Reason: 2.0 has no signing keys to pin.
 - The creator stores no invite. It rebuilds the invite from its stored prekey with `createInvite` whenever the waiting card needs the link, and once the prekey is deleted the link can't be rebuilt. The joiner keeps the invite in memory until Join, then in the chat's database until it founds, then deletes it. It never goes into history.state: today JoinPage puts the invite there (JoinPage.tsx:30), and browsers persist history.state. Reason: SPEC §16.3; this means fewer copies.
-- "Session lost" is a local screen with a Leave button. It shows when the joiner has a seat but no session and no invite, when the creator has no session and no prekey (joined or not), or when parseState fails. Nothing is sent automatically. Reason: SPEC §8, §16.8.
+- "Session lost" is a local screen whose Start a new chat also forgets the chat in this browser (no Leave button; see Log, S6 review). It shows when the joiner has a seat but no session and no invite, when the creator has no session and no prekey (joined or not), or when parseState fails. Nothing is sent automatically. Reason: SPEC §8, §16.8.
 - Reports: stored 1.x reports stay readable to admins unchanged. Reason: the stored record holds only verdicts and plaintext (reports.service.ts `ReportPlaintext`), with no library structure. Only the request DTO type moves to `ReportDisclosure` (v3).
 - The server also refuses a body whose `ad.recipientDeviceId` isn't the other seat's id, and refuses any body when there is no other seat. Reason: the v3 AD carries it (SPEC §7.3), and the check is cheap.
 - No mutation testing. Reason: Stryker would be a new dependency. Instead, the fragment parser gets a randomized round-trip test written by hand, and the server gets example tables.
@@ -82,10 +82,10 @@ Checks: C7, C8, C9, C10, C11, C12, C13, C21, C22
 - Risk: an encrypt result is sent before putSession commits, or putSession writes the session without its prekey delete. Detect: C8's crash-injection cases at `put:mid-tx`. Fallback: one readwrite transaction over sessions and prekeys, as today.
 - Risk: the creator's ML-KEM keygen on the create path is slow on low-end phones. Detect: C13 times create-to-link in Playwright's mobile-chrome profile with CPU throttled 4x and fails over 1500 ms. Fallback: show the waiting card while the invite builds, and keep the link hidden until it's ready.
 
-### S6: Adversarial flows and UX states [todo]
+### S6: Adversarial flows and UX states [done]
 Goal: session-lost screen, the not-ready JoinPage state, a reload before Join, a creator offline for over 60 s who then founds, a second real joiner who still joins after a wrong-commitment attempt, an absent bundle that leads to no claim, "couldn't connect" states with their 60 s timers, "Copy link" and links-only copy. A missing psk is refused before the claim, and a real joiner can then still join. A wrong commitment is refused by the joiner before it sends anything. A wrong psk leaves the creator not ended, keeps its prekey, and it shows "Joined, connecting…". No psk leaks anywhere. Loupe review of the JoinPage, waiting card, session-lost and safety screens.
-Touch: `brnr-web/tests/e2e/16-e2ee-v3.spec.ts (new)`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/state.ts`
-Checks: C14, C15, C16, C17, C18
+Touch: `brnr-web/tests/e2e/16-e2ee-v3.spec.ts (new)`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/state.ts`, `brnr-web/src/chat/session.test.ts`, `brnr-web/src/chat/state.test.ts`, `brnr-web/src/components/chat/ChatRail.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/tests/e2e/15-overhaul.spec.ts`, `brnr-web/src/components/chat/SafetyNumberDialog.tsx`, `brnr-web/tests/e2e/04-routing.spec.ts`, `docs/plans/e2ee-2-migration/checks.json`
+Checks: C14, C15, C16, C17, C18, C23
 - Risk: the leak test misses WebSocket frames. Detect: C17 also fails on a planted psk in a test-only frame. Fallback: record frames with CDP `Network.webSocketFrameSent`.
 
 ### S7: Docs, citations, guard, bench [todo]
@@ -123,3 +123,10 @@ Checks: C19, C20
 - 2026-12-04 16:33: jig verify S5: C7 pass; C8 pass; C9 pass; C10 pass; C11 pass; C12 FAIL (exit 1 (expected 0): 27 passed (6.3m)); C13 pass; C21 pass; C22 pass
 - 2026-12-04 17:04: jig verify S5: C7 pass; C8 pass; C9 pass; C10 pass; C11 pass; C12 pass; C13 pass; C21 pass; C22 pass
 - 2026-12-04: C12 failed once after the review fixes (27 of 28 passed; the failing test's name wasn't kept), then passed in 4 straight runs on the same tree. The failing run began right after the stack started, so a cold stack is the likely cause, not confirmed. Watch C12 in S6.
+- 2026-12-04: S5 committed (16a29b4). The pre-commit hook's API run failed once (16 of 173) while other repos' test runs loaded the machine, then passed twice in a row on the same tree, and the commit's own hook run passed 173 of 173. Suite names weren't kept. S6 started.
+- 2026-12-04 17:56: jig verify S6: C14 pass; C15 pass; C16 pass; C17 pass; C18 FAIL (exit 1 (expected 0): [webkit] › tests/e2e/16-e2ee-v3.spec.ts:117:1 › full flow: create, join by link, both ways, reload both, safety numbers match, report)
+- 2026-12-04 17:59: jig verify S6: C14 pass; C15 pass; C16 pass; C17 pass; C18 pass
+- 2026-12-04: C18 failed at 17:56 on the report: the test API's throttle allows 3 reports a day per IP, and 16-e2ee-v3's joiner had the same fixed IP every run, so the fourth full-flow run of the day got 429. The spec now picks a random third octet per run. S6 Touch extended: session.test.ts, state.test.ts, ChatRail.tsx (Copy link), ChatRefusal.tsx (Leave on session lost), 15-overhaul.spec.ts (Copy code is gone from the mocked chat's actions).
+- 2026-12-04: S6 review round 1 (adversarial + loupe), all decided under the owner's delegation. Leave dropped from the session-lost Decision: a local-only "Leave" implied the contact is told (both reviews); Start a new chat now does the local forget, and the body says they won't be told. Added C23 (the whole 16-e2ee-v3 file), so reload-before-join, creator-offline and session-lost run under a check. Keys checks are shared and re-read, ignore a finished run, and retry on the 60 s tick. Rail Copy link removed (the card has it). JoinPage: a checking screen, not ready only after 5 s, focus on each state's heading, "cut short" and "damaged" copy. Header says "Couldn't connect" once stuck; only the creator's notice has a Start a new chat button.
+- 2026-12-04 18:28: jig verify S6: C14 pass; C15 pass; C16 pass; C17 pass; C18 pass; C23 pass
+- 2026-12-04: S6 done. A new two-browser spec (16-e2ee-v3) covers the full flow on chromium and webkit, missing psk, wrong commitment, wrong psk, reload before Join, a creator offline past 60 s, session lost and an invite-leak check with a planted-psk self-test. The header says Encrypted only once the session is ready, a 60 s couldn't-connect notice runs only while the contact is present, Copy link replaces Copy code, and JoinPage gained a checking screen, focus moves and plainer copy. Reviewed by jig-reviewer (1 Important, 6 Nits) and loupe (4 P1, 7 lower); all fixed, and C23 now runs the whole spec.

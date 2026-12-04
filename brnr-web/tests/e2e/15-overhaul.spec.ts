@@ -432,9 +432,9 @@ test.describe("@header header, fuse, log events, leaving", () => {
 });
 
 test.describe("@rail desktop rail", () => {
-  // Waiting, the code card holds Copy code (the rail's copy steps aside). Safety number waits for
-  // keys (loupe #11), which a mocked chat never has; @deferred checks it with real sockets.
-  const ACTIONS = ["Copy code", "Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
+  // Copy link waits for the invite link, and Safety number for keys (loupe #11); a mocked chat
+  // never has either. @deferred checks Safety number with real sockets.
+  const ACTIONS = ["Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
 
   test("at 1100px and wider the rail holds the facts and actions, each once, beside the log", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });

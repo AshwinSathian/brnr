@@ -1,7 +1,7 @@
 import type { ChatParticipantPayload, MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../lib/messageMerge";
-import { burnStep, connectionNote, countdownLabel, countdownNote, hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
+import { burnStep, connectClockRuns, connectionNote, countdownLabel, isEncrypted, countdownNote, hasQueue, initialState, isWaiting, reactionsFor, reduce, roomPhase, tabTitle, type Action, type ChatState, type RoomPhase } from "./state";
 
 const ME = "me-device-000000";
 const THEM = "them-device-00000";
@@ -197,6 +197,40 @@ describe("chat reducer", () => {
     expect(isWaiting(base({ status: "connected", peer: { participantId: THEM, online: false, state: "active" } }))).toBe(false);
     expect(hasQueue(base({ messages: [unsent("c", { queued: true })] }))).toBe(true);
     expect(hasQueue(base())).toBe(false);
+  });
+});
+
+describe("couldn't connect: the 60 s clock and its notice", () => {
+  const here = (over: Partial<ChatState> = {}) =>
+    base({ status: "connected", peer: { participantId: THEM, online: true, state: "active" }, keys: "waiting", ...over });
+
+  it("runs only while connected, with the contact present, and no ready session", () => {
+    expect(connectClockRuns(here())).toBe(true);
+    expect(connectClockRuns(here({ keys: "connecting" }))).toBe(true);
+    expect(connectClockRuns(here({ keys: "ready" }))).toBe(false);
+    expect(connectClockRuns(here({ keys: null }))).toBe(false);
+    expect(connectClockRuns(here({ peer: null }))).toBe(false);
+    expect(connectClockRuns(here({ peer: { participantId: THEM, online: false, state: "active" } }))).toBe(false);
+    expect(connectClockRuns(here({ peer: { participantId: THEM, online: false, state: "left" } }))).toBe(false);
+    expect(connectClockRuns(here({ status: "disconnected" }))).toBe(false);
+    expect(connectClockRuns(here({ refusal: { kind: "session_lost" } }))).toBe(false);
+    // Once it has run out, it stops: the notice stays without a clock behind it.
+    expect(connectClockRuns(here({ stuck: true }))).toBe(false);
+  });
+
+  it("the notice comes with the clock's end and goes when the session becomes ready", () => {
+    const s = run(here(), { t: "stuck" });
+    expect(s.stuck).toBe(true);
+    expect(run(s, { t: "keys", keys: "connecting" }).stuck).toBe(true);
+    expect(run(s, { t: "keys", keys: "ready" }).stuck).toBe(false);
+    // A clock that fires after the session became ready shows nothing.
+    expect(run(here({ keys: "ready" }), { t: "stuck" }).stuck).toBe(false);
+  });
+
+  it("encrypted only once the session is ready, not while the joiner's founding is unanswered", () => {
+    expect(isEncrypted(here({ keys: "connecting", peerSafetyGroups: ["11111"] }))).toBe(false);
+    expect(isEncrypted(here({ keys: "ready", peerSafetyGroups: ["11111"] }))).toBe(true);
+    expect(isEncrypted(here({ keys: "ready", peerSafetyGroups: null }))).toBe(false);
   });
 });
 

@@ -32,7 +32,7 @@ function copyFor(r: Refusal): Copy {
       return {
         icon: <KeyRound size={40} />,
         title: "This chat can't continue here.",
-        body: "This browser no longer has the keys for it. Start a new chat.",
+        body: "This browser no longer has the keys for it. They won't be told. Start a new chat and send them the new link.",
       };
     case "other_tab":
       return { icon: <MonitorSmartphone size={40} />, title: "This chat is open in another tab." };

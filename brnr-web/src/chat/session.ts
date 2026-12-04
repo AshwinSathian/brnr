@@ -60,7 +60,7 @@ import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
 import { flushSerially, queueRefusal } from "../lib/sendQueue";
 import { updateAndReload } from "../lib/swUpdate";
 import { VIEW_ONCE_MS } from "../lib/viewOnce";
-import { initialState, reduce, type Action, type ChatState } from "./state";
+import { connectClockRuns, initialState, reduce, type Action, type ChatState } from "./state";
 
 /** Decrypts that hit a storage error, and an unacked bundle publish, are retried on this interval. */
 const RETRY_INTERVAL_MS = 60_000;
@@ -72,6 +72,8 @@ const WIPE_TIMEOUT_MS = 8_000;
 const TYPING_STOP_DEBOUNCE_MS = 1500;
 /** After a CLIENT_OUTDATED reload, don't reload again for this long (no loops). */
 const OUTDATED_RELOAD_GAP_MS = 60_000;
+/** With the contact here this long and no session, both sides say they couldn't connect. */
+const CONNECT_GIVE_UP_MS = 60_000;
 /** A remount's lock request can race the release of the run before it. */
 const LOCK_RETRY_MS = 100;
 
@@ -168,6 +170,10 @@ export class ChatSession {
   private selfId: ParticipantId | null = null;
   /** Where the chat's one session stands, from the last check (refreshKeys). */
   private keys: KeyStatus | null = null;
+  /** The keys check in flight, shared by everyone who asks meanwhile. */
+  private keysCheck: Promise<void> | null = null;
+  /** Someone asked during the check in flight: it reads once more. */
+  private keysAgain = false;
   /** serverNow − Date.now() from the last ack, for expiry timers. */
   private skew = 0;
   private releaseLock: (() => void) | null = null;
@@ -175,6 +181,8 @@ export class ChatSession {
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private endTimer: ReturnType<typeof setTimeout> | null = null;
   private reviveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The "couldn't connect" clock (connectClockRuns). */
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private typing = false;
   private typingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -239,7 +247,22 @@ export class ChatSession {
     this.state = reduce(prev, a);
     if (this.state === prev) return;
     if (this.state.messages !== prev.messages) this.scheduleExpiry();
+    this.watchConnect();
     for (const fn of this.listeners) fn();
+  }
+
+  /** Starts or stops the "couldn't connect" clock as the state changes; a stop starts over. */
+  private watchConnect(): void {
+    const runs = connectClockRuns(this.state);
+    if (runs && !this.connectTimer)
+      this.connectTimer = setTimeout(() => {
+        this.connectTimer = null;
+        this.dispatch({ t: "stuck" });
+      }, CONNECT_GIVE_UP_MS);
+    else if (!runs && this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
   }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -278,6 +301,8 @@ export class ChatSession {
     const retryTimer = setInterval(() => {
       if (!this.ready) return;
       this.retryPending();
+      // One failed check (IndexedDB) can't leave the keys stuck short of ready.
+      if (this.keys !== "ready") void this.refreshKeys().catch(() => undefined);
       if (this.seat?.creator && !this.state.invite && !this.state.joined) void this.publishBundle().catch(() => undefined);
     }, RETRY_INTERVAL_MS);
     this.cleanups.push(() => {
@@ -301,10 +326,10 @@ export class ChatSession {
     this.releaseLock?.();
     this.releaseLock = null;
     for (const c of this.cleanups.splice(0)) c();
-    for (const t of [this.expiryTimer, this.endTimer, this.typingTimer, this.reviveTimer]) if (t) clearTimeout(t);
+    for (const t of [this.expiryTimer, this.endTimer, this.typingTimer, this.reviveTimer, this.connectTimer]) if (t) clearTimeout(t);
     for (const t of this.viewOnceTimers.values()) clearTimeout(t);
     this.viewOnceTimers.clear();
-    this.expiryTimer = this.endTimer = this.typingTimer = this.reviveTimer = null;
+    this.expiryTimer = this.endTimer = this.typingTimer = this.reviveTimer = this.connectTimer = null;
   }
 
   private reset(): void {
@@ -316,6 +341,10 @@ export class ChatSession {
     this.syncedWithoutPeer = false;
     this.selfId = null;
     this.keys = null;
+    this.keysCheck = null;
+    this.keysAgain = false;
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
     this.plaintext = new Map();
     this.pendingDecrypt = new Map();
     this.early = [];
@@ -740,11 +769,40 @@ export class ChatSession {
     if (ack?.ok && socket === this.socket) this.dispatch({ t: "invite", invite: link.invite });
   }
 
-  /** Where the one session stands. Lost ends the chat here (SPEC §8); founded shows the safety number. */
-  private async refreshKeys(): Promise<void> {
+  /**
+   * Where the one session stands. Lost ends the chat here (SPEC §8); founded shows the safety
+   * number. One check runs at a time: anyone who asks during it shares it, and it reads once
+   * more after, so no caller is left with an answer from before its own change.
+   */
+  private refreshKeys(): Promise<void> {
+    if (this.keysCheck) {
+      this.keysAgain = true;
+      return this.keysCheck;
+    }
+    const gen = this.gen;
+    const check = (async () => {
+      try {
+        do {
+          this.keysAgain = false;
+          await this.checkKeys();
+        } while (this.keysAgain && gen === this.gen);
+      } finally {
+        // A restart (reset) already dropped this one: leave the new run's check alone.
+        if (gen === this.gen) this.keysCheck = null;
+      }
+    })();
+    this.keysCheck = check;
+    return check;
+  }
+
+  private async checkKeys(): Promise<void> {
+    const gen = this.gen;
     const keys = await keyStatus(this.chatId);
+    // A run that ended (or restarted) while this read was in flight must not touch the new one.
+    if (!this.alive(gen)) return;
     this.keys = keys;
     if (keys === "lost") return this.stop({ kind: "session_lost" });
+    this.dispatch({ t: "keys", keys });
     if (keys === "waiting") return;
     this.dispatch({ t: "safety", groups: await peerSafetyGroups(this.chatId) });
     // Only ever up from here: a stale read must not undo a fresh Mark verified.
@@ -829,6 +887,9 @@ export class ChatSession {
       return { ...envelope, plaintext: null, unreadable: true };
     }
     if (outcome.kind !== "failed" && outcome.accepted) this.onAccepted();
+    // The first message from them makes the session ready here: the creator accepted it, or it
+    // answered the joiner's founding.
+    if (outcome.kind !== "failed" && this.keys !== "ready") void this.refreshKeys().catch(() => undefined);
     if (outcome.kind === "control") return null;
     if (outcome.kind === "text") {
       this.pendingDecrypt.delete(envelope.messageId);
@@ -1160,6 +1221,11 @@ export class ChatSession {
     return this.skew;
   }
 
+  /** This browser made the chat (seat 1); known from boot, before the socket connects. */
+  get creator(): boolean {
+    return this.seat?.creator === true;
+  }
+
   /** "They match. Mark verified." (L4). False while there is no session to compare. */
   markVerified = async (): Promise<boolean> => {
     const ok = await markChatVerified(this.chatId);
@@ -1210,6 +1276,12 @@ export class ChatSession {
     await this.forgetLocal();
     return true;
   };
+
+  /**
+   * Start a new chat from the session-lost screen: this browser forgets the lost chat. The
+   * session is already stopped and its socket closed, so nothing reaches the server.
+   */
+  forgetLost = (): Promise<void> => this.forgetLocal();
 
   /** Leaves for good (D2, D22): acked by the server, then everything local is deleted. */
   leaveChat = async (): Promise<boolean> => {

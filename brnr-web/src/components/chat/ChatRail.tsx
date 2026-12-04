@@ -1,5 +1,5 @@
 import React from "react";
-import { Copy, DoorOpen, Flag, Flame, LogOut, Settings, Shield, ShieldCheck } from "lucide-react";
+import { DoorOpen, Flag, Flame, LogOut, Settings, Shield, ShieldCheck } from "lucide-react";
 import { sanitizeNickname, type ChatTtlOption } from "@brnr/contracts";
 import { formatChatCode } from "../../lib/chatCode";
 import { burnLine } from "../../lib/ttlCopy";
@@ -19,7 +19,6 @@ type Props = {
   /** They left: nothing more happens here, so the rail stops offering what a live chat needs. */
   peerLeft: boolean;
   inert: boolean;
-  onCopyCode: () => void;
   onExplain: () => void;
   onShowSafety: () => void;
   onQuickExit: () => void;
@@ -47,9 +46,6 @@ export function ChatRail(p: Props): React.ReactElement {
         <h2 className="section-label">This chat</h2>
         <div className="rail-code">
           <span className="mono" translate="no">{formatChatCode(p.chatId)}</span>
-          <button type="button" className="icon-btn" aria-label="Copy code" onClick={p.onCopyCode}>
-            <Copy size={16} aria-hidden="true" />
-          </button>
         </div>
         {p.timer && (
           <div className="rail-timer">

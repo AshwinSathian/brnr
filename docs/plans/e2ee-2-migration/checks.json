@@ -287,6 +287,20 @@
       "protects": [
         "brnr-web/src/crypto/e2ee/adapter.test.ts"
       ]
+    },
+    {
+      "id": "C23",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=chromium",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
     }
   ]
 }

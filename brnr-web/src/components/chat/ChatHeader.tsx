@@ -37,13 +37,16 @@ type Props = {
   status: ConnectionStatus;
   /** This device has no network: the header says so, like the banner (one source, A11Y-6). */
   offline: boolean;
-  /** The contact's keys are pinned: messages are end-to-end encrypted to them. */
+  /** The chat's one session is ready: messages are end-to-end encrypted to them. */
   encrypted: boolean;
+  /** They're here but the session never formed (state.stuck). */
+  stuck: boolean;
   onBack: () => void;
   onShare: () => void;
   /** The other seat is still free: once it's taken, the link only says "already has two people" (ZUX-7). */
   canShare: boolean;
-  onCopyCode: () => void;
+  /** Copies the invite link; null when there's none to share (the creator's, before they join). */
+  onCopyLink: (() => void) | null;
   onPanicWipe: () => void;
   onOpenSettings: () => void;
   onShowSafety: () => void;
@@ -70,12 +73,13 @@ type Props = {
 };
 
 /** The phase line (L3, Appendix B): an icon and words, never colour alone. */
-function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolean, offline: boolean): [React.ReactNode, string] {
+function phaseLine(phase: RoomPhase, status: ConnectionStatus, encrypted: boolean, stuck: boolean, offline: boolean): [React.ReactNode, string] {
   switch (phase) {
     case "waiting":
       return [<Hourglass size={12} />, "Waiting for them to join"];
     case "paired":
-      return encrypted ? [<Lock size={12} />, "Encrypted"] : [<KeyRound size={12} />, "Exchanging keys…"];
+      if (encrypted) return [<Lock size={12} />, "Encrypted"];
+      return [<KeyRound size={12} />, stuck ? "Couldn't connect" : "Joined, connecting…"];
     case "contactAway":
       return [<Moon size={12} />, "They stepped away"];
     case "contactLeft":
@@ -93,10 +97,11 @@ export function ChatHeader({
   status,
   offline,
   encrypted,
+  stuck,
   onBack,
   onShare,
   canShare,
-  onCopyCode,
+  onCopyLink,
   onPanicWipe,
   onOpenSettings,
   onShowSafety,
@@ -115,7 +120,7 @@ export function ChatHeader({
 }: Props): React.ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
-  const [icon, label] = phaseLine(phase, status, encrypted, offline);
+  const [icon, label] = phaseLine(phase, status, encrypted, stuck, offline);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
   const [chipWide, chipNarrow] = chipWords(chatTtl, endsIn, nextBurnIn);
@@ -195,7 +200,7 @@ export function ChatHeader({
         </button>
         <Menu id={menuId} label="More options" open={menuOpen} onOpenChange={setMenuOpen} anchorRef={menuTriggerRef}>
           <MenuItem icon={<DoorOpen size={16} />} onSelect={onQuickExit}>Quick exit</MenuItem>
-          <MenuItem icon={<Copy size={16} />} onSelect={onCopyCode}>Copy code</MenuItem>
+          {onCopyLink && <MenuItem icon={<Copy size={16} />} onSelect={onCopyLink}>Copy link</MenuItem>}
           {canCompare && (
             <MenuItem icon={<Shield size={16} />} onSelect={onShowSafety}>Safety number</MenuItem>
           )}

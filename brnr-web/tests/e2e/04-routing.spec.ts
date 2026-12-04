@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { goToChat, goToStart, makeInvite, mockAuth, mockChatAvailability, randomChatId, observe } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
@@ -67,14 +67,14 @@ test.describe("Routing & Deep Links", () => {
     ["a code and timer", () => `/c#${randomChatId()}.4h`],
     ["a cut invite", () => makeInvite().link.slice(0, -4)],
   ] as const) {
-    test(`${what} is refused as missing its key, with no claim`, async ({ page }) => {
+    test(`${what} is refused as cut short, with no claim`, async ({ page }) => {
       await goToStart(page);
       const sockets: string[] = [];
       const api: string[] = [];
       page.on("websocket", (ws) => sockets.push(ws.url()));
       page.on("request", (r) => r.url().includes("/v1/chats") && api.push(r.url()));
       await page.goto(path());
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link is missing its key.");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link is cut short.");
       await expect(page.getByText("Ask whoever sent it for the whole link.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
       await observe(page, 500);
@@ -88,21 +88,47 @@ test.describe("Routing & Deep Links", () => {
     const { bundle, link } = makeInvite();
     await page.goto(link);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not ready yet. Try again in a moment.");
+    await expect(page.getByText("Their BRNR is still setting up this chat.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
     await mockChatAvailability(page, "waiting", bundle);
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
   });
 
-  test("a slow check shows not ready, and its late answer still brings the Join button", async ({ page }) => {
-    await goToStart(page);
+  /** Availability answers after `ms` with the link's own bundle. */
+  async function slowCheck(page: Page, ms: number): Promise<string> {
     const { bundle, link } = makeInvite();
     await page.route("**/v1/chats/availability", async (route) => {
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, ms));
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "waiting", bundle }) });
     });
+    return link;
+  }
+
+  test("a slow check says it's checking, then Join appears with no not-ready in between", async ({ page }) => {
+    await goToStart(page);
+    const link = await slowCheck(page, 2500);
+    const headings: string[] = [];
+    await page.exposeFunction("__heading", (t: string) => headings.push(t));
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const h = document.querySelector("h1")?.textContent;
+        if (h) (window as unknown as { __heading: (t: string) => void }).__heading(h);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
     await page.goto(link);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not ready yet. Try again in a moment.");
+    await expect(page.getByRole("status").filter({ hasText: "Checking the link…" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible({ timeout: 5000 });
+    expect(headings).not.toContain("Not ready yet. Try again in a moment.");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  });
+
+  test("a check slower than 5 s shows not ready, and its late answer still brings the Join button", async ({ page }) => {
+    await goToStart(page);
+    const link = await slowCheck(page, 6000);
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not ready yet. Try again in a moment.", { timeout: 5500 });
     await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible({ timeout: 5000 });
   });
 
@@ -124,7 +150,8 @@ test.describe("Routing & Deep Links", () => {
     const sockets: string[] = [];
     page.on("websocket", (ws) => sockets.push(ws.url()));
     await page.goto(link);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link doesn't match this chat.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link is damaged.");
+    await expect(page.getByText("Ask whoever sent it to copy the whole link again.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
     expect(sockets).toEqual([]);
   });

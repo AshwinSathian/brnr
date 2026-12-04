@@ -144,7 +144,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
           </>
         ) : (
           <p className="body-text">
-            Your safety number appears once your keys are exchanged, a few seconds after they join.
+            Your safety number appears once you're connected.
           </p>
         )}
         <p className={status?.error ? "error-text" : "helper"} role="status">

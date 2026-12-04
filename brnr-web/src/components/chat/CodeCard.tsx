@@ -6,6 +6,8 @@ import { QrCode } from "../ui/QrCode";
 import { formatChatCode } from "../../lib/chatCode";
 import type { NotifyState } from "../../lib/joinAlert";
 
+const SLOW_LINK_MS = 10_000;
+
 type Props = {
   chatId: string;
   chatTtl: ChatTtlOption | null;
@@ -28,6 +30,13 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
   // The opt-in button goes once answered: focus moves to the answer, not to <body>.
   const answer = useRef<HTMLParagraphElement>(null);
   const asked = useRef(false);
+  // A link that takes this long is held up by the connection (the server must ack the bundle).
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (link) return;
+    const t = setTimeout(() => setSlow(true), SLOW_LINK_MS);
+    return () => clearTimeout(t);
+  }, [link]);
   useEffect(() => {
     if (asked.current && notify !== "off") answer.current?.focus();
   }, [notify]);
@@ -37,7 +46,11 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
       <p className="mono code-card-code" translate="no" data-code>
         {formatChatCode(chatId)}
       </p>
-      {link ? (
+      {/* Mounted throughout, so the link's arrival is announced. */}
+      <p className={link ? "sr-only" : "helper"} role="status">
+        {link ? "Link ready." : slow ? "Still preparing your link. Check your connection." : "Preparing your link…"}
+      </p>
+      {link && (
         <>
           <div className="start-row">
             <Button icon={<Share2 size={16} />} onClick={onShare}>Share link</Button>
@@ -57,8 +70,6 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
             <QrCode text={link} label="QR code of the invite link" />
           </div>
         </>
-      ) : (
-        <p className="helper" role="status">Preparing your link…</p>
       )}
       {/* The header already says it's waiting (loupe #8: every line here costs a short phone). */}
       {chatTtl === "session" && <p className="helper">Keep this tab open until they join.</p>}

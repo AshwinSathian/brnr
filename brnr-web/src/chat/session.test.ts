@@ -691,6 +691,119 @@ describe("keys: one session per chat (SPEC §8)", () => {
   });
 });
 
+describe("couldn't connect: 60 s with them here and no session", () => {
+  const creatorSeat = () => ({ chatId: CHAT, secret: "sec", chatEndsAt: ENDS, createdAt: Date.now(), claimed: true, creator: true });
+  const FAKE = { toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] } as const;
+  async function openFake() {
+    vi.useFakeTimers({ toFake: [...FAKE.toFake] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+  }
+
+  it("the creator with a contact present and no founding shows it after 60 s; the founding clears it", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    e2.keyStatus.mockResolvedValue("waiting");
+    await openFake();
+    expect(st()).toMatchObject({ keys: "waiting", stuck: false, refusal: null });
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(st().stuck).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // A notice, not an end: still connected, nothing sent, the prekey untouched.
+    expect(st()).toMatchObject({ stuck: true, refusal: null, status: "connected" });
+    expect(e2.forgetChat).not.toHaveBeenCalled();
+    // A late founding still works and clears it.
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: true });
+    e2.keyStatus.mockResolvedValue("ready");
+    sock.fire(ChatEvents.MessageCreated, env("connect-in"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st()).toMatchObject({ keys: "ready", stuck: false });
+  });
+
+  it("the joiner whose founding goes unanswered shows it too, and an answer makes it ready", async () => {
+    // Waiting until its connect is encrypted (that founds), then pending until they answer.
+    e2.keyStatus.mockImplementation(() => Promise.resolve(e2.encryptOutgoing.mock.calls.length ? "connecting" : "waiting"));
+    await openFake();
+    expect(st().keys).toBe("connecting");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(st().stuck).toBe(true);
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: false });
+    e2.keyStatus.mockResolvedValue("ready");
+    sock.fire(ChatEvents.MessageCreated, env("their-connect"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st()).toMatchObject({ keys: "ready", stuck: false });
+  });
+
+  it("counts only while the contact is present: away stops it, and back starts it over from zero", async () => {
+    e2.keyStatus.mockResolvedValue("connecting");
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }, peer("active", false)] }) });
+    await openFake();
+    // The creator is away for minutes: no notice, however long.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(st().stuck).toBe(false);
+    sock.fire(ChatEvents.Presence, { chatId: CHAT, participantId: THEM, online: true });
+    await vi.advanceTimersByTimeAsync(40_000);
+    sock.fire(ChatEvents.Presence, { chatId: CHAT, participantId: THEM, online: false });
+    await vi.advanceTimersByTimeAsync(40_000);
+    sock.fire(ChatEvents.Presence, { chatId: CHAT, participantId: THEM, online: true });
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(st().stuck).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(st().stuck).toBe(true);
+  });
+
+  it("a keys check that fails is tried again on the retry tick, so the keys can't stay short of ready", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    e2.keyStatus.mockRejectedValueOnce(new Error("idb"));
+    e2.keyStatus.mockResolvedValue("ready");
+    await openFake();
+    expect(st().keys).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(st()).toMatchObject({ keys: "ready", peerSafetyGroups: ["11111"] });
+  });
+
+  it("a keys check asked for while one is in flight reads again after it, so the accept isn't missed", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    let release: (k: string) => void = () => undefined;
+    // The hello's check hangs; meanwhile the founding is accepted.
+    e2.keyStatus.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    e2.keyStatus.mockResolvedValue("ready");
+    await openFake();
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: true });
+    sock.fire(ChatEvents.MessageCreated, env("connect-in"));
+    await vi.advanceTimersByTimeAsync(10);
+    release("waiting");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().keys).toBe("ready");
+  });
+
+  it("a keys check from a run that ended changes nothing", async () => {
+    let release: (k: string) => void = () => undefined;
+    e2.keyStatus.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    await openFake();
+    dispose();
+    release("lost");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().refusal).toBeNull();
+    expect(e2.endSeat).not.toHaveBeenCalled();
+  });
+
+  it("our own connection dropping stops the clock, and a ready session never starts it", async () => {
+    e2.keyStatus.mockResolvedValue("waiting");
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    await openFake();
+    await vi.advanceTimersByTimeAsync(50_000);
+    sock.disconnect();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(st().stuck).toBe(false);
+    dispose();
+    e2.keyStatus.mockResolvedValue("ready");
+    await openFake();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(st()).toMatchObject({ keys: "ready", stuck: false });
+  });
+});
+
 describe("sending", () => {
   it("COR-2: a message sends at once from the session's own store and settles as delivered", async () => {
     await open();

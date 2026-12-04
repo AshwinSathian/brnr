@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, ViewTransition } from "react";
+import React, { useEffect, useMemo, useRef, useState, ViewTransition } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
@@ -40,41 +40,44 @@ export function JoinPage(): React.ReactElement {
     };
   }, [code, navigate]);
 
-  if (!code) {
-    return (
-      <main className="center-screen">
-        <title>Join chat · BRNR</title>
-        <meta name="robots" content="noindex" />
-        <h1 className="ended-title">This link has no chat code.</h1>
-        <p className="body-text ended-body">Ask whoever sent it for a new link.</p>
-        <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
-      </main>
-    );
-  }
+  const startNew = <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>;
+  if (!code) return <Screen title="This link has no chat code." body="Ask whoever sent it for a new link." action={startNew} />;
 
   // Links only: a code without the invite can't found an encrypted chat, so nothing is claimed.
-  if (!link?.invite) {
-    return (
-      <main className="center-screen">
-        <title>Join chat · BRNR</title>
-        <meta name="robots" content="noindex" />
-        <h1 className="ended-title">This link is missing its key.</h1>
-        <p className="body-text ended-body">Ask whoever sent it for the whole link.</p>
-        <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
-      </main>
-    );
-  }
+  if (!link?.invite) return <Screen title="This link is cut short." body="Ask whoever sent it for the whole link." action={startNew} />;
 
   // A new invite pasted into this tab starts clean (no old error or spinner).
   return <InviteBody key={`${code}.${link.invite.commitment}`} code={code} ttl={link.ttl} invite={link.invite} />;
 }
 
-type Check = "checking" | "ready" | "not_ready" | "busy" | "mismatch" | "unavailable" | "not_found";
+/**
+ * One state of the invite page: the wordmark, what happened, one way on. Focus moves to the
+ * heading on each new state, so a screen reader hears it (as ChatRefusal does).
+ */
+function Screen({ title, body, action }: { title: string; body?: string; action: React.ReactNode }): React.ReactElement {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => h1.current?.focus(), [title]);
+  return (
+    <main className="center-screen ended-screen">
+      <title>Join chat · BRNR</title>
+      <meta name="robots" content="noindex" />
+      <p className="wordmark ended-wordmark" translate="no" aria-hidden="true">BRNR</p>
+      <h1 ref={h1} tabIndex={-1} className="ended-title">{title}</h1>
+      {body && <p className="body-text ended-body">{body}</p>}
+      {action}
+    </main>
+  );
+}
+
+/** Not ready is said only after this long; a later answer still lands. */
+const SLOW_CHECK_MS = 5_000;
+
+type Check = "checking" | "ready" | "not_ready" | "no_bundle" | "busy" | "mismatch" | "unavailable" | "not_found";
 
 const NO_JOIN: Partial<Record<Check, [string, string]>> = {
   unavailable: ["This chat already has two people, or it has ended.", "Ask whoever sent the link to start a new chat with you."],
   not_found: ["No chat with that code.", "Check it with whoever sent it."],
-  mismatch: ["This link doesn't match this chat.", "Ask whoever sent it for a new link."],
+  mismatch: ["This link is damaged.", "Ask whoever sent it to copy the whole link again."],
 };
 
 type InviteProps = { code: string; ttl: ChatTtlOption | null; invite: InviteSecret };
@@ -91,6 +94,12 @@ function InviteBody({ code, ttl, invite }: InviteProps): React.ReactElement {
   // Join opens that seat, which needs no bundle.
   const [check, setCheck] = useState<Check>("checking");
   const [bundle, setBundle] = useState<Bundle | null>(null);
+  // Try again keeps the current screen, with a busy button, until the answer comes.
+  const [rechecking, setRechecking] = useState(false);
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (check === "ready") h1.current?.focus();
+  }, [check]);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -100,61 +109,68 @@ function InviteBody({ code, ttl, invite }: InviteProps): React.ReactElement {
       }
       const r = await checkChatAvailability(code);
       if (!live) return;
+      setRechecking(false);
       if (r.status !== "waiting") return setCheck(r.status);
-      if (!r.bundle) return setCheck("not_ready");
+      if (!r.bundle) return setCheck("no_bundle");
       if (!bundleMatchesInvite(code, r.bundle, invite.commitment)) return setCheck("mismatch");
       setBundle(r.bundle);
       setCheck("ready");
-    })().catch((err: unknown) => live && setCheck(apiErrorKind(err) === "busy" ? "busy" : "not_ready"));
+    })().catch((err: unknown) => {
+      if (!live) return;
+      setRechecking(false);
+      setCheck(apiErrorKind(err) === "busy" ? "busy" : "not_ready");
+    });
     // A slow check shows "not ready", never a Join without a checked bundle. A later answer
     // still lands: it can only add a Join button where there was none, so nothing moves under a tap.
-    const slow = setTimeout(() => setCheck((c) => (c === "checking" ? "not_ready" : c)), 1500);
+    const slow = setTimeout(() => {
+      setRechecking(false);
+      setCheck((c) => (c === "checking" ? "not_ready" : c));
+    }, SLOW_CHECK_MS);
     return () => {
       live = false;
       clearTimeout(slow);
     };
   }, [code, invite.commitment, attempt]);
   const noJoin = NO_JOIN[check];
-  if (check === "checking") return <main className="center-screen invite" aria-busy="true" />;
-  if (check === "not_ready" || check === "busy") {
+  if (check === "checking") {
     return (
       <main className="center-screen ended-screen">
         <title>Join chat · BRNR</title>
         <meta name="robots" content="noindex" />
         <p className="wordmark ended-wordmark" translate="no" aria-hidden="true">BRNR</p>
-        <h1 className="ended-title">
-          {check === "busy" ? "Too many tries. Wait a minute, then try again." : "Not ready yet. Try again in a moment."}
-        </h1>
-        <Button
-          onClick={() => {
-            setCheck("checking");
-            setAttempt((a) => a + 1);
-          }}
-        >
-          Try again
-        </Button>
+        <p className="body-text" role="status">Checking the link…</p>
       </main>
     );
   }
-  if (noJoin) {
+  if (check === "not_ready" || check === "no_bundle" || check === "busy") {
     return (
-      <main className="center-screen ended-screen">
-        <title>Join chat · BRNR</title>
-        <meta name="robots" content="noindex" />
-        <p className="wordmark ended-wordmark" translate="no" aria-hidden="true">BRNR</p>
-        <h1 className="ended-title">{noJoin[0]}</h1>
-        <p className="body-text ended-body">{noJoin[1]}</p>
-        <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
-      </main>
+      <Screen
+        title={check === "busy" ? "Too many tries. Wait a minute, then try again." : "Not ready yet. Try again in a moment."}
+        body={check === "no_bundle" ? "Their BRNR is still setting up this chat." : undefined}
+        action={
+          <Button
+            loading={rechecking}
+            onClick={() => {
+              if (rechecking) return;
+              setRechecking(true);
+              setAttempt((a) => a + 1);
+            }}
+          >
+            Try again
+          </Button>
+        }
+      />
     );
   }
+  if (noJoin)
+    return <Screen title={noJoin[0]} body={noJoin[1]} action={<Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>} />;
   return (
     <main className="center-screen invite">
       <title>Join chat · BRNR</title>
       {/* Previewers may fetch /c (robots allows it, WQ-7); search engines shouldn't list it. */}
       <meta name="robots" content="noindex" />
       <p className="wordmark" aria-hidden="true" translate="no">BRNR</p>
-      <h1 className="ended-title">Someone invited you to a burner chat</h1>
+      <h1 ref={h1} tabIndex={-1} className="ended-title">Someone invited you to a burner chat</h1>
       <ViewTransition name="chat-code">
         <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
       </ViewTransition>

@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Flame, ArrowDown, ArrowLeft, LogOut } from "lucide-react";
+import { Flame, ArrowDown, ArrowLeft, KeyRound, LogOut } from "lucide-react";
 import { SafetyNumberDialog } from "../components/chat/SafetyNumberDialog";
 import { endsAtLabel } from "../lib/ttlCopy";
 import type { ReportCategory } from "@brnr/contracts";
 import { UNDO_DELETE_MS, type ReportPreviewItem } from "../chat/session";
-import { connectionNote, countdownLabel, countdownNote, hasQueue, messageKey, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
+import { connectionNote, countdownLabel, countdownNote, hasQueue, isEncrypted, messageKey, roomPhase, tabTitle, type ChatMessage, type ChatState, type RoomPhase } from "../chat/state";
 import { useChatSession } from "../chat/useChatSession";
 import { splitUnreadable } from "../lib/messageMerge";
 import { currentChatId } from "../lib/openChat";
@@ -522,18 +522,15 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     });
   }, [inviteLink, showToast]);
 
-  const handleCopyCode = useCallback(() => {
-    void copyText(chatId).then((r) =>
-      showToast(r === "copied" ? { message: "Code copied", kind: "success" } : { message: "Couldn't copy the code.", kind: "error" }),
-    );
-  }, [chatId, showToast]);
-
   const handleCopyLink = useCallback(() => {
     if (!inviteLink) return;
     void copyText(inviteLink).then((r) =>
       showToast(r === "copied" ? { message: "Link copied", kind: "success" } : { message: "Couldn't copy the link.", kind: "error" }),
     );
   }, [inviteLink, showToast]);
+
+  // Links only: the menu and the rail copy the link while there's one to share, never a bare code.
+  const copyLink = inviteLink && !state.peer ? handleCopyLink : null;
 
   const handleNotify = useCallback(() => {
     void askToNotify().then(setNotify);
@@ -630,7 +627,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       <ChatRefusal
         refusal={refusal}
         chatId={chatId}
-        onStartNew={() => void navigate("/", { replace: true })}
+        onStartNew={
+          // A lost chat can't continue here, so this browser forgets it on the way out. Nothing
+          // reaches the server (the socket closed with the session); its seat ends with the chat.
+          refusal.kind === "session_lost"
+            ? () => void session.forgetLost().then(() => navigate("/", { replace: true }))
+            : () => void navigate("/", { replace: true })
+        }
         onTakeOver={takeOver}
       />
       </>
@@ -651,11 +654,12 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             phase={headerPhase}
             status={state.status}
             offline={conn.state === "offline"}
-            encrypted={!!state.peerSafetyGroups}
+            encrypted={isEncrypted(state)}
+            stuck={state.stuck}
             onBack={handleBack}
             onShare={handleShare}
             canShare={!state.peer}
-            onCopyCode={handleCopyCode}
+            onCopyLink={copyLink}
             onPanicWipe={openWipe}
             onLeave={() => setConfirm("leave")}
             onQuickExit={quickExit}
@@ -674,6 +678,25 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           />
 
           <ConnectivityBanner suspect={suspect} {...conn} onRetry={retryConnection} />
+          {/* They're here and the session never formed (a damaged link): said, not ended. */}
+          <div role="status">
+            {state.stuck && (
+              <div className="banner">
+                <KeyRound size={16} className="banner-icon" aria-hidden="true" />
+                {/* Only the creator can make the new link both need, so only its notice has the button. */}
+                {session.creator ? (
+                  <>
+                    <span>They joined, but the chat couldn't connect. Start a new chat and send them the new link.</span>
+                    <Button variant="secondary" onClick={() => void navigate("/", { replace: true })}>
+                      Start a new chat
+                    </Button>
+                  </>
+                ) : (
+                  <span>Couldn't connect to them. Ask them to start a new chat and send you a new link.</span>
+                )}
+              </div>
+            )}
+          </div>
           <p className="sr-only" role="status">{connNote}</p>
           <p className="sr-only" role="status">{endNote}</p>
 
@@ -804,12 +827,11 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           ends={endsAt === null ? null : endsAtLabel(endsAt)}
           timer={msLeft === null ? null : chipWords(state.chatTtl, countdownLabel(msLeft), nextBurnLeft === null ? null : countdownLabel(nextBurnLeft))[0]}
           lifeLeft={msLeft === null ? null : msLeft / DAY_MS}
-          encrypted={!!state.peerSafetyGroups}
+          encrypted={isEncrypted(state)}
           verified={state.verified}
           peerNickname={state.peerNickname}
           peerLeft={state.peer?.state === "left"}
           inert={!!state.refusal && !shownRefusal}
-          onCopyCode={handleCopyCode}
           onExplain={() => setExplainerOpen(true)}
           onShowSafety={() => setSafetyOpen(true)}
           onQuickExit={quickExit}
