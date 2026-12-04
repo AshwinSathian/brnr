@@ -4,9 +4,8 @@
 //   node scripts/web-live.mjs <old-host-url> <new-host-url>
 //   e.g. node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com
 // For every file in brnr-web/dist and every app route, on both hosts:
-//   - the security headers (CSP, HSTS, COOP, Permissions, Referrer, nosniff, XFO) are serve.json's:
-//     on the old host as serve applies them (its "**/*" skips dot paths such as .well-known),
-//     on the new host on every path
+//   - every header serve.json sets is there with its value: on the old host as serve applies
+//     them (its "**/*" skips dot paths such as .well-known), on the new host on every path
 //   - the body is byte-for-byte the local file (routes: index.html, carrying this build's id)
 // and on the new host only:
 //   - Cache-Control is what serve.json sets for that file (no-cache where it sets none), so the
@@ -19,7 +18,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, matchesGlob, relative, resolve } from "node:path";
 
 const ROUTES = ["/", "/start", "/chat", "/c", "/privacy", "/no-such-page"];
-const SECURITY = ["content-security-policy", "strict-transport-security", "cross-origin-opener-policy", "permissions-policy", "referrer-policy", "x-content-type-options", "x-frame-options"];
 
 /** serve.json's headers for a file under dist, as serve matches them (the file served, after rewrites). */
 export function serveJsonHeaders(conf, file) {
@@ -67,8 +65,10 @@ export async function checkHosts({ oldBase, newBase, dist, conf }) {
         continue;
       }
       if (sha(Buffer.from(await res.arrayBuffer())) !== body) fails.push(`${name} ${path}: body isn't ${file} of build ${build}`);
-      for (const h of SECURITY)
-        if (res.headers.get(h) !== ((name === "new" ? everywhere : want)[h] ?? null)) fails.push(`${name} ${path}: ${h} is ${JSON.stringify(res.headers.get(h))}`);
+      // Every header serve.json sets for this file; Cache-Control is checked below, new host only.
+      const expect = name === "new" ? { ...everywhere, ...want } : want;
+      for (const [h, v] of Object.entries(expect))
+        if (h !== "cache-control" && res.headers.get(h) !== v) fails.push(`${name} ${path}: ${h} is ${JSON.stringify(res.headers.get(h))}`);
     }
     if (!got.new) continue;
     const cache = got.new.get("cache-control");

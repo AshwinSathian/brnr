@@ -48,8 +48,13 @@ try {
   const preloads = (readFileSync(join(out, "index.html"), "utf8").match(/rel="preload"[^>]*as="font"/g) ?? []).length;
   if (preloads !== 2) fails.push(`font preloads ${preloads}, expected 2 (display and body)`);
 
-  const headers = toNoApi(readFileSync(join(out, "_headers"), "utf8"));
-  const conf = toNoApi(readFileSync(join(web, "serve.json"), "utf8"));
+  const rawHeaders = readFileSync(join(out, "_headers"), "utf8");
+  const rawConf = readFileSync(join(web, "serve.json"), "utf8");
+  // Compared before the rewrite below, which would make any two values equal.
+  const connectSrc = (t) => t.match(/connect-src [^;\n"]*/)?.[0];
+  if (connectSrc(rawHeaders) !== connectSrc(rawConf)) fails.push(`connect-src: _headers has "${connectSrc(rawHeaders)}", serve.json "${connectSrc(rawConf)}"`);
+  const headers = toNoApi(rawHeaders);
+  const conf = toNoApi(rawConf);
   if (!headers.includes(NO_API) || !conf.includes(NO_API)) throw new Error("_headers or serve.json has no connect-src to rewrite");
   writeFileSync(join(out, "_headers"), headers);
   // The Worker's own config, minus its domain, pointed at this build.

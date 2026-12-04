@@ -4,6 +4,8 @@
 // Headers are in public/_headers. Rollback: scripts/rollback.sh web (MAINTENANCE.md).
 {
   "name": "brnr-web",
+  // The owner's personal account; the login also reaches another, and a deploy must not prompt.
+  "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
   "compatibility_date": "2026-09-15",
   "assets": {
     "directory": "./dist",

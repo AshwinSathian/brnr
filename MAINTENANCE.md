@@ -36,11 +36,13 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
   (`noeviction`) rather than evict.
 
 ## Releases and rollback
-- Deploy order: `npm run build:contracts && npm -w brnr-api run build && npm -w brnr-web run deploy && pm2 restart brnr-api`.
-  The builds only switch `dist`, so the old API keeps running until the one restart at the end,
-  and the web and API change protocol within seconds of each other. `deploy` builds the web
-  release (switching `dist`, which PM2 serves on brnr.) and uploads that `dist` to the `brnr-web`
-  Worker with `npx -y wrangler@4.130.0 deploy`; its headers are in `brnr-web/public/_headers`.
+- Deploy order: `npm run build:contracts && npm -w brnr-api run build && npm -w brnr-web run build && pm2 startOrReload brnr-api/ecosystem.config.js --only brnr-api --update-env && npm -w brnr-web run upload`.
+  The builds only switch `dist`, so the old API keeps running until the reload, and the web (PM2's
+  copy on brnr.) and API change protocol within seconds of each other. The upload to the
+  `brnr-web` Worker on chat.brnr. comes last because it's the step that can fail on its own
+  (network, an expired `wrangler login`); rerun `npm -w brnr-web run upload` until it succeeds.
+  For a web-only release, `npm -w brnr-web run deploy` is build plus upload. The Worker's headers
+  are in `brnr-web/public/_headers`.
   Check both hosts after: `node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com`
   (same build id, same bytes, serve.json's headers on both). After an `ALLOWED_ORIGIN` change in
   `brnr-api/ecosystem.config.js`, restart with `pm2 startOrReload brnr-api/ecosystem.config.js --only brnr-api --update-env`;
@@ -53,11 +55,16 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
 - Rollback: `scripts/rollback.sh web` or `scripts/rollback.sh api` (one release back; pass an id from
   `ls brnr-<app>/releases` to pick one). The API rollback reloads PM2 and waits for `/v1/health`.
   The web rollback switches `dist` and uploads that same release to the Worker, then prints the
-  build id from both hosts. With this machine down, roll the Worker back on its own:
-  `npx -y wrangler@4.130.0 rollback --name brnr-web -m "<why>"` (the version before the live one;
-  `npx -y wrangler@4.130.0 versions list --name brnr-web` lists them).
+  build id from both hosts. It refuses a release built before `_headers` existed (every release
+  before 2026-12-05), which would put chat.brnr. on the edge with no CSP or HSTS. For one of
+  those, or with this machine down, roll the Worker back on its own:
+  `cd brnr-web && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the live one;
+  `npx -y wrangler@4.130.0 versions list` there lists them), and PM2's copy with
+  `node scripts/release.mjs web rollback <id>`.
 - `brnr-web/serve.json` holds the same headers for the PM2 copy. `scripts/web-gates.mjs` (in
-  `check:all`) fails if `_headers` serves anything else; both go when S4 removes the PM2 web process.
+  `check:all`) serves the build through `wrangler dev` and fails if any path is missing a header
+  serve.json sets, or has another value, Cache-Control and connect-src included. serve.json goes
+  when S4 removes the PM2 web process.
 - Each API release carries its own copy of `brnr-contracts` and of `brnr-e2ee` with its
   dependencies (`releases/<id>/node_modules/`), so rolling back the API rolls contracts and the
   crypto library back too, and a later `npm run build:contracts` or `npm install` never changes
