@@ -11,7 +11,6 @@ import type {
   MessageEnvelope,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
-  OneTimePrekeysPublishPayloadV2,
   PanicWipePayload,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
@@ -45,7 +44,6 @@ export const ChatEvents = {
   Leave: "chat:leave",
   PrekeyBundlePublish: "chat:prekey_bundle_publish",
   PrekeyBundleRequest: "chat:prekey_bundle_request",
-  OneTimePrekeysPublish: "chat:one_time_prekeys_publish",
   TypingStart: "chat:typing_start",
   TypingStop: "chat:typing_stop",
   /** Read receipts: relayed, never stored. */
@@ -107,7 +105,6 @@ export interface ClientToServerEvents {
   [ChatEvents.MessageBurn]: (p: MessageBurnPayload, ack: (a: OkAck) => void) => void;
   [ChatEvents.PrekeyBundlePublish]: (p: PrekeyBundlePublishPayloadV2) => void;
   [ChatEvents.PrekeyBundleRequest]: (p: PrekeyBundleRequestPayload) => void;
-  [ChatEvents.OneTimePrekeysPublish]: (p: OneTimePrekeysPublishPayloadV2) => void;
   [ChatEvents.TypingStart]: (p: TypingPayload) => void;
   [ChatEvents.TypingStop]: (p: TypingPayload) => void;
   [ChatEvents.MessageSeen]: (p: MessageSeenPayloadV1) => void;

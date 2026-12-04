@@ -9,31 +9,23 @@ import {
   MessageBodyType,
   NICKNAME_MAX_LEN,
   sanitizeNickname,
-  ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
-  ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
   PARTICIPANT_ID_REGEX,
   SEAT_SECRET_REGEX,
 } from '@brnr/contracts';
 import {
-  ArrayMaxSize,
-  ArrayMinSize,
   IsBoolean,
   IsEnum,
   IsISO8601,
   IsIn,
-  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
-  Max,
-  Min,
   MinLength,
   MaxLength,
   Matches,
-  ValidateNested,
 } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
@@ -234,53 +226,6 @@ export class PrekeyBundleRequestDto {
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
   targetParticipantId!: string;
-}
-
-class OneTimePrekeyPublicDto {
-  @ApiProperty({ description: 'One-time prekey id from the device counter.' })
-  @IsInt()
-  @Min(1)
-  @Max(2 ** 31 - 1)
-  otpId!: number;
-
-  @ApiProperty({
-    description: 'X25519 public key, canonical base64url (32 bytes).',
-  })
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{43}$/)
-  pk!: string;
-}
-
-export class OneTimePrekeysPublishDto {
-  @ApiProperty({ description: 'Envelope schema version.', enum: [2] })
-  @IsIn([2])
-  v!: 2;
-
-  @ApiProperty({ description: 'Chat room identifier.' })
-  @IsString()
-  @Matches(CHAT_ID_REGEX)
-  chatId!: string;
-
-  @ApiProperty({
-    description:
-      'Participant ID of the device publishing these one-time prekeys.',
-  })
-  @IsString()
-  @Matches(PARTICIPANT_ID_REGEX)
-  participantId!: string;
-
-  @ApiProperty({
-    description:
-      'Batch of one-time prekeys, bounded to prevent an unbounded pool dump.',
-    minItems: ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT,
-    maxItems: ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT,
-    type: [OneTimePrekeyPublicDto],
-  })
-  @ArrayMinSize(ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT)
-  @ArrayMaxSize(ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT)
-  @ValidateNested({ each: true })
-  @Type(() => OneTimePrekeyPublicDto)
-  otps!: OneTimePrekeyPublicDto[];
 }
 
 export class TypingDto {

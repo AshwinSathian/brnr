@@ -22,7 +22,7 @@ import {
   pinVerified,
   safetyQr,
   verifySafetyScan,
-  prekeyPublishPayloads,
+  prekeyPublishPayload,
   resetForTests,
   saveLocal,
   sweepEndedChats,
@@ -75,17 +75,12 @@ function peer(deviceId = "alice-dev") {
   };
 }
 
-/** Bob's bundle as the server serves it: one OTP popped from what Bob published. */
-let pool: Array<{ otpId: number; pk: string }> = [];
+/** Bob's bundle as the server serves it: exactly what Bob published, with no OTP. */
 async function bobBundle(): Promise<DeviceBundleV2> {
-  const p = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
-  pool.push(...(p.otps?.otps ?? []));
-  const otp = pool.shift()!;
-  return { ...p.bundle.bundle, otp: { otpId: otp.otpId, pk: otp.pk } };
+  return (await prekeyPublishPayload(CHAT, "bobParticipant0001")).bundle;
 }
 
 beforeEach(async () => {
-  pool = [];
   await resetForTests();
   for (const { name } of await indexedDB.databases()) if (name) await deleteDb(name);
   await ensureSeat(CHAT);
@@ -97,7 +92,12 @@ describe("web adapter", () => {
     const alice = peer();
     expect(await observePeerBundle(CHAT, ALICE_PID, alice.bundle)).toEqual({ verified: true, blocked: false });
     const m = alice.send(await bobBundle(), "hello bob");
+    // 3-DH: there is no OTP pool, so no founding message names one.
+    expect(m.handshake!.otpId).toBeUndefined();
     expect(await decryptIncoming(CHAT, alice.self.deviceId, lib.canonicalJson(m), live)).toMatchObject({ kind: "text", text: "hello bob" });
+    // And the reply rides the session the 3-DH handshake founded.
+    const reply = lib.parseMessage((await encryptOutgoing(CHAT, "hi alice"))!);
+    expect(reply.handshake).toBeUndefined();
   });
 
   it("F-4: a handshake whose initiatorBoxPk differs from the pin → E2EE_IDENTITY_MISMATCH", async () => {
@@ -146,15 +146,23 @@ describe("web adapter", () => {
     expect(await observePeerBundle(CHAT, ALICE_PID, peer(alice.self.deviceId).bundle)).toEqual({ verified: true, blocked: true });
   });
 
-  it("H1: the hello bundle never consumes OTPs; the post-hello publish carries them", async () => {
-    await helloBundle(CHAT);
-    const p = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
-    expect(p.otps?.otps.length).toBe(20);
-    const again = await prekeyPublishPayloads(CHAT, "bobParticipant0001");
-    expect(again.otps).toBeNull();
-    // Another chat has its own identity and pool, so it gets its own batch (M1).
+  it("publishes the hello bundle: one SPK for the chat's life, never rotated, no OTP", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-10-22T10:00:00.000Z"), toFake: ["Date"] });
+    try {
+      const hello = await helloBundle(CHAT);
+      const p = await prekeyPublishPayload(CHAT, "bobParticipant0001");
+      expect(p).toEqual({ v: 2, chatId: CHAT, participantId: "bobParticipant0001", bundle: hello });
+      expect(p.bundle.spkId).toBe(1);
+      expect(p.bundle).not.toHaveProperty("otp");
+      // Past the old 7-day rotation: still the same SPK.
+      vi.setSystemTime(Date.parse("2026-11-22T10:00:00.000Z"));
+      expect(await helloBundle(CHAT)).toEqual(hello);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Another chat has its own identity, so its own SPK (M1).
     await ensureSeat(OTHER);
-    expect((await prekeyPublishPayloads(OTHER, "bobParticipant0001")).otps?.otps.length).toBe(20);
+    expect((await helloBundle(OTHER)).spkPk).not.toBe((await helloBundle(CHAT)).spkPk);
   });
 
   it("a second identity served for another participant blocks the chat (1:1 TOFU)", async () => {
@@ -195,18 +203,6 @@ describe("web adapter", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("hands a served OTP to exactly one initiation", async () => {
-    const alice = peer();
-    const [otp] = lib.generateOneTimePrekeys(7, 1);
-    await observePeerBundle(CHAT, ALICE_PID, { ...alice.bundle, otp: { otpId: otp!.otpId, pk: otp!.pk } });
-    const first = JSON.parse((await encryptOutgoing(CHAT, "one"))!) as MessageV2;
-    expect(first.handshake!.otpId).toBe(7);
-    await closeSeat(CHAT); // drops the session, keeps the pin
-    await observePeerBundle(CHAT, ALICE_PID, alice.bundle);
-    const second = JSON.parse((await encryptOutgoing(CHAT, "two"))!) as MessageV2;
-    expect(second.handshake!.otpId).toBeUndefined();
   });
 
   it("produces canonical bodies the server accepts, and hides control messages", async () => {
@@ -419,11 +415,5 @@ describe("per-chat identity (D3)", () => {
     expect(await loadLocal(CHAT)).toEqual({ hidden: ["m1", "c1"], burns: ["m2"], deletes: [] });
     await forgetChat(CHAT);
     await expect(loadLocal(CHAT)).rejects.toThrow("NO_CHAT_IDENTITY");
-  });
-
-  it("COR-6: a server count below the watermark tops up OTPs the device thinks are live", async () => {
-    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001")).otps?.otps).toHaveLength(20);
-    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001")).otps).toBeNull();
-    expect((await prekeyPublishPayloads(CHAT, "bobParticipant0001", 2)).otps?.otps).toHaveLength(20);
   });
 });

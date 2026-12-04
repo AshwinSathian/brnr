@@ -16,7 +16,6 @@ import {
 import { PresenceRegistry } from '../presence/presence.registry';
 import { realRedis } from '../test/real-redis';
 import { ChatGateway, STORE_BUDGET_BYTES_PER_DAY } from './chat.gateway';
-import { OneTimePrekeyRepo } from './one-time-prekey.repo';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import { hashSeatSecret, newChatCode, SeatsRepo } from './seats.repo';
 
@@ -78,7 +77,6 @@ async function harness(env: { SESSION_GRACE_SEC?: number } = {}) {
     wsConnectionsActive: counter(),
     messagesSentTotal: counter(),
     wipesTotal: counter(),
-    e2eeOpkMissingTotal: counter(),
     seatClaimTotal: counter(),
     chatEndTotal: counter(),
   };
@@ -98,7 +96,6 @@ async function harness(env: { SESSION_GRACE_SEC?: number } = {}) {
     ctx.logger,
     presence,
     new PrekeyBundleRepo(ctx.redis, ctx.config),
-    new OneTimePrekeyRepo(ctx.redis, ctx.config),
     metrics as any,
     ctx.redis,
   );
@@ -915,20 +912,13 @@ describe('ChatGateway (real Redis)', () => {
       h = await harness();
     });
 
-    it('serves the verified bundle with one popped OTP', async () => {
+    it('serves the verified bundle as published, with no otp or remainingOtpCount', async () => {
       const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      const [otp] = lib.generateOneTimePrekeys(1, 1);
       await h.gateway.onPrekeyBundlePublish(b, {
         v: 2,
         chatId,
         participantId: joiner.deviceId,
         bundle: joiner.bundle,
-      });
-      await h.gateway.onOneTimePrekeysPublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        otps: [{ otpId: otp.otpId, pk: otp.pk }],
       });
       await h.gateway.onPrekeyBundleRequest(a, {
         v: 1,
@@ -943,12 +933,38 @@ describe('ChatGateway (real Redis)', () => {
         requesterParticipantId: creator.deviceId,
         targetParticipantId: joiner.deviceId,
         found: true,
-        bundle: { ...joiner.bundle, otp: { otpId: otp.otpId, pk: otp.pk } },
-        remainingOtpCount: 0,
+        bundle: joiner.bundle,
       });
       expect(() =>
         lib.verifyDeviceBundle(lib.parseBundle(r.bundle)),
       ).not.toThrow();
+      // Repeated requests serve the same bundle: nothing is popped.
+      await h.gateway.onPrekeyBundleRequest(a, {
+        v: 1,
+        chatId,
+        requesterParticipantId: creator.deviceId,
+        targetParticipantId: joiner.deviceId,
+      });
+      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toEqual(r);
+      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([]);
+      const ack = await h.hello(h.socket(), chatId, joiner);
+      expect(ack.ok).toBe(true);
+      expect(ack).not.toHaveProperty('otpCount');
+    });
+
+    it('no longer handles chat:one_time_prekeys_publish', () => {
+      const proto = ChatGateway.prototype as unknown as object;
+      const events = Object.getOwnPropertyNames(proto).map((k) => {
+        const fn: unknown = Object.getOwnPropertyDescriptor(proto, k)?.value;
+        return typeof fn === 'function'
+          ? (Reflect.getMetadata('message', fn) as unknown)
+          : undefined;
+      });
+      expect(events).toContain(ChatEvents.PrekeyBundlePublish);
+      expect(events).not.toContain('chat:one_time_prekeys_publish');
+      expect(Object.values(ChatEvents)).not.toContain(
+        'chat:one_time_prekeys_publish',
+      );
     });
 
     it('pushes a bundle requested before it existed, once, when it lands (COR-1)', async () => {
@@ -961,15 +977,6 @@ describe('ChatGateway (real Redis)', () => {
       });
       expect(b.events(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
       expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(1); // the not-found
-      // The client publishes OTPs first, so the waiter gets a 4-DH bundle.
-      const [o1] = lib.generateOneTimePrekeys(1, 1);
-      await h.gateway.onOneTimePrekeysPublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        otps: [{ otpId: o1.otpId, pk: o1.pk }],
-      });
-      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(1);
       const publish = {
         v: 2 as const,
         chatId,
@@ -977,15 +984,19 @@ describe('ChatGateway (real Redis)', () => {
         bundle: joiner.bundle,
       };
       await h.gateway.onPrekeyBundlePublish(b, publish);
-      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toMatchObject({
+      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toEqual({
+        v: 2,
+        chatId,
+        requesterParticipantId: creator.deviceId,
+        targetParticipantId: joiner.deviceId,
         found: true,
-        bundle: { otp: { otpId: o1.otpId } },
+        bundle: joiner.bundle,
       });
       await h.gateway.onPrekeyBundlePublish(b, publish);
       expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(2);
     });
 
-    it('keeps a waiter until the chat ends, and answers it with no OTPs left (COR-1, COR-6)', async () => {
+    it('keeps a waiter until the chat ends (COR-1)', async () => {
       const { chatId, creator, joiner, a, b } = await h.pairedChat();
       await h.gateway.onPrekeyBundleRequest(a, {
         v: 1,
@@ -1003,51 +1014,10 @@ describe('ChatGateway (real Redis)', () => {
         participantId: joiner.deviceId,
         bundle: joiner.bundle,
       });
-      const r = a.events(ChatEvents.PrekeyBundleResponse).at(-1);
-      expect(r).toMatchObject({ found: true, remainingOtpCount: 0 });
-      expect(r.bundle.otp).toBeUndefined();
-    });
-
-    it('asks the target to top up when a pop leaves its pool low, with the count (COR-6)', async () => {
-      const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
+      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toMatchObject({
+        found: true,
         bundle: joiner.bundle,
       });
-      await h.gateway.onOneTimePrekeysPublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        otps: lib
-          .generateOneTimePrekeys(1, 6)
-          .map((o) => ({ otpId: o.otpId, pk: o.pk })),
-      });
-      const request = () =>
-        h.gateway.onPrekeyBundleRequest(a, {
-          v: 1,
-          chatId,
-          requesterParticipantId: creator.deviceId,
-          targetParticipantId: joiner.deviceId,
-        });
-      await request(); // 5 left: not low yet
-      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([]);
-      await request(); // 4 left
-      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([
-        {
-          v: 1,
-          chatId,
-          requesterParticipantId: creator.deviceId,
-          targetParticipantId: joiner.deviceId,
-          remainingOtpCount: 4,
-        },
-      ]);
-      await request(); // 3 left: already told
-      expect(b.events(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
-      // The hello tells a reconnecting seat its own pool size too.
-      const ack = await h.hello(h.socket(), chatId, joiner);
-      expect(ack.otpCount).toBe(3);
     });
 
     it('rejects a bundle with a bad signature, for another device, with an OTP, or v1', async () => {
@@ -1095,35 +1065,6 @@ describe('ChatGateway (real Redis)', () => {
           joiner.deviceId,
         ),
       ).toBeNull();
-    });
-
-    it('rejects OTP batches with bad keys, bad or duplicate ids, or v1 shape', async () => {
-      const { chatId, joiner, b } = await h.pairedChat();
-      const [x, y] = lib.generateOneTimePrekeys(1, 2);
-      for (const p of [
-        {
-          v: 2,
-          otps: [
-            { otpId: 1, pk: x.pk },
-            { otpId: 1, pk: y.pk },
-          ],
-        },
-        { v: 2, otps: [{ otpId: 0, pk: x.pk }] },
-        { v: 2, otps: [{ otpId: 2 ** 31, pk: x.pk }] },
-        { v: 2, otps: [{ otpId: 1, pk: `${x.pk.slice(0, 42)}B` }] },
-        { v: 1, otpPubKeysB64: [x.pk] },
-      ])
-        await h.gateway.onOneTimePrekeysPublish(b, {
-          chatId,
-          participantId: joiner.deviceId,
-          ...p,
-        });
-      expect(
-        await new OneTimePrekeyRepo(h.redis, h.config).count(
-          chatId,
-          joiner.deviceId,
-        ),
-      ).toBe(0);
     });
   });
 

@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
 Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S2 next (delete OTP pool and SPK rotation).
+Now: S3 next (delete recovery and refresh).
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -52,9 +52,9 @@ Touch: `brnr-web/src/lib/chatCode.ts`, `brnr-web/src/lib/chatCode.test.ts (new)`
 Checks: C1
 - Risk: a 43-char field that isn't canonical base64url (bad final char) is accepted. Detect: C1 has a case for a non-canonical tail. Fallback: decode and re-encode, then compare.
 
-### S2: Delete OTP pool and SPK rotation (still on 1.1.0) [todo]
+### S2: Delete OTP pool and SPK rotation (still on 1.1.0) [done]
 Goal: remove OneTimePrekeys events, DTOs, repo, metric and client OTP code. Each chat identity keeps one SPK for its life. Chats still work on 1.x with 3-DH.
-Touch: `brnr-api/src/chat/one-time-prekey.repo.ts`, `brnr-api/src/chat/one-time-prekey.repo.spec.ts`, `brnr-api/src/chat/chat.gateway.ts`, `brnr-api/src/chat/chat.gateway.spec.ts`, `brnr-api/src/chat/chat.module.ts`, `brnr-api/src/chat/dto.ts`, `brnr-api/src/chat/dto.spec.ts`, `brnr-api/src/chat/e2ee.ts`, `brnr-api/src/metrics/metrics.service.ts`, `brnr-contracts/src/e2ee/prekeys.ts`, `brnr-contracts/src/ws/chat.types.ts`, `brnr-contracts/src/ws/chat.events.ts`, `brnr-contracts/README.md`, `brnr-web/src/crypto/e2ee/index.ts`, `brnr-web/src/crypto/e2ee/store.ts`, `brnr-web/src/crypto/e2ee/store.test.ts`, `brnr-web/src/crypto/e2ee/adapter.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/session.test.ts`
+Touch: `brnr-api/src/chat/chat.gateway.ts`, `brnr-api/src/chat/chat.gateway.spec.ts`, `brnr-api/src/chat/chat.module.ts`, `brnr-api/src/chat/dto.ts`, `brnr-api/src/chat/dto.spec.ts`, `brnr-api/src/chat/e2ee.ts`, `brnr-api/src/metrics/metrics.service.ts`, `brnr-contracts/src/e2ee/prekeys.ts`, `brnr-contracts/src/ws/chat.types.ts`, `brnr-contracts/src/ws/chat.events.ts`, `brnr-contracts/README.md`, `brnr-web/src/crypto/e2ee/index.ts`, `brnr-web/src/crypto/e2ee/store.ts`, `brnr-web/src/crypto/e2ee/store.test.ts`, `brnr-web/src/crypto/e2ee/adapter.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/session.test.ts`
 Checks: C2, C3
 - Risk: a 1.x bundle without an OTP fails somewhere. Detect: C3, the web adapter round trip with no OTP. Fallback: keep the S2 deletions, and fix the caller that assumed `otp`.
 
@@ -109,3 +109,5 @@ Checks: C19, C20
 - 2026-12-04: Plan review round 2 (adversarial): 3 Important, 3 Nit, all decided by the agent under the owner's delegation. JoinPage claims only on a verified bundle, the creator publishes with an ack before showing the link, and the fragment stays until Join. The connect controls are at-least-once. Couldn't-connect is a non-terminal notice counted only while the peer is present. The guard's patterns and self-test are now in the plan, and the receipt oracle goes in SECURITY.md. S3 keeps `sendHidden` and the control queue for S5's connect controls.
 - 2026-12-04 14:09: jig verify S1: C1 pass
 - 2026-12-04: S1 done. chatLink takes an optional invite and writes `#code.ttl.commitment.psk`. parseInvite returns `invite: null` for old, cut, non-canonical or damaged links, never throws, and trims whitespace and trailing punctuation. No caller passes an invite yet; S5 wires it. jig:review was skipped for S1 (one pure function, 26 cases plus a 500-link randomized round trip); the full review covers it with S2.
+- 2026-12-04 14:20: jig verify S2: C2 pass; C3 pass
+- 2026-12-04: S2 done (also deleted brnr-api/src/chat/one-time-prekey.repo.ts and its spec, removed from Touch so lint passes): 973 lines deleted, 154 added. The OTP pool, events, metric and SPK rotation are gone, and each chat identity has one SPK (id 1). 1.1.0's KeyStore type still needs getOtp/deleteOtp, so they are stubs in WebKeyStore until S5. check:all passed: 147 api tests, 475 web, 123 Playwright, Lighthouse 100. Left for S3: SPK_ROTATION_MS and SPK_RETENTION_MS in session.ts. Left for S5: one gateway spec still calls generateOneTimePrekeys.

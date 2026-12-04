@@ -130,8 +130,6 @@ export type HelloOk = Readonly<{
   chatTtl: ChatTtlOption;
   /** Epoch ms. The chat ends then, whatever happens (D6). */
   chatEndsAt: number;
-  /** One-time prekeys the server still holds for this seat, so the client can top up (COR-6). */
-  otpCount: number;
 }>;
 
 export type HelloErrorCode =
@@ -240,19 +238,7 @@ export type PrekeyBundleRequestPayload = Readonly<{
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
   targetParticipantId: ParticipantId;
-  /**
-   * Server to client only: the target's OTP pool size. Relayed when the pool runs low, so
-   * the target tops it up (COR-6).
-   */
-  remainingOtpCount?: number;
 }>;
-
-/**
- * Bounds on one OneTimePrekeysPublishPayloadV2 batch, so a client cannot dump
- * an unbounded pool onto the server in one message.
- */
-export const ONE_TIME_PREKEYS_PUBLISH_MIN_COUNT = 1;
-export const ONE_TIME_PREKEYS_PUBLISH_MAX_COUNT = 50;
 
 export type TypingPayload = Readonly<{
   chatId: ChatId;
@@ -341,26 +327,12 @@ export type PrekeyBundlePublishPayloadV2 = Readonly<{
   bundle: PublishedDeviceBundle;
 }>;
 
-/**
- * `bundle.otp` is the one-time prekey the server popped for this response, if
- * the pool had one; it is not signed (SPEC §5.4). `remainingOtpCount` is the
- * pool size after the pop.
- */
+/** The target's bundle as published; there is no OTP pool, so handshakes are 3-DH. */
 export type PrekeyBundleResponsePayloadV2 = Readonly<{
   v: 2;
   chatId: ChatId;
   requesterParticipantId: ParticipantId;
   targetParticipantId: ParticipantId;
   found: boolean;
-  bundle?: DeviceBundleV2;
-  remainingOtpCount: number;
-}>;
-
-export type OneTimePrekeyPublic = Readonly<{ otpId: number; pk: string }>;
-
-export type OneTimePrekeysPublishPayloadV2 = Readonly<{
-  v: 2;
-  chatId: ChatId;
-  participantId: ParticipantId;
-  otps: ReadonlyArray<OneTimePrekeyPublic>;
+  bundle?: PublishedDeviceBundle;
 }>;

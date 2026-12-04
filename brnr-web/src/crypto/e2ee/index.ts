@@ -22,11 +22,9 @@ import {
   maintainSession,
   nextChatPin,
   receiveMessage,
-  refreshPrekeys,
   sendText,
   type ChatId,
   type ChatPin,
-  type OneTimePrekeysPublishPayloadV2,
   type ParticipantId,
   type PrekeyBundlePublishPayloadV2,
   type PublishedDeviceBundle,
@@ -91,7 +89,7 @@ type Ctx = {
 
 const e2ee = createE2ee();
 const ctxs = new Map<ChatId, Promise<Ctx>>();
-/** Latest verified peer bundle per chat and when it arrived; its OTP is handed out once. */
+/** Latest verified peer bundle per chat and when it arrived. */
 const bundles = new Map<ChatId, { bundle: DeviceBundleV2; at: number }>();
 
 // ── Seats database ───────────────────────────────────────────────────────────
@@ -390,30 +388,12 @@ export async function saveLocal(chatId: ChatId, view: LocalView): Promise<void> 
 
 // ── Prekeys ──────────────────────────────────────────────────────────────────
 
-/** Rotates the SPK and tops up OTPs if needed (plan §5.5), and returns what to publish. */
-export async function prekeyPublishPayloads(
-  chatId: ChatId,
-  participantId: ParticipantId,
-  /** The server's count of our OTPs, when it told us (hello, or a low-pool request): COR-6. */
-  serverOtpCount?: number,
-): Promise<{
-  bundle: PrekeyBundlePublishPayloadV2;
-  otps: OneTimePrekeysPublishPayloadV2 | null;
-}> {
-  const c = await ctx(chatId);
-  const { spk, unpublishedOtps } = await c.store.withLock(`${PREKEY_LOCK}:${chatId}`, () =>
-    refreshPrekeys(c.e2ee, c.self, c.store, chatId, Date.now(), serverOtpCount),
-  );
-  return {
-    bundle: { v: 2, chatId, participantId, bundle: c.e2ee.buildDeviceBundle({ device: c.self, spk }) },
-    otps:
-      unpublishedOtps.length === 0
-        ? null
-        : { v: 2, chatId, participantId, otps: unpublishedOtps.map((o) => ({ otpId: o.otpId, pk: o.pk })) },
-  };
+/** The bundle to publish: the chat identity's one SPK, generated on first use. */
+export async function prekeyPublishPayload(chatId: ChatId, participantId: ParticipantId): Promise<PrekeyBundlePublishPayloadV2> {
+  return { v: 2, chatId, participantId, bundle: await helloBundle(chatId) };
 }
 
-/** The bundle for the hello: rotates the SPK if due, never touches OTPs. */
+/** The bundle for the hello. */
 export async function helloBundle(chatId: ChatId): Promise<PublishedDeviceBundle> {
   const c = await ctx(chatId);
   const spk = await c.store.withLock(`${PREKEY_LOCK}:${chatId}`, () => currentSpk(c.e2ee, c.self, c.store));
@@ -468,16 +448,9 @@ export async function getPin(chatId: ChatId): Promise<ChatPin | null> {
 function takeBundle(chatId: ChatId): () => DeviceBundleV2 | null {
   return () => {
     const cached = bundles.get(chatId);
-    // A stale bundle may name a retired SPK; the caller fetches a fresh one instead.
+    // A stale bundle is dropped; the caller fetches a fresh one instead.
     if (!cached || Date.now() - cached.at > BUNDLE_MAX_AGE_MS) return null;
-    const b = cached.bundle;
-    // The OTP is single-use: later initiations from this cache get the bundle without it.
-    if (b.otp !== undefined) {
-      const rest: DeviceBundleV2 = { ...b };
-      delete rest.otp;
-      bundles.set(chatId, { bundle: rest, at: cached.at });
-    }
-    return b;
+    return cached.bundle;
   };
 }
 

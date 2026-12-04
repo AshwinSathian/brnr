@@ -1,26 +1,20 @@
 /**
  * IndexedDB KeyStore for brnr-e2ee (SPEC §10.1, plan §8.3).
  *
- * putSession applies the session, its tracker, OTP deletions and replay records in one
+ * putSession applies the session, its tracker and replay records in one
  * readwrite transaction, so a crash either keeps everything or nothing. withLock uses
  * navigator.locks, which also serialises other tabs of the same origin; where it is missing
  * an in-tab mutex is used and putSession's version check still rejects a forked write.
  */
-import type {
-  OneTimePrekeyPair,
-  PutSessionOptions,
-  SignedPrekeyPair,
-  StoredSession,
-} from "brnr-e2ee";
-import type { BrnrKeyStore, PrekeyStore, StoredOtpMeta, StoredSpk } from "@brnr/contracts";
+import type { PutSessionOptions, SignedPrekeyPair, StoredSession } from "brnr-e2ee";
+import type { BrnrKeyStore, PrekeyStore } from "@brnr/contracts";
 
 export const DB_NAME = "brnr-e2ee-v2";
 const DB_VERSION = 1;
-const S = { kv: "kv", sessions: "sessions", spks: "spks", otps: "otps", replay: "replay" } as const;
+const S = { kv: "kv", sessions: "sessions", spks: "spks", replay: "replay" } as const;
 
 type SessionRow = StoredSession & { peer: string; conv: string };
-type SpkRow = { spk: SignedPrekeyPair; retiredAt: number | null };
-type OtpRow = { otp: OneTimePrekeyPair; uploadedAt: number | null; chatId?: string | null };
+type SpkRow = { spk: SignedPrekeyPair };
 
 export function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -70,7 +64,6 @@ export function openE2eeDb(
 }
 
 const sessionKey = (peer: string, conv: string) => `${peer}|${conv}`;
-const replayRange = (spkId: number) => IDBKeyRange.bound([spkId, ""], [spkId, "￿"]);
 
 export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
   private tabLocks = new Map<string, Promise<unknown>>();
@@ -102,7 +95,7 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     opts: PutSessionOptions = {},
   ): Promise<number> {
     this.checkpoint("put:before");
-    const tx = this.tx([S.sessions, S.otps, S.replay, S.spks], "readwrite");
+    const tx = this.tx([S.sessions, S.replay, S.spks], "readwrite");
     const committed = done(tx);
     const sessions = tx.objectStore(S.sessions);
     const key = sessionKey(peer, conv);
@@ -120,7 +113,6 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
       };
       await req(sessions.put(row, key));
       this.checkpoint("put:mid-tx", tx);
-      for (const id of opts.deleteOtpIds ?? []) await req(tx.objectStore(S.otps).delete(id));
       for (const r of opts.acceptedHandshakes ?? []) {
         // SPEC §10.1: a record for an SPK that is gone has nothing left to protect.
         if ((await req(tx.objectStore(S.spks).getKey(r.spkId))) === undefined) continue;
@@ -145,16 +137,13 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
     return row?.spk;
   }
 
-  async getOtp(otpId: number): Promise<OneTimePrekeyPair | undefined> {
-    const row = (await req(this.tx([S.otps]).objectStore(S.otps).get(otpId))) as OtpRow | undefined;
-    return row?.otp;
+  // There are no one-time prekeys; the 1.x KeyStore type still asks for these two.
+  getOtp(): Promise<undefined> {
+    return Promise.resolve(undefined);
   }
 
-  async deleteOtp(otpId: number): Promise<void> {
-    this.checkpoint("deleteOtp:before");
-    const tx = this.tx([S.otps], "readwrite");
-    tx.objectStore(S.otps).delete(otpId);
-    await done(tx);
+  deleteOtp(): Promise<void> {
+    return Promise.resolve();
   }
 
   async hasAcceptedHandshake(spkId: number, hsDigest: string): Promise<boolean> {
@@ -190,61 +179,10 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
 
   // ── PrekeyStore ────────────────────────────────────────────────────────────
 
-  async listSpks(): Promise<StoredSpk[]> {
-    return (await req(this.tx([S.spks]).objectStore(S.spks).getAll())) as SpkRow[];
-  }
-
   async putSpk(spk: SignedPrekeyPair): Promise<void> {
     const tx = this.tx([S.spks], "readwrite");
-    tx.objectStore(S.spks).put({ spk, retiredAt: null } satisfies SpkRow, spk.spkId);
+    tx.objectStore(S.spks).put({ spk } satisfies SpkRow, spk.spkId);
     await done(tx);
-  }
-
-  async retireSpk(spkId: number, at: number): Promise<void> {
-    const tx = this.tx([S.spks], "readwrite");
-    const store = tx.objectStore(S.spks);
-    const row = (await req(store.get(spkId))) as SpkRow | undefined;
-    if (row) store.put({ ...row, retiredAt: at }, spkId);
-    await done(tx);
-  }
-
-  /** The SPK private key and its replay set go together (SPEC §8.6). */
-  async deleteSpk(spkId: number): Promise<void> {
-    const tx = this.tx([S.spks, S.replay], "readwrite");
-    tx.objectStore(S.spks).delete(spkId);
-    tx.objectStore(S.replay).delete(replayRange(spkId));
-    await done(tx);
-  }
-
-  async listOtps(): Promise<StoredOtpMeta[]> {
-    const rows = (await req(this.tx([S.otps]).objectStore(S.otps).getAll())) as OtpRow[];
-    return rows.map((r) => ({ otpId: r.otp.otpId, uploadedAt: r.uploadedAt, chatId: r.chatId ?? null }));
-  }
-
-  async putOtps(otps: OneTimePrekeyPair[]): Promise<void> {
-    const tx = this.tx([S.otps], "readwrite");
-    for (const otp of otps) tx.objectStore(S.otps).put({ otp, uploadedAt: null } satisfies OtpRow, otp.otpId);
-    await done(tx);
-  }
-
-  async markOtpsUploaded(otpIds: number[], at: number, chatId: string): Promise<void> {
-    const tx = this.tx([S.otps], "readwrite");
-    const store = tx.objectStore(S.otps);
-    for (const id of otpIds) {
-      const row = (await req(store.get(id))) as OtpRow | undefined;
-      if (row && row.uploadedAt === null) store.put({ ...row, uploadedAt: at, chatId }, id);
-    }
-    await done(tx);
-  }
-
-  async reserveIds(kind: "spk" | "otp", count: number): Promise<number> {
-    const tx = this.tx([S.kv], "readwrite");
-    const store = tx.objectStore(S.kv);
-    const key = `counter.${kind}`;
-    const first = ((await req(store.get(key))) as number | undefined) ?? 1;
-    store.put(first + count, key);
-    await done(tx);
-    return first;
   }
 
   // ── Small values (identity, pins) ──────────────────────────────────────────
@@ -266,19 +204,6 @@ export class WebKeyStore implements BrnrKeyStore, PrekeyStore {
   async deleteValue(key: string): Promise<void> {
     const tx = this.tx([S.kv], "readwrite");
     tx.objectStore(S.kv).delete(key);
-    await done(tx);
-  }
-
-  /** Removes every key, session and prekey (identity change). The id counters survive, so no
-   *  spkId or otpId is ever reused on this device (SPEC §19.12). */
-  async clearAll(): Promise<void> {
-    const tx = this.tx(Object.values(S), "readwrite");
-    const kv = tx.objectStore(S.kv);
-    const counters = await Promise.all(
-      ["counter.spk", "counter.otp"].map(async (k) => [k, await req(kv.get(k))] as const),
-    );
-    for (const s of Object.values(S)) tx.objectStore(s).clear();
-    for (const [k, v] of counters) if (v !== undefined) kv.put(v, k);
     await done(tx);
   }
 }

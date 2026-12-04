@@ -126,11 +126,11 @@ import type {
 import { PARTICIPANT_ID_REGEX } from "@brnr/contracts";
 ```
 
-E2EE wire types are v2 (`PublishedDeviceBundle`, `PrekeyBundlePublishPayloadV2`, `PrekeyBundleResponsePayloadV2`, `OneTimePrekeysPublishPayloadV2`, `E2EE_PROTOCOL`, `MAX_E2EE_BODY_BYTES`).
+E2EE wire types are v2 (`PublishedDeviceBundle`, `PrekeyBundlePublishPayloadV2`, `PrekeyBundleResponsePayloadV2`, `E2EE_PROTOCOL`, `MAX_E2EE_BODY_BYTES`).
 
 ## Shared E2EE flows (`src/e2ee/`)
 
-The one implementation of BRNR's caller-side `brnr-e2ee` flows, used by both clients: `receiveMessage` (SPEC §8.3), `sendText`, `maintainSession` (recovery, refresh and the control message, §8.4), `deleteConversationSession` (§8.5), `nextChatPin` (TOFU per chat), `brnrSafetyNumber` and `refreshPrekeys` (SPK/OTP lifecycle). This is the only part of the package with runtime behaviour beyond constants.
+The one implementation of BRNR's caller-side `brnr-e2ee` flows, used by both clients: `receiveMessage` (SPEC §8.3), `sendText`, `maintainSession` (recovery, refresh and the control message, §8.4), `deleteConversationSession` (§8.5), `nextChatPin` (TOFU per chat), `brnrSafetyNumber` and `currentSpk` (the chat identity's one signed prekey). This is the only part of the package with runtime behaviour beyond constants.
 
 ---
 

@@ -124,7 +124,7 @@ const e2 = vi.hoisted(() => ({
   markSeatClaimed: vi.fn(),
   getPin: vi.fn(),
   peerSafetyGroups: vi.fn(),
-  prekeyPublishPayloads: vi.fn(),
+  prekeyPublishPayload: vi.fn(),
   encryptOutgoing: vi.fn(),
   decryptIncoming: vi.fn(),
   maintain: vi.fn(),
@@ -155,7 +155,6 @@ function helloOk(over: Partial<HelloOk> & { messages?: MessageEnvelope[] } = {})
     sync: { ids: messages.map((m) => m.messageId), messages, serverNow: Date.now() },
     chatTtl: "1h",
     chatEndsAt: ENDS,
-    otpCount: 20,
     ...over,
   };
 }
@@ -218,7 +217,7 @@ beforeEach(() => {
   e2.markSeatClaimed.mockResolvedValue(undefined);
   e2.getPin.mockResolvedValue(PIN);
   e2.peerSafetyGroups.mockResolvedValue(["11111"]);
-  e2.prekeyPublishPayloads.mockResolvedValue({ bundle: { v: 2, kind: "bundle" }, otps: null });
+  e2.prekeyPublishPayload.mockResolvedValue({ v: 2, kind: "bundle" });
   e2.encryptOutgoing.mockImplementation((_c: string, text: string) => Promise.resolve(`enc:${text}`));
   e2.decryptIncoming.mockImplementation((_c: string, _f: string, body: string) =>
     Promise.resolve({
@@ -244,14 +243,13 @@ afterEach(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("connect", () => {
-  it("helloes, becomes connected, publishes OTPs before the bundle, and shows the safety number from the pin", async () => {
-    e2.prekeyPublishPayloads.mockResolvedValue({ bundle: { kind: "bundle" }, otps: { kind: "otps" } });
+  it("helloes, becomes connected, publishes only the bundle, and shows the safety number from the pin", async () => {
     await open();
     expect(st()).toMatchObject({ status: "connected", selfId: ME, chatTtl: "1h", chatEndsAt: ENDS, peerSafetyGroups: ["11111"] });
-    const pub = sock.emitted.filter(([ev]) => ev === ChatEvents.OneTimePrekeysPublish || ev === ChatEvents.PrekeyBundlePublish).map(([ev]) => ev);
-    expect(pub).toEqual([ChatEvents.OneTimePrekeysPublish, ChatEvents.PrekeyBundlePublish]);
-    // COR-6: the server's count reaches the top-up, and a pinned chat doesn't pop an OTP.
-    expect(e2.prekeyPublishPayloads).toHaveBeenCalledWith(CHAT, ME, 20);
+    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toEqual([{ v: 2, kind: "bundle" }]);
+    expect(sock.emitted.map(([ev]) => ev)).not.toContain("chat:one_time_prekeys_publish");
+    expect(e2.prekeyPublishPayload).toHaveBeenCalledWith(CHAT, ME);
+    // A pinned chat with nothing waiting asks for no bundle.
     expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toEqual([]);
     expect(e2.markSeatClaimed).toHaveBeenCalledWith(CHAT, ENDS, expect.any(Number));
   });
@@ -591,7 +589,7 @@ describe("keys (COR-1, COR-6)", () => {
     await tick();
     expect(st().messages.map((m) => [m.plaintext, Boolean(m.queued)])).toEqual([[null, false], ["queued one", true]]);
     e2.getPin.mockResolvedValue(PIN);
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: { b: 1 }, remainingOtpCount: 3 });
+    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: { b: 1 } });
     await tick();
     expect(st().peerSafetyGroups).toEqual(["11111"]);
     expect(st().messages.map((m) => m.plaintext)).toEqual(["text:m1", "queued one"]);
@@ -601,25 +599,27 @@ describe("keys (COR-1, COR-6)", () => {
 
   it("ignores another requester's or an unverified bundle; a blocked one ends the chat (D9) and frees the lock", async () => {
     await open();
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: "x", targetParticipantId: THEM, found: true, bundle: {}, remainingOtpCount: 0 });
+    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: "x", targetParticipantId: THEM, found: true, bundle: {} });
     e2.observePeerBundle.mockResolvedValueOnce({ verified: false });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {}, remainingOtpCount: 0 });
+    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
     await tick();
     expect(e2.observePeerBundle).toHaveBeenCalledTimes(1);
     expect(st().refusal).toBeNull();
     e2.observePeerBundle.mockResolvedValueOnce({ verified: true, blocked: true });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {}, remainingOtpCount: 0 });
+    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
     await tick();
     expect(st().refusal).toEqual({ kind: "identity" });
     expect(e2.closeSeat).toHaveBeenCalledWith(CHAT);
     expect((await navigator.locks.query()).held?.filter((l) => l.name === `brnr-seat:${CHAT}`)).toEqual([]);
   });
 
-  it("a relayed request publishes with the server's OTP count", async () => {
+  it("a relayed request republishes the bundle", async () => {
     await open();
-    sock.fire(ChatEvents.PrekeyBundleRequest, { v: 1, chatId: CHAT, requesterParticipantId: THEM, targetParticipantId: ME, remainingOtpCount: 2 });
+    const before = sock.sent(ChatEvents.PrekeyBundlePublish).length;
+    sock.fire(ChatEvents.PrekeyBundleRequest, { v: 1, chatId: CHAT, requesterParticipantId: THEM, targetParticipantId: ME });
     await tick();
-    expect(e2.prekeyPublishPayloads).toHaveBeenLastCalledWith(CHAT, ME, 2);
+    expect(e2.prekeyPublishPayload).toHaveBeenLastCalledWith(CHAT, ME);
+    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toHaveLength(before + 1);
   });
 
   it("a joiner gets our prekeys and a bundle request, and a notice", async () => {
@@ -1019,7 +1019,7 @@ describe("incoming", () => {
     sock.fire(ChatEvents.MessageCreated, env("m1"));
     await tick();
     expect(st().messages[0]).toMatchObject({ messageId: "m1", plaintext: null });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {}, remainingOtpCount: 0 });
+    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
     await tick();
     expect(st().messages[0]?.plaintext).toBe("text:m1");
   });

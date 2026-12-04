@@ -5,7 +5,7 @@ import {
   deleteConversationSession,
   maintainSession,
   receiveMessage,
-  refreshPrekeys,
+  currentSpk,
   sendText,
   type BrnrE2ee,
   type PinnedPeer,
@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { openE2eeDb, WebKeyStore } from "./store";
 
 /** Crash points mirroring the library's reference store (test/store.ts). */
-type CrashPoint = "put:before" | "put:mid-tx" | "put:after" | "deleteOtp:before";
+type CrashPoint = "put:before" | "put:mid-tx" | "put:after";
 
 class Crash extends Error {
   constructor(readonly point: CrashPoint) {
@@ -54,18 +54,14 @@ async function device(name: string, c = clock()): Promise<Dev> {
   const e2ee = createE2ee({ now: () => c.now() });
   const store = new CrashingStore(await openE2eeDb(`test-${name}-${++dbSeq}`));
   const self = e2ee.generateDeviceIdentity(`${name}-dev`);
-  const pool: Array<{ otpId: number; pk: string }> = [];
   return {
     e2ee,
     store,
     self,
     pin: { deviceId: self.deviceId, signPk: self.signPk, boxPk: self.boxPk, status: "ok" },
     async bundle() {
-      // What the server serves: one OTP popped from what was published.
-      const { spk, unpublishedOtps } = await refreshPrekeys(e2ee, self, store, CONV, c.t);
-      pool.push(...unpublishedOtps);
-      const otp = pool.shift()!;
-      return { ...e2ee.buildDeviceBundle({ device: self, spk }), otp: { otpId: otp.otpId, pk: otp.pk } };
+      // What the server serves: the published bundle, no OTP.
+      return e2ee.buildDeviceBundle({ device: self, spk: await currentSpk(e2ee, self, store) });
     },
   };
 }
@@ -81,14 +77,12 @@ const noop = (d: Dev, peer: Dev) =>
   withSession(d.e2ee, d.store, peer.self.deviceId, CONV, () => Promise.resolve({ state: null, tracker: null, result: 0 }));
 
 describe("web KeyStore: first contact (SPEC §8.3, §8.5)", () => {
-  it("accepts, persists, deletes the OTP only after the session is durable, records the replay digest", async () => {
+  it("accepts a 3-DH handshake, persists it and records the replay digest", async () => {
     const [a, b] = [await device("alice"), await device("bob")];
     const bundle = await b.bundle();
     const m = (await send(a, b, "hello", bundle))!;
-    const otpId = m.handshake!.otpId!;
-    expect(await b.store.getOtp(otpId)).toBeDefined();
+    expect(m.handshake!.otpId).toBeUndefined();
     expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "hello", control: false });
-    expect(await b.store.getOtp(otpId)).toBeUndefined();
     expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
     await noop(b, a);
     expect((await stateOf(b, a))!["pendingOtpDeletes"]).toEqual([]);
@@ -97,12 +91,11 @@ describe("web KeyStore: first contact (SPEC §8.3, §8.5)", () => {
 });
 
 describe("web KeyStore crash injection (library test/store.ts crash points)", () => {
-  const points: CrashPoint[] = ["put:before", "put:mid-tx", "put:after", "deleteOtp:before"];
+  const points: CrashPoint[] = ["put:before", "put:mid-tx", "put:after"];
   for (const point of points)
     it(`crash at ${point}: nothing deleted early, and the next call repairs`, async () => {
       const [a, b] = [await device("alice"), await device("bob")];
       const m = (await send(a, b, "founding", await b.bundle()))!;
-      const otpId = m.handshake!.otpId!;
       const digest = b.e2ee.handshakeDigest(m.handshake!);
       b.store.crashAt = point;
       const first = await recv(b, a, m).then(
@@ -111,17 +104,11 @@ describe("web KeyStore crash injection (library test/store.ts crash points)", ()
       );
       const persisted = (await stateOf(b, a)) !== null;
       // One transaction: never a session without its records, never records without the session.
-      if (!persisted) {
-        expect(await b.store.getOtp(otpId)).toBeDefined();
-        expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(false);
-      } else {
-        expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(true);
-      }
+      expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(persisted);
       if (first instanceof Crash) {
         if (!persisted) expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "founding" });
       } else expect(first).toMatchObject({ ok: true, text: "founding" });
       await noop(b, a);
-      expect(await b.store.getOtp(otpId)).toBeUndefined();
       expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(true);
       const st = (await stateOf(b, a))!;
       expect(st["pendingOtpDeletes"]).toEqual([]);
@@ -133,24 +120,22 @@ describe("web KeyStore crash injection (library test/store.ts crash points)", ()
     const [a, b] = [await device("alice"), await device("bob")];
     await recv(b, a, (await send(a, b, "x", await b.bundle()))!);
     const before = await b.store.getSession(a.self.deviceId, CONV);
-    await expect(b.store.putSession(a.self.deviceId, CONV, "{}", 999, { deleteOtpIds: [2] })).rejects.toThrow(
-      "version mismatch",
-    );
+    await expect(
+      b.store.putSession(a.self.deviceId, CONV, "{}", 999, { acceptedHandshakes: [{ spkId: 1, hsDigest: "x" }] }),
+    ).rejects.toThrow("version mismatch");
     expect(await b.store.getSession(a.self.deviceId, CONV)).toEqual(before);
-    expect(await b.store.getOtp(2)).toBeDefined();
+    expect(await b.store.hasAcceptedHandshake(1, "x")).toBe(false);
   });
 
-  it("ignores a replay record whose SPK is gone, and deletes an SPK's replay set with it", async () => {
+  it("ignores a replay record for an SPK it doesn't hold", async () => {
     const [a, b] = [await device("alice"), await device("bob")];
     const m = (await send(a, b, "x", await b.bundle()))!;
     await recv(b, a, m);
-    const spkId = m.handshake!.spkId;
-    await b.store.deleteSpk(spkId);
-    expect(await b.store.hasAcceptedHandshake(spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(false);
+    const digest = b.e2ee.handshakeDigest(m.handshake!);
     await b.store.putSession(a.self.deviceId, CONV, null, (await b.store.getSession(a.self.deviceId, CONV))!.version, {
-      acceptedHandshakes: [{ spkId, hsDigest: b.e2ee.handshakeDigest(m.handshake!) }],
+      acceptedHandshakes: [{ spkId: 999, hsDigest: digest }],
     });
-    expect(await b.store.hasAcceptedHandshake(spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(false);
+    expect(await b.store.hasAcceptedHandshake(999, digest)).toBe(false);
   });
 });
 
@@ -164,7 +149,6 @@ describe("pinned peer key (SPEC §19.4, F-4)", () => {
     expect(m.handshake!.initiatorBoxPk).not.toBe(a.pin.boxPk);
     expect(await recv(b, a, m)).toEqual({ ok: false, code: "E2EE_IDENTITY_MISMATCH", recovery: false });
     expect(await stateOf(b, a)).toBeNull();
-    expect(await b.store.getOtp(m.handshake!.otpId!)).toBeDefined();
   });
 
   it("a blocked pin neither sends nor accepts", async () => {
@@ -226,13 +210,13 @@ describe("recovery and the control message (SPEC §8.4)", () => {
 });
 
 describe("delete path (SPEC §8.5, §19.6, §19.11, §19.13)", () => {
-  it("flushes pending OTP deletes and replay records, then removes session and tracker", async () => {
+  it("flushes pending replay records, then removes session and tracker", async () => {
     const [a, b] = [await device("alice"), await device("bob")];
     const m = (await send(a, b, "x", await b.bundle()))!;
     await recv(b, a, m);
     const st = (await stateOf(b, a))!;
-    // The lists stay in the stored state as a backup until the next write.
-    expect(st["pendingOtpDeletes"]).toEqual([m.handshake!.otpId]);
+    // The list stays in the stored state as a backup until the next write.
+    expect(st["pendingReplayRecords"]).toHaveLength(1);
     const calls: unknown[] = [];
     const put = b.store.putSession.bind(b.store);
     b.store.putSession = (...args) => {
@@ -242,11 +226,11 @@ describe("delete path (SPEC §8.5, §19.6, §19.11, §19.13)", () => {
     await deleteConversationSession(b.e2ee, b.store, a.self.deviceId, CONV);
     expect(calls).toEqual([
       {
-        deleteOtpIds: [m.handshake!.otpId],
+        deleteOtpIds: [],
         acceptedHandshakes: [{ spkId: m.handshake!.spkId, hsDigest: b.e2ee.handshakeDigest(m.handshake!) }],
       },
     ]);
-    expect(await b.store.getOtp(m.handshake!.otpId!)).toBeUndefined();
+    expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
     expect(await b.store.getSession(a.self.deviceId, CONV)).toBeNull();
   });
 

@@ -50,7 +50,7 @@ import {
   safetyQr,
   verifySafetyScan,
   peerSafetyGroups,
-  prekeyPublishPayloads,
+  prekeyPublishPayload,
   saveLocal,
   seatLockName,
   endSeat,
@@ -68,7 +68,7 @@ import { initialState, reduce, type Action, type ChatState } from "./state";
 const MAINTAIN_INTERVAL_MS = 60_000;
 /** The server keeps a published bundle 30 min; republish well inside that. */
 const REPUBLISH_INTERVAL_MS = 20 * 60_000;
-/** Each bundle request pops one of the peer's OTPs, so requests are spaced out. */
+/** Bundle requests are spaced out: the server rate-limits them. */
 const BUNDLE_REQUEST_MIN_GAP_MS = 15_000;
 /** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
 const RETRY_AFTER_DROP_MS = 5_000;
@@ -509,10 +509,10 @@ export class ChatSession {
       })().catch(() => undefined);
     });
 
-    // The server relays a bundle request when it holds no bundle for us, or our OTPs run low.
+    // The server relays a bundle request when it holds no bundle for us.
     socket.on(ChatEvents.PrekeyBundleRequest, (req) => {
       if (req.chatId === chatId && req.targetParticipantId === selfId)
-        void this.publishPrekeys(req.remainingOtpCount).catch(() => undefined);
+        void this.publishPrekeys().catch(() => undefined);
     });
 
     socket.on(ChatEvents.MessageCreated, (envelope) => afterAck(() => void this.processEnvelope(envelope)));
@@ -581,7 +581,6 @@ export class ChatSession {
     let bundle: ClientHelloPayload["e2eeDeviceBundle"];
     try {
       token = await tokenForDevice(selfId, { reregister: retried.device });
-      // Per connect: the SPK may have rotated since the tab opened (CQ-20).
       bundle = await helloBundle(chatId);
     } catch (err) {
       if (!this.alive(gen)) return;
@@ -716,7 +715,7 @@ export class ChatSession {
     // Messages and deletes that raced the ack win over the older sync.
     for (const apply of early) apply();
 
-    await this.publishPrekeys(ack.otpCount);
+    await this.publishPrekeys();
     if (peer?.state === "active") await this.ensurePeerBundle(true);
     for (const id of this.burns) if (!this.viewOnceTimers.has(id)) void this.sendBurn(id);
     for (const id of this.deletes) void this.sendDelete(id);
@@ -761,9 +760,8 @@ export class ChatSession {
   }
 
   /**
-   * Asks for the contact's bundle only when it's needed (COR-1, COR-6): no ok pin yet, or
-   * something waits on it. Each request pops one of their OTPs, so a pinned chat with nothing
-   * waiting just shows the safety number from the pin.
+   * Asks for the contact's bundle only when it's needed (COR-1): no ok pin yet, or something
+   * waits on it. A pinned chat with nothing waiting just shows the safety number from the pin.
    */
   private async ensurePeerBundle(showSafety = false): Promise<void> {
     const peer = this.state.peer;
@@ -779,15 +777,13 @@ export class ChatSession {
     }
   }
 
-  private async publishPrekeys(serverOtpCount?: number): Promise<void> {
+  private async publishPrekeys(): Promise<void> {
     const self = this.selfId;
     if (!self || !this.ready) return;
-    const p = await prekeyPublishPayloads(this.chatId, self, serverOtpCount);
+    const payload = await prekeyPublishPayload(this.chatId, self);
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return;
-    // OTPs first: a waiter is answered on the bundle publish, and then gets a 4-DH bundle.
-    if (p.otps) socket.emit(ChatEvents.OneTimePrekeysPublish, p.otps);
-    socket.emit(ChatEvents.PrekeyBundlePublish, p.bundle);
+    socket.emit(ChatEvents.PrekeyBundlePublish, payload);
   }
 
   /** D9: the contact's keys changed. The chat ends for this browser, and the lock goes (COR-11). */
