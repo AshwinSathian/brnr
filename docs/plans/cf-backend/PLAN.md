@@ -1,0 +1,210 @@
+# BRNR backend on Cloudflare: a blind server in Durable Objects
+
+Status: approved · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
+Now: S1. Next: S2.
+
+## Outcome
+BRNR has a single backend, a Cloudflare Worker with one Durable Object per chat. NestJS, Socket.IO, Redis and the home-Mac API are deleted, not kept alongside. The app at chat.brnr. reaches the backend Worker-to-Worker through a service binding, not across the internet, and brnr-api.ashwinsathian.com (the same DNS record) serves it too. The backend never writes plaintext, an IP address, an account id, a nickname or a chat code. It writes only ciphertext, public keys, hashes of 256-bit secrets, random ids, timestamps, and reports sealed to a key that never touches Cloudflare, so a leak of its storage exposes nothing useful. At real use it costs nothing beyond the Workers Paid fee, and spending limits block usage before abuse can bill.
+Done when:
+- `npm -w brnr-worker run check` exits 0: typecheck and the guards (C3)
+- the Worker's tests pass against `wrangler dev --local` (C1, C4, C5, C6, C7, C8), and the leak test finds no planted secret in the raw Durable Object bytes (C2)
+- a seeded mutation of each security rule turns the suite red (C9)
+- the web's unit tests pass on the new socket and the mocked browser gates still pass (C10, C19); chat.brnr.'s Worker reaches the backend over the service binding, sockets included (C18); the real-stack Playwright specs pass on the Worker stack (C11); `npm run check:all` exits 0 (C12)
+- `node scripts/worker-smoke.mjs` and `node scripts/smoke-prod.mjs` print PASS in production (C13, C14)
+- the old backend is gone from the repo and from production: `node scripts/worker-smoke.mjs --target prod --only-new` passes, and `npm run check:all` exits 0 without it (C16, C17)
+- `node --test scripts/claims.test.mjs` finds no stale storage claim (C15)
+
+## Decisions
+- [one-way] One backend: a Worker (`brnr-worker`) plus one SQLite-backed Durable Object (`ChatRoom`) per chat, with hibernatable WebSockets. It replaces brnr-api, Socket.IO and Redis outright; there is no second version, no passthrough to the old API, and no soak period. Room state, timers and presence live in the object, and alarms replace every `setTimeout`. Reason: the owner asked for one version, and there are no users to carry across. One object per chat gives the single writer the Lua scripts gave, with no process to keep alive. Rejected: KV (reads up to 60 s stale, 1 write/s per key, no transactions); Containers running the Nest app (about $2/month over the allowance, and still one instance); running the old API alongside the new one. Decided: owner 2026-12-05.
+- [one-way] Worker-to-Worker inside Cloudflare. `brnr-web` gets a small script, which runs only for `/v1/*` and `/__brnr/status` (`assets.run_worker_first`), and it hands those requests to `brnr-worker` through a service binding. The app calls its own origin, so `connect-src` narrows to `'self'` and the build no longer names an API host. Static assets never invoke the script. Reason: the owner asked for it; it skips a public hop and CORS, and service-binding calls bill no extra request (docs: workers/platform/pricing, "Service bindings"). This amends brand-site's "static assets only" decision for `brnr-web`. Rejected: the browser calling brnr-api. directly. Decided: owner 2026-12-05.
+- [one-way] Blind storage. Only these are ever written: chat timing and state; per seat: a random participantId, boxPk, SHA-256(seatSecret) and state; the creator's prekey bundle (public keys); per message: the canonical MessageV3 with `ad.conversationId` removed, a random messageId and clientMessageId, the sender's seat letter, times and the burn flag; an end tombstone (reason, seat letter), kept until chatEndsAt + 24 h. When the room hands a message out, it puts `conversationId` back from the requester's own frame, so clients get the exact bytes that were sent. A room is named by `roomRef = base64url(SHA-256("brnr-room|" + code))`. It checks a frame's code by comparing `idFromName(roomRef(code))` with its own id, so it never stores the code. Nicknames move into E2EE as a hidden control. Reason: Durable Object storage keeps 30 days of point-in-time recovery, deleted rows included, so the only thing that helps is never writing plaintext. Rejected: crypto-shredding under a key wrapped by each seat's secret. With the conversationId removed, everything stored is already ciphertext, public or hashed, so the extra layer protects nothing more. Rejected: relay-only messages, because bodies are already forward-secret and offline delivery would be lost. Decided: owner 2026-12-05.
+- [one-way] Chat codes stay out of URLs (D5, SECURITY.md:168). REST takes the code in a POST body: `/v1/chats`, `/v1/chats/availability`, `/v1/chats/block`, `/v1/chats/reports`. The socket is `/v1/rooms/<roomRef>/ws`, and the code travels only in the hello frame. Edge logs can see a roomRef. Getting a code back from it means searching 2^60 codes, and a code is worthless 24 h after its chat ends. Reason: the code alone claims seat 2, and URLs land in edge logs; today's API takes codes only in POST bodies. Decided: owner 2026-12-05.
+- [one-way] Reports. Right after it verifies a report (as today), the server seals it to the reviewer's X25519 public key with ECIES: X25519, HKDF-SHA-256 and AES-256-GCM, all through WebCrypto. A `ReportInbox` object keeps only the sealed blob and an expiry day, for 30 days, capped at 500 reports of 64 KiB each. The seal holds the chat code and all plaintext. The private key stays in a file on the owner's machine; `scripts/review-reports.mjs` fetches reports with a bearer token and opens them locally. Reason: today's AES key sits next to the data it protects. Decided: owner 2026-12-05.
+- [one-way] Auth. The burner, JWT, refresh token and device registry are deleted. The seat secret authorises every seat action, checked as today (hash plus boxPk), and seat 2 is still claimed with the code. Per-IP limits use the Rate Limiting binding, which counts in 10 s or 60 s windows on Cloudflare's side, so we store nothing: every request that reaches a Durable Object (create, lookup, upgrade, block, report, admin): 10/min, with IPv6 grouped by /48. That is enough for two people starting a chat from one network, and for reconnect bursts. `src/limits.ts` refuses with 503 when `CF-Connecting-IP` is missing, never falling back to a shared key. A global cap of 40 new chats per UTC day bounds cost. The cap is a config var, to be raised once real use needs it. Tradeoff: a few attackers on separate networks can use up that cap and block new chats until the next UTC day; open chats keep working. Reason: the survey found `userId` served only as a rate key and in a device check that any new burner passes, and day-long per-IP limits are impossible without storing IPs. Rejected: daily counters keyed by HMAC(IP). If the key is stored with the counters, anyone who gets both can recover every IPv4 address in minutes; if it is held only in memory, it resets with the object. Also rejected: a burner per chat, and Turnstile. Decided: owner 2026-12-05.
+- [one-way] Public API. The socket speaks JSON frames `{id?, ev, data}` and keeps today's event names, acks and `ChatErrorCode`s. The room answers the text `ping` with `pong` itself and counts it, like any frame. Every other path returns 404. Reason: keeping names, acks and codes lets the web's session logic and tests move over with only the transport changed; there is one version, so nothing else is served. Decided: owner 2026-12-05.
+- [one-way] Production. `brnr-worker` takes the route `brnr-api.ashwinsathian.com/*` from `brnr-fallback`. The route sits on the same proxied CNAME, so DNS doesn't change. `observability` stays off. Before the route moves, the owner sets spending limits for Workers and for Durable Objects with "Block usage" on (Billing > Spend limits; docs: billing/manage/spend-management) and reads them back. `ALLOWED_ORIGINS` is `https://chat.brnr.ashwinsathian.com`. S5 onward starts only after brand-site S4 is logged done (both plans edit the same web and infra files). S5 and S6 stay on one branch, `feat/cf-backend-web`, that merges to main only in S7 right before the web deploy, so no release from main can ship a client with no backend. Rollback: during S7, until S8 runs, the old stack is still up, so a failed cutover goes back by returning the route to `brnr-fallback` and running `rollback.sh web` to the pre-cutover release. After S8 it is fix-forward, or `wrangler rollback` to an earlier new-stack version, and `rollback.sh web` refuses any release older than the cutover. Reason: a route on the existing proxied record is the only way to keep the host without a DNS change, and the spending limit is the only hard cost ceiling Cloudflare offers. Decided: owner 2026-12-05.
+- [one-way] Data deletion. Chats open at the cutover are lost. Right after the cutover passes, S8 deletes: from the repo: the brnr-api workspace, the Redis config, the fallback Worker and the old contract types; from production (owner steps): the PM2 API, Redis, the API's tunnel ingress and the `brnr-fallback` Worker. The DNS record stays, because the route needs it. Reason: the owner chose one version with no users to carry, so nothing depends on the old stack after cutover. Decided: owner 2026-12-05.
+- New workspace `brnr-worker`, plain TypeScript, adding no new package to package-lock.json: Runtime types come from `wrangler types`, and wrangler is pinned as `npx -y wrangler@4.130.0`; Tests are `node:test` against `wrangler dev --local --persist-to`, with both configs run together for the service binding; Real MessageV3 bodies come from the installed brnr-e2ee 2.0.0, which is pure JS and also runs the server's body check. Reason: the repo's no-new-dependency rule, and tests that run the real runtime.
+- Costs. Storing a message writes one row and deleting it writes one more, with no secondary indexes; reads are cheap. A chat holds at most 500 messages and 2 MiB, and a room at most 8 sockets. Per-socket send limits live in the socket attachment, so they survive hibernation. Nothing in a room may keep it awake or call out: no timers, no `waitUntil`, no `fetch`, no Durable Object stub. The Worker, not the room, talks to `Quota` and `ReportInbox`. `compatibility_date` is pinned at 2026-12-01. With hibernation, duration bills only while code runs. Each chat has one invocation budget for its whole life, 400 units, charged the way Cloudflare bills Durable Object requests (durable-objects/platform/pricing): a create costs 2 (the room and `Quota`); a lookup, upgrade or block costs 1; an alarm firing costs 1; a report costs 2 (the room and `ReportInbox`); an incoming frame costs 1/20. That includes the client's `ping`, which the room handles itself. There is no `setWebSocketAutoResponse`, so no billable message bypasses the counter. Frames are counted per socket in its attachment, which survives hibernation. On a socket's 1st frame and every 20th frame after it, the room writes +1 unit to SQLite before handling the frame. An eviction can therefore overcount by at most 1 unit per socket, and never undercounts. Per-socket limits, also kept in the attachment: sends 30/min, typing 12/min, seen 60/min, ping 2/min, anything else 10/min. When the budget runs out, the room ends the chat with reason `limit`. The last 3 units are reserved for the end and the purge. After the end, the only alarm left is the purge. The room keeps one alarm. It is set to the earliest of the hourly expiry sweep, the grace deadline, the end and the purge. Reads already hide expired messages, so expiry can run hourly. There is no per-socket hello timer. Instead, a socket without a hello is closed in any of three cases: it sends any other frame, the hourly sweep runs, or the room needs its slot for a new socket. A socket for a missing or ended chat is accepted, sent `CHAT_NOT_FOUND` or `CHAT_ENDED`, and closed with code 4404 or 4410. Browsers can read those codes, and the client stops reconnecting on them. A heavy chat comes to at most 387 of the 397 usable units, so it ends normally: 3,000 frames, a 60 s ping on two sockets for 24 h (2,880 pings), 20 reconnects and every alarm. Of that, 294 is frames, 22 is per-socket rounding, 25 is fetches and 46 is alarms. The global cap is 40 chats a day. All requests from one IP that reach any Durable Object share a 10/min limit. Worst case for a month: all capped chats are 40 × 400 × 30 = 0.48M of the 1M included Durable Object requests. One IP's traffic outside chat budgets is at most 10 × 60 × 24 × 30 ≈ 0.43M. That totals 0.91M. The Rate Limiting binding is approximate, so the bound is too, with about 9% headroom. Rows written are about 2M of 50M, and storage is 0.08 GB of 5 GB. Traffic from several networks can pass the included usage. Past that, the bill is bounded only by the spending limit's threshold, which is not zero. Reason: every chat's cost is bounded by its own budget, and what no budget can bound is stated, with the spending limit as the hard stop.
+
+## Out of scope
+- Mobile. It speaks Socket.IO and e2ee 1.1.0, which today's protocol-3 API already refuses. After S8 it won't typecheck against the contracts until its own plan rewrites it. It isn't in any gate.
+- Any change to brnr-e2ee or its protocol.
+- Cloudflare's own edge logs and point-in-time recovery. Nothing this plan controls reaches them, and the copy says so.
+
+## Questions
+- None. The owner said to lock once review is green, and confirms the one-way decisions again by running PROMPT.md.
+
+## Assumptions
+- No active users (owner, 2026-12-05). Chats open at the cutover are lost, and the old stack stays up only until S8 as the cutover's way back.
+- Spending limits are account-wide: one that trips also pauses Booklet, Tavern and the games. The owner picks the thresholds in S7; the plan suggests $5 each.
+- The Rate Limiting binding is approximate and counts per location. The per-IP limit carries the monthly bound for traffic outside chat budgets, so that bound is approximate, with about 9% headroom; the chat budgets and the cap are exact.
+- `CF-Connecting-IP` reaches `brnr-worker` unchanged through the service binding (C18 locally, the 429 probe in S7 in production). The Worker reads it only to key rate limits.
+
+## Slices
+
+### S1: One chat, one message [todo]
+Goal: `brnr-worker` runs locally. Two Node clients can do all of this:
+- create a chat and check availability;
+- open the socket at `/v1/rooms/<roomRef>/ws`. The Origin must be in `ALLOWED_ORIGINS`, and a socket for a missing chat is accepted, sent `CHAT_NOT_FOUND` and closed with 4404;
+- hello, with claim and rejoin;
+- send, with the e2ee body check. The conversationId is stripped on write and restored on read;
+- receive `message_created` and sync;
+- call `/v1/health` and `/__brnr/status` (`{up, checkedAt}`, the fallback's shape).
+
+Schema v1 is created only on create, through `PRAGMA user_version`. A lookup of a missing chat writes nothing and creates no schema; a lookup of a live chat writes only its budget unit. Every write goes through `src/store.ts`. Root `verify`, `test` and `typecheck` include the workspace.
+Touch: `brnr-worker/ (new)`, `brnr-contracts/src/ws/frames.ts (new)`, `brnr-contracts/src/index.ts`, `package.json`, `package-lock.json`, `turbo.json`, `docs/plans/cf-backend/`
+Checks: C1, C2, C3
+- C1:
+  - Create returns `{code, chatEndsAt}`. Availability says `waiting` with the bundle, then `unavailable` once full.
+  - Claim and rejoin work, and so do the refusals: `CHAT_FULL`, `NOT_SEATED`, `SEAT_MISMATCH`, `CHAT_NOT_FOUND`.
+  - A send reaches the other seat byte-identical. Its ack carries `messageId, createdAt, expiresAt, serverNow`.
+  - A resent clientMessageId gets the first messageId back.
+  - A body that isn't canonical MessageV3 for this chat and these seats is refused.
+  - No request line the clients send contains the code.
+- C2: the test plants needles: message plaintext, the nickname, the raw seat secret, the invite psk, the chat code, `CF-Connecting-IP: 203.0.113.77` and report text. It searches the persisted Durable Object files, free pages and WAL included, during the chat and after it ends. Each needle is searched as UTF-8, hex, and base64 and base64url at all three byte offsets. The test fails on any match. It also fails if it can't find a needle planted in a control file.
+- C3: `tsc` runs on the `wrangler types` output. The guards fail on any of these:
+  - `setTimeout`, `setInterval`, `waitUntil` or `.accept()` under `src/`;
+  - `fetch(`, `.get(` or `getByName(` on a namespace, inside the room's source;
+  - a `compatibility_date` other than the pinned one;
+  - `cf-connecting-ip` outside `src/limits.ts`;
+  - `sql.exec` outside `src/store.ts`;
+  - `observability.enabled` not false;
+  - `TEST_HOOKS` in the production config.
+- Risk: brnr-e2ee or zod doesn't bundle for workerd. Detect: `wrangler dev` start in C1. Fallback: do the canonical-JSON and AD checks in `src/e2ee.ts` without the library, and log it.
+
+### S2: The room's lifecycle [todo]
+Goal: the room handles:
+- delete (by the sender's seat), burn, leave, panic wipe and block;
+- typing, seen, presence and seat moved;
+- session grace by alarm (`SESSION_GRACE_SEC`) and message expiry by alarm;
+- the 24 h end, the tombstone and the final `deleteAll()`;
+- the chat's invocation budget and the `limit` end reason (added to `ChatEndReason`);
+- the 500-message and 2 MiB caps.
+
+Acks and error codes match today's.
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-contracts/src/ws/chat.types.ts`
+Checks: C4, C5
+- C5: seeded random operations from three clients. It checks four rules:
+  - no chat ever has more than two claimed seats;
+  - sync never returns a message past `expiresAt`;
+  - every operation after the end gets `CHAT_ENDED`;
+  - after the final alarm, the object's storage is empty.
+- Risk: the sync of a full chat is too big for one frame. Detect: C4 syncs a chat at the 2 MiB cap. Fallback: page the sync by createdAt.
+
+### S3: Limits and abuse [todo]
+Goal: the room gets its protections:
+- the Rate Limiting bindings (namespace ids 5101–5105, unused on this account);
+- the `Quota` object with the daily cap;
+- the 8-socket room cap and the per-socket limits;
+- the rules that close a socket with no hello (any other frame, the hourly sweep, or a new socket needing the slot);
+- the Origin check.
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`
+Checks: C6, C7, C9
+- C6:
+  - A wrong or missing Origin gets 403 at the upgrade, and `https://brnr.ashwinsathian.com` is refused.
+  - Frames before the hello get `NOT_READY`.
+  - A socket with no hello is closed when it sends any other frame, at the hourly sweep, or when a new socket needs its slot.
+  - The ninth socket is refused.
+  - An oversized frame closes the socket.
+  - A seat can't delete another seat's message.
+  - Each binding returns 429 past its limit, and the cap returns `BUSY`.
+  - An upgrade for a missing chat is accepted, sent `CHAT_NOT_FOUND`, and closed with code 4404; for an ended chat, `CHAT_ENDED` and code 4410.
+  - A request without `CF-Connecting-IP` gets 503.
+- C7: a test-only hook, absent from the production config, reports `rowsWritten`, `databaseSize` and the room's invocations (fetch, socket message, alarm). The hook counts billed units (fetches, alarms, and messages / 20). Scripted cases, with Node's WHATWG `WebSocket`, which sees only close codes the way a browser does: (1) a normal heavy chat, running its full 24 h across midnight UTC with 500 messages, 3,000 frames plus a `ping` every 60 s on two sockets, and 20 reconnects, ends at chatEndsAt with its normal reason, never `limit`, with stored units at or under 397; (2) a flood past the budget ends the chat with `limit`, a frame arriving once stored units reach 397 is refused and never delivered, and run on to its purge the chat's billed units, every alarm included, stay at or under 400; (3) the heavy chat of case 1 again, with a test hook dropping the room's memory before every frame the way an eviction does: it still ends normally, and the stored count never goes down; (4) a client reconnecting to an ended or missing chat stops after one 4410 or 4404.
+- C9: applies each mutation below to a copy of `src/` and passes only if C1, C2, C5, C6 or C7 then fails, for every one:
+  - skip the secret-hash compare;
+  - allow a third seat;
+  - skip the expiry filter;
+  - skip the Origin check;
+  - keep `ad.conversationId`;
+  - write the IP;
+  - create the schema on lookup;
+  - frames don't charge the budget;
+  - the budget is charged after use instead of before.
+- Risk: something keeps a room awake, so duration bills around the clock. Detect: C3's guards; in S7, the dashboard's Durable Objects duration a day after cutover. Fallback: bisect the room's handlers with `wrangler tail`.
+
+### S4: Sealed reports [todo]
+Goal:
+- `POST /v1/chats/reports`: the room verifies the items as today and returns them to the Worker, which seals them and stores the result in `ReportInbox`. The room makes no outbound call.
+- `GET` and `DELETE /v1/admin/reports` need `REPORT_ADMIN_TOKEN`, compared with `timingSafeEqual` in the Worker before `ReportInbox` is called.
+- `node scripts/review-reports.mjs keygen|list|delete` works with a key file kept outside the repo.
+- Reports expire by alarm and stop at the cap.
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`, `scripts/review-reports.mjs (new)`
+Checks: C8
+- Risk: a sealed blob is built wrong and nobody can read reports. Detect: C8 opens every sealed report with the script. Fallback: none needed; nothing is live before S7.
+
+### S5: The web app on the new socket [todo]
+Goal: brnr-web talks to `/v1` on its own origin through `src/chat/socket.ts`, which handles frames, acks with timeouts, backoff from 1 to 30 s, and a `ping` every 60 s (S1 checks Cloudflare's WebSocket idle timeout; if there is none, the ping goes). Reconnect, outbox and refusal behaviour stay the same, plus a refusal for the `limit` end reason. The client stops reconnecting on close codes 4404 and 4410. The burner, refresh and device code goes. The nickname becomes a hidden control: it is sent when set and whenever the peer comes online, and the receiver keeps the peer's nickname in the chat's IndexedDB. socket.io-client leaves the web package. `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` go from the code, `.env.example` and this machine's untracked `brnr-web/.env`. The mocked Playwright specs and their helpers stop mocking the burner and `/socket.io/` and mock the new socket instead. Work happens on `feat/cf-backend-web`.
+Touch: `brnr-web/src/chat/`, `brnr-web/src/api/`, `brnr-web/src/hooks/useConnectivity.ts`, `brnr-web/src/crypto/e2ee/`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/src/vite-env.d.ts`, `brnr-web/.env.example`, `brnr-web/tests/e2e/`, `brnr-web/package.json`, `package-lock.json`
+Checks: C10, C19
+- C10: every case in session.test.ts, ported to a fake socket, plus four more:
+  - the client stops reconnecting on close codes 4404 and 4410;
+  - early events wait for the hello ack;
+  - a send whose ack was lost is resent with the same clientMessageId;
+  - a peer that reloads after the nickname control expired still shows the nickname.
+- Risk: the rewrite drops an edge case Socket.IO handled. Detect: C10, then C11. Fallback: fix it in socket.ts; never loosen a spec.
+
+### S6: Worker-to-Worker, and the real stack [todo]
+Goal:
+- `brnr-web/wrangler.jsonc` gets `main`, `run_worker_first: ["/v1/*", "/__brnr/status"]` and a service binding to `brnr-worker`.
+- `_headers` sets `connect-src 'self'`. `web-gates.mjs` fails if the built JS contains `brnr-api.`.
+- docs/plans/brand-site/PLAN.md gets a dated Log line: `brnr-web` now has a script for `/v1/*` and `/__brnr/status` (this plan's Worker-to-Worker decision).
+- The dev proxy points at the local Worker.
+- `scripts/e2e-stack.sh` runs both Workers with `wrangler dev`. Its new `real` command starts them, runs the real-stack specs 09, 13, 14, 15 and 16, then stops them.
+- The specs replace the API log scan and the raw `/socket.io` socket with the same checks against the Worker. The chaos spec restarts `wrangler dev` instead of Redis.
+Touch: `brnr-web/wrangler.jsonc`, `brnr-web/src/worker.ts (new)`, `brnr-web/public/_headers`, `brnr-web/vite.config.ts`, `brnr-web/tests/e2e/`, `scripts/e2e-stack.sh`, `scripts/web-gates.mjs`, `scripts/web-edge.test.mjs (new)`, `package.json`, `DEVELOPMENT.md`, `docs/plans/brand-site/PLAN.md`
+Checks: C18, C11, C12
+- C18: with both Workers running, it checks that:
+  - `/v1/health` and a socket upgrade on the app's origin reach `brnr-worker`;
+  - `CF-Connecting-IP` arrives unchanged;
+  - an asset request runs no script;
+  - the headers carry `connect-src 'self'`.
+- C11 keeps these assertions from today's specs:
+  - two tabs found a chat and exchange messages both ways;
+  - reload and rejoin keep history;
+  - leave, panic wipe and timer expiry end the chat for both;
+  - the seat moves to a second tab;
+  - a third browser is refused because the chat is full;
+  - no psk or plaintext reaches the server (C2's scan, run on the stack's persist directory).
+- Risk: a WebSocket doesn't pass through the service binding. Detect: C18. Fallback: the app connects to `wss://brnr-api.ashwinsathian.com` directly, `connect-src` keeps that host, and the change is logged.
+
+### S7: Ship it on the same host [todo]
+Goal:
+1. Write the owner steps into MAINTENANCE.md: spending limits read back, `REPORT_ADMIN_TOKEN`, and the report key pair. The owner does them.
+2. Deploy the Worker with `workers_dev` on, run C20 (`worker-smoke.mjs --target workers-dev`, no rate probe) against it, then turn `workers_dev` off.
+3. Wait for the owner's "go". Merge `feat/cf-backend-web`. Deploy `brnr-fallback` without its route, deploy `brnr-worker` with the route, deploy `brnr-web`, and run C14, then C13, then `node scripts/web-live.mjs`. C14 runs first because C13 ends by using up this machine's per-IP limit, which would make C14's create fail. C13 (`--target prod`) also, after its chat test and a 60 s pause, sends twenty lookups of random codes in a minute through chat.brnr. from this machine and expects at least one 429 (lookups, not creates, so the probe doesn't use up the daily cap), so the IP really arrives through the binding; the owner tries one create from a phone on cellular in the same minute, which must succeed.
+Touch: `brnr-worker/wrangler.jsonc (new)`, `infra/fallback-worker/wrangler.jsonc`, `scripts/worker-smoke.mjs (new)`, `MAINTENANCE.md`, `docs/plans/cf-backend/`
+Checks: C20, C13, C14
+- Risk: wrangler refuses the route while `brnr-fallback` still holds it. Detect: the deploy's error. Fallback: none needed. The order above frees the route first, and in between the tunnel serves the host as it does today.
+- Risk: production behaves unlike `wrangler dev` (rate limits, hibernation, the binding). Detect: C20 on workers.dev before the switch, C13 and C14 after it, and the Durable Objects figures a day later, compared with C7's counts. A billed count above C7's means a path the budget doesn't see: find it before raising the cap. Fallback: before S8, deploy `brnr-worker` without its route, deploy `brnr-fallback` with it, then run `rollback.sh web` with the pre-cutover release id (the old stack is still up); after S8, fix forward, or `wrangler rollback` to an earlier new-stack version (code only; the route stays).
+
+### S8: Remove the old backend [todo]
+Goal: right after S7 passes, delete:
+- brnr-api, infra/redis and infra/fallback-worker;
+- the old REST and Socket.IO contract types;
+- their references in root scripts, turbo.json, release, rollback, server-setup, the probe, logrotate, e2ee-1x-guard and test:scripts. Release, rollback and the probe learn the Workers, and `rollback.sh web` refuses any release older than the cutover (tested with `--dry-run` in `scripts/rollback.test.mjs (new)`, part of test:scripts).
+
+The owner stops the PM2 API and Redis, removes the tunnel's brnr-api ingress, and deletes the `brnr-fallback` Worker. MAINTENANCE.md describes only the new stack.
+Touch: `brnr-api/`, `infra/redis/`, `infra/fallback-worker/`, `brnr-contracts/src/`, `brnr-worker/src/ (new)`, `package.json`, `package-lock.json`, `turbo.json`, `scripts/`, `MAINTENANCE.md`, `DEVELOPMENT.md`, `docs/plans/cf-backend/`
+Checks: C16, C17
+- C16: on brnr-api., `/v1/auth/burner` and `/socket.io/` return 404; on chat.brnr., `/v1/auth/burner` returns 404 from the Worker; `/v1/health` returns 200 on both. Then a two-party chat passes end to end.
+- Risk: something still calls the deleted code. Detect: C17 (check:all) and a grep for `brnr-api/`, `socket.io` and `REDIS` outside brnr-mobile. Fallback: delete the caller too.
+
+### S9: Copy that tells the truth [todo]
+Goal: SECURITY.md, docs/privacy-policy.md, the site's three pages and the app's copy say what the server now stores and for how long. That covers Cloudflare's 30-day recovery history of that storage, that IPs are used for rate limits and never stored, that nicknames are encrypted, and that reports are sealed. `scripts/claims.test.mjs` fails on each stale claim the survey listed.
+Touch: `SECURITY.md`, `docs/privacy-policy.md`, `brnr-site/src/pages/`, `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/components/`, `brnr-web/src/lib/copy.test.ts`, `scripts/claims.test.mjs (new)`, `package.json`
+Checks: C15
+- Risk: the copy overclaims ("anonymous", "nothing stored"). Detect: site-gates' banned-claims list and C15. Fallback: rewrite the copy; never add an allow-list entry.
+
+## Log
+- 2026-12-05: Plan started at acac9ca, after research in this session (Workers Paid account checked, Durable Objects limits and pricing, PITR) and two surveys (brnr-api surface; web client, scripts and copy).
+- 2026-12-05: Review round 1 (jig-reviewer, plan mode) said fix first, with 6 Important findings, all fixed: The chat code was stored inside MessageV3's `ad`; the room now strips it and restores it; Codes left URLs (roomRef); The global cap's denial-of-service tradeoff is now a stated decision, with HMAC-of-IP rejected and the reason given; Lookups write nothing (C7); Web work is sequenced against brand-site S4; Spending limits were checked in Cloudflare's docs ("Block usage"). The duration math was corrected: hibernated sockets bill only while code runs, and the cap went from 1,000 to 800 so requests fit. Nits fixed: the crypto-shredding reason, the nickname resend and local storage, stronger C2, C11 and C16, and splitting S2 and S4.
+- 2026-12-05: The owner added two requirements during review. (1) Once on Cloudflare, the app reaches the backend through a service binding, not the internet: added as a one-way decision, S6 and C18. (2) One version only, and the old backend is scrapped: no `/v2`, passthrough or 7-day soak. The new API uses `/v1`, S8 deletes the old backend right after cutover, and rollback goes to previous Worker versions only.
+- 2026-12-05: Review round 2 (jig-reviewer): fix first, 5 Important. Fixed: S5 now owns the mocked Playwright specs and gates:web (C19); the budget counts alarms (hourly expiry buckets) and non-message frames (3,000 per room per day), C7 counts invocations, and the cap went from 800 to 150; C9 accepts C7; the IP through the binding is probed in production in S7, and a missing header is refused; rollback is spelled out (old stack until S8, fix-forward after, rollback.sh refuses pre-cutover releases). Nits fixed: S5 and S6 stay on one branch until S7; the API host variables go; the room makes no outbound call, with a guard and a pinned compatibility date; brand-site gets an amendment line in S6. C16 no longer expects `/socket.io/` to 404 on chat.brnr., whose single-page fallback answers it.
+- 2026-12-05: Review round 3 (jig-reviewer): fix first, 1 Important. The per-UTC-day frame cap leaked across midnight, ignored reconnects and grace or hello alarms, and invited a reconnect loop past the cap. Replaced it with one stored invocation budget per chat (200 units, frames at 1/20), which ends the chat with reason `limit` when used up; C7 now scripts the midnight crossing, reconnects and a client that keeps retrying. Nits fixed: rollback text matches the decision, with the route-back order written out; the rollback refusal moved to S8 with a dry-run test, out of the production smoke; C13 and C20 separate the workers.dev and production smoke runs.
+- 2026-12-05: Review round 4 (jig-reviewer) said fix first, with 4 Important findings plus 1 that needed a docs check. Fixes: the budget is now charged before use, so an eviction can't undercount; per-socket limits have numbers; a socket for a missing or ended chat is closed with code 4404 or 4410, which browsers can read, and the client stops reconnecting; every room request from one IP shares a 10/min limit, and the Costs decision says plainly what no budget bounds; C7 now requires that a normal heavy chat ends normally, with the budget raised to 300 and the cap lowered to 100. Ping billing is cited from Cloudflare's pricing page, footnote 3 (auto-responses aren't charged), and S7 checks it against the real bill. Nits fixed: the contracts file is in S2's Touch list; C9 mutates the budget; check file names match their slices.
+- 2026-12-05: Review round 5 (jig-reviewer): rethink, 3 Important, all about the cost model. Reworked it as a whole: the counter now sees what Cloudflare bills. Pings go through the room (no auto-response), frames are counted per socket in the attachment and charged before use, the no-hello timer is gone, and reports cost 2 units. The numbers were re-derived: budget 400, cap 70, and one shared 3/min per-IP limit on every Durable Object request, so one IP alone stays inside the included 1M. C7 case 3 drops memory before every frame. Fixed S1's stale text about refused upgrades.
+- 2026-12-05: Review round 6 (jig-reviewer) said fix first, with 4 Important findings, all fixed. (1) The 3/min shared per-IP limit broke a two-person chat from one network and the production smoke tests: it is now 10/min, and the cap is down to 40 to fit. (2) C7 case 1 now includes the pings and asserts at most 397 units; the heavy chat is restated as at most 387. (3) After the end, the only alarm is the purge, and C7 case 2 runs to the purge. (4) S1's lookup wording now matches the budget. Nits fixed: a create costs 2; the hook counts billed units, and case 2 refuses frames at 397; the assumption about the Rate Limiting binding is restated; the admin token is checked in the Worker.
+- 2026-12-05: Review round 7 (jig-reviewer) said fix first, with 1 Important finding, fixed. C13's rate probe used up this machine's per-IP limit right before C14's create, so S7 now runs C14 first. Nits fixed: the probe sends twenty lookups, not fourteen, for margin on an approximate limit; the reserved units are for the end and the purge only. With that, nothing Important remains.
+- 2026-12-05: Approved by the owner, who asked to lock the plan once the review was green. All nine one-way decisions are marked Decided.

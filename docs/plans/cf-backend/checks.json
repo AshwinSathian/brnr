@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "node --test brnr-worker/test/s1-chat.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 180,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s1-chat.test.mjs",
+        "brnr-worker/test/harness.mjs"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S1",
+      "kind": "security",
+      "cmd": "node --test brnr-worker/test/leak.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/leak.test.mjs",
+        "brnr-worker/test/harness.mjs"
+      ]
+    },
+    {
+      "id": "C3",
+      "slice": "S1",
+      "kind": "security",
+      "cmd": "npm -w brnr-worker run check",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-worker/scripts/guards.mjs"
+      ]
+    },
+    {
+      "id": "C4",
+      "slice": "S2",
+      "kind": "acceptance",
+      "cmd": "node --test brnr-worker/test/s2-lifecycle.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s2-lifecycle.test.mjs"
+      ]
+    },
+    {
+      "id": "C5",
+      "slice": "S2",
+      "kind": "property",
+      "cmd": "node --test brnr-worker/test/s2-property.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s2-property.test.mjs"
+      ]
+    },
+    {
+      "id": "C6",
+      "slice": "S3",
+      "kind": "security",
+      "cmd": "node --test brnr-worker/test/s3-security.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s3-security.test.mjs"
+      ]
+    },
+    {
+      "id": "C7",
+      "slice": "S3",
+      "kind": "perf",
+      "cmd": "node --test brnr-worker/test/s3-budget.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s3-budget.test.mjs"
+      ]
+    },
+    {
+      "id": "C8",
+      "slice": "S4",
+      "kind": "security",
+      "cmd": "node --test brnr-worker/test/s4-reports.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s4-reports.test.mjs"
+      ]
+    },
+    {
+      "id": "C9",
+      "slice": "S3",
+      "kind": "mutation",
+      "cmd": "node brnr-worker/test/mutate.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/mutate.mjs"
+      ]
+    },
+    {
+      "id": "C10",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-web run test -- src/chat/session.test.ts src/chat/socket.test.ts src/api/",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-web/src/chat/session.test.ts",
+        "brnr-web/src/chat/socket.test.ts"
+      ]
+    },
+    {
+      "id": "C11",
+      "slice": "S6",
+      "kind": "differential",
+      "cmd": "bash scripts/e2e-stack.sh real",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/09-lifecycle.spec.ts",
+        "brnr-web/tests/e2e/13-z-logic.spec.ts",
+        "brnr-web/tests/e2e/14-z-ui.spec.ts",
+        "brnr-web/tests/e2e/15-overhaul.spec.ts",
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
+    },
+    {
+      "id": "C12",
+      "slice": "S6",
+      "kind": "regression",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C13",
+      "slice": "S7",
+      "kind": "e2e",
+      "cmd": "node scripts/worker-smoke.mjs --target prod",
+      "expect": {
+        "exit": 0,
+        "stdout": "PASS"
+      },
+      "timeout_s": 180,
+      "fast": false,
+      "protects": [
+        "scripts/worker-smoke.mjs"
+      ]
+    },
+    {
+      "id": "C14",
+      "slice": "S7",
+      "kind": "e2e",
+      "cmd": "node scripts/smoke-prod.mjs",
+      "expect": {
+        "exit": 0,
+        "stdout": "PASS"
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "scripts/smoke-prod.mjs"
+      ]
+    },
+    {
+      "id": "C15",
+      "slice": "S9",
+      "kind": "acceptance",
+      "cmd": "node --test scripts/claims.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "scripts/claims.test.mjs"
+      ]
+    },
+    {
+      "id": "C16",
+      "slice": "S8",
+      "kind": "e2e",
+      "cmd": "node scripts/worker-smoke.mjs --target prod --only-new",
+      "expect": {
+        "exit": 0,
+        "stdout": "PASS"
+      },
+      "timeout_s": 180,
+      "fast": false,
+      "protects": [
+        "scripts/worker-smoke.mjs"
+      ]
+    },
+    {
+      "id": "C17",
+      "slice": "S8",
+      "kind": "regression",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C18",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "node --test scripts/web-edge.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "scripts/web-edge.test.mjs"
+      ]
+    },
+    {
+      "id": "C19",
+      "slice": "S5",
+      "kind": "regression",
+      "cmd": "npm run gates:web",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C20",
+      "slice": "S7",
+      "kind": "e2e",
+      "cmd": "node scripts/worker-smoke.mjs --target workers-dev",
+      "expect": {
+        "exit": 0,
+        "stdout": "PASS"
+      },
+      "timeout_s": 180,
+      "fast": false,
+      "protects": [
+        "scripts/worker-smoke.mjs"
+      ]
+    }
+  ]
+}
