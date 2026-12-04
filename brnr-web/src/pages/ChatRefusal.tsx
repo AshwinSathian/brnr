@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Ban, Flame, KeyRound, LogOut, MonitorSmartphone, SearchX, Users } from "lucide-react";
 import type { ChatEndReason } from "@brnr/contracts";
 import { Button } from "../components/ui/Button";
+import { formatChatCode } from "../lib/chatCode";
 import type { Refusal } from "../lib/refusal";
 
 type Copy = { icon: React.ReactNode; title: string; body?: string };
@@ -58,13 +59,15 @@ function copyFor(r: Refusal): Copy {
 
 type Props = {
   refusal: Refusal;
+  /** The chat this tab was in: an ended or left chat shows its code struck through. */
+  chatId?: string;
   onStartNew: () => void;
   /** "Use it here", for a chat open in another tab. */
   onTakeOver?: () => void;
 };
 
 /** One screen per reason this tab can't be in a chat. Focus lands on the heading. */
-export function ChatRefusal({ refusal, onStartNew, onTakeOver }: Props): React.ReactElement {
+export function ChatRefusal({ refusal, chatId, onStartNew, onTakeOver }: Props): React.ReactElement {
   const h1 = useRef<HTMLHeadingElement>(null);
   useEffect(() => h1.current?.focus(), [refusal]);
   const c = copyFor(refusal);
@@ -75,6 +78,13 @@ export function ChatRefusal({ refusal, onStartNew, onTakeOver }: Props): React.R
       <span className="ended-icon" aria-hidden="true" data-ember={burned(refusal) || undefined}>
         {c.icon}
       </span>
+      {/* The last thing the chat was is its code: struck, and cooling with the flame. */}
+      {chatId && (refusal.kind === "ended" || refusal.kind === "left") && (
+        <p className="mono ended-code" translate="no" data-ember={burned(refusal) || undefined}>
+          <span className="sr-only">Chat code </span>
+          <s>{formatChatCode(chatId)}</s>
+        </p>
+      )}
       <h1 ref={h1} tabIndex={-1} className="ended-title">
         {c.title}
       </h1>

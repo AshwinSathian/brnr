@@ -123,6 +123,7 @@
   --dur-sheet: 300ms;
   --dur-burn: 700ms;     /* BURN_MS in MessageList.tsx reads this */
   --dur-chat-burn: 1100ms; /* --dur-burn + the 400 ms stagger: CHAT_BURN_MS */
+  --dur-cool: 1400ms;   /* ember cooling to ash: the ended flame and code, the fuse when they leave */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
   --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);

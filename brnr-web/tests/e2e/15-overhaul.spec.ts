@@ -819,7 +819,8 @@ test.describe("@followup @ended the burned code and the cooling fuse", () => {
     const tip = p1.locator(".chat-header .fuse-tip");
     const ember = await styleOf(p1, '<p style="color: var(--accent)">x</p>', "p", "color");
     const ash = await styleOf(p1, '<p style="color: var(--text-muted)">x</p>', "p", "color");
-    expect(await tip.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ember);
+    // Ink while waiting, it lights when they join (that warms over the same time).
+    await expect.poll(() => tip.evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 4000 }).toBe(ember);
     await chatAction(p2, "Leave chat");
     await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
     await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "contactLeft", { timeout: 10_000 });
@@ -828,6 +829,8 @@ test.describe("@followup @ended the burned code and the cooling fuse", () => {
     const mid = await tip.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(mid === ember || mid === ash).toBe(false);
     await expect.poll(() => tip.evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 4000 }).toBe(ash);
-    expect(await tip.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
+    // The glow goes with the heat: no blur, no spread.
+    await settle(p1);
+    expect(await tip.evaluate((el) => getComputedStyle(el).boxShadow)).toMatch(/^none$|0px 0px 0px 0px$/);
   });
 });

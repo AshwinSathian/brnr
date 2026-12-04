@@ -1049,7 +1049,7 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   from { color: var(--accent); }
   to { color: var(--text-muted); }
 }
-.ended-screen > .ended-icon[data-ember] { animation: rise var(--dur-enter) var(--ease-out) both, cool 1400ms var(--ease-out) both; }
+.ended-screen > .ended-icon[data-ember] { animation: rise var(--dur-enter) var(--ease-out) both, cool var(--dur-cool) var(--ease-out) both; }
 @media (forced-colors: active) { .ended-screen > .ended-icon[data-ember] { animation: none; } }
 .chip-narrow { display: none; }
 /* Narrow by the room the status row has, not the viewport: the waiting label takes most of it. */
@@ -1106,13 +1106,19 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 /* ── S5: header, fuse, log events, leaving ───────────────────────────────── */
 /* The header's foot is the fuse: what's left of the chat's 24 hours, an ember tip at now and
    ash behind. It burns from the end toward the start. */
-.fuse { position: absolute; inset-inline: 0; inset-block-end: -1px; block-size: 2px; pointer-events: none; }
+/* The fuse's ember as a registered colour, so it can cool (a plain custom property would jump). */
+@property --fuse-ember { syntax: "<color>"; inherits: true; initial-value: transparent; }
+.fuse {
+  position: absolute; inset-inline: 0; inset-block-end: -1px; block-size: 2px; pointer-events: none;
+  --fuse-ember: var(--accent);
+  transition: --fuse-ember var(--dur-cool) var(--ease-out);
+}
 .fuse-line {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
   inline-size: calc(var(--left) * 100%);
-  background: linear-gradient(to var(--fuse-to, right), var(--border-control), var(--accent) calc(100% - 3rem), var(--accent));
+  background: linear-gradient(to var(--fuse-to, right), var(--border-control), var(--fuse-ember) calc(100% - 3rem), var(--fuse-ember));
   border-radius: var(--r-full);
   transition: inline-size var(--dur-sheet) var(--ease-out);
 }
@@ -1126,9 +1132,9 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   block-size: 6px;
   translate: -50% -50%;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px 1px var(--accent);
-  transition: inset-inline-start var(--dur-sheet) var(--ease-out);
+  background: var(--fuse-ember);
+  box-shadow: 0 0 6px 1px var(--fuse-ember);
+  transition: inset-inline-start var(--dur-sheet) var(--ease-out), box-shadow var(--dur-cool) var(--ease-out);
 }
 :dir(rtl) .fuse-tip { translate: 50% -50%; }
 @media (forced-colors: active) { .fuse-line, .fuse-tip { background: CanvasText; box-shadow: none; } }
@@ -1356,3 +1362,29 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 @media (height < 760px) and (orientation: portrait) {
   .code-card { max-block-size: 60dvh; }
 }
+
+/* ── Follow-ups: the chat cools ───────────────────────────────────────────── */
+/* They left: the fuse cools to ash, over the same time as the ended screen's flame. */
+.chat-page[data-phase="contactLeft"] .fuse { --fuse-ember: var(--text-muted); }
+.chat-page[data-phase="contactLeft"] .fuse-tip { box-shadow: 0 0 0 0 var(--fuse-ember); }
+/* The ended screens show the chat's code struck through. With motion, the strike draws across
+   and, for a chat that burned, the code cools from ember with the flame. */
+.ended-code { font-size: var(--text-lg); letter-spacing: 0.08em; color: var(--text-muted); }
+.ended-code s { text-decoration-thickness: 2px; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ended-code s { position: relative; text-decoration: none; }
+  .ended-code s::after {
+    content: "";
+    position: absolute;
+    inset-inline: -0.2em;
+    inset-block-start: calc(50% - 1px);
+    block-size: 2px;
+    border-radius: var(--r-full);
+    background: currentColor;
+    transform-origin: left;
+    animation: strike var(--dur-sheet) var(--ease-out) var(--dur-enter) both;
+  }
+  :dir(rtl) .ended-code s::after { transform-origin: right; }
+  .ended-code[data-ember] { animation: cool var(--dur-cool) var(--ease-out) both; }
+}
+@keyframes strike { from { scale: 0 1; } }

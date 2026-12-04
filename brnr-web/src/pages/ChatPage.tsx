@@ -611,7 +611,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     return (
       <>
         <title>{tabTitle("ended", 0)}</title>
-        <ChatRefusal refusal={{ kind: "left" }} onStartNew={() => void navigate("/", { replace: true })} />
+        <ChatRefusal refusal={{ kind: "left" }} chatId={chatId} onStartNew={() => void navigate("/", { replace: true })} />
       </>
     );
   }
@@ -623,6 +623,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       <title>{refusal.kind === "other_tab" || refusal.kind === "moved" ? "Chat · BRNR" : tabTitle("ended", 0)}</title>
       <ChatRefusal
         refusal={refusal}
+        chatId={chatId}
         onStartNew={() => void navigate("/", { replace: true })}
         onTakeOver={takeOver}
       />

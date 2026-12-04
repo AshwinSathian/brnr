@@ -1,7 +1,7 @@
 # Web UX overhaul follow-ups: deferred loupe items and two enhancements
 
 Status: building · Tier: brief · Baseline: af9b34e · Updated: 2026-12-04
-Now: S2.
+Now: S3.
 
 ## Outcome
 The three items the overhaul's after-review deferred are fixed and its two enhancements are built:
@@ -42,13 +42,13 @@ Touch: `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/cha
 Checks: C1
 - Risk: the hit area overlaps the code or nickname line and steals a text selection. Detect: elementFromPoint on the code's centre in the test. Fallback: limit the extension to the status row's block.
 
-### S2: Burned code and the cooling fuse [doing]
+### S2: Burned code and the cooling fuse [done]
 Goal: the left and ended screens show the struck code; after they leave, the header fuse's computed colour reaches the ash token and its tip has no shadow; forced colours keep both visible.
 Touch: `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts`
 Checks: C2, C3
 - Risk: `@property` inside the ink-fuse override resolves the wrong colour. Detect: C2 reads the rail and waiting fuses too. Fallback: set `--fuse-ember` directly in those selectors.
 
-### S3: Review, verify, ship [todo]
+### S3: Review, verify, ship [doing]
 Goal: fresh-context code review and a loupe pass on the changed screens, findings fixed; docs updated; deployed and smoke-tested.
 Touch: `docs/reviews/ux-overhaul-2026-12/after-review.md`, `docs/design-system.md`
 Checks: C4, C5
@@ -59,3 +59,5 @@ Checks: C4, C5
 - 2026-12-04: Approved by agent; no gate applied (code-only, rollback exists; owner asked for these items and the overhaul was plan-through-ship).
 - 2026-12-04 11:54: jig verify S1: C1 pass
 - 2026-12-04: S1 done. The card lost its "Waiting for them to join" line (the header says it), tightens under 760 px tall and may take 60dvh in portrait; at 320×700 its content was 5 px over the old 45dvh cap with half the screen empty below. The chip clips its text spans, not itself, and a ::before gives it a 44 px tap. Safety number shows in the rail and ⋮ menu only once keys are pinned. Found on the way: the waiting placeholder wrapped out of view at 320 (textarea placeholders ignore text-overflow), so it is now "First message…"; 09-lifecycle's copy assertion follows. The @rail tests' mocked action list drops Safety number, since a mocked chat has no keys; @deferred checks it with real sockets.
+- 2026-12-04 11:58: jig verify S2: C2 pass; C3 pass
+- 2026-12-04: S2 done. Ended and left screens show the code struck (sr: "Chat code …"); with motion the strike draws across and a burned chat's code cools with its flame; reduced motion and forced colours keep a plain line-through. The fuse's ember is a registered `--fuse-ember` colour on a new `--dur-cool` (1400 ms, also the flame's), so it cools to ash when they leave and, as a side effect, warms from ink to ember when they join instead of jumping. Chromium and WebKit pass.
