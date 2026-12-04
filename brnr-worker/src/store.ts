@@ -1,0 +1,210 @@
+/**
+ * Every write a room makes goes through this file (scripts/guards.mjs fails on `sql.exec` or
+ * `storage.` anywhere else). Durable Object storage keeps 30 days of point-in-time recovery,
+ * deleted rows included, so only what the plan's "Blind storage" decision lists is ever written:
+ * chat timing and state; per seat a random participantId, boxPk, SHA-256(seatSecret) and state;
+ * the creator's bundle (public keys); per message the canonical MessageV3 without
+ * `ad.conversationId`, random ids, the sender's seat letter, times and the burn flag; and the
+ * end tombstone. No chat code, IP, nickname or plaintext.
+ *
+ * Tables are WITHOUT ROWID with no secondary index, so a stored message costs one row written.
+ */
+
+export type SeatLetter = "a" | "b";
+export type ChatState = "open" | "ended";
+
+export type ChatRow = {
+  state: ChatState;
+  ttl_option: string;
+  ttl_sec: number;
+  created_at: number;
+  ends_at: number;
+  units: number;
+  absent_since: number | null;
+  end_reason: string | null;
+  ended_by: SeatLetter | null;
+  ended_at: number | null;
+};
+
+export type SeatRow = {
+  letter: SeatLetter;
+  participant_id: string;
+  box_pk: string;
+  secret_hash: string;
+  state: "active" | "left";
+  claimed_at: number;
+  creator: number;
+};
+
+export type MessageRow = {
+  id: string;
+  client_id: string | null;
+  sender: SeatLetter;
+  body: string;
+  created_at: number;
+  expires_at: number;
+  burn: number;
+};
+
+/** Schema v1. Created only when a chat is created, so a lookup of a missing chat writes nothing. */
+const SCHEMA_V1 = `
+CREATE TABLE chat (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  schema INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  ttl_option TEXT NOT NULL,
+  ttl_sec INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  units INTEGER NOT NULL,
+  absent_since INTEGER,
+  end_reason TEXT,
+  ended_by TEXT,
+  ended_at INTEGER
+);
+CREATE TABLE seat (
+  letter TEXT PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  box_pk TEXT NOT NULL,
+  secret_hash TEXT NOT NULL,
+  state TEXT NOT NULL,
+  claimed_at INTEGER NOT NULL,
+  creator INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE bundle (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  json TEXT NOT NULL
+);
+CREATE TABLE message (
+  id TEXT PRIMARY KEY,
+  client_id TEXT,
+  sender TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  burn INTEGER NOT NULL
+) WITHOUT ROWID;
+`;
+
+/**
+ * One room's storage. `PRAGMA user_version` isn't available in Durable Object SQLite, so the
+ * schema is found by reading `sqlite_master` (a read, never a write) and its version sits in the
+ * chat row.
+ */
+export class Store {
+  private readonly sql: SqlStorage;
+
+  constructor(private readonly storage: DurableObjectStorage) {
+    this.sql = storage.sql;
+  }
+
+  hasSchema(): boolean {
+    return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat'").toArray().length > 0;
+  }
+
+  chat(): ChatRow | null {
+    if (!this.hasSchema()) return null;
+    return (this.sql.exec<ChatRow>(
+      "SELECT state, ttl_option, ttl_sec, created_at, ends_at, units, absent_since, end_reason, ended_by, ended_at FROM chat",
+    ).toArray()[0] ?? null);
+  }
+
+  /** Creates schema v1, the chat and the creator's seat (letter a). False if a chat exists. */
+  create(input: {
+    ttlOption: string;
+    ttlSec: number;
+    now: number;
+    endsAt: number;
+    units: number;
+    participantId: string;
+    boxPk: string;
+    secretHash: string;
+  }): boolean {
+    if (this.hasSchema()) return false;
+    this.storage.transactionSync(() => {
+      this.sql.exec(SCHEMA_V1);
+      this.sql.exec(
+        "INSERT INTO chat (k, schema, state, ttl_option, ttl_sec, created_at, ends_at, units) VALUES (1, 1, 'open', ?, ?, ?, ?, ?)",
+        input.ttlOption,
+        input.ttlSec,
+        input.now,
+        input.endsAt,
+        input.units,
+      );
+      this.sql.exec(
+        "INSERT INTO seat (letter, participant_id, box_pk, secret_hash, state, claimed_at, creator) VALUES ('a', ?, ?, ?, 'active', ?, 1)",
+        input.participantId,
+        input.boxPk,
+        input.secretHash,
+        input.now,
+      );
+    });
+    return true;
+  }
+
+  /** Adds `n` units to the chat's invocation budget. Called before the work it pays for. */
+  charge(n: number): void {
+    this.sql.exec("UPDATE chat SET units = units + ?", n);
+  }
+
+  seats(): SeatRow[] {
+    return this.sql
+      .exec<SeatRow>("SELECT letter, participant_id, box_pk, secret_hash, state, claimed_at, creator FROM seat ORDER BY letter")
+      .toArray();
+  }
+
+  claimSeat(letter: SeatLetter, participantId: string, boxPk: string, secretHash: string, now: number): void {
+    this.sql.exec(
+      "INSERT INTO seat (letter, participant_id, box_pk, secret_hash, state, claimed_at, creator) VALUES (?, ?, ?, ?, 'active', ?, 0)",
+      letter,
+      participantId,
+      boxPk,
+      secretHash,
+      now,
+    );
+  }
+
+  bundle(): string | null {
+    return this.sql.exec<{ json: string }>("SELECT json FROM bundle").toArray()[0]?.json ?? null;
+  }
+
+  putBundle(json: string): void {
+    this.sql.exec("INSERT INTO bundle (k, json) VALUES (1, ?)", json);
+  }
+
+  /** The message this sender already stored under `clientId`, if any (a resend). */
+  sent(sender: SeatLetter, clientId: string): MessageRow | null {
+    return (
+      this.sql
+        .exec<MessageRow>(
+          "SELECT id, client_id, sender, body, created_at, expires_at, burn FROM message WHERE sender = ? AND client_id = ?",
+          sender,
+          clientId,
+        )
+        .toArray()[0] ?? null
+    );
+  }
+
+  putMessage(m: MessageRow): void {
+    this.sql.exec(
+      "INSERT INTO message (id, client_id, sender, body, created_at, expires_at, burn) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      m.id,
+      m.client_id,
+      m.sender,
+      m.body,
+      m.created_at,
+      m.expires_at,
+      m.burn,
+    );
+  }
+
+  /** Live messages, oldest first. Expired rows are hidden even before the sweep deletes them. */
+  liveMessages(now: number): MessageRow[] {
+    return this.sql
+      .exec<MessageRow>(
+        "SELECT id, client_id, sender, body, created_at, expires_at, burn FROM message WHERE expires_at > ? ORDER BY created_at, id",
+        now,
+      )
+      .toArray();
+  }
+}

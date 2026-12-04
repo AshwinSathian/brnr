@@ -1,0 +1,23 @@
+// BRNR's backend (docs/plans/cf-backend/PLAN.md): one Worker and one ChatRoom Durable Object per
+// chat. scripts/guards.mjs holds this file to the plan: the pinned compatibility date,
+// observability off, and no test hooks.
+{
+  "name": "brnr-worker",
+  // The owner's personal account; the login also reaches another, and a deploy must not prompt.
+  "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
+  "main": "src/index.ts",
+  // Pinned (Costs decision). From 2026-10-01 a pending outbound call keeps an object in memory
+  // and bills duration; the room makes none, and the guards keep it that way.
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  // Off: request logs would hold IPs and paths. Debug with `wrangler tail`, which keeps nothing.
+  "observability": { "enabled": false },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://chat.brnr.ashwinsathian.com",
+    "SESSION_GRACE_SEC": "600"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "ChatRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }]
+}

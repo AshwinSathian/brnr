@@ -1,0 +1,125 @@
+/**
+ * BRNR's backend Worker (docs/plans/cf-backend/PLAN.md). It validates requests, derives a chat's
+ * room from its code, and hands the request to that room. Chat codes arrive only in POST bodies
+ * and hello frames, never in a URL (D5). Every path the plan doesn't name returns 404.
+ */
+import {
+  BOX_PK_REGEX,
+  CHAT_ID_ALPHABET,
+  CHAT_ID_LENGTH,
+  CHAT_ID_REGEX,
+  CHAT_TTL_OPTIONS,
+  ROOM_REF_REGEX,
+  SEAT_SECRET_HASH_REGEX,
+  roomRef,
+  type CreateChatResponseDto,
+} from "@brnr/contracts";
+import { ipKey, missingIp } from "./limits";
+
+export { ChatRoom } from "./room";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
+/** REST bodies are small; anything bigger is refused before it is parsed. */
+const MAX_BODY_BYTES = 16 * 1024;
+
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+const notFound = () => new Response(null, { status: 404 });
+
+/** 12 Crockford base32 characters. 256 is a multiple of 32, so `byte & 31` is unbiased. */
+function newChatCode(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(CHAT_ID_LENGTH)), (b) => CHAT_ID_ALPHABET[b & 31]).join("");
+}
+
+function allowedOrigins(env: Env): string[] {
+  return env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean);
+}
+
+async function roomFor(env: Env, code: string): Promise<DurableObjectStub> {
+  return env.ROOM.get(env.ROOM.idFromName(await roomRef(code)));
+}
+
+/** A JSON object body, or null. */
+async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return null;
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return null;
+  try {
+    const v: unknown = JSON.parse(text);
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** POST to a room's internal endpoint. The code rides in the body, never the URL. */
+function roomPost(stub: DurableObjectStub, path: string, body: unknown): Promise<Response> {
+  return stub.fetch(`https://room${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function createChat(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (
+    !b ||
+    !(CHAT_TTL_OPTIONS as readonly unknown[]).includes(b.chatTtl) ||
+    typeof b.deviceId !== "string" ||
+    !UUID_REGEX.test(b.deviceId) ||
+    typeof b.boxPk !== "string" ||
+    !BOX_PK_REGEX.test(b.boxPk) ||
+    typeof b.seatSecretHash !== "string" ||
+    !SEAT_SECRET_HASH_REGEX.test(b.seatSecretHash)
+  )
+    return json({ error: "bad request" }, 400);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = newChatCode();
+    const r = await roomPost(await roomFor(env, code), "/create", {
+      code,
+      chatTtl: b.chatTtl,
+      deviceId: b.deviceId,
+      boxPk: b.boxPk,
+      seatSecretHash: b.seatSecretHash,
+    });
+    if (r.status === 409) continue;
+    if (!r.ok) return json({ error: "internal" }, 500);
+    const { chatEndsAt } = (await r.json()) as { chatEndsAt: number };
+    return json({ code, chatEndsAt } satisfies CreateChatResponseDto, 201);
+  }
+  return json({ error: "no free chat code" }, 500);
+}
+
+async function availability(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/lookup", { code: b.code });
+}
+
+async function socket(request: Request, env: Env, ref: string): Promise<Response> {
+  if (request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+    return new Response(null, { status: 426 });
+  if (!ROOM_REF_REGEX.test(ref)) return notFound();
+  if (!allowedOrigins(env).includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return env.ROOM.get(env.ROOM.idFromName(ref)).fetch(request);
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === "/v1/health" && request.method === "GET") return json({ status: "ok" });
+    if (path === "/__brnr/status" && request.method === "GET")
+      return json({ up: true, checkedAt: new Date().toISOString() });
+
+    const sock = ROOM_SOCKET.exec(path);
+    const rest = request.method === "POST" && (path === "/v1/chats" || path === "/v1/chats/availability");
+    if (!sock && !rest) return notFound();
+    // Every request that reaches a room needs the client's address for its rate limit.
+    if (ipKey(request) === null) return missingIp();
+    if (sock) return socket(request, env, sock[1] ?? "");
+    if (path === "/v1/chats") return createChat(request, env);
+    return availability(request, env);
+  },
+} satisfies ExportedHandler<Env>;

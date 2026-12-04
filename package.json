@@ -12,7 +12,8 @@
     "brnr-mobile",
     "brnr-contracts",
     "brnr-web",
-    "brnr-site"
+    "brnr-site",
+    "brnr-worker"
   ],
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
