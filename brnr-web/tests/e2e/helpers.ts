@@ -114,10 +114,13 @@ export async function goToStart(page: Page): Promise<void> {
 }
 
 /**
- * Start a chat with the API mocked and land on /chat. The socket can't authenticate with
- * the fake token, so the page shows the chat UI without a live connection.
+ * Start a chat with the API mocked and land on /chat. The socket opens to a stand-in that never
+ * answers, so the page shows the chat UI without a live connection. Reaching the real server,
+ * the fake chat got refused or rate-limited depending on what ran before, and the page changed
+ * under the test (the column went inert as the refusal burned).
  */
 export async function goToChat(page: Page): Promise<string> {
+  await page.routeWebSocket(/\/socket\.io\//, () => undefined);
   await goToStart(page);
   const created = page.waitForResponse((r) => r.url().endsWith("/v1/chats") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Start a chat" }).click();

@@ -112,8 +112,12 @@ export function SettingsDrawer({
 
         <Section title="Quick exit">
           <p className="helper">
-            In a chat, press Esc twice (or choose Quick exit in ⋮) to leave BRNR for a blank page. The chat stays
-            open: anyone using this browser can still open it from its link or code, including from the history.
+            {/* Said for the keyboard in hand: Esc means nothing on a phone. */}
+            {matchMedia("(pointer: fine)").matches
+              ? "In a chat, press Esc twice, or choose Quick exit, to leave BRNR for a blank page."
+              : "In a chat, choose Quick exit in the ⋮ menu to leave BRNR for a blank page."}{" "}
+            The chat stays open: anyone using this browser can still open it from its link or code, including from
+            the history.
           </p>
         </Section>
 

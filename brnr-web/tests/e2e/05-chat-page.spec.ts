@@ -126,6 +126,8 @@ test.describe("Chat Page", () => {
     await chatAction(page, "Settings", "click");
     await page.getByRole("switch", { name: "Discreet mode" }).check();
     await page.keyboard.press("Escape");
+    // The sheet animates out; the page is inert until it has gone.
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
     await page.getByLabel("Message input").fill("secret words");
     await page.getByRole("button", { name: "Send message" }).click();
     const text = page.locator(".msg-text", { hasText: "secret words" });

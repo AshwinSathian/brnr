@@ -66,16 +66,6 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
               Read these 12 groups to them on a call or in person. If every group matches, no one is
               sitting between you.
             </p>
-            {verified ? (
-              <p className="safety-verified">
-                <ShieldCheck size={18} aria-hidden="true" />
-                Verified by you
-              </p>
-            ) : (
-              <Button block icon={<ShieldCheck size={16} />} onClick={() => void mark()}>
-                They match. Mark verified.
-              </Button>
-            )}
             <div className="start-row">
               <Button
                 ref={copyRef}
@@ -90,7 +80,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
                 Copy
               </Button>
               <Button
-                variant="secondary"
+                variant={canScan() ? "secondary" : "primary"}
                 icon={<QrIcon size={16} />}
                 aria-expanded={qr !== null}
                 onClick={() => {
@@ -103,7 +93,6 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
               </Button>
               {canScan() && (
                 <Button
-                  variant="secondary"
                   icon={<ScanLine size={16} />}
                   aria-expanded={scanning}
                   onClick={() => {
@@ -116,6 +105,16 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
                 </Button>
               )}
             </div>
+            {verified ? (
+              <p className="safety-verified">
+                <ShieldCheck size={18} aria-hidden="true" />
+                Verified by you
+              </p>
+            ) : (
+              <Button block variant="secondary" icon={<ShieldCheck size={16} />} onClick={() => void mark()}>
+                They match. Mark verified.
+              </Button>
+            )}
             {qr && (
               <div className="safety-qr">
                 <QrCode text={qr} label="QR code of your safety number" />

@@ -1,5 +1,5 @@
 import { rgbOf } from "./lib/rgbOf";
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState, ViewTransition } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import "./index.css";
@@ -157,6 +157,8 @@ function AppRoutes(): React.ReactElement {
 
   return (
     <Suspense fallback={null}>
+      {/* Route changes cross over (old page out, new one rises in); ui.css styles ".route". */}
+      <ViewTransition default="route">
       <Routes>
         <Route path="/" element={<StartPage />} />
         {/* An alias kept for old links and the e2e suite. */}
@@ -166,6 +168,7 @@ function AppRoutes(): React.ReactElement {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </ViewTransition>
     </Suspense>
   );
 }

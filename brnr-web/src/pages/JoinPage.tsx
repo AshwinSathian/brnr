@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, ViewTransition } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import type { ChatAvailabilityStatus, ChatTtlOption } from "@brnr/contracts";
@@ -73,20 +73,29 @@ function InviteBody({ code, ttl }: Invite): React.ReactElement {
   // Said before any Join button (live #22): the API can't tell full from ended, so one line
   // covers both. A failed check shows the invite; the claim on /chat has the last word. A
   // browser that holds a seat here skips it: the chat is full because it's in it.
-  const [status, setStatus] = useState<ChatAvailabilityStatus | null>(null);
+  // undefined until the check settles, so Join never shows and then vanishes under a tap.
+  const [status, setStatus] = useState<ChatAvailabilityStatus | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     void getSeat(code)
       .then((seat) => (seat ? null : checkChatAvailability(code)))
       .then(
-        (s) => live && s && setStatus(s),
-        () => undefined,
+        (s) => live && setStatus(s ?? null),
+        () => live && setStatus(null),
       );
+    // A slow check shows the invite after 1.5 s; the claim on /chat has the last word.
+    // A later answer is dropped, so the page never swaps under a tap on Join.
+    const slow = setTimeout(() => {
+      live = false;
+      setStatus((s) => (s === undefined ? null : s));
+    }, 1500);
     return () => {
       live = false;
+      clearTimeout(slow);
     };
   }, [code]);
   const noSeat = status ? NO_SEAT[status] : undefined;
+  if (status === undefined) return <main className="center-screen invite" aria-busy="true" />;
   if (noSeat) {
     return (
       <main className="center-screen ended-screen">
@@ -106,7 +115,9 @@ function InviteBody({ code, ttl }: Invite): React.ReactElement {
       <meta name="robots" content="noindex" />
       <p className="wordmark" aria-hidden="true" translate="no">BRNR</p>
       <h1 className="ended-title">Someone invited you to a burner chat</h1>
-      <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
+      <ViewTransition name="chat-code">
+        <p className="mono start-code" translate="no">{formatChatCode(code)}</p>
+      </ViewTransition>
       <ul className="invite-facts body-text">
         <li>
           Only one person can join with this link. Anything the sender wrote while waiting arrives when you join, if their BRNR

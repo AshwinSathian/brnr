@@ -553,3 +553,126 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
     });
   });
 });
+
+test.describe("@overlay overlays and transitions", () => {
+  test("a dialog closes at once but stays painted through its exit, and gives focus back", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await goToChat(page);
+    const trigger = page.getByRole("button", { name: "More options" });
+    await chatAction(page, "Settings");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible();
+    await settle(page);
+    // Escape, then one frame later: closed (the page takes keys), still leaving, still painted.
+    const after = await page.evaluate(() => {
+      const d = document.querySelector("dialog[open]") as HTMLDialogElement;
+      d.dispatchEvent(new Event("cancel", { cancelable: true }));
+      return new Promise<[boolean, boolean, boolean, boolean]>((r) =>
+        requestAnimationFrame(() => {
+          const input = document.querySelector<HTMLElement>('[aria-label="Message input"]')!;
+          input.focus();
+          r([d.open, "leaving" in d.dataset, d.checkVisibility(), document.activeElement === input]);
+        }),
+      );
+    });
+    expect(after).toEqual([false, true, true, true]);
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("dialog[data-leaving]")).toHaveCount(0);
+  });
+
+  test("focus goes back to the opener when a dialog closes", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await goToChat(page);
+    await chatAction(page, "Settings");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "More options" })).toBeFocused();
+  });
+
+  test("on a phone, Settings and dialogs are sheets from the bottom edge", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await goToChat(page);
+    await chatAction(page, "Settings");
+    const sheet = page.getByRole("dialog", { name: "Settings" }).locator(".dialog-sheet");
+    await settle(page);
+    const box = (await sheet.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(760);
+    expect(Math.round(box.width)).toBe(390);
+  });
+
+  test("a menu animates out instead of vanishing", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await goToChat(page);
+    await page.getByRole("button", { name: "More options" }).click();
+    const menu = page.getByRole("menu", { name: "More options" });
+    await expect(menu).toBeVisible();
+    await settle(page);
+    const running = await menu.evaluate((el) => {
+      el.hidePopover();
+      return el.getAnimations().length;
+    });
+    expect(running).toBeGreaterThan(0);
+    await expect(menu).toBeHidden();
+  });
+
+  test("route changes run as a view transition", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __vt: number };
+      w.__vt = 0;
+      const orig = document.startViewTransition?.bind(document);
+      if (orig)
+        document.startViewTransition = ((arg: Parameters<typeof orig>[0]) => {
+          w.__vt++;
+          return orig(arg);
+        }) as typeof document.startViewTransition;
+    });
+    await goToChat(page);
+    expect(await page.evaluate(() => (window as unknown as { __vt: number }).__vt)).toBeGreaterThan(0);
+  });
+
+  test("joining carries the invite's code up into the chat header", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __groups: string[] };
+      w.__groups = [];
+      const orig = document.startViewTransition?.bind(document);
+      if (orig)
+        document.startViewTransition = ((arg: Parameters<typeof orig>[0]) => {
+          const t = orig(arg);
+          void t.ready.then(() => {
+            for (const a of document.getAnimations()) w.__groups.push((a.effect as KeyframeEffect | null)?.pseudoElement ?? "");
+          });
+          return t;
+        }) as typeof document.startViewTransition;
+    });
+    await goToStart(page);
+    await page.goto("/c#abcd2345efgh");
+    await page.getByRole("button", { name: "Join this chat" }).click();
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __groups: string[] }).__groups)).toContain("::view-transition-group(chat-code)");
+  });
+
+  test("Quick exit help names the keyboard only where there is one", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await goToChat(page);
+    await chatAction(page, "Settings");
+    const fine = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    if (fine) await expect(dialog.getByText("press Esc twice", { exact: false })).toBeVisible();
+    else await expect(dialog.getByText("choose Quick exit in the ⋮ menu", { exact: false })).toBeVisible();
+  });
+
+  test.describe("real sockets", () => {
+    test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+    test.afterEach(async ({ browser }) => {
+      for (const c of browser.contexts()) await c.close();
+    });
+
+    test("the safety dialog leads with comparing; marking verified is the quieter step", async ({ browser }) => {
+      const [p1] = await pair(browser, { viewport: { width: 390, height: 760 } });
+      await p1.getByRole("button", { name: "Safety number: not verified" }).click();
+      const dialog = p1.getByRole("dialog", { name: "Safety number" });
+      await expect(dialog.locator(".btn-primary")).toHaveText(/Show QR|Scan their QR/);
+      await expect(dialog.getByRole("button", { name: "They match. Mark verified." })).toHaveClass(/btn-secondary/);
+    });
+  });
+});

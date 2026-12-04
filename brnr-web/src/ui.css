@@ -164,7 +164,10 @@
 
 /* ── Dialog (native <dialog>.showModal()) ──────────────────────────────────── */
 .dialog {
-  /* The <dialog> box is the click target for the backdrop; the sheet holds content. */
+  /* The <dialog> box is the click target for the backdrop; the sheet holds content. Placed
+     here, not by the UA's :modal, so it holds still through the exit after close(). */
+  position: fixed;
+  inset: 0;
   padding: 0;
   border: none;
   background: transparent;
@@ -227,7 +230,52 @@
   background: var(--bg);
   padding-block-start: calc(var(--sp-4) + var(--safe-area-top));
 }
-.dialog-drawer[open] .dialog-sheet { animation: fadeIn var(--dur-enter) var(--ease-out) both; }
+/* Settings on a phone is a sheet from the bottom, like every other dialog there. */
+@media (width < 40rem) {
+  .dialog-drawer { margin-block: auto 0; margin-inline: 0; inline-size: 100vw; block-size: fit-content; }
+  .dialog-drawer .dialog-sheet {
+    block-size: auto;
+    max-block-size: 90dvh;
+    border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+    border: 1px solid var(--edge);
+    border-block-end: none;
+    background: var(--panel);
+    padding-block: var(--sp-6) calc(var(--sp-6) + var(--safe-area-bottom));
+  }
+}
+
+/* Motion: enter on the spring or ease-out; exit at ~0.6x, easing in. Dialog.tsx closes at
+   once (the page is live again) and marks the exit data-leaving; display and overlay hold the
+   closed dialog in the top layer while it plays. Without overlay (Safari) it just goes.
+   Phones: sheets rise from the bottom edge. Wider: the centred dialog rises a little; the
+   drawer slides from the inline end. */
+@supports (overlay: auto) {
+  .dialog { transition: display var(--dur-exit) allow-discrete, overlay var(--dur-exit) allow-discrete; }
+}
+/* A closed dialog or menu still painting its exit takes no clicks. */
+.dialog:not([open]), .menu:not(:popover-open) { pointer-events: none; }
+.dialog[open]::backdrop { animation: fadeIn var(--dur-enter) var(--ease-out) both; }
+.dialog[data-leaving]::backdrop { animation: fadeOut var(--dur-exit) var(--ease-in) both; }
+.dialog[data-leaving] .dialog-sheet { animation: sink var(--dur-exit) var(--ease-in) both; }
+@media (width < 40rem) {
+  .dialog[open] .dialog-sheet { animation: sheetUp var(--dur-sheet) var(--spring) both; }
+  .dialog[data-leaving] .dialog-sheet { animation: sheetDown var(--dur-exit) var(--ease-in) both; }
+}
+@media (width >= 40rem) {
+  .dialog-drawer[open] .dialog-sheet { animation: drawerIn var(--dur-sheet) var(--spring) both; }
+  .dialog-drawer[data-leaving] .dialog-sheet { animation: drawerOut var(--dur-exit) var(--ease-in) both; }
+}
+:dir(rtl) .dialog-drawer { --drawer-from: -100%; }
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open] .dialog-sheet { animation: fadeIn var(--dur-enter) var(--ease-out) both; }
+  .dialog[data-leaving] .dialog-sheet { animation: fadeOut var(--dur-exit) var(--ease-in) both; }
+}
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes sink { to { opacity: 0; transform: translateY(var(--travel-sm)); } }
+@keyframes sheetUp { from { transform: translateY(100%); } }
+@keyframes sheetDown { to { transform: translateY(100%); } }
+@keyframes drawerIn { from { transform: translateX(var(--drawer-from, 100%)); } }
+@keyframes drawerOut { to { transform: translateX(var(--drawer-from, 100%)); } }
 
 /* ── Menu (popover="auto") ─────────────────────────────────────────────────── */
 .menu {
@@ -244,6 +292,18 @@
   box-shadow: var(--shadow-lg);
 }
 .menu:not([data-placed]) { visibility: hidden; }
+/* In and out of the top layer: in on ease-out, out faster (display and overlay held for it). */
+.menu {
+  transform-origin: top var(--menu-x, right);
+  transition:
+    opacity var(--dur-exit) var(--ease-in),
+    scale var(--dur-exit) var(--ease-in),
+    display var(--dur-exit) allow-discrete,
+    overlay var(--dur-exit) allow-discrete;
+}
+.menu:not(:popover-open) { opacity: 0; scale: var(--enter-scale); }
+.menu:popover-open { opacity: 1; scale: 1; transition-duration: var(--dur-micro); transition-timing-function: var(--ease-out); }
+@starting-style { .menu:popover-open { opacity: 0; scale: var(--enter-scale); } }
 .menu-item {
   display: flex;
   align-items: center;
@@ -1253,3 +1313,16 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 /* Start already spends its two accents (wordmark, Start a chat): the choice's fuse is ink. */
 .ttl-fuse-line .fuse { --accent: var(--text-primary); }
 .ttl-fuse-line .fuse-tip { box-shadow: none; }
+
+/* ── S8: overlays and transitions ─────────────────────────────────────────── */
+/* Route changes (React <ViewTransition default="route">): the old page fades out quickly,
+   the new one rises in on the spring. Reduced motion: a plain cross-fade. */
+::view-transition-old(.route) { animation: fadeOut var(--dur-exit) var(--ease-in) both; }
+::view-transition-new(.route) { animation: rise var(--dur-enter) var(--spring) both; }
+/* Joining: the invite's code travels to the chat header and settles there, the one thing that
+   carries across. Reduced motion: no travel, the pages just cross-fade. */
+::view-transition-group(chat-code) { animation-duration: var(--dur-sheet); animation-timing-function: var(--spring); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(.route) { animation: fadeIn var(--dur-enter) var(--ease-out) both; }
+  ::view-transition-group(chat-code) { animation: none; }
+}

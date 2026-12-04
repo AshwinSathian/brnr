@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S8 doing.
+Now: S9 doing.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -90,13 +90,13 @@ Touch: `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `b
 Checks: C6
 - Risk: /c pre-check consumes the seat. Detect: C6 opens /c#code twice, then joins once. Fallback: availability endpoint only (it claims nothing).
 
-### S8: Overlays and transitions [doing]
+### S8: Overlays and transitions [done]
 Goal: dialogs stay mounted through exit; menus/popovers exit; phone sheets rise from the edge and desktop drawer slides; toasts and update banner in the top layer; route changes use view transitions with the code morph; safety-number dialog's primary is "Compare", verify secondary; settings on phone is a sheet; quick-exit help matches input type.
-Touch: `brnr-web/src/components/ui/Dialog.tsx`, `brnr-web/src/components/ui/Menu.tsx`, `brnr-web/src/components/ui/Toast.tsx`, `brnr-web/src/lib/openChat.ts`, `brnr-web/src/lib/viewTransition.ts` (new), `brnr-web/src/App.tsx`, `brnr-web/src/components/chat/SafetyNumberDialog.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/src/components/ReportModal.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/10-ui-foundation.spec.ts`
+Touch: `brnr-web/src/components/ui/Dialog.tsx`, `brnr-web/src/components/ui/Menu.tsx`, `brnr-web/src/components/ui/Toast.tsx`, `brnr-web/src/lib/openChat.ts`, `brnr-web/src/lib/viewTransition.ts` (new), `brnr-web/src/App.tsx`, `brnr-web/src/components/chat/SafetyNumberDialog.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/src/components/ReportModal.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/10-ui-foundation.spec.ts`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/tests/e2e/05-chat-page.spec.ts`, `brnr-web/tests/e2e/09-lifecycle.spec.ts`, `brnr-web/tests/e2e/helpers.ts`
 Checks: C7
 - Risk: focus return breaks with deferred unmount. Detect: C7 + 07-accessibility. Fallback: unmount at once under reduced motion or without transition support.
 
-### S9: Review, visual verification, ship [todo]
+### S9: Review, visual verification, ship [doing]
 Goal: fresh-context code review and loupe review of the result; fixes; screenshots of every journey per manifest; docs/voice/design-system current; release and smoke.
 Touch: `docs/reviews/ux-overhaul-2026-12/after-review.md` (new), `docs/reviews/ux-overhaul-2026-12/after/check.mjs` (new), `docs/reviews/ux-overhaul-2026-12/after/manifest.json` (new), `docs/design-system.md`, `docs/voice.md`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
 Checks: C8, C9, C10
@@ -132,3 +132,7 @@ Checks: C8, C9, C10
 - 2026-12-04 05:59: jig verify S7: C6 pass
 - 2026-12-04: S7 done. Start's timer is four inline choices over a fuse lit as far as the choice (native radios, arrows move them; the Change/Done disclosure is gone). That fuse is ink, not ember, because Start already spends its two accents. The waiting room draws the code once (the header keeps it for screen readers) and a long status gives way to an ellipsis on the timer chip instead of running under the header buttons. /c now asks availability on open, which claims nothing, and says "This chat already has two people, or it has ended." before any Join button; a browser holding a seat skips that check, which 13-z-logic caught. 04-routing's "no request before the tap" became "no claim before the tap" per the plan's decision. Refusal and dead-invite screens carry the wordmark at the top; privacy has its back link at the top.
 - 2026-12-04: Correction to the S6 note on WebKit: mocked specs didn't race the socket. WebKit's service worker answered fetches before page.route saw them, so mocked specs reached the real API. playwright.config.ts now blocks service workers (no spec tests the worker); 02 and 05 pass on mobile-safari.
+- 2026-12-04 07:39: jig verify S8: C7 pass
+- 2026-12-04: S8 done. Dialogs close at once (page live, focus back) and play their exit while CSS display/overlay transitions hold them in the top layer; the sheet's content is kept by a render-phase `leaving` flag, so it isn't rebuilt or scrolled to the top on the way out, and a closed dialog or menu takes no clicks. Safari has no `overlay`, so there it closes without the exit. Menus fade and scale out from where they were. Phone dialogs and Settings are sheets from the bottom edge; the desktop drawer slides from the inline end. Routes cross-fade through React `<ViewTransition>`, and joining carries the invite's code into the chat header (`chat-code`). Safety number leads with Scan or Show QR; "They match. Mark verified." is secondary, after the comparison. Quick-exit help names Esc only on a fine pointer. The @overlay checks were written alongside the code, not before it.
+- 2026-12-04: S8 changes from the plan. Toasts and the update banner stay out of the top layer: a toast shown as a popover closed an open menu in Chromium, and anything outside a modal dialog is inert anyway, so Undo or Reload drawn above the scrim would not have worked. openChat.ts, viewTransition.ts and ReportModal.tsx needed no change (React's ViewTransition covers the route; ReportModal goes through Dialog).
+- 2026-12-04: S8 fixes found on the way, by the suite and a fresh-context review. /c waits for the availability answer (up to 1.5 s, later answers dropped) before showing Join, so Join never appears and then vanishes under a tap. The log's pin and New messages pill rebind when the log remounts after Take over (callback ref; 09's two-tab test now checks the newest message is in view). Menu attaches its toggle listener and open sync in layout effects: passive effects waited out the route's view transition, and a trigger pressed in that gap opened a menu the late mount effect shut. Test harness: 09 allows service workers (the join notification shows through the worker; S7 had blocked them for all specs), and goToChat's socket goes to a silent stand-in, because the fake chat reaching the real server was refused or rate-limited depending on run order and the page changed under the test.

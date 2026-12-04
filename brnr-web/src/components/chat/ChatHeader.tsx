@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useId, useState, ViewTransition } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -129,9 +129,12 @@ export function ChatHeader({
 
         <div className="chat-header-id">
           {/* The page's h1 (A11Y-8, UX-18): the code, read as "Chat …". */}
-          <h1 className="mono chat-header-code truncate" translate="no" aria-label={`Chat ${formatChatCode(chatId)}`}>
-            {formatChatCode(chatId)}
-          </h1>
+          {/* The invite's code moves up into this place when they join (ui.css "chat-code"). */}
+          <ViewTransition name="chat-code">
+            <h1 className="mono chat-header-code truncate" translate="no" aria-label={`Chat ${formatChatCode(chatId)}`}>
+              {formatChatCode(chatId)}
+            </h1>
+          </ViewTransition>
           <div className="chat-header-status">
             <span className="chat-header-phase" data-phase={phase}>
               <span aria-hidden="true">{icon}</span>

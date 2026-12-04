@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
+import React, { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { placeMenu } from "./placeMenu";
 
 type Ctx = { close: () => void };
@@ -42,8 +42,10 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
     if (document.activeElement !== anchorRef.current && before && !before.matches("input, textarea")) before.focus();
   };
 
-  // Sync `open` → popover state (for code-driven opens and closes).
-  useEffect(() => {
+  // Sync `open` → popover state (for code-driven opens and closes). Layout effects, here and for
+  // the toggle listener: passive ones can wait out a route's view transition, and a trigger
+  // pressed in that gap opened a menu the late mount effect then shut.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const shown = el.matches(":popover-open");
@@ -71,18 +73,26 @@ export function Menu({ id, label, open, onOpenChange, anchorRef, align = "end", 
       focusedBefore.current = before instanceof HTMLElement && !el.contains(before) ? before : null;
       el.querySelector<HTMLElement>(ITEMS)?.focus();
     } else {
-      delete el.dataset.placed;
       const active = document.activeElement;
       if (!active || active === document.body || el.contains(active)) focusAnchor();
     }
     onOpenChange(isOpen);
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const toggle = (e: Event) => onToggle(el, e);
+    // Unplaced until toggle places it; cleared on the way in, not out, so the exit fades where
+    // the menu was.
+    const before = (e: Event) => {
+      if ((e as ToggleEvent).newState === "open") delete el.dataset.placed;
+    };
+    el.addEventListener("beforetoggle", before);
     el.addEventListener("toggle", toggle);
-    return () => el.removeEventListener("toggle", toggle);
+    return () => {
+      el.removeEventListener("beforetoggle", before);
+      el.removeEventListener("toggle", toggle);
+    };
   }, []);
 
   // Light dismiss closes the menu but lets the click through to whatever is under it (Send,

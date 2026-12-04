@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 type Props = {
@@ -37,11 +37,25 @@ export function Dialog({
   const opener = useRef<HTMLElement | null>(null);
   const downOnBackdrop = useRef(false);
   const titleId = useId();
+  // The sheet's content stays through its exit animation, after the dialog has closed.
+  const [leaving, setLeaving] = useState(false);
+  const exit = useRef(0); // the exit in flight; reopening mid-exit cancels it
+  // Set in render, so the commit that turns open off keeps the sheet (no remount, no lost scroll).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setLeaving(!open);
+  }
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) {
+    if (open) {
+      if ("leaving" in el.dataset) {
+        exit.current++; // reopened mid-exit
+        delete el.dataset.leaving;
+      }
+      if (el.open) return;
       opener.current = document.activeElement as HTMLElement | null;
       el.showModal();
       // A control first, never the scrolling sheet (A11Y-16): data-autofocus, else Close, else the title.
@@ -51,8 +65,23 @@ export function Dialog({
         el.querySelector<HTMLElement>(".dialog-title");
       if (target?.classList.contains("dialog-title")) target.tabIndex = -1;
       target?.focus();
-    } else if (!open && el.open) {
+    } else if (!el.open) {
+      setLeaving(false); // the browser closed it itself: nothing to play out
+    } else {
+      // Close now, so the page takes keys and focus at once; the sheet keeps its content
+      // while the CSS exit plays (ui.css holds it in the top layer), then lets it go.
+      el.dataset.leaving = "";
       el.close();
+      const id = ++exit.current;
+      const done = () => {
+        if (id !== exit.current) return;
+        delete el.dataset.leaving;
+        setLeaving(false);
+      };
+      // Finite ones only: a spinner in a busy button never finishes.
+      const running = el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+      if (running.length === 0) return done();
+      void Promise.allSettled(running.map((a) => a.finished)).then(done);
     }
   }, [open]);
 
@@ -100,7 +129,7 @@ export function Dialog({
         if (e.target === e.currentTarget && fromBackdrop) onClose();
       }}
     >
-      {open && (
+      {(open || leaving) && (
         <div className="dialog-sheet">
           <div className="dialog-head">
             <h2 id={titleId} className="dialog-title">{title}</h2>

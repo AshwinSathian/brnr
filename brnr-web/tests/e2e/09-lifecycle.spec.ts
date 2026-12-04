@@ -21,7 +21,14 @@ async function openPage(browser: Browser): Promise<Page> {
   // Only Chromium knows the clipboard permissions; WebKit refuses the context outright.
   const clip = browser.browserType().name() === "chromium" ? ["clipboard-read", "clipboard-write"] : [];
   // 1024 wide: these journeys use the header's chip, shield and ⋮; @rail covers the rail.
-  const ctx = await browser.newContext({ viewport: { width: 1024, height: 720 }, permissions: clip, extraHTTPHeaders: { "cf-connecting-ip": ip } });
+  // Workers allowed (the config blocks them for page.route specs): the join notification is
+  // shown through the real worker's registration, and nothing here routes requests.
+  const ctx = await browser.newContext({
+    viewport: { width: 1024, height: 720 },
+    permissions: clip,
+    serviceWorkers: "allow",
+    extraHTTPHeaders: { "cf-connecting-ip": ip },
+  });
   contexts.push(ctx);
   ctx.on("request", (r) => seen.push(r.url().split("#")[0] ?? ""));
   // Each context is its own client: the test API, like production behind cloudflared, trusts
@@ -273,7 +280,8 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   await p2.keyboard.press("Escape");
   // The dialog's close event, a task later, returns focus to the rail's Report, or to ⋮ when a
   // menu item opened it: let it land first.
-  await expect((await via.isVisible()) ? via : p2.getByRole("button", { name: "More options" })).toBeFocused();
+  const rail = await p2.getByRole("complementary", { name: "Chat details" }).isVisible();
+  await expect(rail ? via : p2.getByRole("button", { name: "More options" })).toBeFocused();
   // The menu's own close (a toggle event) can return focus once more; no person types this fast.
   await observe(p2, 300);
   await reveal.focus();
@@ -325,7 +333,8 @@ test("keyboard only: start, join, send, open the message actions with Shift+F10,
   await expect(p2.locator(".reaction-chip")).toHaveText("🔥", { timeout: 10_000 });
   await actions.focus();
   await p1.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
+  // Opened when focus is in it (a closing menu still shows while it fades out).
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await p1.keyboard.press("End");
   await expect(menu.getByRole("menuitem", { name: "Report" })).toBeFocused();
   await p1.keyboard.press("Enter");
@@ -487,7 +496,7 @@ test("after a quick exit, the tab is blank and Start offers no way back to the c
 });
 
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
-  const [p1, , code] = await startPair(browser);
+  const [p1, p2, code] = await startPair(browser);
   const tab2 = await p1.context().newPage();
   await tab2.goto(`/c#${code}`);
   await expect(tab2.getByText("This chat is open in another tab.")).toBeVisible({ timeout: 10_000 });
@@ -499,6 +508,12 @@ test("the same chat in two tabs shows one composer, and the second can take over
   await expect(status(tab2)).toHaveText("Encrypted", { timeout: 15_000 });
   await expect(p1.getByText("Moved to another tab.")).toBeVisible({ timeout: 10_000 });
   expect(await composers()).toBe(1);
+  // The log that mounted after the take-over still follows new messages to the bottom.
+  for (let i = 0; i < 14; i++) {
+    await p2.getByLabel("Message input").fill(`line ${i}`);
+    await p2.getByRole("button", { name: "Send message" }).click();
+  }
+  await expect(tab2.getByText("line 13", { exact: true })).toBeInViewport({ timeout: 10_000 });
   auditUrls(code);
 });
 
@@ -695,9 +710,10 @@ test("Leave is one confirm, ends on You left with the way to Start, and the seat
   await p2.getByRole("button", { name: "Start a new chat" }).click();
   await expect(p2).toHaveURL(/\/$/);
   await expect(status(p1)).toHaveText("They left this chat", { timeout: 10_000 });
+  // The invite checks first, so the dead link says so before any Join button.
   await p2.goto(`/c#${code}`);
-  await p2.getByRole("button", { name: "Join this chat" }).click();
   await expect(p2.getByRole("heading", { name: /This chat already has two people|This chat burned/ })).toBeVisible({ timeout: 10_000 });
+  await expect(p2.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   await expect(p2.getByLabel("Message input")).toHaveCount(0);
   auditUrls(code);
 });

@@ -185,7 +185,14 @@ const DAY_MS = 24 * 3_600_000;
  */
 function useLogPin() {
   const log = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement | null>(null);
+  // The log unmounts under a refusal (another tab) and comes back after Take over: a callback
+  // ref puts the new element in state, so the observers below bind to it.
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  const bindContent = useCallback((el: HTMLDivElement | null) => {
+    content.current = el;
+    setContentEl(el);
+  }, []);
   const pinned = useRef(true);
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
@@ -219,8 +226,9 @@ function useLogPin() {
   }, [log, remember]);
   useLayoutEffect(() => {
     const el = log.current;
-    const inner = content.current;
+    const inner = contentEl;
     if (!el || !inner) return;
+    pinned.current = true;
     pin();
     const ro = new ResizeObserver(pin);
     ro.observe(el);
@@ -244,7 +252,7 @@ function useLogPin() {
       el.removeEventListener("touchstart", touchStart);
       el.removeEventListener("touchmove", touchMove);
     };
-  }, [log, content, pin]);
+  }, [log, contentEl, pin]);
   // Only the reader moving up unpins: a scroll event can land after content grew under it,
   // when the gap looks large but nobody moved (Safari and Chrome both queue it a frame late).
   const onScroll = useCallback(() => {
@@ -269,7 +277,7 @@ function useLogPin() {
     },
     [log],
   );
-  return { log, content, pinned, onScroll, toBottom };
+  return { log, content: bindContent, pinned, onScroll, toBottom };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
