@@ -1,7 +1,7 @@
 # Brand site: Ash & Ember as material
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
-Now: S3. Next: S4.
+Now: S4. Next: S5.
 
 ## Outcome
 brnr.ashwinsathian.com opens and closes at the app's volume: charcoal bands, display type sized to its column, and a hero drawing that shows a message burning. The proof (what the server sees, the key after `#`) is the page's second anchor, and the page ends with a way to start a chat. Facts, privacy posture, accessibility and budgets stay where SPEC.md puts them. REVIEW.md has the findings this answers.
@@ -50,13 +50,13 @@ Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/index.html`, `brnr-site/te
 Checks: C6, C9
 - Risk: the burn animation costs CLS or Lighthouse performance. Detect: C9, Lighthouse on every page (CLS 0, performance ≥ 98). Fallback: opacity and transform only, with every element's box reserved from the first frame.
 
-### S3: Home sections with their own forms [doing]
+### S3: Home sections with their own forms [done]
 Goal: How it works is a numbered timeline joined by the fuse line; What the server sees is a full-bleed band with the link drawn and split at `#`, then the table; the two honest sections are a pair; the page closes on a charcoal band with a display line and an ink Start a chat; step text is primary, not muted.
 Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/index.html`, `brnr-site/tests/site.spec.mjs`, `docs/plans/brand-site-design/`
 Checks: C7
 - Risk: the closing CTA turns ember and breaks the two-per-view rule. Detect: the strengthened ember test, which C7 runs. Fallback: ink, as decided.
 
-### S4: Trust pages and the 404 [todo]
+### S4: Trust pages and the 404 [doing]
 Goal: /security has a contents list linking its six sections; both doc pages carry the band from S1 with their spec sheets set as sheets; the 404 says one dry line and links home.
 Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/security.html`, `brnr-site/src/pages/privacy.html`, `brnr-site/src/pages/404.html`, `brnr-site/tests/site.spec.mjs`, `docs/plans/brand-site-design/`
 Checks: C8
@@ -74,3 +74,5 @@ Checks: C1, C2, C3, C4
 - 2026-12-05: S1 done. The header, each page's title block and the footer are `.band` (charcoal, `color-scheme: dark`) in both schemes; the home h1 is `clamp(2.75rem, 0.5rem + 12cqi, 8rem)` (96 px at 1440, 48 at 390) and --page grew from 72rem to 80rem so the h1 column clears 90 px; theme-color is one charcoal meta; Start a chat underlines on hover and focus; the resting demo card lost its shadow (REVIEW.md 7). The ember test now resolves both schemes and background images, and counts sent bubbles (at most one, home only). SPEC.md's design list records the band.
 - 2026-12-05 03:29: jig verify S2: C6 pass; C9 pass
 - 2026-12-05: S2 done. The hero drawing is a sample chat: two messages from them, then your gate code sent view once, which cools through the four `--bubble-mine` steps and chars away bottom up (`@property --burn` in a gradient mask, no image), leaving the app's ash line "Opened · burned" in the same grid cell, so nothing moves. Resting and reduced-motion state is the end state. SPEC.md's hero, ember and motion lines are amended.
+- 2026-12-05 03:34: jig verify S3: C7 pass
+- 2026-12-05: S3 done. Home sections are full-bleed with display-size h2s: How it works is four numbered steps on one fuse line (a row at 60rem, a column below, the ink tip at It burns); What the server sees is a panel band that draws the link split at `#` above the table; the two honest sections are a pair; Questions sit beside their heading; the page closes on the band with "Say it, then let it burn." and an ink Start a chat. Step text moved from muted to primary (REVIEW.md 6). The empty "Can't see" cell (REVIEW.md 8) stays: no sourced fact fills it.

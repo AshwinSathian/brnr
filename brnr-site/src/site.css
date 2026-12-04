@@ -293,36 +293,96 @@ strong { font-weight: 600; }
 @keyframes burn { from { translate: 0 0; } to { translate: -28% 0; } }
 @media (forced-colors: active) { .fuse-burn, .fuse-burn::after { background: CanvasText; } }
 
-/* ── Sections: heading in the margin on wide screens, text at a reading measure ── */
-.section { padding-block: var(--sp-12); border-block-start: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
+/* ── Doc sections (/security, /privacy): heading in the margin on wide screens ── */
+.doc-sections .section { padding-block: var(--sp-12); border-block-start: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
 h1, h2 { overflow-wrap: break-word; }
-.section > :not(h2) { max-inline-size: var(--measure); }
-.section > .wide { max-inline-size: 44rem; }
+.doc-sections .section > :not(h2) { max-inline-size: var(--measure); }
+.doc-sections .section > .wide { max-inline-size: 44rem; }
 @media (min-width: 60rem) {
   /* The heading spans the section's rows; empty implicit rows take no height, so the space
      between blocks comes from margins, not row-gap. */
-  .section { grid-template-columns: 15rem minmax(0, 1fr); column-gap: var(--sp-12); row-gap: 0; padding-block: var(--sp-16); }
-  .section > h2 { grid-row: 1 / span 20; }
-  .section > h2 ~ * + * { margin-block-start: var(--sp-5); }
+  .doc-sections .section { grid-template-columns: 15rem minmax(0, 1fr); column-gap: var(--sp-12); row-gap: 0; padding-block: var(--sp-16); }
+  .doc-sections .section > h2 { grid-row: 1 / span 20; }
+  .doc-sections .section > h2 ~ * + * { margin-block-start: var(--sp-5); }
 }
 .prose { display: flex; flex-direction: column; gap: var(--sp-4); }
 
-.steps { list-style: none; counter-reset: step; display: flex; flex-direction: column; }
+/* ── Home sections: each takes the form its content needs; headings are display size ── */
+main > .section, .pair > .section { padding-block: clamp(4rem, 2rem + 5vw, 7rem); }
+main > .section > .wrap, .pair > .section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-5); }
+main > .section > .wrap > :not(h2, .steps, .link-drawing), .pair > .section > :not(h2) { max-inline-size: var(--measure); }
+main > .section h2, .pair h2 { font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.75rem); line-height: 1; letter-spacing: -0.035em; max-inline-size: 16ch; margin-block-end: var(--sp-5); }
+main > .section + .section:not(.proof), main > .pair + .section { border-block-start: 1px solid var(--border); }
+.proof { background: var(--panel); }
+.proof-aside { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--text-lg); line-height: var(--leading-lg); }
+@media (min-width: 60rem) {
+  /* The drawing across, then the sheet and the deletion fact side by side. */
+  main > .proof > .wrap { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); column-gap: var(--sp-16); align-items: start; }
+  .proof h2, .proof .link-drawing { grid-column: 1 / -1; }
+  .proof .sheet, .proof .proof-aside { max-inline-size: none; }
+  /* The questions beside their heading, as a reference list. */
+  main > .questions > .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); column-gap: var(--sp-16); align-items: start; }
+  .questions .faq { max-inline-size: none; inline-size: 100%; }
+}
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); }
+.pair > .section + .section { border-block-start: 1px solid var(--border); }
+@media (min-width: 60rem) {
+  .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-16); }
+  .pair > .section + .section { border-block-start: 0; }
+}
+
+/* How it works: four steps on one fuse (the app's line for a chat's life), its tip at the
+   last step. A column on phones, a row on wide screens. */
+.steps { list-style: none; counter-reset: step; display: grid; inline-size: 100%; }
 .steps li {
   counter-increment: step;
-  display: grid; grid-template-columns: 2.5rem 1fr; gap: var(--sp-1) var(--sp-3);
-  padding-block: var(--sp-4);
-  border-block-end: 1px solid var(--border);
+  position: relative;
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: 0 0 var(--sp-8) var(--sp-6);
+  border-inline-start: 2px solid var(--border-control);
 }
-.steps li:first-child { padding-block-start: 0; }
 .steps li::before {
-  content: counter(step);
-  font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); line-height: var(--leading-base);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  grid-row: span 2;
+  content: counter(step, decimal-leading-zero);
+  font-family: var(--font-display); font-weight: 700; font-size: var(--text-2xl); line-height: 1;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+  margin-block-end: var(--sp-2);
 }
-.steps li p { color: var(--text-muted); grid-column: 2; }
+.steps li:last-child::after {
+  content: "";
+  position: absolute; inset-inline-start: -6px; inset-block-start: 0;
+  inline-size: 10px; block-size: 10px; border-radius: 50%;
+  background: var(--text-primary);
+}
+.steps h3 { font-size: var(--text-lg); line-height: var(--leading-lg); }
+@media (min-width: 60rem) {
+  .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .steps li { padding: var(--sp-6) var(--sp-8) 0 0; border-inline-start: 0; border-block-start: 2px solid var(--border-control); }
+  .steps li:last-child::after { inset-inline-start: 0; inset-block-start: -6px; }
+}
+@media (forced-colors: active) { .steps li:last-child::after { background: CanvasText; } }
+
+/* The link, drawn and split at #: what the server gets, and the part that holds the key. */
+.link-drawing { inline-size: 100%; display: flex; flex-direction: column; gap: var(--sp-4); margin-block-end: var(--sp-8); }
+.link {
+  font-family: var(--font-display); font-weight: 700;
+  font-size: clamp(1.125rem, 0.4rem + 3.2vw, 3.25rem); line-height: 1.1; letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.link span { display: block; }
+.link-sent { color: var(--text-muted); }
+.link-key { text-decoration: underline 0.1em; text-underline-offset: 0.2em; }
+.link-drawing figcaption { display: flex; flex-direction: column; gap: var(--sp-1); max-inline-size: var(--measure); }
+.link-label-sent { color: var(--text-muted); }
+.link-label-key { font-weight: 600; }
+
+/* The close: the band again, the page's second display line, and Start a chat in ink (ember
+   is already spent on the wordmark and the hero's button: design-system.md). */
+.closing { border-block-start: 1px solid var(--border); }
+.closing .wrap { container-type: inline-size; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); padding-block: clamp(5rem, 3rem + 7vw, 10rem) var(--sp-8); }
+.closing h2 { font-size: clamp(3rem, calc(0.5rem + 9cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 12ch; }
+.cta-ink { background: var(--text-primary); color: var(--bg); }
+.cta-ink:focus-visible { background: var(--text-muted); }
+@media (hover: hover) { .cta-ink:hover { background: var(--text-muted); } }
 
 .list { display: flex; flex-direction: column; gap: var(--sp-3); padding-inline-start: var(--sp-5); }
 .list li::marker { color: var(--text-muted); }
@@ -389,7 +449,8 @@ main:has(.notfound) { display: flex; flex-direction: column; }
 .notfound { padding-block: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); align-items: flex-start; }
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
-.site-foot { margin-block-start: var(--sp-16); }
+main { padding-block-end: var(--sp-16); }
+main:has(> .closing:last-child), main:has(.notfound) { padding-block-end: 0; }
 .site-foot .wrap { padding-block: var(--sp-6) var(--sp-8); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-4); }
 .site-foot ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); }
 .site-foot a { display: inline-flex; align-items: center; min-block-size: var(--hit); min-inline-size: var(--hit); padding-inline: var(--sp-1); margin-inline: calc(-1 * var(--sp-1)); }

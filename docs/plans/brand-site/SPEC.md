@@ -137,7 +137,8 @@ The page should look edited, not assembled. Specifically:
 
 - Left-aligned, one column of measure (about 36rem for text) with the product drawing in the
   right-hand space on wide screens. Not a centred hero over a card grid.
-- Type does the work: one large display line, generous space, `text-wrap: balance` on headings and
+- Type does the work: two large display lines (the opening h1 and the closing line, since
+  2026-12-05: the page also closes on the band with an ink Start a chat), generous space, `text-wrap: balance` on headings and
   `pretty` on paragraphs. No gradients, glass, glows, blobs or stock illustration.
 - The "what the server sees" table is the second visual anchor: real table markup, set like a spec
   sheet.

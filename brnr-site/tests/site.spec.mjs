@@ -317,6 +317,82 @@ test.describe("the hero drawing burns @s2", () => {
   });
 });
 
+test.describe("home sections with their own forms @s3", () => {
+  const colourOf = (page, scheme, value) =>
+    page.evaluate(([scheme, value]) => {
+      const probe = document.createElement("i");
+      probe.style.cssText = `color-scheme: ${scheme}; color: ${value}`;
+      document.body.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    }, [scheme, value]);
+
+  test("How it works is a timeline: one row on wide screens, in primary text", async ({ page }) => {
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/");
+      const steps = page.locator("ol.steps > li");
+      await expect(steps).toHaveCount(4);
+      const tops = await steps.evaluateAll((ls) => ls.map((l) => Math.round(l.getBoundingClientRect().top)));
+      expect(new Set(tops).size, `one row at 1440: ${tops}`).toBe(1);
+      const primary = await colourOf(page, scheme, "var(--text-primary)");
+      for (const c of await page.locator("ol.steps p").evaluateAll((ps) => ps.map((p) => getComputedStyle(p).color))) expect(c, scheme).toBe(primary);
+    }
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto("/");
+    const tops = await page.locator("ol.steps > li").evaluateAll((ls) => ls.map((l) => Math.round(l.getBoundingClientRect().top)));
+    expect(new Set(tops).size, "stacked at 390").toBe(4);
+  });
+
+  test("What the server sees is a full-bleed band that draws the link split at #", async ({ page }) => {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const band = page.locator("section:has(> .wrap > #sees)");
+      const r = await band.evaluate((el) => ({ w: el.getBoundingClientRect().width, vw: document.documentElement.clientWidth, bg: getComputedStyle(el).backgroundColor, page: getComputedStyle(document.body).backgroundColor }));
+      expect(r.w, `full bleed at ${width}`).toBe(r.vw);
+      expect(r.bg, "its own ground").not.toBe(r.page);
+      await expect(band.locator(".link-sent")).toHaveText("chat.brnr.ashwinsathian.com/c");
+      await expect(band.locator(".link-key")).toHaveText(/^#/);
+      await expect(band.locator("figcaption")).toContainText("never send the part after the #");
+      await expect(band.locator("table")).toBeVisible();
+    }
+  });
+
+  test("the two honest sections sit side by side on wide screens", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const y = (id) => page.locator(`#${id}`).evaluate((h) => Math.round(h.getBoundingClientRect().top));
+    expect(await y("else")).toBe(await y("limits"));
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto("/");
+    expect(await y("else")).toBeLessThan(await y("limits"));
+  });
+
+  test("the page closes on the band with a display line and an ink Start a chat", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/");
+      const close = page.locator("main > section:last-child");
+      await expect(close).toHaveClass(/\bband\b/);
+      const h2 = close.locator("h2");
+      expect(await h2.evaluate((h) => parseFloat(getComputedStyle(h).fontSize))).toBeGreaterThanOrEqual(64);
+      const cta = close.getByRole("link", { name: "Start a chat" });
+      await expect(cta).toHaveAttribute("href", "https://chat.brnr.ashwinsathian.com/");
+      expect(await cta.evaluate((a) => getComputedStyle(a).backgroundColor)).toBe(await colourOf(page, "dark", "var(--text-primary)"));
+    }
+  });
+
+  test("section headings are display size", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    for (const size of await page.locator("main h2").evaluateAll((hs) => hs.map((h) => parseFloat(getComputedStyle(h).fontSize)))) expect(size).toBeGreaterThanOrEqual(48);
+  });
+});
+
 test.describe("accessibility @a11y", () => {
   for (const scheme of ["light", "dark"]) {
     for (const width of [390, 1440]) {
