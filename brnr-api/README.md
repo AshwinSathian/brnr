@@ -181,12 +181,11 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 
 | Event | Payload | Description |
 |---|---|---|
-| `chat:client_hello` | `{ accessToken, deviceId, chatId, participantId, since?, e2eeDeviceBundle? }` | Join a chat room. Required first event after connect |
+| `chat:client_hello` | `{ accessToken, chatId, intent, seatSecret, e2eeDevice: { deviceId, boxPk }, e2eeProtocol: 3 }` | Claim or rejoin a seat. Required first event after connect; any other `e2eeProtocol` gets `CLIENT_OUTDATED` |
 | `chat:send_message` | `{ chatId, body, bodyType?, clientMessageId?, deleteTokenHash?, plaintextLenBucket? }` | Send a message to the room. Only the length *bucket* is carried on the wire — a payload including an exact `plaintextLen` is rejected, not silently accepted |
 | `chat:delete_message` | `{ chatId, messageId, deleteToken? }` | Delete a specific message |
 | `chat:panic_wipe` | `{ chatId }` | Wipe all messages in the room for all participants |
-| `chat:prekey_bundle_publish` | `{ chatId, participantId, bundle }` | Publish an E2EE prekey bundle (Double Ratchet) |
-| `chat:prekey_bundle_request` | `{ chatId, requesterParticipantId, targetParticipantId }` | Request a participant's prekey bundle |
+| `chat:prekey_bundle_publish` | `{ v: 3, chatId, participantId, bundle }` | The creator's seat only: publish its brnr-e2ee 2.0 bundle, acked `{ ok }`. First publish wins; it lives until the chat ends. Joiners get it from `POST /v1/chats/availability` |
 
 ### Server → Client events
 
@@ -197,7 +196,6 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 | `chat:message_deleted` | `DeleteEnvelope` | Tombstone broadcast when a message is deleted |
 | `chat:wiped` | `{ chatId }` | Broadcast when the room is panic-wiped; all clients disconnect |
 | `chat:participant_joined` | `{ chatId, participant }` | A new user joined the room |
-| `chat:prekey_bundle_response` | `PrekeyBundleResponsePayload` | Response to a prekey bundle request |
 | `chat:error` | `{ code, message? }` | Error sent to the individual client |
 
 ### Error codes (`chat:error`)

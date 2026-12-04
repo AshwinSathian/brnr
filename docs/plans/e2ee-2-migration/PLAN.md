@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
-Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: All slices done; done-when checks next.
+Status: shipped · Tier: full · Baseline: 464968d · Updated: 2026-12-04
+Now: Shipped on feat/e2ee-2.0 (unmerged). Owner steps: review, merge, deploy; mobile migration before mobile ships again.
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -133,3 +133,6 @@ Checks: C19, C20
 - 2026-12-04 18:42: jig verify S7: C19 pass; C20 pass
 - 2026-12-04: S7 done. The s7-docs commit (SECURITY.md, audit scope, MAINTENANCE.md, ci.yml mobile note, hermes-bench on 2.0, the 1.x guard in check:all) is applied; the contracts, api and web READMEs now describe protocol 3; export-compliance.md says web and api moved to 2.0; code comments cite `SPEC §16 item N`, seat binding cites the wire-protocol-3 decision, and the last pin, TOFU and X3DH wording is gone. SECURITY.md and the audit scope now match S6 (JoinPage states, the 60 s couldn't-connect notice, local-only session lost, Encrypted only when ready, Copy link only while an invite exists), and two wrong claims were fixed: Join replaces the URL with `/chat`, not `/c`, and replacing it doesn't remove the link from global history.
 - 2026-12-04: S7 Touch extended: brnr-api/README.md, brnr-web/README.md, brnr-contracts/README.md, docs/export-compliance.md, docs/rfc-safety-phrase.md, scripts/e2ee-1x-guard.test.mjs, scripts/hermes-bench/run.sh and poly.mjs, brnr-api/src/main.ts (Swagger text), and comment-only edits in chat.gateway(.spec).ts, e2ee(.spec).ts, prekeys.ts, limits.ts, state.ts, chatCode(.test).ts, lib.test.ts, sendQueue.ts and ChatPage.tsx (SPEC §16 item N citations and 1.x wording).
+- 2026-12-04 18:47: jig verify S6: C14 pass; C15 pass; C16 pass; C17 pass; C18 pass; C23 pass
+- 2026-12-04 18:52: jig verify S7: C19 pass; C20 pass
+- 2026-12-04: Done-when checks all pass on 21d5c5b: C14-C18 and C23 against the local stack, C19 guard, C20 verify and check:all, plus C12 (28 passed). Whole-branch jig-reviewer pass: verdict ship, 4 Nits, all fixed. A publish racing the chat's end now drops its bundle (test fails without the fix), a wipe-deletes-bundle test was added, brnr-api/README's socket table describes protocol 3, the guard also catches the removed bundle request/response events and e2eeDeviceBundle, and two stale gateway/seat comments and the unused socket boxPk went. verify and check:all pass after (api 175, web 483, e2e 132). Status shipped; merge and deploy are the owner's.

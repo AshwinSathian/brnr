@@ -76,8 +76,6 @@ type SocketData = {
   chatId?: string;
   chatEndsAt?: number;
   ttlSec?: number;
-  /** The seat's bound box key (e2ee-2 plan: wire protocol 3): every bundle this socket publishes must carry it. */
-  boxPk?: string;
   helloInFlight?: boolean;
   /** Its disconnect is not a presence change: the seat moved to another tab, left, or the chat ended. */
   quiet?: boolean;
@@ -630,7 +628,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     client.data.chatId = dto.chatId;
     client.data.chatEndsAt = record.chatEndsAt;
     client.data.ttlSec = record.ttlSec;
-    client.data.boxPk = boxPk;
 
     // Gone while touch ran (a concurrent hello may have moved the seat): don't kick the winner.
     if (!client.connected) {
@@ -1024,6 +1021,12 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       client.data.chatEndsAt ?? Date.now(),
     );
     if (result === 'conflict') return this.refuse(client, 'BAD_PAYLOAD', ack);
+    // The chat ended between the check and the write: its end already dropped the bundles, so
+    // drop this one too rather than let it live to chatEndsAt.
+    if (result === 'stored' && !(await this.seats.isOpen(seat.chatId))) {
+      await this.dropPrekeys(dto.chatId, dto.participantId);
+      return this.refuse(client, 'CHAT_ENDED', ack);
+    }
     ack?.({ ok: true });
   }
 

@@ -9,7 +9,7 @@
 # Every run starts with a self-test; `--self-test` runs only that.
 set -euo pipefail
 
-PATTERN='getSpk|getOtp|OneTimePrekey|handshakeDigest|RecoveryTracker|session-refresh|brnr-e2ee-v2|signPk|maintainSession|PublishedDeviceBundle|MessageV2|DeviceBundleV2|ReportDisclosureV1|E2EE_SPK_UNKNOWN|SPEC §19\.'
+PATTERN='getSpk|getOtp|OneTimePrekey|handshakeDigest|RecoveryTracker|session-refresh|brnr-e2ee-v2|signPk|maintainSession|PublishedDeviceBundle|MessageV2|DeviceBundleV2|ReportDisclosureV1|E2EE_SPK_UNKNOWN|SPEC §19\.|prekey_bundle_request|prekey_bundle_response|PrekeyBundleRequest|PrekeyBundleResponse|e2eeDeviceBundle'
 
 SKIP=(':!*CHANGELOG*' ':!docs/plans/' ':!docs/reviews/' ':!PLAN-web-*.md' ':!brnr-mobile/' ':!scripts/e2ee-1x-guard.sh')
 
@@ -20,6 +20,10 @@ ALLOW=(
   'brnr-api/src/chat/dto.spec.ts:signPk'
   'brnr-api/src/chat/chat.gateway.spec.ts:signPk'
   'brnr-api/src/chat/seats.repo.spec.ts:signPk'
+  # 1.x hello fields and socket bundle events the server must refuse or no longer handle.
+  'brnr-api/src/chat/dto.spec.ts:e2eeDeviceBundle'
+  'brnr-api/src/chat/chat.gateway.spec.ts:e2eeDeviceBundle'
+  'brnr-api/src/chat/chat.gateway.spec.ts:prekey_bundle_request'
 )
 
 # Prints file:line:match for each hit not in ALLOW, in the git repository at $1.

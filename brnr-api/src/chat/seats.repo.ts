@@ -33,7 +33,7 @@ export type Seat = Readonly<{
   secretHash: string;
   state: SeatState;
   claimedAt: number;
-  /** Set on the seat CREATE_CHAT made; claimed seats leave it out. Nothing enforces it yet (S5). */
+  /** Set on the seat CREATE_CHAT made; claimed seats leave it out. Only this seat may publish the chat's bundle. */
   creator?: boolean;
 }>;
 

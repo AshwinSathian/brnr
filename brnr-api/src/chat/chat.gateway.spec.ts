@@ -844,6 +844,52 @@ describe('ChatGateway (real Redis)', () => {
         ),
       ).toBeNull();
     });
+
+    it("deletes the creator's bundle on a panic wipe", async () => {
+      const { chatId, creator, a, bundle } = await h.pairedChat();
+      await h.gateway.onPrekeyBundlePublish(
+        a,
+        { v: 3, chatId, participantId: creator.deviceId, bundle },
+        jest.fn(),
+      );
+      await h.gateway.onPanicWipe(a, jest.fn());
+      expect(
+        await new PrekeyBundleRepo(h.redis, h.config).get(
+          chatId,
+          creator.deviceId,
+        ),
+      ).toBeNull();
+    });
+
+    it('a publish that races the chat ending leaves no bundle behind', async () => {
+      const { chatId, creator, a, bundle } = await h.pairedChat();
+      const upsert = PrekeyBundleRepo.prototype.upsert;
+      // The chat ends after the open-check, while the write is in flight.
+      const spy = jest
+        .spyOn(PrekeyBundleRepo.prototype, 'upsert')
+        .mockImplementation(async function (this: PrekeyBundleRepo, ...args) {
+          const r = await upsert.apply(this, args);
+          await h.seats.end(chatId, 'wiped', creator.deviceId);
+          return r;
+        });
+      const ack = jest.fn();
+      try {
+        await h.gateway.onPrekeyBundlePublish(
+          a,
+          { v: 3, chatId, participantId: creator.deviceId, bundle },
+          ack,
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(ack).toHaveBeenCalledWith({ ok: false, code: 'CHAT_ENDED' });
+      expect(
+        await new PrekeyBundleRepo(h.redis, h.config).get(
+          chatId,
+          creator.deviceId,
+        ),
+      ).toBeNull();
+    });
   });
 
   describe('session grace (D7)', () => {
