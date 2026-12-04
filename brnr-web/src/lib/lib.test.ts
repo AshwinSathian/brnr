@@ -1,7 +1,7 @@
 import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
 import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
-import { chatLink, formatChatCode, parseInvite } from "./chatCode";
+import { chatLink, formatChatCode } from "./chatCode";
 import { shareLink } from "./share";
 import { openSeats, RETURN_MAX } from "./returnList";
 import { EXITED_KEY, exitedAt, forgetStaleExit, hiddenByExit } from "./quickExit";
@@ -164,26 +164,8 @@ describe("chat codes (D4, D5)", () => {
   });
   it("shows the code lowercase in three groups and links by fragment", () => {
     expect(formatChatCode("a1b2c3d4e5f6")).toBe("a1b2 c3d4 e5f6");
-    expect(chatLink("a1b2c3d4e5f6", null, "https://brnr.example")).toBe("https://brnr.example/c#a1b2c3d4e5f6");
+    expect(chatLink("a1b2c3d4e5f6", null, null, "https://brnr.example")).toBe("https://brnr.example/c#a1b2c3d4e5f6");
   });
-});
-
-describe("invite links (UX-10)", () => {
-  it("carries the timer after the code in the fragment", () => {
-    expect(chatLink("4vm6kbk6hk55", "24h", "https://x.test")).toBe("https://x.test/c#4vm6kbk6hk55.24h");
-    expect(chatLink("4vm6kbk6hk55", null, "https://x.test")).toBe("https://x.test/c#4vm6kbk6hk55");
-  });
-
-  const cases: Array<[string, ReturnType<typeof parseInvite>]> = [
-    ["https://brnr.ashwinsathian.com/c#4vm6kbk6hk55.24h", { code: "4vm6kbk6hk55", ttl: "24h" }],
-    ["https://brnr.ashwinsathian.com/c#4VM6-KBK6-HK55.session", { code: "4vm6kbk6hk55", ttl: "session" }],
-    ["4vm6kbk6hk55.1h", { code: "4vm6kbk6hk55", ttl: "1h" }],
-    ["4vm6 kbk6 hk55", { code: "4vm6kbk6hk55", ttl: null }],
-    ["#4vm6kbk6hk55.forever", { code: "4vm6kbk6hk55", ttl: null }],
-    ["4vm6kbk6hk5u", null],
-    ["", null],
-  ];
-  for (const [input, want] of cases) it(`parseInvite(${JSON.stringify(input)})`, () => expect(parseInvite(input)).toEqual(want));
 });
 
 describe("ttlCopy", () => {

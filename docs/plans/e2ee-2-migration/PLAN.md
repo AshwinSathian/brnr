@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
-Status: approved · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S1 next. Plan review round 2 running.
+Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
+Now: S2 next (delete OTP pool and SPK rotation).
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -17,6 +17,8 @@ Done when:
 - [one-way] Links only. The start-page field and JoinPage refuse a code without an invite before any claim, so seat 2 stays free. "Copy code" becomes "Copy link", and the code stays visible only as the chat's name. Reason: owner, 2026-12-04; a join without an invite can't be founded. Decided: owner 2026-12-04
 - [one-way] Wire contract (protocol 3): hello carries `e2eeDevice {deviceId, boxPk}` and `e2eeProtocol: 3`, so old tabs get CLIENT_OUTDATED. Seats bind `boxPk` instead of `signPk`, and the seat JSON records `creator`. Only the creator's seat may publish a bundle. The first publish wins, an identical republish is a no-op and a different one is refused, because the prekey never rotates. The bundle key expires at the chat's end, and the OTP events and pool are deleted. Reason: SPEC §5, §16.4. Mobile is not a client of this protocol until its migration. Decided: owner 2026-12-04
 - [one-way] `POST /v1/chats/availability` also returns the creator's public bundle while seat 2 is free. JoinPage runs `verifyBundle` against the commitment before it claims, so a missing psk or a damaged commitment never takes seat 2. A damaged psk still burns seat 2. Each side then shows "They joined but couldn't connect. Start a new chat." after 60 s with no founding or no reply. Reason: owner 2026-12-04. The bundle is public data, and the identity is per chat, so it links nothing. Decided: owner 2026-12-04
+- JoinPage claims only after `verifyBundle` returns true on a bundle it holds. If there's no bundle, the check fails or it's slow, it shows "Not ready yet. Try again in a moment." and never claims; the timeout-then-claim fallback is deleted. The creator stores the prekey, publishes the bundle with an ack, and shows the link only after the ack. The fragment stays in the URL until Join, then is replaced with /c, so a reload before Join keeps working. Reason: plan review round 2. Without this, a slow or hostile server makes the joiner claim with an unchecked commitment.
+- The two `connect` controls are at-least-once: re-encrypted and resent on every hello until the server acks. This isn't re-founding: a pending initiator attaches the same founding to every message (SPEC §6.3), and the creator drops duplicates. "Couldn't connect" is a notice, not an end: it counts 60 s only while the peer is present and clears when the reply arrives. Reason: plan review round 2. A lost frame would otherwise leave the chat unfounded forever, and an absent creator isn't a failure.
 - [one-way] Body cap `MAX_E2EE_BODY_BYTES = 16384`, equal to `LIMITS.MAX_WIRE_BYTES` (asserted in a spec). socket.io (1 MB default) and express (1 MB) already allow it. Reason: SPEC §16.9. Decided: owner 2026-12-04
 - [one-way] Old local state is deleted, not migrated. At launch the web sweep deletes every IndexedDB database named `brnr-*` that isn't a current name (`brnr-chat:<dbId>`, `brnr-seats-3`). This needs no 1.x name in code. Reason: parseState rejects 1.x state. Decided: owner 2026-12-04
 - One session per chat. The joiner founds it the moment it has the bundle, by sending a hidden `{"_brnrControl":"connect"}`. On accepting, the creator sends the same control (SPEC §8 consumer rule) and then flushes its queued messages. Errors on incoming messages drop that message and are never reported. Reason: SPEC §8; messages the creator wrote while waiting still arrive.
@@ -44,7 +46,7 @@ Done when:
 
 ## Slices
 
-### S1: Invite fragment format and parser [todo]
+### S1: Invite fragment format and parser [done]
 Goal: `chatLink(code, ttl, invite)` and `parseInvite` implement the new format. Old, partial and bare-code inputs return `invite: null`, never throw, and keep `code` when it's valid. Not wired to the UI yet.
 Touch: `brnr-web/src/lib/chatCode.ts`, `brnr-web/src/lib/chatCode.test.ts (new)`, `brnr-web/src/lib/lib.test.ts`
 Checks: C1
@@ -57,7 +59,7 @@ Checks: C2, C3
 - Risk: a 1.x bundle without an OTP fails somewhere. Detect: C3, the web adapter round trip with no OTP. Fallback: keep the S2 deletions, and fix the caller that assumed `otp`.
 
 ### S3: Delete recovery and refresh (still on 1.1.0) [todo]
-Goal: maintainSession, the session-refresh control, the recovery tracker use, runMaintain, skipTooLarge and the control resend queue are gone. A failed decrypt only drops that message.
+Goal: maintainSession, the session-refresh control, the recovery tracker use, runMaintain and skipTooLarge are gone. The control resend queue stays, because S5's connect controls use it. A failed decrypt only drops that message.
 Touch: `brnr-contracts/src/e2ee/session.ts`, `brnr-web/src/crypto/e2ee/index.ts`, `brnr-web/src/crypto/e2ee/adapter.test.ts`, `brnr-web/src/crypto/e2ee/store.test.ts`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/session.test.ts`
 Checks: C4
 - Risk: deleting the control queue also drops reaction sends that share `sendHidden`. Detect: the existing reaction tests in session.test.ts. Fallback: keep `sendHidden` and delete only the recovery callers.
@@ -81,7 +83,7 @@ Checks: C7, C8, C9, C10, C11, C12, C13, C21, C22
 - Risk: the creator's ML-KEM keygen on the create path is slow on low-end phones. Detect: C13 times create-to-link in Playwright's mobile-chrome profile with CPU throttled 4x and fails over 1500 ms. Fallback: show the waiting card while the invite builds, and keep the link hidden until it's ready.
 
 ### S6: Adversarial flows and UX states [todo]
-Goal: session-lost screen, "couldn't connect" states with their 60 s timers, "Copy link" and links-only copy. A missing psk is refused before the claim, and a real joiner can then still join. A wrong commitment is refused by the joiner before it sends anything. A wrong psk leaves the creator not ended, keeps its prekey, and it shows "Joined, connecting…". No psk leaks anywhere. Loupe review of the JoinPage, waiting card, session-lost and safety screens.
+Goal: session-lost screen, the not-ready JoinPage state, a reload before Join, a creator offline for over 60 s who then founds, a second real joiner who still joins after a wrong-commitment attempt, an absent bundle that leads to no claim, "couldn't connect" states with their 60 s timers, "Copy link" and links-only copy. A missing psk is refused before the claim, and a real joiner can then still join. A wrong commitment is refused by the joiner before it sends anything. A wrong psk leaves the creator not ended, keeps its prekey, and it shows "Joined, connecting…". No psk leaks anywhere. Loupe review of the JoinPage, waiting card, session-lost and safety screens.
 Touch: `brnr-web/tests/e2e/16-e2ee-v3.spec.ts (new)`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/chat/session.ts`, `brnr-web/src/chat/state.ts`
 Checks: C14, C15, C16, C17, C18
 - Risk: the leak test misses WebSocket frames. Detect: C17 also fails on a planted psk in a test-only frame. Fallback: record frames with CDP `Network.webSocketFrameSent`.
@@ -93,7 +95,8 @@ Goal:
 - Code comments cite 2.0 SPEC sections.
 - The CI comment records why mobile is excluded.
 - scripts/hermes-bench is ported to 2.0, timing ML-KEM keygen, encaps and decaps.
-- The grep guard runs in check:all.
+- The grep guard runs in check:all, with patterns `getSpk getOtp OneTimePrekey handshakeDigest RecoveryTracker session-refresh brnr-e2ee-v2 signPk maintainSession PublishedDeviceBundle MessageV2 DeviceBundleV2 ReportDisclosureV1 E2EE_SPK_UNKNOWN 'SPEC §19\.'` and a self-test that plants one pattern and expects exit 1.
+- SECURITY.md records the read-receipt oracle: MessageSeen/MessageBurn follow only a successful decrypt. Every event sent after a decrypt is listed in the audit scope.
 Touch: `README.md`, `SECURITY.md`, `docs/external-security-audit-scope.md`, `docs/e2ee-hermes-timing.md`, `MAINTENANCE.md`, `.github/workflows/ci.yml`, `package.json`, `scripts/e2ee-1x-guard.sh (new)`, `scripts/hermes-bench/bench.mjs`, `brnr-contracts/src/e2ee/session.ts`, `brnr-contracts/src/limits.ts`, `brnr-contracts/src/ws/chat.types.ts`, `brnr-api/src/chat/e2ee.ts`, `brnr-api/src/chat/chat.gateway.ts`, `brnr-web/src/crypto/e2ee/index.ts`, `brnr-web/src/crypto/e2ee/store.ts`, `brnr-web/src/chat/session.ts`
 Checks: C19, C20
 - Risk: a stale "SPEC §19.x" stays (2.0 has no §19.x rules). Detect: C19 also greps `SPEC §19\.`. Fallback: map each one through SPEC §16 by hand.
@@ -103,3 +106,6 @@ Checks: C19, C20
 - 2026-12-04: Survey done (library 2.0.0 tarball, SPEC/THREATMODEL/CHANGELOG at v2.0.0, contracts/api/web e2ee paths, mobile coupling, size caps). Owner answered 4 questions: links only; accept seat-2 risk; leave mobile, record why; no live users, so the plan ends at a merge-ready branch.
 - 2026-12-04: jig-reviewer plan round 1 (fix first, 3 Important, 3 Nit). All six applied. S5 Touch now lists every `/c#` e2e spec, with its own verify/check:all gate (C21). Session-lost screen and links-only copy moved to S6. Owner chose bundle-before-claim with 60 s couldn't-connect states. Creator session-lost holds before a join too. The recipient check is unconditional. The sweep has a named case (C22).
 - 2026-12-04: Owner approved the plan, asked for adversarial review, and delegated every remaining decision to the agent.
+- 2026-12-04: Plan review round 2 (adversarial): 3 Important, 3 Nit, all decided by the agent under the owner's delegation. JoinPage claims only on a verified bundle, the creator publishes with an ack before showing the link, and the fragment stays until Join. The connect controls are at-least-once. Couldn't-connect is a non-terminal notice counted only while the peer is present. The guard's patterns and self-test are now in the plan, and the receipt oracle goes in SECURITY.md. S3 keeps `sendHidden` and the control queue for S5's connect controls.
+- 2026-12-04 14:09: jig verify S1: C1 pass
+- 2026-12-04: S1 done. chatLink takes an optional invite and writes `#code.ttl.commitment.psk`. parseInvite returns `invite: null` for old, cut, non-canonical or damaged links, never throws, and trims whitespace and trailing punctuation. No caller passes an invite yet; S5 wires it. jig:review was skipped for S1 (one pure function, 26 cases plus a 500-link randomized round trip); the full review covers it with S2.
