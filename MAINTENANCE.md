@@ -61,6 +61,9 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
   `cd brnr-web && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the live one;
   `npx -y wrangler@4.130.0 versions list` there lists them), and PM2's copy with
   `node scripts/release.mjs web rollback <id>`.
+  Until the Worker has a second version (its first upload was 2026-12-05) there is nothing to roll
+  back to: if that upload is bad, `cd brnr-web && npx -y wrangler@4.130.0 delete` takes chat.brnr.
+  down with its Custom Domain, and brnr. (PM2) keeps serving the app until S3.
 - `brnr-web/serve.json` holds the same headers for the PM2 copy. `scripts/web-gates.mjs` (in
   `check:all`) serves the build through `wrangler dev` and fails if any path is missing a header
   serve.json sets, or has another value, Cache-Control and connect-src included. serve.json goes
