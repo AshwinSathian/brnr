@@ -80,7 +80,6 @@ test.describe("real sockets", () => {
     const p1 = await openPage(browser, opts);
     await p1.goto("/");
     if (ttl) {
-      await p1.getByRole("button", { name: "Change" }).click();
       await p1.getByRole("radio", { name: ttl, exact: true }).check();
     }
     await p1.getByRole("button", { name: "Start a chat" }).click();

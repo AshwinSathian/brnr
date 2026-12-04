@@ -16,6 +16,9 @@ export default defineConfig({
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "off",
+    // WebKit's service worker answers fetches before page.route sees them, so mocked specs
+    // reached the real API there. No spec tests the worker itself.
+    serviceWorkers: "block",
   },
   projects: [
     {

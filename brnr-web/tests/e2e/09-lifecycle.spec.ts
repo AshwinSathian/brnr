@@ -54,7 +54,6 @@ async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
   if (ttl) {
-    await p1.getByRole("button", { name: "Change" }).click();
     await p1.getByRole("radio", { name: ttl, exact: true }).check();
   }
   await p1.getByRole("button", { name: "Start a chat" }).click();
@@ -506,9 +505,10 @@ test("the same chat in two tabs shows one composer, and the second can take over
 test("a third person gets a refusal with no composer", async ({ browser }) => {
   const [, , code] = await startPair(browser);
   const p3 = await openPage(browser);
-  await join(p3, code);
-  await expect(p3.getByRole("heading", { name: "This chat already has two people." })).toBeVisible({ timeout: 10_000 });
-  await expect(p3.getByRole("heading", { name: "This chat already has two people." })).toBeFocused();
+  // The invite says so before any Join button (live #22).
+  await p3.goto(`/c#${code}`);
+  await expect(p3.getByRole("heading", { name: "This chat already has two people, or it has ended." })).toBeVisible({ timeout: 10_000 });
+  await expect(p3.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   await expect(p3.getByLabel("Message input")).toHaveCount(0);
   auditUrls(code);
 });

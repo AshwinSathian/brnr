@@ -1200,3 +1200,56 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 @media (hover: hover) {
   .rail-action:hover, .rail-link:hover { background: var(--panel-hover); }
 }
+
+/* ── S7: start, waiting, invite, ended, privacy ──────────────────────────── */
+/* The timer as a fuse: four choices on one line over a fuse lit as far as the choice. The
+   radios stay real (arrows move them); under forced colours they show as drawn. */
+.ttl-fuse legend { text-align: center; inline-size: 100%; }
+.ttl-fuse .radio-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.ttl-fuse .radio-chip {
+  position: relative;
+  justify-content: center;
+  padding-inline: var(--sp-1);
+  background: none;
+  border: none;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: center;
+  text-wrap: balance;
+  transition: color var(--dur-micro) var(--ease-out);
+}
+.ttl-fuse .radio-chip[data-checked="true"] { color: var(--text-primary); }
+.ttl-fuse .radio-chip input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
+.ttl-fuse .radio-chip:has(:focus-visible) { background: var(--panel-hover); }
+@media (forced-colors: active) {
+  .ttl-fuse .radio-chip { gap: var(--sp-1); }
+  .ttl-fuse .radio-chip input { position: static; inline-size: 1rem; block-size: 1rem; opacity: 1; }
+}
+.ttl-fuse-line { position: relative; block-size: 2px; margin-block: var(--sp-1) 0; background: var(--border); border-radius: var(--r-full); }
+.ttl-fuse-line .fuse { inset-block-end: 0; }
+.start-ttl { min-block-size: calc(2 * var(--leading-sm)); }
+
+/* Waiting: the card says the code; the header keeps it for screen readers only. */
+.chat-column:has(.code-card) .chat-header-code {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Ended, refused and dead-invite screens close with the brand at the top. */
+.center-screen:has(> .ended-wordmark) { position: relative; }
+.ended-wordmark {
+  position: absolute;
+  inset-block-start: calc(var(--safe-area-top) + var(--sp-6));
+  inset-inline: 0;
+  font-size: var(--text-xl);
+}
+.doc-back { align-self: start; }
+/* A long status and timer share one line: the chip gives way first, with an ellipsis (its
+   name keeps the whole phrase), so it never runs under the header's buttons. */
+.chat-header-phase { flex-shrink: 0; }
+.chip-btn { min-inline-size: 0; overflow: hidden; }
+.chip-btn > :is(.chip-wide, .chip-narrow) { overflow: hidden; text-overflow: ellipsis; }
+/* Start already spends its two accents (wordmark, Start a chat): the choice's fuse is ink. */
+.ttl-fuse-line .fuse { --accent: var(--text-primary); }
+.ttl-fuse-line .fuse-tip { box-shadow: none; }

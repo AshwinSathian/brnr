@@ -41,7 +41,6 @@ test.describe("Accessibility & Responsiveness", () => {
 
   test("TTL options are at least 44px tall (touch target)", async ({ page }) => {
     await goToStart(page);
-    await page.getByRole("button", { name: "Change" }).click();
     const labels = ["1 hour", "4 hours", "24 hours", "Until you both leave"];
     for (const label of labels) {
       const chip = page.locator("label.radio-chip").filter({ hasText: new RegExp(`^${label}$`) });
@@ -108,7 +107,6 @@ test.describe("axe sweep (TO-9, L5)", () => {
     await goToStart(page);
     expect(await scan(page)).toEqual([]);
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await page.getByRole("button", { name: "Change" }).click();
     await page.getByText("What our server sees").click();
     expect(await scan(page)).toEqual([]);
   });

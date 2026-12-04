@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S7 doing.
+Now: S8 doing.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -84,13 +84,13 @@ Touch: `brnr-web/src/components/chat/ChatRail.tsx` (new), `brnr-web/src/componen
 Checks: C5
 - Risk: duplicate actions. Detect: C5 asserts each action appears once per viewport. Fallback: hide menu items the rail shows.
 
-### S7: Start, waiting, invite, join, ended, privacy [doing]
+### S7: Start, waiting, invite, join, ended, privacy [done]
 Goal: Start recomposed around the wordmark and one action, TTL as an inline fuse segmented control (no Change/Done); waiting screen states the code once, no internal scroll; /c shows the honest unavailable line instead of an invite; ended/refusal pages get a designed close with the wordmark and a next step; privacy has a back link.
-Touch: `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/PrivacyPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/EmptyState.tsx`, `brnr-web/src/lib/ttlCopy.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/02-start-page.spec.ts`
+Touch: `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/PrivacyPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/EmptyState.tsx`, `brnr-web/src/lib/ttlCopy.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/02-start-page.spec.ts`, `brnr-web/src/components/ui/RadioGroup.tsx`, `brnr-web/playwright.config.ts`, `brnr-web/tests/e2e/04-routing.spec.ts`, `brnr-web/tests/e2e/05-chat-page.spec.ts`, `brnr-web/tests/e2e/07-accessibility.spec.ts`, `brnr-web/tests/e2e/09-lifecycle.spec.ts`, `brnr-web/tests/e2e/10-ui-foundation.spec.ts`, `brnr-web/tests/e2e/14-z-ui.spec.ts`
 Checks: C6
 - Risk: /c pre-check consumes the seat. Detect: C6 opens /c#code twice, then joins once. Fallback: availability endpoint only (it claims nothing).
 
-### S8: Overlays and transitions [todo]
+### S8: Overlays and transitions [doing]
 Goal: dialogs stay mounted through exit; menus/popovers exit; phone sheets rise from the edge and desktop drawer slides; toasts and update banner in the top layer; route changes use view transitions with the code morph; safety-number dialog's primary is "Compare", verify secondary; settings on phone is a sheet; quick-exit help matches input type.
 Touch: `brnr-web/src/components/ui/Dialog.tsx`, `brnr-web/src/components/ui/Menu.tsx`, `brnr-web/src/components/ui/Toast.tsx`, `brnr-web/src/lib/openChat.ts`, `brnr-web/src/lib/viewTransition.ts` (new), `brnr-web/src/App.tsx`, `brnr-web/src/components/chat/SafetyNumberDialog.tsx`, `brnr-web/src/components/settings/SettingsDrawer.tsx`, `brnr-web/src/components/ReportModal.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/10-ui-foundation.spec.ts`
 Checks: C7
@@ -129,3 +129,6 @@ Checks: C8, C9, C10
 - 2026-12-04 05:41: jig verify S6: C5 pass
 - 2026-12-04: S6 done. From 1100px a rail beside the centred log column holds the code with Copy, the timer in words over a resting fuse, the burn rule with What burns, the safety state, and the actions (Quick exit, Settings, Report, Leave, Wipe); the header then drops its chip, shield and ⋮ so each action is in one place. Changed from the plan: no separate phone sheet. Below 1100px the header already shows every fact and its ⋮ menu is the rail's actions with full keyboard support, so a sheet would duplicate it. The burn explainer moved out of ChatHeader so the chip and the rail open the same dialog. Specs reach actions through a chatAction helper; 09 runs at 1024px since it tests the header's chip and shield.
 - 2026-12-04: Pre-existing, logged for the owner: 09-lifecycle never ran on WebKit (its contexts asked for clipboard-write, which WebKit refuses). Only Chromium gets that permission now, and 09 on mobile-safari shows older failures (CDP-only calls, WebKit's Tab skipping buttons, two-tab and return-list timing). Mocked chat specs (05) also race the real local socket on WebKit, which answers "chat gone" and swaps the page mid-test. No gate runs e2e on WebKit; not fixed here.
+- 2026-12-04 05:59: jig verify S7: C6 pass
+- 2026-12-04: S7 done. Start's timer is four inline choices over a fuse lit as far as the choice (native radios, arrows move them; the Change/Done disclosure is gone). That fuse is ink, not ember, because Start already spends its two accents. The waiting room draws the code once (the header keeps it for screen readers) and a long status gives way to an ellipsis on the timer chip instead of running under the header buttons. /c now asks availability on open, which claims nothing, and says "This chat already has two people, or it has ended." before any Join button; a browser holding a seat skips that check, which 13-z-logic caught. 04-routing's "no request before the tap" became "no claim before the tap" per the plan's decision. Refusal and dead-invite screens carry the wordmark at the top; privacy has its back link at the top.
+- 2026-12-04: Correction to the S6 note on WebKit: mocked specs didn't race the socket. WebKit's service worker answered fetches before page.route saw them, so mocked specs reached the real API. playwright.config.ts now blocks service workers (no spec tests the worker); 02 and 05 pass on mobile-safari.

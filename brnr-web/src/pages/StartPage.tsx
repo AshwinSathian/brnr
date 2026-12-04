@@ -14,12 +14,13 @@ import { exitedAt, forgetStaleExit } from "../lib/quickExit";
 import { parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
+import { Fuse } from "../components/chat/Fuse";
 
 const BUSY = "BRNR is busy right now. Try again in a minute.";
 
 /**
- * One action (O5, UX-1): Start a chat, with the timer behind a disclosure and one field for a
- * code or a pasted link. Nothing here calls the API until a button is pressed (WQ-4).
+ * One action (O5, UX-1): Start a chat, with its timer as a fuse of four choices under it (the
+ * longer the timer, the longer the lit fuse) and one field for a code or a pasted link. Nothing here calls the API until a button is pressed (WQ-4).
  */
 export function StartPage(): React.ReactElement {
   const navigate = useNavigate();
@@ -30,7 +31,6 @@ export function StartPage(): React.ReactElement {
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState("");
   const [ttl, setTtl] = useState<ChatTtlOption>("24h");
-  const [ttlOpen, setTtlOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -116,26 +116,19 @@ export function StartPage(): React.ReactElement {
           <Button block icon={<Plus size={18} />} loading={creating} onClick={() => void handleNew()}>
             Start a chat
           </Button>
-          <p className="helper start-ttl">
-            <span>{burnLine(ttl)}</span>
-            <button
-              type="button"
-              className="link-btn"
-              aria-expanded={ttlOpen}
-              aria-controls={ttlId}
-              onClick={() => setTtlOpen((v) => !v)}
-            >
-              {ttlOpen ? "Done" : "Change"}
-            </button>
-          </p>
-          <div id={ttlId} className="card" hidden={!ttlOpen}>
-            <RadioGroup
-              legend="Messages burn after"
-              value={ttl}
-              onChange={setTtl}
-              options={CHAT_TTL_OPTIONS.map((o) => ({ value: o, label: TTL_LABEL[o] }))}
-            />
-          </div>
+          <RadioGroup
+            className="ttl-fuse"
+            legend="Messages burn after"
+            value={ttl}
+            onChange={setTtl}
+            options={CHAT_TTL_OPTIONS.map((o) => ({ value: o, label: TTL_LABEL[o] }))}
+            after={
+              <div className="ttl-fuse-line">
+                <Fuse left={(CHAT_TTL_OPTIONS.indexOf(ttl) + 1) / CHAT_TTL_OPTIONS.length} />
+              </div>
+            }
+          />
+          <p className="helper start-ttl" aria-live="polite">{burnLine(ttl)}</p>
           <p className="error-text" role="alert">{createError}</p>
 
           {open.length > 0 && (

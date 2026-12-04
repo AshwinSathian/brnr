@@ -220,7 +220,6 @@ test.describe("Primitives", () => {
   test("RadioGroup: native radios stay visible under forced colours", async ({ page }) => {
     await page.emulateMedia({ forcedColors: "active" });
     await goToStart(page);
-    await page.getByRole("button", { name: "Change" }).click();
     const radios = page.getByRole("group", { name: "Messages burn after" }).getByRole("radio");
     await expect(radios).toHaveCount(4);
     for (const r of await radios.all()) {

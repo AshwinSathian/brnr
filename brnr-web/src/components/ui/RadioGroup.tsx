@@ -9,6 +9,9 @@ type Props<T extends string> = {
   onChange: (value: T) => void;
   /** Visually hide the legend when a visible heading already names the group. */
   hideLegend?: boolean;
+  className?: string;
+  /** Drawn after the options, inside the group (the TTL fuse). */
+  after?: React.ReactNode;
 };
 
 /** fieldset/legend with visible native radios inside label chips. */
@@ -18,10 +21,12 @@ export function RadioGroup<T extends string>({
   options,
   onChange,
   hideLegend = false,
+  className,
+  after,
 }: Props<T>): React.ReactElement {
   const name = useId();
   return (
-    <fieldset className="radio-group">
+    <fieldset className={className ? `radio-group ${className}` : "radio-group"}>
       <legend className={hideLegend ? "sr-only" : "section-label"}>{legend}</legend>
       <div className="radio-options">
         {options.map((o) => (
@@ -38,6 +43,7 @@ export function RadioGroup<T extends string>({
           </label>
         ))}
       </div>
+      {after}
     </fieldset>
   );
 }

@@ -8,7 +8,11 @@ export function PrivacyPage(): React.ReactElement {
       <link rel="canonical" href="https://brnr.ashwinsathian.com/privacy" />
       <div className="doc">
         <header className="doc-head">
-          <a href="/" className="wordmark doc-wordmark" translate="no">BRNR</a>
+          <a href="/" className="settings-link doc-back">
+            <ArrowLeft size={16} className="icon-dir" aria-hidden="true" />
+            Back to BRNR
+          </a>
+          <p className="wordmark doc-wordmark" translate="no" aria-hidden="true">BRNR</p>
           <h1 className="ended-title">Privacy policy</h1>
           <p className="helper">Last updated: November 2026</p>
         </header>

@@ -476,3 +476,80 @@ test.describe("@rail desktop rail", () => {
     });
   });
 });
+
+test.describe("@start start, waiting, invite, ended, privacy", () => {
+  test("the timer is a fuse of four choices, inline: arrows move it and the sentence follows", async ({ page }) => {
+    await goToStart(page);
+    await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
+    const group = page.getByRole("group", { name: "Messages burn after" });
+    await expect(group.getByRole("radio")).toHaveCount(4);
+    await expect(group.getByRole("radio", { name: "24 hours" })).toBeChecked();
+    const lit = () => group.locator(".fuse").evaluate((el) => getComputedStyle(el).getPropertyValue("--left").trim());
+    expect(parseFloat(await lit())).toBe(0.75);
+    await group.getByRole("radio", { name: "24 hours" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(group.getByRole("radio", { name: "4 hours", exact: true })).toBeChecked();
+    await expect(page.getByText("Messages burn 4 hours after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
+    expect(parseFloat(await lit())).toBe(0.5);
+  });
+
+  test("privacy has a way back at the top", async ({ page }) => {
+    await page.goto("/privacy");
+    const back = page.getByRole("link", { name: "Back to BRNR" }).first();
+    await expect(back).toBeInViewport();
+    await back.click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test.describe("real sockets", () => {
+    test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+    test.afterEach(async ({ browser }) => {
+      for (const c of browser.contexts()) await c.close();
+    });
+
+    test("waiting: the code shows once and nothing scrolls on a phone", async ({ browser }) => {
+      const p1 = await openPage(browser, { viewport: { width: 390, height: 700 } });
+      await p1.goto("/");
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      const code = (await p1.locator("[data-code]").first().textContent())!.trim();
+      // Drawn once: the header's copy is for screen readers (a 1px box).
+      const drawn = await p1.getByText(code, { exact: true }).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 2).length);
+      expect(drawn).toBe(1);
+      await expect(p1.getByRole("heading", { level: 1 })).toHaveCount(1); // still the page's h1, for screen readers
+      const log = p1.locator(".chat-log");
+      expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(p1.getByRole("button", { name: "Share link" })).toBeInViewport();
+    });
+
+    test("an invite for a chat that has two people says so before any Join; opening it twice takes no seat", async ({ browser }) => {
+      const p1 = await openPage(browser);
+      await p1.goto("/");
+      await p1.getByRole("button", { name: "Start a chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      const code = (await p1.locator("[data-code]").first().textContent())!.replace(/\s/g, "");
+      const p2 = await openPage(browser);
+      await p2.goto(`/c#${code}`);
+      await expect(p2.getByRole("button", { name: "Join this chat" })).toBeVisible();
+      await p2.goto("/");
+      await p2.goto(`/c#${code}`);
+      await p2.getByRole("button", { name: "Join this chat" }).click();
+      await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "paired", { timeout: 15_000 });
+
+      const p3 = await openPage(browser);
+      await p3.goto(`/c#${code}`);
+      await expect(p3.getByRole("heading", { name: "This chat already has two people, or it has ended." })).toBeVisible();
+      await expect(p3.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+      await expect(p3.getByRole("button", { name: "Start a new chat" })).toBeVisible();
+    });
+
+    test("the ended screen carries the wordmark and one next step", async ({ browser }) => {
+      const [, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
+      await chatAction(p2, "Leave chat");
+      await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+      await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
+      await expect(p2.locator(".wordmark")).toBeVisible();
+      await expect(p2.getByRole("button")).toHaveCount(1);
+    });
+  });
+});

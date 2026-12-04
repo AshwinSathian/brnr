@@ -70,6 +70,8 @@ export function ChatRefusal({ refusal, onStartNew, onTakeOver }: Props): React.R
   const c = copyFor(refusal);
   return (
     <main className={refusal.kind === "ended" ? "center-screen ended-screen" : "center-screen"}>
+      {/* A designed close: the brand, what happened, one way on. */}
+      <p className="wordmark ended-wordmark" translate="no" aria-hidden="true">BRNR</p>
       <span className="ended-icon" aria-hidden="true" data-ember={burned(refusal) || undefined}>
         {c.icon}
       </span>

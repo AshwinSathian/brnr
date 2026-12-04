@@ -15,18 +15,15 @@ test.describe("Start Page", () => {
     await expect(page.getByText("The encryption hasn't been independently audited.", { exact: false })).toBeVisible();
   });
 
-  test("leads with one action; the timer sits behind Change (O5, UX-1)", async ({ page }) => {
+  test("leads with one action; the timer sits under it as four choices (O5, UX-1)", async ({ page }) => {
     const start = page.getByRole("button", { name: "Start a chat" });
     await expect(start).toBeVisible();
     await expect(page.getByText("Messages burn when the chat ends, 24 hours after it starts.")).toBeVisible();
-    await expect(page.getByRole("radio")).toHaveCount(0);
-    const change = page.getByRole("button", { name: "Change" });
-    await expect(change).toHaveAttribute("aria-expanded", "false");
-    await change.click();
-    await expect(page.getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
     for (const label of ["1 hour", "4 hours", "24 hours", "Until you both leave"]) {
       await expect(page.getByRole("radio", { name: label, exact: true })).toBeVisible();
     }
+    await expect(page.getByRole("radio", { name: "24 hours", exact: true })).toBeChecked();
   });
 
   for (const [label, line] of [
@@ -35,7 +32,6 @@ test.describe("Start Page", () => {
     ["Until you both leave", "Gone 10 minutes after you've both left, or 24 hours after it starts."],
   ] as const) {
     test(`the ${label} timer says what it does`, async ({ page }) => {
-      await page.getByRole("button", { name: "Change" }).click();
       await page.getByRole("radio", { name: label, exact: true }).check();
       await expect(page.getByText(line)).toBeVisible();
     });
@@ -43,7 +39,6 @@ test.describe("Start Page", () => {
 
   test("Start a chat creates the chat on the server and opens /chat, code not in the URL", async ({ page }) => {
     const created = page.waitForRequest((r) => r.url().endsWith("/v1/chats") && r.method() === "POST");
-    await page.getByRole("button", { name: "Change" }).click();
     await page.getByRole("radio", { name: "1 hour" }).check();
     await page.getByRole("button", { name: "Start a chat" }).click();
     const body = (await created).postDataJSON() as Record<string, string>;

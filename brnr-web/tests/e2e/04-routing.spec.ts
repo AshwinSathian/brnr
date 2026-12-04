@@ -32,7 +32,11 @@ test.describe("Routing & Deep Links", () => {
     await expect(page.locator("text=Privacy").first()).toBeVisible({ timeout: 8000 });
   });
 
-  test("/c#<code> reads the fragment, drops it from the URL, and calls nothing before the tap", async ({ page }) => {
+  // Before the tap the page may only ask whether the chat can be joined (sign-in and the
+  // availability check, which claims nothing); the seat is claimed on /chat after the tap.
+  const CHECK_ONLY = /\/v1\/(auth\/burner|chats\/availability)$/;
+
+  test("/c#<code> reads the fragment, drops it from the URL, and claims nothing before the tap", async ({ page }) => {
     await goToStart(page);
     const id = randomChatId();
     const urls: string[] = [];
@@ -43,7 +47,7 @@ test.describe("Routing & Deep Links", () => {
     expect(page.url()).not.toContain(id);
     await expect(page.getByText(`${id.slice(0, 4)} ${id.slice(4, 8)} ${id.slice(8)}`)).toBeVisible();
     await observe(page, 500);
-    expect(urls.filter((u) => u.includes("/v1/"))).toEqual([]);
+    expect(urls.filter((u) => u.includes("/v1/") && !CHECK_ONLY.test(u))).toEqual([]);
     expect(urls.some((u) => u.includes(id))).toBe(false);
 
     await page.getByRole("button", { name: "Join this chat" }).click();
@@ -51,7 +55,7 @@ test.describe("Routing & Deep Links", () => {
     expect(page.url()).not.toContain(id);
   });
 
-  test("the invite page explains itself and shows the timer from the link, with no request before the tap (UX-10)", async ({ page }) => {
+  test("the invite page explains itself and shows the timer from the link, with no claim before the tap (UX-10)", async ({ page }) => {
     await goToStart(page);
     const id = randomChatId();
     const reqs: Array<{ url: string; type: string }> = [];
@@ -64,8 +68,8 @@ test.describe("Routing & Deep Links", () => {
     await expect(page).toHaveTitle("Join chat · BRNR");
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute("content", "noindex");
     await observe(page, 1500);
-    // The page load itself fetches the app's own files; the app fetches nothing.
-    const calls = reqs.filter((r) => ["fetch", "xhr", "websocket", "eventsource"].includes(r.type) || r.url.includes("/v1/"));
+    // The page load fetches the app's own files; the app only checks availability.
+    const calls = reqs.filter((r) => (["fetch", "xhr", "websocket", "eventsource"].includes(r.type) || r.url.includes("/v1/")) && !CHECK_ONLY.test(r.url));
     expect(calls).toEqual([]);
     expect(reqs.some((r) => r.url.includes(id))).toBe(false);
     // An unknown timer in the fragment is not shown.

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
-import type { ChatTtlOption } from "@brnr/contracts";
+import type { ChatAvailabilityStatus, ChatTtlOption } from "@brnr/contracts";
+import { checkChatAvailability } from "../api/chats";
 import { Button } from "../components/ui/Button";
 import { ensureSeat, getSeat } from "../crypto/e2ee";
 import { formatChatCode, parseInvite } from "../lib/chatCode";
@@ -13,9 +14,10 @@ type Invite = { code: string; ttl: ChatTtlOption | null };
 
 /**
  * `/c#<code>.<ttl>`, the invite page (D5, UX-10). The code and timer come from the fragment,
- * which never leaves the browser, and the URL becomes `/c` at once. Nothing touches the
- * network before the tap, so a link previewer can't take the seat. The timer is the
- * creator's claim, shown as-is; the server's is the one that counts.
+ * which never leaves the browser, and the URL becomes `/c` at once. Opening it only asks
+ * whether the chat can still be joined (the availability check claims nothing), so a link
+ * previewer can't take the seat; the seat is claimed on the tap. The timer is the creator's
+ * claim, shown as-is; the server's is the one that counts.
  */
 export function JoinPage(): React.ReactElement {
   const location = useLocation();
@@ -59,10 +61,44 @@ export function JoinPage(): React.ReactElement {
   return <InviteBody key={code} code={code} ttl={invite?.ttl ?? null} />;
 }
 
+const NO_SEAT: Partial<Record<ChatAvailabilityStatus, [string, string]>> = {
+  unavailable: ["This chat already has two people, or it has ended.", "Ask whoever sent the link to start a new chat with you."],
+  not_found: ["No chat with that code.", "Check it with whoever sent it."],
+};
+
 function InviteBody({ code, ttl }: Invite): React.ReactElement {
   const navigate = useNavigate();
   const [joining, setJoining] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Said before any Join button (live #22): the API can't tell full from ended, so one line
+  // covers both. A failed check shows the invite; the claim on /chat has the last word. A
+  // browser that holds a seat here skips it: the chat is full because it's in it.
+  const [status, setStatus] = useState<ChatAvailabilityStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getSeat(code)
+      .then((seat) => (seat ? null : checkChatAvailability(code)))
+      .then(
+        (s) => live && s && setStatus(s),
+        () => undefined,
+      );
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  const noSeat = status ? NO_SEAT[status] : undefined;
+  if (noSeat) {
+    return (
+      <main className="center-screen ended-screen">
+        <title>Join chat · BRNR</title>
+        <meta name="robots" content="noindex" />
+        <p className="wordmark ended-wordmark" translate="no" aria-hidden="true">BRNR</p>
+        <h1 className="ended-title">{noSeat[0]}</h1>
+        <p className="body-text ended-body">{noSeat[1]}</p>
+        <Button onClick={() => void navigate("/", { replace: true })}>Start a new chat</Button>
+      </main>
+    );
+  }
   return (
     <main className="center-screen invite">
       <title>Join chat · BRNR</title>
