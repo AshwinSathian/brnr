@@ -811,16 +811,6 @@
 .report-item-head { display: flex; justify-content: space-between; gap: var(--sp-2); }
 .report-text { font-size: var(--text-sm); line-height: var(--leading-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* ── Document pages (Privacy) ──────────────────────────────────────────────── */
-.doc-page { display: flex; flex-direction: column; align-items: center; padding-block: var(--sp-12) var(--sp-12); padding-inline: var(--sp-6); }
-.doc { inline-size: 100%; max-inline-size: 40rem; }
-.doc-head { text-align: center; margin-block-end: var(--sp-12); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
-.doc-wordmark { font-size: var(--text-xl); text-decoration: none; }
-.doc-sections { display: flex; flex-direction: column; gap: var(--sp-8); }
-.doc-h2 { font-family: var(--font-display); font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; margin-block-end: var(--sp-3); }
-.doc-list { padding-inline-start: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); }
-.doc-canary { border-inline-start: 3px solid var(--border-control); display: flex; flex-direction: column; gap: var(--sp-2); }
-.doc-foot { margin-block-start: var(--sp-12); text-align: center; }
 .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
 .msg-mine { align-items: flex-end; }
 .msg-nick { font-weight: 600; margin-block-end: 2px; margin-inline-start: var(--sp-1); }
@@ -1280,7 +1270,7 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   .rail-action:hover, .rail-link:hover { background: var(--panel-hover); }
 }
 
-/* ── S7: start, waiting, invite, ended, privacy ──────────────────────────── */
+/* ── S7: start, waiting, invite, ended ──────────────────────────────────── */
 /* The timer as a fuse: four choices on one line over a fuse lit as far as the choice. The
    radios stay real (arrows move them); under forced colours they show as drawn. */
 .ttl-fuse legend { text-align: center; inline-size: 100%; }
@@ -1323,7 +1313,6 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   inset-inline: 0;
   font-size: var(--text-xl);
 }
-.doc-back { align-self: start; }
 /* A long status and timer share one line: the chip gives way first, with an ellipsis (its
    name keeps the whole phrase), so it never runs under the header's buttons. */
 .chat-header-phase { flex-shrink: 0; }

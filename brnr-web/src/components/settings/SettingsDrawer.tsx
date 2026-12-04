@@ -1,5 +1,4 @@
 import React, { useId, useState } from "react";
-import { Link } from "react-router-dom";
 import { Moon, Sun, Monitor, ChevronRight } from "lucide-react";
 import { NICKNAME_MAX_LEN } from "@brnr/contracts";
 import { Dialog } from "../ui/Dialog";
@@ -124,10 +123,11 @@ export function SettingsDrawer({
         <Section title="About">
           <p className="toggle-label" translate="no">BRNR</p>
           <p className="helper">Burner chats for two, with no accounts.</p>
-          <Link to="/privacy" className="settings-link">
+          {/* A new tab: the drawer opens during a chat, and leaving would end it here. */}
+          <a href="https://brnr.ashwinsathian.com/privacy" target="_blank" rel="noopener noreferrer" className="settings-link">
             Privacy policy
             <ChevronRight size={16} className="icon-dir" aria-hidden="true" />
-          </Link>
+          </a>
         </Section>
 
         <p className="helper settings-foot">

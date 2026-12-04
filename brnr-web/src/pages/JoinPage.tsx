@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, ViewTransition } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import type { ChatTtlOption } from "@brnr/contracts";
 import type { Bundle } from "brnr-e2ee";
@@ -210,8 +210,8 @@ function InviteBody({ code, ttl, invite }: InviteProps): React.ReactElement {
       <p className="error-text" role="alert">
         {failed ? "Couldn't join. This browser may not allow storage here. Try again." : ""}
       </p>
-      {/* replace: the /c entry would otherwise keep the link, invite and all, in history (SEC-7). */}
-      <Link to="/privacy" replace className="settings-link">How BRNR handles your data</Link>
+      {/* A new tab: leaving this one would keep the /c entry, invite and all, in history (SEC-7). */}
+      <a href="https://brnr.ashwinsathian.com/privacy" target="_blank" rel="noopener noreferrer" className="settings-link">How BRNR handles your data</a>
     </main>
   );
 }

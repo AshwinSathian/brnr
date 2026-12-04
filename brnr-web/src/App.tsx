@@ -107,7 +107,12 @@ function reloadOnce(err: unknown): Promise<never> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
 }
 const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage }), reloadOnce));
-const PrivacyPage = lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }), reloadOnce));
+
+/** The privacy policy lives on the brand site; old bookmarks and cached links still land there. */
+function PrivacyRedirect(): null {
+  useEffect(() => location.replace("https://brnr.ashwinsathian.com/privacy"), []);
+  return null;
+}
 
 function RouteFocus(): null {
   const { pathname } = useLocation();
@@ -138,7 +143,7 @@ function RouteFocus(): null {
 
 /**
  * Every route renders at once (WQ-4): sign-in happens on the first action that needs the API,
- * so / and /privacy never call it and Start paints without waiting on the network.
+ * so / never calls it and Start paints without waiting on the network.
  */
 function AppRoutes(): React.ReactElement {
   // Chats past their end leave nothing in this browser (D17): at startup, every few minutes
@@ -165,7 +170,7 @@ function AppRoutes(): React.ReactElement {
         <Route path="/start" element={<StartPage />} />
         <Route path="/c" element={<JoinPage />} />
         <Route path="/chat" element={<ChatPage />} />
-        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/privacy" element={<PrivacyRedirect />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </ViewTransition>

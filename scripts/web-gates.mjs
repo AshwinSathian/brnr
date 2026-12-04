@@ -6,7 +6,7 @@
 //      settings and the build's _headers (connect-src pointed at that API), on a free port,
 //   3. checks every path's headers against serve.json, which the PM2 copy on brnr. still uses
 //      (scripts/web-live.mjs, the same check C5 runs live),
-//   4. Lighthouse (mobile) on /, /start and /privacy: perf ≥ 95, a11y 100, best practices ≥ 95,
+//   4. Lighthouse (mobile) on / and /start: perf ≥ 95, a11y 100, best practices ≥ 95,
 //   5. the mocked Playwright suite (incl. the axe sweep) against it.
 // The real-socket specs (09-*) need the local test stack and run separately (DEVELOPMENT.md).
 // Usage: node scripts/web-gates.mjs [--no-e2e]   Exit 1 on any miss.
@@ -20,7 +20,7 @@ import { checkHosts } from "./web-live.mjs";
 
 export const LH_MIN = { performance: 95, accessibility: 100, "best-practices": 95 };
 const LIGHTHOUSE = "lighthouse@13.6.0";
-const ROUTES = ["/", "/start", "/privacy"];
+const ROUTES = ["/", "/start"];
 const NO_API = "http://127.0.0.1:9";
 const toNoApi = (text) => text.replace(/connect-src [^;\n]*/, `connect-src 'self' ${NO_API} ws://127.0.0.1:9`);
 

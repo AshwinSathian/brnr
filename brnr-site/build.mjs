@@ -142,7 +142,10 @@ function render(file) {
         ]
       : []),
     `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
+    // Both faces preload: the fallbacks are sized for regular weight, so a late body face still
+    // moved bold inline text such as <code> (CLS 0.0001 on /security in about 1 run in 4).
     `<link rel="preload" href="/fonts/${fontFile.DISPLAY}" as="font" type="font/woff2" crossorigin>`,
+    `<link rel="preload" href="/fonts/${fontFile.BODY}" as="font" type="font/woff2" crossorigin>`,
     `<style>${css}</style>`,
     `<script type="speculationrules">${rules}</script>`,
     ...(path === "/" ? [`<script type="application/ld+json">${jsonLd(body)}</script>`] : []),
@@ -167,8 +170,10 @@ ${footer}
 
 for (const file of readdirSync(join(here, "src/pages"))) render(file);
 
-// Headers for every response (SPEC.md, Headers on the site). Rules that both match a path join
-// their values with a comma, so Cache-Control is set per path, never on /*.
+// Headers for every response (SPEC.md, Headers on the site). Every response is no-cache and
+// no-transform (no-transform stops Cloudflare's JavaScript Detections injecting a script into the
+// HTML, 404s included). Rules that both match a path join their values with a comma, so /fonts/*
+// detaches Cache-Control before setting its own.
 writeFileSync(
   join(dist, "_headers"),
   `/*
@@ -179,21 +184,11 @@ writeFileSync(
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: accelerometer=(), autoplay=(), browsing-topics=(), camera=(), clipboard-read=(), clipboard-write=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()
+  Cache-Control: no-cache, no-transform
 
-/
-  Cache-Control: no-cache
-/security
-  Cache-Control: no-cache
-/privacy
-  Cache-Control: no-cache
-/sw.js
-  Cache-Control: no-cache
 /fonts/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
-
-# The workers.dev preview stays out of search; brnr. is the one indexed home.
-https://brnr-site.:subdomain.workers.dev/*
-  X-Robots-Tag: noindex
 `,
 );
 

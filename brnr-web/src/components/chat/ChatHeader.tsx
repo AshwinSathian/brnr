@@ -1,5 +1,4 @@
 import React, { useId, useState, ViewTransition } from "react";
-import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   Copy,
@@ -261,7 +260,7 @@ export function BurnExplainer({
             <p className="body-text">Server logs keep chat activity for 2 days. They never include chat codes.</p>
           </div>
           <p className="helper">BRNR's encryption has not been independently audited.</p>
-          <Link to="/privacy" className="settings-link">Read the privacy policy</Link>
+          <a href="https://brnr.ashwinsathian.com/privacy" target="_blank" rel="noopener noreferrer" className="settings-link">Read the privacy policy</a>
         </div>
       </Dialog>
   );

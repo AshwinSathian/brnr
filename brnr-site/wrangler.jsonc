@@ -1,8 +1,11 @@
 // BRNR's brand site: static assets only, no Worker script (PLAN.md decision 2). Requests for
 // static assets are free and don't count against the account's 100,000 Worker requests a day.
-// S1 serves it at a workers.dev preview only; S3 adds the brnr.ashwinsathian.com Custom Domain.
+// `npm -w brnr-site run deploy` puts it on brnr.ashwinsathian.com (S3 of docs/plans/brand-site);
+// rollback is in MAINTENANCE.md. The workers.dev preview from S1 is off: brnr. is the one home.
 {
   "name": "brnr-site",
+  // The owner's personal account; the login also reaches another, and a deploy must not prompt.
+  "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
   "compatibility_date": "2026-09-15",
   "assets": {
     "directory": "./dist",
@@ -10,7 +13,8 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
-  "workers_dev": true,
+  "routes": [{ "pattern": "brnr.ashwinsathian.com", "custom_domain": true }],
+  "workers_dev": false,
   "preview_urls": false,
   // Off (ZSEC-3, as on the fallback Worker): Cloudflare kept sampled request logs for 3 days,
   // longer than the Privacy page promises.

@@ -26,10 +26,24 @@ test.describe("Routing & Deep Links", () => {
     await expect(page).toHaveURL("/");
   });
 
-  test("/privacy renders privacy content", async ({ page }) => {
+  test("/ names no canonical page: the brand site on brnr. is the canonical one", async ({ page }) => {
+    await goToStart(page);
+    await page.goto("/");
+    await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+  });
+
+  test("/privacy sends the browser to the site's privacy page", async ({ page }) => {
+    // Never reach the real site: catch the navigation and answer it locally.
+    const asked: string[] = [];
+    await page.route("https://brnr.ashwinsathian.com/**", (r) => {
+      asked.push(r.request().url());
+      return r.fulfill({ status: 200, contentType: "text/html", body: "<title>site</title>" });
+    });
     await mockAuth(page);
     await page.goto("/privacy");
-    await expect(page.locator("text=Privacy").first()).toBeVisible({ timeout: 8000 });
+    await expect(page).toHaveURL("https://brnr.ashwinsathian.com/privacy");
+    expect(asked).toEqual(["https://brnr.ashwinsathian.com/privacy"]);
   });
 
   // Before the tap the page may only ask whether the chat can be joined (sign-in and the
@@ -181,14 +195,23 @@ test.describe("Routing & Deep Links", () => {
 
   test("each route has its own title, and focus moves to the new page's h1 (A11Y-7, WQ-14)", async ({ page }) => {
     await goToStart(page);
+    await page.goto("/c");
+    await expect(page).toHaveTitle("Join chat · BRNR");
+    await page.getByRole("button", { name: "Start a new chat" }).click();
+    await expect(page).toHaveURL("/");
     await expect(page).toHaveTitle("BRNR: burner chats for two");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  });
+
+  test("the invite page's privacy link opens the site's page in a new tab, leaving /c out of history (SEC-7)", async ({ page }) => {
+    await goToStart(page);
     const { bundle, link } = makeInvite();
     await mockChatAvailability(page, "waiting", bundle);
     await page.goto(link);
-    await page.getByRole("link", { name: "How BRNR handles your data" }).click();
-    await expect(page).toHaveURL(/\/privacy$/);
-    await expect(page).toHaveTitle("Privacy · BRNR");
-    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    const a = page.getByRole("link", { name: "How BRNR handles your data" });
+    await expect(a).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
+    await expect(a).toHaveAttribute("target", "_blank");
+    await expect(a).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   test("/c with no code or a bad one says the link has no code", async ({ page }) => {

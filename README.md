@@ -130,7 +130,7 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 | [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, DTOs, event names, route constants; source of truth |
 | [`brnr-api`](brnr-api/) | NestJS 12 backend: REST auth/devices/chats, Socket.IO chat gateway, Redis |
 | [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android (paused) |
-| [`brnr-web`](brnr-web/) | React 19 / Vite 8 PWA: browser client, live at https://brnr.ashwinsathian.com |
+| [`brnr-web`](brnr-web/) | React 19 / Vite 8 PWA: browser client, live at https://chat.brnr.ashwinsathian.com |
 
 ---
 

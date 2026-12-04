@@ -13,7 +13,8 @@ framework and no JavaScript on the pages. The plan and the content spec are in
 | `npm -w brnr-site run check` | Build, static gates (`scripts/site-gates.mjs`), the banned-claims test, `web-tells.sh`, and axe in a browser (C1) |
 | `npm -w brnr-site run lighthouse` | Lighthouse mobile on each page: performance at least 98, the rest 100, CLS 0 (C2) |
 | `npm -w brnr-site run test:e2e` | The browser suite against `wrangler dev`: headers, redirects keeping the `#`, the old service worker removing itself, requests, design rules, axe (C3) |
-| `npm -w brnr-site run deploy:preview` | Builds, gates and deploys to the Worker's workers.dev address |
+| `npm -w brnr-site run deploy` | Builds, gates and deploys to `brnr.ashwinsathian.com` |
+| `node scripts/site-live.mjs` | The live site against `dist/`: bytes, headers, redirects, no edge rewrites (C6) |
 
 The e2e suite builds brnr-web for the old service worker test, uses ports 8811 and 8812, and
 needs `openssl` for the stand-in chat host.
@@ -33,6 +34,8 @@ needs `openssl` for the stand-in chat host.
   and `ascent-override` and `descent-override` to `fontBoundingBoxAscent` and
   `fontBoundingBoxDescent` divided by that ratio (values in `build.mjs`, `FALLBACK`).
 - **`_headers`** is written by `build.mjs`, because the CSP carries the inline style's hash.
+  Every response is `no-cache, no-transform`: `no-transform` stops Cloudflare's JavaScript
+  Detections (Bot Fight Mode) injecting a script into the HTML. Only `/fonts/*` is immutable.
   `_redirects`, `robots.txt`, `llms.txt` and `sw.js` are in `public/`.
 - **`og-image.png`** (1200×630) was rendered in Chromium from the site's fonts and tokens. It's
   the only image over 10 KB, and no page loads it.
@@ -41,5 +44,7 @@ needs `openssl` for the stand-in chat host.
 
 It removes the old app's service worker from returning visitors' browsers: it clears the old
 caches, unregisters, and reloads each open tab so it shows the site. Keep it until at least
-2027-06 (MAINTENANCE.md). A worker sees each tab at the URL it was loaded with, not where the app
-moved it later with the history API, so only a tab loaded at `/chat` is left running.
+2027-06 (MAINTENANCE.md). A tab with a chat open is never reloaded: the old app holds the Web
+Lock `brnr-seat:<chatId>` while a chat is open, and the worker skips that lock's holder. Chromium
+names the holder with an id that matches no tab, so there no tab is reloaded, and each shows the
+site on its next navigation.

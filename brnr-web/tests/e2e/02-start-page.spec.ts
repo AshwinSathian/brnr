@@ -131,22 +131,21 @@ test.describe("Start Page", () => {
     await page.getByText("What our server sees").click();
     await expect(page.getByText("Your messages, encrypted.", { exact: false })).toBeVisible();
     await expect(page.getByText("Your nickname, if you set one.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
   });
 });
 
 test.describe("Boot without sign-in (WQ-4)", () => {
-  for (const path of ["/", "/privacy"]) {
-    test(`${path} renders without calling the API`, async ({ page }) => {
-      const api: string[] = [];
-      page.on("request", (r) => {
-        if (r.url().includes("/v1/")) api.push(r.url());
-      });
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await observe(page, 1000);
-      expect(api).toEqual([]);
+  test("/ renders without calling the API", async ({ page }) => {
+    const api: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/v1/")) api.push(r.url());
     });
-  }
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await observe(page, 1000);
+    expect(api).toEqual([]);
+  });
 
   test("a busy API (429) gets its own words, and the page stays usable", async ({ page }) => {
     await page.route("**/v1/auth/burner", (r) => r.fulfill({ status: 429, body: "{}" }));

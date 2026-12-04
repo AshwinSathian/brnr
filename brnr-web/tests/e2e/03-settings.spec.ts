@@ -60,8 +60,12 @@ test.describe("Settings Drawer", () => {
     ).toBeVisible({ timeout: 4000 });
   });
 
-  test("Privacy Policy link visible", async ({ page }) => {
-    await expect(page.getByRole("dialog", { name: "Settings" }).locator("a[href*='privacy']")).toBeVisible({ timeout: 4000 });
+  test("Privacy Policy link opens the site's page in a new tab, so the chat stays open", async ({ page }) => {
+    const a = page.getByRole("dialog", { name: "Settings" }).getByRole("link", { name: "Privacy policy" });
+    await expect(a).toBeVisible({ timeout: 4000 });
+    await expect(a).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
+    await expect(a).toHaveAttribute("target", "_blank");
+    await expect(a).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   test("has no Reset onboarding or Report a concern rows", async ({ page }) => {

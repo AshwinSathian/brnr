@@ -1,13 +1,13 @@
 // A Worker in front of the tunnel. It passes every request to the origin untouched and answers
 // itself only when the origin cannot be reached (src/index.js says exactly when). See README.md.
 {
-  
   "name": "brnr-fallback",
   "main": "src/index.js",
   "compatibility_date": "2026-09-15",
   "workers_dev": false,
+  // brnr. left in S3 of docs/plans/brand-site: the brand site's Worker owns it now. The down page
+  // stays in src/index.js until S4, because S3's rollback (MAINTENANCE.md) puts the route back.
   "routes": [
-    { "pattern": "brnr.ashwinsathian.com/*", "zone_name": "ashwinsathian.com" },
     { "pattern": "brnr-api.ashwinsathian.com/*", "zone_name": "ashwinsathian.com" }
   ],
   // The account's daily request count lives in Booklet's fallback Worker: both Workers share

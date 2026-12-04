@@ -111,15 +111,12 @@ test.describe("axe sweep (TO-9, L5)", () => {
     expect(await scan(page)).toEqual([]);
   });
 
-  test("invite page and Privacy", async ({ page }) => {
+  test("invite page", async ({ page }) => {
     await goToStart(page);
     const { bundle, link } = makeInvite();
     await mockChatAvailability(page, "waiting", bundle);
     await page.goto(link);
     await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
-    expect(await scan(page)).toEqual([]);
-    await page.goto("/privacy");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); // a lazy route
     expect(await scan(page)).toEqual([]);
   });
 

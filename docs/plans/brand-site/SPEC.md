@@ -148,8 +148,9 @@ The page should look edited, not assembled. Specifically:
   before it ships; if Chrome won't do it, delete the block and the CSP keyword.
 - Each HTML page with its inlined CSS: at most 30 KB gzipped.
 - Fonts: the two woff2 files the app already ships (subset Bricolage display and Figtree), at most
-  90 KB together; the display face preloaded; fallback faces with `size-adjust` so swapping
-  causes no layout shift.
+  90 KB together; both preloaded (the body face since 2026-12-05: the fallbacks are sized for
+  regular weight, so a late body face moved bold inline text); fallback faces with `size-adjust`
+  so swapping causes no layout shift.
 - The OG image is the only image over 10 KB; it's never loaded by the page itself.
 - Lighthouse mobile on every page: Performance at least 0.98, Accessibility, Best Practices and
   SEO all 1.0. CLS 0.
@@ -186,7 +187,8 @@ form-action 'none'; frame-ancestors 'none'` (`connect-src 'self'` added in S1: L
 robots.txt audit fetches from inside the page, and the page runs no script that could use it), plus HSTS with `includeSubDomains`,
 `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy:
 same-origin`, a `Permissions-Policy` that denies everything, and immutable caching for fonts.
-HTML and `/sw.js` are `no-cache`.
+Every other response, HTML, `/sw.js` and the 404 included, is `no-cache, no-transform`
+(changed 2026-12-05: `no-transform` stops Cloudflare's JavaScript Detections injecting a script).
 
 ## The old app's service worker
 

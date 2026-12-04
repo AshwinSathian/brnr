@@ -492,7 +492,7 @@ test.describe("@rail desktop rail", () => {
   });
 });
 
-test.describe("@start start, waiting, invite, ended, privacy", () => {
+test.describe("@start start, waiting, invite, ended", () => {
   test("the timer is a fuse of four choices, inline: arrows move it and the sentence follows", async ({ page }) => {
     await goToStart(page);
     await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
@@ -514,14 +514,6 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
     expect(await styleOf(page, html, ".bubble", "opacity")).toBe("1");
     const ash = await styleOf(page, '<div class="bubble bubble-mine" style="background: var(--bubble-mine-3)">x</div>', ".bubble", "background-color");
     expect(await styleOf(page, html, ".bubble", "background-color")).toBe(ash);
-  });
-
-  test("privacy has a way back at the top", async ({ page }) => {
-    await page.goto("/privacy");
-    const back = page.getByRole("link", { name: "Back to BRNR" }).first();
-    await expect(back).toBeInViewport();
-    await back.click();
-    await expect(page).toHaveURL(/\/$/);
   });
 
   test.describe("real sockets", () => {

@@ -9,7 +9,7 @@
 # ponytail: alerts reach only this Mac's screen; add an off-machine monitor if nobody watches it.
 set -uo pipefail
 STATE="${BRNR_PROBE_STATE:-$HOME/.brnr/probe.state}"
-URLS="${BRNR_PROBE_URLS:-https://brnr-api.ashwinsathian.com/v1/health https://brnr.ashwinsathian.com/}"
+URLS="${BRNR_PROBE_URLS:-https://brnr-api.ashwinsathian.com/v1/health https://chat.brnr.ashwinsathian.com/}"
 THRESHOLD=3
 SMOKE_REQUEST="${BRNR_SMOKE_REQUEST:-$HOME/.brnr/smoke.request}"
 SMOKE_LAST="${BRNR_SMOKE_LAST:-$HOME/.brnr/smoke.last}"

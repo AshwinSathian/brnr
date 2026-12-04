@@ -403,6 +403,10 @@ test("the burn explainer says this chat's real timer, what no timer reaches, and
   await expect(d.getByText("Messages either of you reports.", { exact: false })).toBeVisible();
   await expect(d.getByText("BRNR's encryption has not been independently audited.")).toBeVisible();
   await expect(d.getByText("24 hours", { exact: false })).toHaveCount(0);
+  // A new tab: leaving this one would leave the chat.
+  const privacy = d.getByRole("link", { name: "Read the privacy policy" });
+  await expect(privacy).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
+  await expect(privacy).toHaveAttribute("target", "_blank");
 });
 
 test("expiry as material: every bubble burns down by shape, and a message near its end says when (L7, UX-5)", async ({ browser }) => {

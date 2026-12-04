@@ -111,8 +111,10 @@ export function checkPage(path, html, { styleHash }) {
   const other = html.replace(/mailto:[^"]+/g, "").match(OTHER_ORIGIN);
   if (other) at(`links or loads another origin: ${other[0]}`);
   const preload = (html.match(/<link [^>]*rel="preload"[^>]*>/g) ?? []).filter((l) => attr(l, "as") === "font");
-  if (preload.length !== 1 || !/display/.test(attr(preload[0], "href") ?? "") || !/\scrossorigin[\s>]/.test(preload[0]))
-    at("expected exactly one crossorigin font preload, the display face");
+  // Both faces: a late body face moved bold inline text (PLAN.md Log, 2026-12-05).
+  const faces = preload.map((l) => attr(l, "href") ?? "").sort();
+  if (preload.length !== 2 || !/display/.test(faces[0]) || !/figtree/.test(faces[1]) || !preload.every((l) => /\scrossorigin[\s>]/.test(l)))
+    at("expected two crossorigin font preloads, the display and body faces");
 
   const gz = gzipSync(html).length;
   if (gz > HTML_GZIP_MAX) at(`${gz} B gzipped > ${HTML_GZIP_MAX}`);
@@ -192,11 +194,12 @@ export function checkHeaders(text, styleHash) {
   for (const feature of ["camera", "microphone", "geolocation", "payment", "usb", "browsing-topics"])
     if (!pp.includes(`${feature}=()`)) f.push(`Permissions-Policy must deny ${feature}`);
   if (/=\((?!\))/.test(pp)) f.push("Permissions-Policy allows something");
-  if ("cache-control" in all) f.push("/* must not set Cache-Control (rules that both match join their values with a comma)");
-  for (const p of [...Object.keys(PAGES), "/sw.js"]) if (blocks[p]?.["cache-control"] !== "no-cache") f.push(`${p} must be Cache-Control: no-cache`);
-  if (!/immutable/.test(blocks["/fonts/*"]?.["cache-control"] ?? "")) f.push("/fonts/* must be immutable");
-  const dev = Object.entries(blocks).find(([k]) => k.startsWith("https://") && k.includes("workers.dev"));
-  if (dev?.[1]["x-robots-tag"] !== "noindex") f.push("workers.dev hosts must send X-Robots-Tag: noindex");
+  // no-transform keeps Cloudflare's JavaScript Detections (Bot Fight Mode) from injecting a
+  // script into the HTML, 404s included, so /* carries it (PLAN.md Log, 2026-12-05).
+  if (all["cache-control"] !== "no-cache, no-transform") f.push("/* must be Cache-Control: no-cache, no-transform");
+  // Rules that both match join their values with a comma: /fonts/* must detach /*'s first.
+  if (!/^\/fonts\/\*\n  ! Cache-Control\n  Cache-Control: [^\n]*immutable/m.test(text)) f.push("/fonts/* must detach Cache-Control, then be immutable");
+  for (const [p, b] of Object.entries(blocks)) if (p !== "/*" && p !== "/fonts/*" && "cache-control" in b) f.push(`${p} sets Cache-Control again (it joins /*'s)`);
   return f;
 }
 
@@ -236,6 +239,17 @@ export function checkSecurityTxt(text, contact, now = new Date()) {
   return f;
 }
 
+// ZTO-3: a warrant canary that isn't renewed reads as a legal event. The owner renews the month on
+// the Privacy page (MAINTENANCE.md, Monthly); this fails once it is two months old, so a missed
+// month blocks check:all (and so a push) before it becomes two.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function canaryAge(html, now) {
+  const m = /As of <strong>(\w+) (\d{4})<\/strong>/.exec(html);
+  const month = MONTHS.indexOf(m?.[1] ?? "");
+  if (month < 0) return Infinity;
+  return (now.getFullYear() - Number(m[2])) * 12 + now.getMonth() - month;
+}
+
 export function checkLlms(text) {
   const f = [];
   if (!/^# BRNR\n/.test(text)) f.push("llms.txt must start with '# BRNR'");
@@ -247,7 +261,7 @@ export const sha256 = (s) => createHash("sha256").update(s).digest("base64");
 
 const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
 
-export function checkDist(dist, { today = new Date().toISOString().slice(0, 10), contact = securityContact() } = {}) {
+export function checkDist(dist, { now = new Date(), today = now.toISOString().slice(0, 10), contact = securityContact() } = {}) {
   if (!existsSync(dist) || !walk(dist).length) return [`no build in ${dist}`];
   const f = [];
   const files = walk(dist).map((p) => relative(dist, p));
@@ -268,6 +282,7 @@ export function checkDist(dist, { today = new Date().toISOString().slice(0, 10),
   f.push(...checkSitemap(read("sitemap.xml"), today));
   f.push(...checkSecurityTxt(read(".well-known/security.txt"), contact));
   f.push(...checkLlms(read("llms.txt")));
+  if (!(canaryAge(read(PAGES["/privacy"]), now) < 2)) f.push("privacy.html: renew the warrant canary month (MAINTENANCE.md, Monthly)");
   for (const file of [...Object.values(PAGES), "404.html"])
     if (!read(file).includes(`href="mailto:${contact}?subject=%5BBRNR%20Security%5D"`)) f.push(`${file}: no "Report a vulnerability" mailto with the [BRNR Security] subject`);
 

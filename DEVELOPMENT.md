@@ -97,7 +97,7 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 
 ## Live dist: `npm -w brnr-web run build` is a deploy
 
-PM2 serves `brnr-web/dist` as production (`brnr.ashwinsathian.com`), and the PM2 API on `127.0.0.1:3000` is production too. So:
+`npm -w brnr-web run deploy` uploads `brnr-web/dist` to the `brnr-web` Worker (`chat.brnr.ashwinsathian.com`), and until S4 of `docs/plans/brand-site` PM2 also serves it on `127.0.0.1:4174` as the web rollback. The PM2 API on `127.0.0.1:3000` is production too. So:
 
 - **Never run `npm -w brnr-web run build` mid-work.** It builds a release into `brnr-web/releases/` and switches `dist` to it, so the live site changes on the next request. Build only to deploy; undo with `scripts/rollback.sh web`.
 - **Never point tests at :3000 or :4174.** Both are production.

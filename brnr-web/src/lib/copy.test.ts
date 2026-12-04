@@ -14,9 +14,8 @@ const manifest = JSON.parse(readFileSync(join(root, "..", "public", "manifest.js
 
 describe("copy hygiene (L6, Appendix B)", () => {
   it("the timer's words live in ttlCopy only", () => {
-    // The Privacy page states retention in hours on purpose; everything else asks ttlCopy.
     const hits = sources
-      .filter(([p, s]) => !["lib/ttlCopy.ts", "pages/PrivacyPage.tsx"].includes(p) && /\b24[  -]hours?\b|This session/.test(s.replace(/(^|[^:])\/\/.*$|\/\*[\s\S]*?\*\//gm, "$1")))
+      .filter(([p, s]) => p !== "lib/ttlCopy.ts" && /\b24[  -]hours?\b|This session/.test(s.replace(/(^|[^:])\/\/.*$|\/\*[\s\S]*?\*\//gm, "$1")))
       .map(([p]) => p);
     expect(hits).toEqual([]);
   });
@@ -42,8 +41,10 @@ describe("link previews and install metadata (WQ-7, WQ-13, L6)", () => {
 
   it("a shared invite unfurls with a title, image and card, and never a code", () => {
     expect(meta("property", "og:title")).toBe("BRNR: burner chats for two");
-    expect(meta("property", "og:image")).toBe("https://brnr.ashwinsathian.com/og-image.png");
-    expect(meta("property", "og:url")).toBe("https://brnr.ashwinsathian.com/");
+    expect(meta("property", "og:image")).toBe("https://chat.brnr.ashwinsathian.com/og-image.png");
+    // The app is noindex; the brand site on brnr. is the canonical page.
+    expect(meta("property", "og:url")).toBeUndefined();
+    expect(html).not.toContain('rel="canonical"');
     expect(meta("name", "twitter:card")).toBe("summary_large_image");
     // The fragment never reaches a previewer; nothing in the head may name a code either.
     expect(html).not.toMatch(/\/c#|\b[0-9a-hjkmnp-tv-z]{4}[\s-]?[0-9a-hjkmnp-tv-z]{4}[\s-]?[0-9a-hjkmnp-tv-z]{4}\b/i);

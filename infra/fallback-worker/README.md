@@ -2,16 +2,18 @@
 
 BRNR runs on one machine behind a Cloudflare Tunnel. When that machine or its tunnel is down,
 Cloudflare has nothing to forward to and shows its own error (530, error 1033). This Worker sits
-on both BRNR hostnames and answers in BRNR's place when that happens:
+on `brnr-api.ashwinsathian.com` and answers in BRNR's place when that happens:
 
-- a browser loading a page on `brnr.ashwinsathian.com` gets a BRNR page (503, `Retry-After: 30`)
-  that checks `/__brnr/status` with backoff (15 s, doubling to 2 min) and reloads the moment
-  BRNR answers again, or when the device comes back online;
 - the API, its WebSocket and any `fetch()` caller get JSON in brnr-api's error shape with
   `code: "SERVER_DOWN"`; the web and mobile apps show their own "BRNR is down" state for it;
-- `GET /__brnr/status` on either hostname asks the origin directly and returns
-  `{ up, reason?, checkedAt }`. The web app may read it from the API hostname (CORS is allowed
-  for `https://brnr.ashwinsathian.com` only).
+- `GET /__brnr/status` asks the origin directly and returns `{ up, reason?, checkedAt }`. CORS
+  is allowed for the app's origins, `https://chat.brnr.ashwinsathian.com` and, until S4 of
+  `docs/plans/brand-site`, `https://brnr.ashwinsathian.com`.
+
+Until S3 of that plan it also sat on `brnr.ashwinsathian.com`, where a browser got a BRNR down
+page (503) that polled `/__brnr/status` and reloaded when BRNR answered. The app and the brand
+site are now static Workers that don't depend on this machine. The page code stays in
+`src/index.js` until S4, because S3's rollback in MAINTENANCE.md puts the `brnr.` route back.
 
 At every other time it passes the request to the origin and the response back, unchanged.
 `src/index.js` says exactly when it steps in. Copy follows `docs/voice.md`.

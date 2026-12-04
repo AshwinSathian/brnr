@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, Settings } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -99,7 +99,6 @@ export function StartPage(): React.ReactElement {
   return (
     <>
       <title>BRNR: burner chats for two</title>
-      <link rel="canonical" href="https://brnr.ashwinsathian.com/" />
       {pathname === "/start" && <meta name="robots" content="noindex" />}
       <main className="start">
         <button
@@ -206,7 +205,7 @@ export function StartPage(): React.ReactElement {
               <li>When you connect, which chat you're in, and your IP address, used for rate limits.</li>
               <li>Your nickname, if you set one.</li>
             </ul>
-            <Link to="/privacy" className="settings-link">Privacy policy</Link>
+            <a href="https://brnr.ashwinsathian.com/privacy" className="settings-link">Privacy policy</a>
           </details>
           <p className="helper start-audit">Messages are end-to-end encrypted. The encryption hasn't been independently audited.</p>
         </div>

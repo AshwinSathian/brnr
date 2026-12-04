@@ -4,17 +4,18 @@ Owner runbook for the production stack: the web app on the `brnr-web` Worker
 (https://chat.brnr.ashwinsathian.com, static assets on Cloudflare's edge, account
 `5e8cabf1f94e15e681dfe58d4164a8ed`), and on this machine `brnr-api` (PM2 on 127.0.0.1:3000,
 https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, LaunchAgent
-`com.brnr.redis`). cloudflared is the only way in to this machine. Until S3 of
-`docs/plans/brand-site` switches it to the brand site, https://brnr.ashwinsathian.com still serves
-the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web rollback until S4.
+`com.brnr.redis`). cloudflared is the only way in to this machine. The brand site
+https://brnr.ashwinsathian.com is the `brnr-site` Worker (static assets, same account). Until S4
+of `docs/plans/brand-site`, PM2 also serves the app from `serve` on 127.0.0.1:4174 (the tunnel
+still has its `brnr.` ingress) as the rollback for the switch below.
 
 ## Monthly
-- Renew the warrant canary in `brnr-web/src/pages/PrivacyPage.tsx`: change "As of <Month Year>"
-  in the "Warrant Canary" section to the current month (e.g. "As of November 2026" → "As of
-  December 2026"), then deploy the web app.
-- `brnr-web/src/pages/canary.test.ts` fails once that month is two or more months old. It runs in
-  `npm -w brnr-web run test`, so a missed renewal fails `npm run check:all` and with it every
-  `git push` (the pre-push hook) and the pre-commit hook.
+- Renew the warrant canary in `brnr-site/src/pages/privacy.html`: change "As of <Month Year>"
+  in the "Warrant canary" section to the current month (e.g. "As of November 2026" → "As of
+  December 2026"), then `npm -w brnr-site run deploy`.
+- `scripts/site-gates.mjs` fails once that month is two or more months old. It runs in
+  `npm -w brnr-site run check`, so a missed renewal fails `npm run check:all` and with it every
+  `git push` (the pre-push hook).
 
 ## Quarterly
 - Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in brnr-web, brnr-api and brnr-contracts, run `npm install --ignore-scripts`, then `npm run check:all`.
@@ -43,7 +44,7 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
   (network, an expired `wrangler login`); rerun `npm -w brnr-web run upload` until it succeeds.
   For a web-only release, `npm -w brnr-web run deploy` is build plus upload. The Worker's headers
   are in `brnr-web/public/_headers`.
-  Check both hosts after: `node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com`
+  Check both copies after: `node scripts/web-live.mjs http://127.0.0.1:4174 https://chat.brnr.ashwinsathian.com`
   (same build id, same bytes, serve.json's headers on both). After an `ALLOWED_ORIGIN` change in
   `brnr-api/ecosystem.config.js`, restart with `pm2 startOrReload brnr-api/ecosystem.config.js --only brnr-api --update-env`;
   a plain `pm2 restart` keeps the old environment. Each build goes into
@@ -61,9 +62,6 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
   `cd brnr-web && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the live one;
   `npx -y wrangler@4.130.0 versions list` there lists them), and PM2's copy with
   `node scripts/release.mjs web rollback <id>`.
-  Until the Worker has a second version (its first upload was 2026-12-05) there is nothing to roll
-  back to: if that upload is bad, `cd brnr-web && npx -y wrangler@4.130.0 delete` takes chat.brnr.
-  down with its Custom Domain, and brnr. (PM2) keeps serving the app until S3.
 - `brnr-web/serve.json` holds the same headers for the PM2 copy. `scripts/web-gates.mjs` (in
   `check:all`) serves the build through `wrangler dev` and fails if any path is missing a header
   serve.json sets, or has another value, Cache-Control and connect-src included. serve.json goes
@@ -77,9 +75,54 @@ the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web ro
 - Roll back API and web together across a protocol change (brnr-e2ee 1.x to 2.0 is one): a web
   release on one protocol can't use an API on the other.
 
+## Brand site
+- Deploy: `npm -w brnr-site run deploy` (build, static gates, upload). Then
+  `node scripts/site-live.mjs` (C6): every page and file byte for byte against `brnr-site/dist`,
+  every header `_headers` sets, the three 301s. It fails if Cloudflare rewrites a response, for
+  example a script injected by JavaScript Detections (Bot Fight Mode; `no-transform` on every
+  response stops it), Web Analytics' automatic beacon, or a managed `robots.txt`. If one of those
+  shows up, turn that feature off for the zone (owner, dashboard) rather than loosening the check.
+- Rollback: `cd brnr-site && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the
+  live one; `versions list` there lists them).
+- Keep `brnr-site/public/sw.js` until at least 2027-06. It removes the old app's service worker
+  from browsers that installed the app on brnr. before 2026-12-05, and a browser only meets it
+  when that old worker asks for `/sw.js`.
+
+### The switch (S3, 2026-12-05) and its rollback
+`brnr.` was a tunnel CNAME, and a Custom Domain can't replace one: the API refuses with "already
+has externally managed DNS records" (code 100117; rehearsed on a throwaway hostname). So the
+record is deleted first, and the zone's negative TTL is 1800 s: a resolver that asks during the
+gap remembers "no such name" for up to 30 minutes. The steps keep the gap to seconds. Run them
+from the repo root, on `main`:
+1. `npx -y wrangler@4.130.0 whoami && npm -w brnr-site run build && node scripts/site-gates.mjs`
+   (login, build and gates before anything changes; the waiter only uploads).
+2. `(cd infra/fallback-worker && npx -y wrangler@4.130.0 deploy)` (its `brnr.` route goes).
+3. Start the waiter. It uploads the moment Cloudflare's own nameserver stops answering, and
+   retries until the upload succeeds:
+   `until [ -z "$(dig +short brnr.ashwinsathian.com @donald.ns.cloudflare.com)" ]; do sleep 1; done; until (cd brnr-site && npx -y wrangler@4.130.0 deploy); do sleep 2; done`
+4. Owner: DNS > Records for ashwinsathian.com, delete the `brnr` CNAME (target
+   `7fbd8076-83de-4140-a17f-bc091a2bfeb3.cfargotunnel.com`).
+5. When `curl -sI https://brnr.ashwinsathian.com/` answers 200 (about 20 s for the certificate):
+   `node scripts/site-live.mjs` (C6).
+6. `npm -w brnr-web run deploy`: the app release whose Privacy links point at the site. Not before
+   step 5: on the PM2 copy at brnr., `/privacy` would redirect to itself.
+7. `node scripts/smoke-prod.mjs` (C9), then `bash scripts/server-setup.sh` so the watchdog's copy
+   of the probe watches chat.brnr.
+
+Rollback, on any failure, from the repo root (PM2 still serves the app on 4174, and the tunnel
+keeps its ingress):
+1. If switch step 6 ran: `scripts/rollback.sh web 20261204T204022-618957f` first (the app with
+   its own Privacy page; the new one would send brnr./privacy to itself in a loop).
+2. `(cd brnr-site && npx -y wrangler@4.130.0 delete --force)`: the Worker and its DNS record go
+   (the site can be deployed again later; its files are in git).
+3. `cloudflared tunnel route dns 7fbd8076-83de-4140-a17f-bc091a2bfeb3 brnr.ashwinsathian.com`
+4. `(cd infra/fallback-worker && npx -y wrangler@4.130.0 deploy --route 'brnr.ashwinsathian.com/*' --route 'brnr-api.ashwinsathian.com/*')`
+   (routes aren't part of a version, so `wrangler rollback` wouldn't bring the `brnr.` one back).
+S4 removes the tunnel's `brnr.` ingress, PM2's web copy and this rollback.
+
 ## Alerts and the production smoke test
 - The PM2 watchdog runs `~/.brnr/brnr-probe.sh` about once a minute against
-  `https://brnr-api.ashwinsathian.com/v1/health` and `https://brnr.ashwinsathian.com/`. Three failures
+  `https://brnr-api.ashwinsathian.com/v1/health` and `https://chat.brnr.ashwinsathian.com/`. Three failures
   in a row post a macOS notification naming what is down; recovery posts another.
 - `~/.brnr/brnr-probe.sh` is a copy of `scripts/brnr-probe.sh`. After editing the script, re-run
   `bash scripts/server-setup.sh` to copy it again.

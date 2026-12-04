@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
-  checkHeaders, checkJsonLd, checkRedirects, checkRobots, checkSecurityTxt, cspFor, findBannedClaims, PAGES, visibleText,
+  canaryAge, checkHeaders, checkJsonLd, checkRedirects, checkRobots, checkSecurityTxt, cspFor, findBannedClaims, PAGES, visibleText,
 } from "./site-gates.mjs";
 
 export const ALLOWED = [
@@ -66,7 +66,7 @@ test("checkJsonLd: FAQPage must match the visible questions word for word", () =
   assert.equal(checkJsonLd(details + ld(changed)).length, 1);
 });
 
-test("checkHeaders: the spec's CSP, and no Cache-Control on /*", () => {
+test("checkHeaders: the spec's CSP, no-transform on /*, and fonts detach it", () => {
   const ok = `/*
   Content-Security-Policy: ${cspFor("abc=")}
   Strict-Transport-Security: max-age=63072000; includeSubDomains
@@ -74,24 +74,27 @@ test("checkHeaders: the spec's CSP, and no Cache-Control on /*", () => {
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
+  Cache-Control: no-cache, no-transform
 
-/
-  Cache-Control: no-cache
-/security
-  Cache-Control: no-cache
-/privacy
-  Cache-Control: no-cache
-/sw.js
-  Cache-Control: no-cache
 /fonts/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
-https://brnr-site.:sub.workers.dev/*
-  X-Robots-Tag: noindex
 `;
   assert.deepEqual(checkHeaders(ok, "abc="), []);
   assert.equal(checkHeaders(ok, "other=").length, 1);
   assert.ok(checkHeaders(ok.replace("camera=()", "camera=(self)"), "abc=").length >= 1);
-  assert.ok(checkHeaders(ok.replace("/*\n", "/*\n  Cache-Control: no-cache\n"), "abc=").length >= 1);
+  assert.ok(checkHeaders(ok.replace("no-cache, no-transform", "no-cache"), "abc=").length >= 1);
+  assert.ok(checkHeaders(ok.replace("  ! Cache-Control\n", ""), "abc=").length >= 1);
+  assert.ok(checkHeaders(ok.replace("/fonts/*", "/security\n  Cache-Control: no-cache\n/fonts/*"), "abc=").length >= 1);
+});
+
+test("canaryAge counts months since the stated one; no date never passes", () => {
+  const src = "As of <strong>October 2026</strong>, BRNR";
+  assert.equal(canaryAge(src, new Date(2026, 9, 31)), 0);
+  assert.equal(canaryAge(src, new Date(2026, 10, 7)), 1);
+  assert.equal(canaryAge(src, new Date(2027, 0, 1)), 3);
+  assert.equal(canaryAge("As of <strong>Octember 2026</strong>", new Date()), Infinity);
+  assert.equal(canaryAge("", new Date()), Infinity);
 });
 
 test("checkRedirects, checkRobots and checkSecurityTxt reject drift", () => {
@@ -103,4 +106,13 @@ test("checkRedirects, checkRobots and checkSecurityTxt reject drift", () => {
   const txt = "Contact: mailto:a@b.c\nExpires: 2027-12-04T00:00:00.000Z\nPreferred-Languages: en\nCanonical: https://brnr.ashwinsathian.com/.well-known/security.txt\nPolicy: https://brnr.ashwinsathian.com/security#report\n";
   assert.deepEqual(checkSecurityTxt(txt, "a@b.c", now), []);
   assert.equal(checkSecurityTxt(txt.replace("2027-12-04", "2027-01-04"), "a@b.c", now).length, 1);
+});
+
+test("site-live's headersFor applies _headers as Cloudflare does: join, then detach", async () => {
+  const { headersFor } = await import("./site-live.mjs");
+  const rules = "/*\n  A: 1\n  Cache-Control: no-cache, no-transform\n\n/fonts/*\n  ! Cache-Control\n  Cache-Control: immutable\n/x\n  A: 2\n";
+  assert.deepEqual(headersFor(rules, "/"), { a: "1", "cache-control": "no-cache, no-transform" });
+  assert.deepEqual(headersFor(rules, "/fonts/f.woff2"), { a: "1", "cache-control": "immutable" });
+  assert.deepEqual(headersFor(rules, "/x"), { a: "1, 2", "cache-control": "no-cache, no-transform" });
+  assert.deepEqual(headersFor(rules, "/x/y"), { a: "1", "cache-control": "no-cache, no-transform" });
 });

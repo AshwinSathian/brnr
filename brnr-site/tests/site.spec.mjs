@@ -16,7 +16,6 @@ const site = resolve(import.meta.dirname, "..");
 const root = resolve(site, "..");
 const ALL = [...Object.keys(PAGES), "/404-test-missing"];
 const INVITE = "0123456789AB.24h.Y29tbWl0bWVudA.cHNr";
-const chatStub = (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>chat</title><p>chat host</p>" });
 
 /**
  * A stand-in for the chat host: an HTTPS server with a throwaway certificate, reached through a
@@ -71,14 +70,14 @@ test.describe("pages and headers", () => {
       expect(res.status(), path).toBe(200);
       const h = res.headers();
       for (const [k, v] of Object.entries(want["/*"])) expect(h[k], `${path} ${k}`).toBe(v);
-      expect(h["cache-control"], path).toBe("no-cache");
+      expect(h["cache-control"], path).toBe("no-cache, no-transform");
       expect(h["content-type"], path).toMatch(/^text\/html/);
     }
     const sw = await request.get("/sw.js");
-    expect(sw.headers()["cache-control"]).toBe("no-cache");
+    expect(sw.headers()["cache-control"]).toBe("no-cache, no-transform");
     expect(sw.headers()["content-type"]).toMatch(/javascript/);
     const font = readFileSync(join(site, "dist/index.html"), "utf8").match(/href="(\/fonts\/[^"]+)"/)[1];
-    expect((await request.get(font)).headers()["cache-control"]).toMatch(/immutable/);
+    expect((await request.get(font)).headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
   });
 
   test("a missing page is a 404 with the site's page", async ({ request, page }) => {
@@ -132,17 +131,22 @@ test.describe("requests", () => {
   test("no request leaves the origin except the chat app's prefetch, which hover starts", async ({ page, context, baseURL }) => {
     const seen = [];
     context.on("request", (r) => seen.push(r.url()));
-    await context.route(`${CHAT}/**`, chatStub);
+    // Chromium's prefetch skips Playwright's routing and request events once the chat host
+    // resolves (since S2), so prefetches are read from DevTools' Preload domain instead.
+    const prefetched = [];
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Preload.enable");
+    cdp.on("Preload.prefetchStatusUpdated", (e) => prefetched.push(e.prefetchUrl));
     for (const path of Object.keys(PAGES)) {
       await page.goto(path, { waitUntil: "networkidle" });
     }
-    const before = seen.filter((u) => !u.startsWith(baseURL));
-    expect(before, "requests to other origins before any hover").toEqual([]);
+    expect(seen.filter((u) => !u.startsWith(baseURL)), "requests to other origins").toEqual([]);
+    expect(prefetched, "prefetches before any hover").toEqual([]);
     await page.goto("/", { waitUntil: "networkidle" });
     await page.getByRole("link", { name: "Start a chat" }).first().hover();
-    await expect.poll(() => seen.filter((u) => u.startsWith(CHAT)).length, { message: "hover prefetches the chat app" }).toBeGreaterThan(0);
-    const other = seen.filter((u) => !u.startsWith(baseURL) && !u.startsWith(`${CHAT}/`));
-    expect(other).toEqual([]);
+    await expect.poll(() => prefetched.length, { message: "hover prefetches the chat app" }).toBeGreaterThan(0);
+    expect(new Set(prefetched)).toEqual(new Set([`${CHAT}/`]));
+    expect(seen.filter((u) => !u.startsWith(baseURL) && u !== `${CHAT}/`)).toEqual([]);
   });
 });
 
@@ -221,57 +225,65 @@ test.describe("accessibility @a11y", () => {
 
 test.describe("the old app's service worker", () => {
   test.setTimeout(240_000);
-  let tmp, appServer;
-  test.afterAll(() => {
-    appServer?.kill();
-    if (tmp) rmSync(tmp, { recursive: true, force: true });
-  });
-
-  test("removes itself: /c#invite ends on the chat host, other tabs reload as the site except one loaded at /chat, nothing is left", async ({ browser }) => {
+  const NO_API = "http://127.0.0.1:9";
+  let tmp, app, appServer;
+  test.beforeAll(() => {
     tmp = mkdtempSync(join(tmpdir(), "brnr-site-oldsw-"));
-    const app = join(tmp, "app");
-    const NO_API = "http://127.0.0.1:9";
+    app = join(tmp, "app");
     execFileSync("npx", ["vite", "build", "--outDir", app, "--emptyOutDir"], {
       cwd: join(root, "brnr-web"),
       stdio: "pipe",
       env: { ...process.env, NODE_ENV: "production", VITE_API_BASE_URL: NO_API, VITE_WS_BASE_URL: NO_API },
     });
-    const port = 8812;
+  });
+  test.afterAll(() => {
+    appServer?.kill();
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  });
+
+  /** Serves the built app at `origin`, with its real worker installed and controlling `page`. */
+  async function oldApp(context, port) {
     const origin = `http://127.0.0.1:${port}`;
     appServer = spawn("node", [join(root, "node_modules/serve/build/main.js"), app, "-s", "-l", `tcp://127.0.0.1:${port}`, "--no-clipboard", "-L"], { stdio: "ignore" });
     for (let i = 0; i < 100 && !(await fetch(origin).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
-
-    const host = await chatHost();
-    const context = await browser.newContext(host.context);
     const page = await context.newPage();
     await page.goto(`${origin}/`);
     // The real app worker installs and takes the page (vite-plugin-pwa, registered in main.tsx).
     await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).active, null, { timeout: 30_000 });
     expect(await page.evaluate(async () => (await caches.keys()).length)).toBeGreaterThan(0);
-    // Two more old-app tabs: one on Start, and one loaded at /chat (a tab reloaded on /chat). A
-    // worker sees each tab at the URL it loaded with (Client.url ignores pushState and
-    // replaceState in Chromium, Firefox and WebKit), so the /chat tab counts as /chat even
-    // after the app sends a bare /chat on to Start.
-    const startTab = await context.newPage();
-    await startTab.goto(`${origin}/`);
-    await startTab.evaluate(() => (window.oldPage = true));
-    const chatTab = await context.newPage();
-    await chatTab.goto(`${origin}/chat`);
-    await chatTab.evaluate(() => (window.oldPage = true));
-    // A chat started in-app reaches /chat by the history API (openChat.ts), so the worker sees
-    // it at "/" and reloads it: the known limit of SPEC's /chat exception (PLAN.md Log,
-    // 2026-12-04). Pinned here so a change in either direction shows.
-    const liveChatTab = await context.newPage();
-    await liveChatTab.goto(`${origin}/`);
-    await liveChatTab.evaluate(() => {
-      history.pushState(null, "", "/chat");
-      window.oldPage = true;
-    });
+    return { origin, page };
+  }
 
-    // The origin switches to the site, as brnr. will in S3.
+  /** An old-app tab, marked so a reload shows: `window.oldPage` is gone once it reloads. */
+  async function tab(context, url, setup = () => undefined) {
+    const p = await context.newPage();
+    await p.goto(url);
+    await p.evaluate(setup);
+    await p.evaluate(() => (window.oldPage = true));
+    return p;
+  }
+
+  /** The origin switches to the site, as brnr. does in S3. */
+  async function becomeSite(port) {
     appServer.kill();
+    const origin = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 50 && (await fetch(origin).then(() => true, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
-    const siteServer = await serveSite(site, port);
+    return serveSite(site, port);
+  }
+
+  const reloaded = async (p) => (await p.evaluate(() => window.oldPage)) === undefined;
+  const SITE_H1 = "A private chat that burns out within a day.";
+
+  test("with no chat open it removes itself, /c#invite ends on the chat host, and every tab reloads as the site", async ({ browser }) => {
+    const port = 8812;
+    const host = await chatHost();
+    const context = await browser.newContext(host.context);
+    const { origin, page } = await oldApp(context, port);
+    const startTab = await tab(context, `${origin}/`);
+    // Loaded at /chat (a reloaded chat tab) but with no chat open: nothing to keep, and the
+    // reload follows the site's /chat redirect to the app.
+    const chatTab = await tab(context, `${origin}/chat`);
+    const siteServer = await becomeSite(port);
     try {
       await page.goto(`${origin}/c#${INVITE}`);
       await expect(page).toHaveURL(`${CHAT}/c#${INVITE}`, { timeout: 30_000 });
@@ -280,17 +292,51 @@ test.describe("the old app's service worker", () => {
       await expect(check.locator("h1")).toBeVisible();
       expect(await check.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
       expect(await check.evaluate(async () => (await caches.keys()).length)).toBe(0);
-      // The Start tab reloaded as the site; the chat tab is the same old page, still on /chat.
-      await expect(startTab.locator("main h1")).toHaveText("A private chat that burns out within a day.");
-      expect(await startTab.evaluate(() => window.oldPage)).toBeUndefined();
-      expect(await chatTab.evaluate(() => window.oldPage), "a tab loaded at /chat keeps running").toBe(true);
-      await expect(liveChatTab.locator("main h1")).toHaveText("A private chat that burns out within a day.");
-      expect(await liveChatTab.evaluate(() => window.oldPage), "a tab moved to /chat in-app is reloaded").toBeUndefined();
-      expect(host.paths).toEqual(["/c"]);
+      await expect(startTab.locator("main h1")).toHaveText(SITE_H1);
+      expect(await reloaded(startTab)).toBe(true);
+      // Reloaded at /chat, the site's 301 sends it on to the app.
+      await expect(chatTab).toHaveURL(`${CHAT}/chat`, { timeout: 30_000 });
+      expect(host.paths.sort()).toEqual(["/c", "/chat"]);
     } finally {
       siteServer.stop();
       await context.close();
       host.stop();
+    }
+  });
+
+  // The old app holds "brnr-seat:<chatId>" while a chat is open (brnr-web/src/chat/session.ts);
+  // the tab takes it here directly, as the app does in boot(). In Firefox and WebKit the worker
+  // matches the lock's clientId to the tab and reloads only the others; Chromium names the holder
+  // with another identifier, so the worker reloads nothing (sw.js).
+  test("a tab with a chat open keeps running; others reload where the browser names the lock's tab @engines", async ({ browser, browserName }) => {
+    const port = 8812;
+    const context = await browser.newContext();
+    const { origin } = await oldApp(context, port);
+    const startTab = await tab(context, `${origin}/`);
+    const liveTab = await tab(context, `${origin}/`, () => {
+      navigator.locks.request("brnr-seat:test-chat", () => new Promise(() => {}));
+      history.pushState(null, "", "/chat");
+    });
+    const siteServer = await becomeSite(port);
+    try {
+      const check = await context.newPage();
+      await check.goto(`${origin}/security`);
+      await expect(check.locator("h1")).toBeVisible();
+      await expect.poll(() => check.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), { timeout: 30_000 }).toBe(0);
+      expect(await check.evaluate(async () => (await caches.keys()).length)).toBe(0);
+      if (browserName === "chromium") {
+        // Give a wrong reload time to happen before asserting it didn't.
+        await check.waitForTimeout(2_000);
+        expect(await reloaded(startTab), "chromium: no tab reloads while a chat is open").toBe(false);
+      } else {
+        await expect(startTab.locator("main h1")).toHaveText(SITE_H1, { timeout: 30_000 });
+        expect(await reloaded(startTab)).toBe(true);
+      }
+      expect(await reloaded(liveTab), "the tab with a chat open keeps running").toBe(false);
+      expect(await liveTab.evaluate(() => location.pathname)).toBe("/chat");
+    } finally {
+      siteServer.stop();
+      await context.close();
     }
   });
 });

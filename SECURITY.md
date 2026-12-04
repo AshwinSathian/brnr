@@ -281,8 +281,8 @@ claim for ML-KEM in JavaScript, no zeroisation of keys, and no detection of rest
 
 - **The web app's host can read the invite.** On web, whoever serves the JavaScript can read the
   URL fragment, and with it the commitment and `psk` (SPEC §18). The invite protects against the
-  network and the message server, not against whoever controls `brnr.ashwinsathian.com` or its
-  build. Why accepted: SPEC §18 lists it as a limit of any web client, and BRNR ships only on
+  network and the message server, not against whoever controls `chat.brnr.ashwinsathian.com`
+  (a Cloudflare Worker) or its build. Why accepted: SPEC §18 lists it as a limit of any web client, and BRNR ships only on
   the web for now. *Would change with:* a native client, or web code delivered and pinned
   outside BRNR's own server.
 - **A link opened in full can stay in browser history.** JoinPage keeps the fragment in the URL
