@@ -8,7 +8,7 @@
 //     them (its "**/*" skips dot paths such as .well-known), on the new host on every path
 //   - the body is byte-for-byte the local file (routes: index.html, carrying this build's id)
 // and on the new host only:
-//   - Cache-Control is what serve.json sets for that file (no-cache where it sets none), so the
+//   - Cache-Control is what serve.json sets for that file (no-cache, no-transform where it sets none), so the
 //     zone's Browser Cache TTL isn't rewriting it (the old host shows that rewrite today)
 //   - X-Robots-Tag: noindex
 //   - Content-Type's media type matches the old host's
@@ -77,7 +77,7 @@ export async function checkHosts({ oldBase, newBase, dist, conf }) {
     }
     if (!got.new) continue;
     const cache = got.new.get("cache-control");
-    if (cache !== (want["cache-control"] ?? "no-cache")) fails.push(`new ${path}: cache-control ${JSON.stringify(cache)}, serve.json says ${JSON.stringify(want["cache-control"] ?? "(none: no-cache)")}`);
+    if (cache !== (want["cache-control"] ?? "no-cache, no-transform")) fails.push(`new ${path}: cache-control ${JSON.stringify(cache)}, serve.json says ${JSON.stringify(want["cache-control"] ?? "(none: no-cache, no-transform)")}`);
     if (got.new.get("x-robots-tag") !== "noindex") fails.push(`new ${path}: x-robots-tag ${JSON.stringify(got.new.get("x-robots-tag"))}`);
     if (got.old && mime(got.old) !== mime(got.new)) fails.push(`new ${path}: content-type ${got.new.get("content-type")}, old ${got.old.get("content-type")}`);
     if (got.old && want["cache-control"] && got.old.get("cache-control") !== want["cache-control"]) zoneRewrites++;
