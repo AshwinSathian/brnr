@@ -11,11 +11,13 @@
 // An API release carries its own copy of brnr-contracts (node resolves the nearest node_modules),
 // so a later `build:contracts` (every check:all, so every push) never changes what is live.
 // Releases come from a clean main only; BRNR_RELEASE_FORCE=1 overrides, with a warning.
-// ponytail: node_modules is shared, so rolling back across a dependency change needs a rebuild.
+// It also carries its own brnr-e2ee and that library's dependencies: a rollback across a protocol
+// change must load the library it was built with, not whatever node_modules holds now.
+// ponytail: other dependencies stay shared; copy them the same way if one ever breaks a rollback.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 const KEEP = 5;
 const ID = /^\d{8}T\d{6}-[\w-]+$/;
@@ -86,6 +88,28 @@ export function copyContracts(contracts, out) {
   cpSync(join(contracts, "dist"), join(to, "dist"), { recursive: true });
 }
 
+/** The directory node would load `name` from, starting at `from` (nearest node_modules up). */
+function installedAt(name, from) {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    const at = join(dir, "node_modules", name);
+    if (existsSync(join(at, "package.json"))) return at;
+    if (dirname(dir) === dir) throw new Error(`${name} isn't installed above ${from}`);
+  }
+}
+
+/**
+ * Copies the package `name` as node resolves it from `from` into `<out>/node_modules`, with its
+ * nested node_modules, and then each dependency it would load from a hoisted copy.
+ */
+export function copyRuntimePackage(name, from, out, seen = new Set()) {
+  if (seen.has(name)) return;
+  seen.add(name);
+  const src = installedAt(name, from);
+  cpSync(src, join(out, "node_modules", name), { recursive: true, dereference: true });
+  const deps = Object.keys(JSON.parse(readFileSync(join(src, "package.json"), "utf8")).dependencies ?? {});
+  for (const dep of deps) if (!existsSync(join(src, "node_modules", dep))) copyRuntimePackage(dep, src, out, seen);
+}
+
 export function stampApi(dir, id) {
   const file = join(dir, "build-id.js");
   const src = readFileSync(file, "utf8");
@@ -120,6 +144,7 @@ function buildInto(app, pkg, out, id) {
     run(["tsc", "-p", "tsconfig.build.json", "--outDir", out, "--tsBuildInfoFile", join(out, ".tsbuildinfo"), "--declaration", "false"]);
     stampApi(join(pkg, out), id);
     copyContracts(resolve(pkg, "..", "brnr-contracts"), join(pkg, out));
+    copyRuntimePackage("brnr-e2ee", pkg, join(pkg, out));
   }
 }
 

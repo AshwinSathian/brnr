@@ -33,20 +33,24 @@ https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, Launch
   (`noeviction`) rather than evict.
 
 ## Releases and rollback
-- Deploy order: `npm run build:contracts` → `npm -w brnr-api run build && pm2 restart brnr-api` →
-  `npm -w brnr-web run build`. Each build goes into `brnr-<app>/releases/<stamp>-<sha>/` and
-  switches `dist` to it; the newest 5 are kept. The live id is in `/v1/health` (`build`) and in
+- Deploy order: `npm run build:contracts && npm -w brnr-api run build && npm -w brnr-web run build && pm2 restart brnr-api`.
+  Both builds only switch `dist`, so the old API keeps running until the one restart at the end,
+  and the web and API change protocol within seconds of each other. Each build goes into
+  `brnr-<app>/releases/<stamp>-<sha>/` and switches `dist` to it; the newest 5 are kept. The live id is in `/v1/health` (`build`) and in
   `<meta name="brnr-build">` on the web app.
 - `scripts/release.mjs` (what both `build` scripts run) refuses to build off `main` or with
   uncommitted changes. `BRNR_RELEASE_FORCE=1` overrides it with a warning, and the release id then
   ends in `-dirty` if the tree was dirty.
 - Rollback: `scripts/rollback.sh web` or `scripts/rollback.sh api` (one release back; pass an id from
   `ls brnr-<app>/releases` to pick one). The API rollback reloads PM2 and waits for `/v1/health`.
-- Each API release carries its own copy of `brnr-contracts` (`releases/<id>/node_modules/@brnr/contracts`),
-  so rolling back the API rolls contracts back too, and a later `npm run build:contracts` (every
-  `check:all`) never changes what is live. The web build bundles contracts already. Releases built
-  before this change have no copy and use the current `brnr-contracts/dist`. Rollback never touches
-  `node_modules`, so going back across a dependency change needs a rebuild.
+- Each API release carries its own copy of `brnr-contracts` and of `brnr-e2ee` with its
+  dependencies (`releases/<id>/node_modules/`), so rolling back the API rolls contracts and the
+  crypto library back too, and a later `npm run build:contracts` or `npm install` never changes
+  what is live. The web build bundles both already. Other dependencies stay shared, so going back
+  across another dependency change needs a rebuild. The five API releases built before 2026-12-04
+  had no `brnr-e2ee` copy; 1.1.0 was copied into each by hand when 2.0 was installed.
+- Roll back API and web together across a protocol change (brnr-e2ee 1.x to 2.0 is one): a web
+  release on one protocol can't use an API on the other.
 
 ## Alerts and the production smoke test
 - The PM2 watchdog runs `~/.brnr/brnr-probe.sh` about once a minute against
