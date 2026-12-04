@@ -37,10 +37,15 @@ scan() {
   done
 }
 
-self_test() {
+# Runs in a subshell without the variables that point git at a repository (GIT_DIR, GIT_INDEX_FILE,
+# GIT_WORK_TREE...). Hooks export them, and inherited, `git init` and `git add` below wrote to the
+# pushing repository: its index, and core.bare in a worktree's shared config.
+self_test() (
+  # shellcheck disable=SC2046
+  unset $(git rev-parse --local-env-vars)
   local dir out
   dir=$(mktemp -d)
-  trap 'rm -rf "$dir"' RETURN
+  trap 'rm -rf "$dir"' EXIT
   git -C "$dir" init -q
   mkdir -p "$dir/brnr-web/src/crypto/e2ee" "$dir/brnr-mobile"
   printf 'const name = "brnr-e2ee-v2";\n' > "$dir/brnr-web/src/crypto/e2ee/adapter.test.ts"
@@ -56,7 +61,7 @@ self_test() {
   out=$(scan "$dir")
   [[ "$out" == *"clean.ts:1:brnr-e2ee-v2"* && "$out" == *"planted.ts:1:maintainSession"* ]] ||
     { echo "e2ee-1x-guard self-test: planted names not caught: ${out:-nothing}" >&2; return 1; }
-}
+)
 
 self_test
 [[ "${1:-}" == "--self-test" ]] && { echo "e2ee-1x-guard self-test: ok"; exit 0; }

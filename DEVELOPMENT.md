@@ -103,6 +103,7 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 - **Never point tests at :3000.** It is production.
 - **Never run `npm -w brnr-api run build` mid-work either.** It switches `brnr-api/dist` to a new release, which PM2 loads on its next restart. Undo with `scripts/rollback.sh api`.
 - **`git push` runs `npm run check:all`** (the pre-push hook; `git commit` runs `npm test`). It never builds `dist`: build explicitly when you deploy (MAINTENANCE.md, "Releases and rollback"). Both `build` scripts refuse to run off `main` or with uncommitted changes.
+- **A check that runs git on a scratch repository unsets `git rev-parse --local-env-vars` first.** Hooks export `GIT_DIR` and `GIT_INDEX_FILE`; inherited, the scratch `git init` and `git add` write to the repository being pushed (its index, and `core.bare` from a worktree). `scripts/e2ee-1x-guard.sh` shows how, and its test holds it.
 
 - **`nest start` / `start:dev` build into `brnr-api/dist-dev`** (`tsconfig.dev.json`), never `dist`: `dist` is the symlink to the live release, and Nest deletes its outDir on start. On this machine the production API owns :3000, so give a dev API another `PORT`.
 
