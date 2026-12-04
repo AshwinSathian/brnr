@@ -249,8 +249,7 @@ info "Log directory: $LOG_DIR"
 WATCHDOG="$BRNR_HOME/pm2-watchdog.sh"
 cat > "$WATCHDOG" <<'WATCHDOG_EOF'
 #!/bin/bash
-# pm2-watchdog.sh — persistent bash daemon that keeps PM2 (brnr-api, brnr-web)
-# alive.
+# pm2-watchdog.sh — persistent bash daemon that keeps PM2 (brnr-api) alive.
 #
 # This script runs as a long-lived launchd service (com.brnr.pm2).
 # Because it is bash (not node), `killall node` cannot kill it.
@@ -268,7 +267,6 @@ cat > "$WATCHDOG" <<'WATCHDOG_EOF'
 NODE_BIN="$HOME/.nvm/versions/node/v__NODE_VERSION__/bin"
 PM2="$NODE_BIN/pm2"
 ECOSYSTEM_API="$HOME/Documents/Personal/brnr/brnr-api/ecosystem.config.js"
-ECOSYSTEM_WEB="$HOME/Documents/Personal/brnr/brnr-web/ecosystem.config.cjs"
 POLL_INTERVAL=10
 PROBE_EVERY=6  # polls: outside-in health probe about once a minute
 PROBE="$HOME/.brnr/brnr-probe.sh"
@@ -302,7 +300,6 @@ resurrect_pm2() {
   # from ecosystem configs instead.
   log "resurrect failed or timed out, starting via ecosystem configs..."
   with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_API" 2>/dev/null || true
-  with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_WEB" 2>/dev/null || true
   with_timeout 15 "$PM2" save >/dev/null 2>&1 || true
   log "Ecosystem start attempted."
   return 0
@@ -318,15 +315,14 @@ process_online() {
 
 # Returns 0 if something is actually listening on the given TCP port.
 # Guards against PM2 reporting a process "online" while the app itself
-# grabbed a different port (e.g. `serve` falling back to a random port
-# because its configured port was still held by a dying sibling process
-# during a restart race).
+# grabbed a different port (e.g. a restart race with a dying sibling
+# process still holding the configured port).
 port_listening() {
   local port="$1"
   with_timeout 10 lsof -iTCP:"$port" -sTCP:LISTEN -t >/dev/null 2>&1
 }
 
-# Ensure brnr-api and brnr-web are running on their expected ports —
+# Ensure brnr-api is running on its expected port —
 # catches max_restarts exhaustion and wrong-port restart races.
 ensure_brnr() {
   if ! process_online "brnr-api"; then
@@ -341,19 +337,6 @@ ensure_brnr() {
     log "brnr-api is online but nothing is listening on :3000 — restarting"
     with_timeout "$CMD_TIMEOUT_SEC" "$PM2" restart brnr-api 2>/dev/null || true
   fi
-
-  if ! process_online "brnr-web"; then
-    log "brnr-web is not running — starting from ecosystem config"
-    if with_timeout "$CMD_TIMEOUT_SEC" "$PM2" start "$ECOSYSTEM_WEB" 2>/dev/null; then
-      log "brnr-web started"
-      with_timeout 15 "$PM2" save >/dev/null 2>&1 || true
-    else
-      log "WARN: failed to start brnr-web"
-    fi
-  elif ! port_listening 4174; then
-    log "brnr-web is online but nothing is listening on :4174 — restarting"
-    with_timeout "$CMD_TIMEOUT_SEC" "$PM2" restart brnr-web 2>/dev/null || true
-  fi
 }
 
 log "Watchdog starting — node bin: $NODE_BIN"
@@ -367,7 +350,7 @@ resurrect_pm2 || true
 # Give PM2 daemon a moment to fully come up before the first poll
 sleep 5
 
-# Ensure brnr-api/brnr-web are online after initial resurrect (handles empty dump case)
+# Ensure brnr-api is online after initial resurrect (handles empty dump case)
 ensure_brnr || true
 
 CONSECUTIVE_FAILURES=0
@@ -383,7 +366,7 @@ while true; do
 
   if ping_pm2; then
     CONSECUTIVE_FAILURES=0
-    # Also verify brnr-api/brnr-web are actually online and on the right port
+    # Also verify brnr-api is actually online and on the right port
     ensure_brnr || true
   else
     CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
@@ -466,8 +449,6 @@ echo; hr; echo " Redis (BRNR, :6380)"; hr
 REDISCLI_AUTH="\$(awk '\$2=="default"{print substr(\$4,2)}' ~/.brnr/redis/auth.conf)" redis-cli -p 6380 ping
 echo; hr; echo " API Health (local)"; hr
 curl -s --max-time 5 http://127.0.0.1:3000/v1/health || echo "unreachable"
-echo; hr; echo " Web Health (local)"; hr
-curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://127.0.0.1:4174/ || echo "unreachable"
 echo; hr
 STATUS_EOF
 chmod +x "$STATUS"

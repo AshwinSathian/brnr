@@ -35,8 +35,10 @@ stop_pid() {
   fi
   # A stack started by hand: stop only our own processes on the port.
   for pid in $(lsof -ti "tcp:$2" -sTCP:LISTEN 2>/dev/null || true); do
-    if ps -o command= -p "$pid" | grep -qE "dist-e2e"; then kill "$pid" 2>/dev/null || true; fi
+    if ps -o command= -p "$pid" | grep -qE "dist-e2e|web-wrangler"; then kill "$pid" 2>/dev/null || true; fi
   done
+  # wrangler dev runs under npx with workerd below it: stop the whole set.
+  [ "$1" = web ] && { pkill -f "$STATE/web-wrangler.json" 2>/dev/null || true; }
   for _ in $(seq 50); do lsof -ti "tcp:$2" -sTCP:LISTEN >/dev/null 2>&1 || return 0; sleep 0.1; done
 }
 
@@ -58,11 +60,21 @@ api_start() {
 }
 
 web_start() {
-  sed "s#connect-src [^;]*#connect-src 'self' http://127.0.0.1:$API_PORT ws://127.0.0.1:$API_PORT#" "$ROOT/brnr-web/serve.json" > "$STATE/serve.json"
+  # Served as production serves it: `wrangler dev` with brnr-web/wrangler.jsonc's asset settings
+  # (minus its domain) and the build's _headers, connect-src pointed at the test API.
+  sed -i '' "s#connect-src [^;]*#connect-src 'self' http://127.0.0.1:$API_PORT ws://127.0.0.1:$API_PORT#" "$ROOT/brnr-web/dist-e2e/_headers"
+  node -e '
+    const [src, dir, out] = process.argv.slice(1);
+    const w = JSON.parse(require("fs").readFileSync(src, "utf8").replace(/^\s*\/\/.*$/gm, ""));
+    delete w.routes;
+    w.assets.directory = dir;
+    require("fs").writeFileSync(out, JSON.stringify(w));
+  ' "$ROOT/brnr-web/wrangler.jsonc" "$ROOT/brnr-web/dist-e2e" "$STATE/web-wrangler.json"
   cd "$ROOT"
-  nohup node node_modules/serve/build/main.js brnr-web/dist-e2e -l "tcp://127.0.0.1:$WEB_PORT" -c "$(python3 -c 'import os,sys;print(os.path.relpath(sys.argv[1],sys.argv[2]))' "$STATE/serve.json" "$ROOT/brnr-web/dist-e2e")" --no-clipboard -L >> "$STATE/web.log" 2>&1 &
+  WRANGLER_SEND_METRICS=false nohup npx -y wrangler@4.130.0 dev --config "$STATE/web-wrangler.json" \
+    --port "$WEB_PORT" --ip 127.0.0.1 --inspector-port 9475 --log-level warn >> "$STATE/web.log" 2>&1 &
   echo $! > "$STATE/web.pid"
-  for _ in $(seq 50); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null && return 0; sleep 0.1; done
+  for _ in $(seq 600); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null && return 0; sleep 0.1; done
   echo "web did not come up; see $STATE/web.log" >&2
   return 1
 }

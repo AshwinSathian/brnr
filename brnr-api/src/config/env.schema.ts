@@ -32,22 +32,14 @@ export const envSchema = z.object({
   /**
    * HTTP CORS — comma-separated list of allowed browser origins.
    */
-  ALLOWED_ORIGIN: z
-    .string()
-    .default(
-      'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com',
-    ),
+  ALLOWED_ORIGIN: z.string().default('https://chat.brnr.ashwinsathian.com'),
 
   /**
    * WebSocket CORS — mobile clients use the native WS stack (no browser origin check),
    * so restricting this only affects web/browser clients. Default to the production
    * web domain; override in dev with ALLOWED_WS_ORIGIN=http://localhost:* etc.
    */
-  ALLOWED_WS_ORIGIN: z
-    .string()
-    .default(
-      'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com',
-    ),
+  ALLOWED_WS_ORIGIN: z.string().default('https://chat.brnr.ashwinsathian.com'),
 
   /**
    * Redis (Epic 2)

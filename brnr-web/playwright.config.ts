@@ -10,8 +10,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    // Default is the local preview (dist-e2e on :4175). 4174 is production:
-    // set E2E_BASE_URL explicitly to test it.
+    // Default is the local e2e stack (dist-e2e on :4175, scripts/e2e-stack.sh).
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:4175",
     trace: "on-first-retry",
     screenshot: "only-on-failure",

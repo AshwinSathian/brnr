@@ -97,10 +97,10 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 
 ## Live dist: `npm -w brnr-web run build` is a deploy
 
-`npm -w brnr-web run deploy` uploads `brnr-web/dist` to the `brnr-web` Worker (`chat.brnr.ashwinsathian.com`), and until S4 of `docs/plans/brand-site` PM2 also serves it on `127.0.0.1:4174` as the web rollback. The PM2 API on `127.0.0.1:3000` is production too. So:
+`npm -w brnr-web run deploy` uploads `brnr-web/dist` to the `brnr-web` Worker (`chat.brnr.ashwinsathian.com`). The PM2 API on `127.0.0.1:3000` is production too. So:
 
-- **Never run `npm -w brnr-web run build` mid-work.** It builds a release into `brnr-web/releases/` and switches `dist` to it, so the live site changes on the next request. Build only to deploy; undo with `scripts/rollback.sh web`.
-- **Never point tests at :3000 or :4174.** Both are production.
+- **Never run `npm -w brnr-web run build` mid-work.** It builds a release into `brnr-web/releases/` and switches `dist`, which the next `upload` sends live. Build only to deploy; undo with `scripts/rollback.sh web`.
+- **Never point tests at :3000.** It is production.
 - **Never run `npm -w brnr-api run build` mid-work either.** It switches `brnr-api/dist` to a new release, which PM2 loads on its next restart. Undo with `scripts/rollback.sh api`.
 - **`git push` runs `npm run check:all`** (the pre-push hook; `git commit` runs `npm test`). It never builds `dist`: build explicitly when you deploy (MAINTENANCE.md, "Releases and rollback"). Both `build` scripts refuse to run off `main` or with uncommitted changes.
 
@@ -147,7 +147,7 @@ The test API listens on 127.0.0.1 and treats every request as coming from one IP
 
 ### Production on this machine
 
-- The API and `serve` listen on **127.0.0.1 only** (`BIND_HOST`, default `127.0.0.1`; the docker-compose dev API sets `0.0.0.0` inside its container). cloudflared is the only way in, which is what makes trusting `CF-Connecting-IP` from a loopback peer safe.
-- `~/.cloudflared/config.yml` must target `http://127.0.0.1:3000` and `http://127.0.0.1:4174`, never `localhost`, which can resolve to `::1`. After editing it: `launchctl kickstart -k gui/$(id -u)/com.brnr.cloudflared`.
-- Deploy order: `npm run build:contracts` → `npm -w brnr-api run build && pm2 restart brnr-api` → `npm -w brnr-web run build`. Changing `brnr-web/ecosystem.config.cjs` also needs `pm2 delete brnr-web && pm2 start brnr-web/ecosystem.config.cjs && pm2 save`.
-- Logs in `~/.brnr/logs` rotate daily at 00:05 with one gzipped copy kept (≤ ~48 h): LaunchAgent `com.brnr.logrotate` → `~/.brnr/brnr-logrotate.sh` (copied from `scripts/brnr-logrotate.sh` by `scripts/server-setup.sh`; re-run that script after editing it). Not pm2-logrotate: it is global to PM2 and would rotate other projects' logs. They never contain chat codes: the API logs a per-process `cid` hash instead, and `serve` runs with request logging off.
+- The API listens on **127.0.0.1 only** (`BIND_HOST`, default `127.0.0.1`; the docker-compose dev API sets `0.0.0.0` inside its container). cloudflared is the only way in, which is what makes trusting `CF-Connecting-IP` from a loopback peer safe.
+- `~/.cloudflared/config.yml` must target `http://127.0.0.1:3000`, never `localhost`, which can resolve to `::1`. After editing it: `launchctl kickstart -k gui/$(id -u)/com.brnr.cloudflared`.
+- Deploy order: MAINTENANCE.md, "Releases and rollback".
+- Logs in `~/.brnr/logs` rotate daily at 00:05 with one gzipped copy kept (≤ ~48 h): LaunchAgent `com.brnr.logrotate` → `~/.brnr/brnr-logrotate.sh` (copied from `scripts/brnr-logrotate.sh` by `scripts/server-setup.sh`; re-run that script after editing it). Not pm2-logrotate: it is global to PM2 and would rotate other projects' logs. They never contain chat codes: the API logs a per-process `cid` hash instead.

@@ -4,8 +4,8 @@
 //   1. bundle budget (scripts/bundle-budget.mjs),
 //   2. serves the build as production does: `wrangler dev` with brnr-web/wrangler.jsonc's asset
 //      settings and the build's _headers (connect-src pointed at that API), on a free port,
-//   3. checks every path's headers against serve.json, which the PM2 copy on brnr. still uses
-//      (scripts/web-live.mjs, the same check C5 runs live),
+//   3. checks every path's body and headers against the build and its _headers
+//      (scripts/web-live.mjs, the same check run live after a deploy),
 //   4. Lighthouse (mobile) on / and /start: perf ≥ 95, a11y 100, best practices ≥ 95,
 //   5. the mocked Playwright suite (incl. the axe sweep) against it.
 // The real-socket specs (09-*) need the local test stack and run separately (DEVELOPMENT.md).
@@ -48,14 +48,8 @@ try {
   const preloads = (readFileSync(join(out, "index.html"), "utf8").match(/rel="preload"[^>]*as="font"/g) ?? []).length;
   if (preloads !== 2) fails.push(`font preloads ${preloads}, expected 2 (display and body)`);
 
-  const rawHeaders = readFileSync(join(out, "_headers"), "utf8");
-  const rawConf = readFileSync(join(web, "serve.json"), "utf8");
-  // Compared before the rewrite below, which would make any two values equal.
-  const connectSrc = (t) => t.match(/connect-src [^;\n"]*/)?.[0];
-  if (connectSrc(rawHeaders) !== connectSrc(rawConf)) fails.push(`connect-src: _headers has "${connectSrc(rawHeaders)}", serve.json "${connectSrc(rawConf)}"`);
-  const headers = toNoApi(rawHeaders);
-  const conf = toNoApi(rawConf);
-  if (!headers.includes(NO_API) || !conf.includes(NO_API)) throw new Error("_headers or serve.json has no connect-src to rewrite");
+  const headers = toNoApi(readFileSync(join(out, "_headers"), "utf8"));
+  if (!headers.includes(NO_API)) throw new Error("_headers has no connect-src to rewrite");
   writeFileSync(join(out, "_headers"), headers);
   // The Worker's own config, minus its domain, pointed at this build.
   const worker = JSON.parse(readFileSync(join(web, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
@@ -65,8 +59,8 @@ try {
   server = await serveSite(tmp);
   const { base } = server;
 
-  const live = await checkHosts({ newBase: base, dist: out, conf: JSON.parse(conf) });
-  console.log(`headers  ${live.paths} paths against serve.json${live.fails.length ? `: ${live.fails.length} misses` : ""}`);
+  const live = await checkHosts({ base, dist: out });
+  console.log(`headers  ${live.paths} paths against the build and _headers${live.fails.length ? `: ${live.fails.length} misses` : ""}`);
   fails.push(...live.fails.map((f) => `headers ${f}`));
 
   // One discarded warm-up run (a cold runner scores the first page low), then up to 3 runs a

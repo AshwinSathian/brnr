@@ -1,7 +1,6 @@
 # Headers on chat.brnr.ashwinsathian.com (the brnr-web Worker; Workers static assets read this
-# file and don't serve it). Same values serve.json gives the PM2 copy on brnr., which stays as the
-# rollback until S4 of docs/plans/brand-site; web-gates.mjs fails if the two drift apart, and
-# scripts/web-live.mjs checks both hosts live.
+# file and don't serve it). scripts/web-live.mjs checks every path against it, through
+# `wrangler dev` in web-gates.mjs and live after a deploy.
 # Rules that match one path join their values with a comma, so a narrower rule detaches
 # Cache-Control ("! Cache-Control") before setting its own, and must come after /*.
 # The app is noindex everywhere; the brand site on brnr. is the one indexed home.

@@ -3,9 +3,9 @@
 #   scripts/rollback.sh <web|api> [release-id]     ids: ls brnr-<app>/releases
 # ponytail: "before the live one" means before what dist points at. After API builds that were
 # never reloaded, pass the id PM2 actually runs instead.
-# web: switches dist (PM2's copy on brnr.) and uploads that same release to the brnr-web Worker
-# on chat.brnr., so both hosts serve one build. With this machine down, or for a release built
-# before _headers existed (refused below), roll the Worker back on its own (MAINTENANCE.md).
+# web: switches dist to that release and uploads it to the brnr-web Worker on chat.brnr. With this
+# machine down, or for a release built before _headers existed (refused below), roll the Worker
+# back on its own (MAINTENANCE.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "${1:-}" == web || "${1:-}" == api ]] || { echo "usage: scripts/rollback.sh <web|api> [release-id]" >&2; exit 2; }
@@ -15,8 +15,7 @@ if [[ "$1" == web ]]; then
   id=${2:-$(node -e 'import("./scripts/release.mjs").then((m) => console.log(m.previous("brnr-web") ?? ""))')}
   [[ -n "$id" && -f "brnr-web/releases/$id/_headers" ]] || {
     echo "release '${id}' has no _headers (built before chat.brnr.): roll the Worker back with" >&2
-    echo "  (cd brnr-web && npx -y wrangler@4.130.0 rollback -m '<why>')  and PM2's copy with" >&2
-    echo "  node scripts/release.mjs web rollback ${id}" >&2
+    echo "  (cd brnr-web && npx -y wrangler@4.130.0 rollback -m '<why>')" >&2
     exit 1
   }
   set -- web "$id"
@@ -32,6 +31,5 @@ if [[ "$1" == api ]]; then
   exit 1
 else
   npm -w brnr-web run upload
-  curl -fsS http://127.0.0.1:4174/ | grep -o '<meta name="brnr-build"[^>]*>'
-  curl -fsS https://chat.brnr.ashwinsathian.com/ | grep -o '<meta name="brnr-build"[^>]*>'
+  node scripts/web-live.mjs
 fi

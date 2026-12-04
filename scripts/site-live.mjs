@@ -2,6 +2,7 @@
 // C6 of docs/plans/brand-site: the brand site live on its host serves the build in brnr-site/dist,
 // with the headers its _headers gives each path.
 //   node scripts/site-live.mjs [base]       default https://brnr.ashwinsathian.com
+//   node scripts/site-live.mjs --old-origin-closed   also C8 (S4): see checkOldOriginClosed
 // Checks, from outside:
 //   - the three pages, every other file in dist (sw.js, robots.txt, sitemap.xml, security.txt,
 //     fonts...) and an unknown path (404 with 404.html): status, and the body byte for byte, so
@@ -12,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { PAGES, REDIRECTS, SITE } from "./site-gates.mjs";
+import { CHAT, PAGES, REDIRECTS, SITE } from "./site-gates.mjs";
 
 /** The headers `_headers` gives `path`: rules in file order, values joined, `! Name` detaching. */
 export function headersFor(text, path) {
@@ -72,9 +73,42 @@ export async function checkSite(base, dist) {
   return { checked: targets.length + REDIRECTS.length, fails };
 }
 
+const API = "https://brnr-api.ashwinsathian.com";
+
+/**
+ * C8: brnr. is no longer an app origin. The API's REST and socket.io handshake, and the fallback
+ * Worker's status, give CORS to the chat host and not to brnr.; nothing serves the old app on
+ * this machine (127.0.0.1:4174).
+ */
+export async function checkOldOriginClosed() {
+  const fails = [];
+  const probes = [
+    ["GET", "/v1/health"],
+    ["OPTIONS", "/v1/auth/burner"],
+    ["GET", "/socket.io/?EIO=4&transport=polling"],
+    ["GET", "/__brnr/status"],
+  ];
+  for (const [method, path] of probes)
+    for (const [origin, allowed] of [[SITE, false], [CHAT, true]]) {
+      const headers = { origin, "user-agent": "brnr-site-live" };
+      if (method === "OPTIONS") Object.assign(headers, { "access-control-request-method": "POST", "access-control-request-headers": "content-type" });
+      const res = await fetch(API + path, { method, headers }).catch((e) => fails.push(`${method} ${path} from ${origin}: ${e.cause?.code ?? e.message}`));
+      if (!res) continue;
+      const acao = res.headers.get("access-control-allow-origin");
+      if (allowed ? acao !== origin : acao === origin || acao === "*") fails.push(`${method} ${path} from ${origin}: access-control-allow-origin ${JSON.stringify(acao)}`);
+    }
+  const old = await fetch("http://127.0.0.1:4174/").then(() => true, () => false);
+  if (old) fails.push("something still serves on 127.0.0.1:4174 (the old app's PM2 copy)");
+  return { checked: probes.length * 2 + 1, fails };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const base = (process.argv[2] ?? SITE).replace(/\/$/, "");
-  const { checked, fails } = await checkSite(base, resolve(import.meta.dirname, "../brnr-site/dist"));
+  const closed = process.argv.includes("--old-origin-closed");
+  const base = (process.argv.slice(2).find((a) => !a.startsWith("--")) ?? SITE).replace(/\/$/, "");
+  const site = await checkSite(base, resolve(import.meta.dirname, "../brnr-site/dist"));
+  const origin = closed ? await checkOldOriginClosed() : { checked: 0, fails: [] };
+  const checked = site.checked + origin.checked;
+  const fails = [...site.fails, ...origin.fails];
   for (const f of fails) console.error(`FAIL ${f}`);
   console.log(`${base}: ${checked} paths, ${fails.length} failures`);
   process.exit(fails.length ? 1 : 0);

@@ -1,8 +1,7 @@
 // Runs under node --test: the Worker uses only web-standard APIs that Node also has.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
-import worker, { COPY, originIsDown, renderPage, tally } from "../src/index.js";
+import worker, { COPY, originIsDown, tally } from "../src/index.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -34,7 +33,7 @@ function origin(respond) {
 test("passes the origin's answer through untouched", async () => {
   const ok = new Response("hi", { status: 200 });
   origin(() => ok);
-  const res = await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), env(), ctx());
+  const res = await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/"), env(), ctx());
   assert.equal(res, ok);
 });
 
@@ -53,20 +52,6 @@ test("decides 'down' only for Cloudflare's answers", () => {
   assert.equal(originIsDown(new Response(null, { status: 404 })), false);
 });
 
-test("a browser gets the branded page, with a CSP that allows exactly its own script", async () => {
-  origin(() => new Response("error code: 1033", { status: 530 }));
-  const res = await worker.fetch(new Request("https://brnr.ashwinsathian.com/c/abc", { headers: html }), env(), ctx());
-  assert.equal(res.status, 503);
-  assert.equal(res.headers.get("retry-after"), "30");
-  assert.equal(res.headers.get("cache-control"), "no-store");
-  const body = await res.text();
-  assert.match(body, new RegExp(COPY.downTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  const script = body.match(/<script>([\s\S]*)<\/script>/)[1];
-  const hash = createHash("sha256").update(script).digest("base64");
-  assert.match(res.headers.get("content-security-policy"), new RegExp(`script-src 'sha256-${hash.replace(/[+/]/g, "\\$&")}'`));
-  assert.doesNotMatch(res.headers.get("content-security-policy"), /unsafe-inline'[^;]*script|script-src[^;]*unsafe/);
-});
-
 test("the API, fetch() callers and the WebSocket get a JSON 503 the apps recognise", async () => {
   origin(() => {
     throw new TypeError("network");
@@ -75,7 +60,7 @@ test("the API, fetch() callers and the WebSocket get a JSON 503 the apps recogni
     new Request("https://brnr-api.ashwinsathian.com/v1/health"),
     new Request("https://brnr-api.ashwinsathian.com/v1/auth/burner", { method: "POST", body: "{}" }),
     new Request("https://brnr-api.ashwinsathian.com/socket.io/?EIO=4&transport=websocket", { headers: { upgrade: "websocket" } }),
-    // Even with Accept: text/html, the API host never gets the page.
+    // A browser load gets JSON too: there is no down page any more.
     new Request("https://brnr-api.ashwinsathian.com/", { headers: html }),
   ]) {
     const res = await worker.fetch(req, env(), ctx());
@@ -89,7 +74,7 @@ test("the API, fetch() callers and the WebSocket get a JSON 503 the apps recogni
 
 test("only GET/HEAD without upgrade get a timeout; a POST or WebSocket is never aborted", async () => {
   const calls = origin(() => new Response("ok"));
-  await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), env(), ctx());
+  await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/"), env(), ctx());
   await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/x", { method: "POST", body: "x" }), env(), ctx());
   await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/socket.io/", { headers: { upgrade: "websocket" } }), env(), ctx());
   assert.ok(calls[0].init?.signal);
@@ -97,11 +82,11 @@ test("only GET/HEAD without upgrade get a timeout; a POST or WebSocket is never 
   assert.equal(calls[2].init, undefined);
 });
 
-test("CORS is given to the web app's two origins only", async () => {
+test("CORS is given to the web app's origin only; brnr. is the brand site now", async () => {
   origin(() => new Response(null, { status: 530 }));
   const from = (o) =>
     worker.fetch(new Request("https://brnr-api.ashwinsathian.com/v1/health", { headers: { origin: o } }), env(), ctx());
-  assert.equal((await from("https://brnr.ashwinsathian.com")).headers.get("access-control-allow-origin"), "https://brnr.ashwinsathian.com");
+  assert.equal((await from("https://brnr.ashwinsathian.com")).headers.get("access-control-allow-origin"), null);
   assert.equal((await from("https://chat.brnr.ashwinsathian.com")).headers.get("access-control-allow-origin"), "https://chat.brnr.ashwinsathian.com");
   assert.equal((await from("https://evil.example")).headers.get("access-control-allow-origin"), null);
 });
@@ -112,12 +97,11 @@ test("/__brnr/status probes the origin and reports up or down", async () => {
   assert.equal((await res.json()).up, true);
   assert.equal(new URL(calls[0].input).pathname, "/v1/health");
   origin(() => new Response(null, { status: 530 }));
-  res = await worker.fetch(new Request("https://brnr.ashwinsathian.com/__brnr/status"), env(), ctx());
+  res = await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/__brnr/status"), env(), ctx());
   assert.deepEqual({ ...(await res.json()), checkedAt: undefined }, { up: false, reason: "server-down", checkedAt: undefined });
 });
 
-test("page text is escaped and the counter rule matches Booklet's", () => {
-  assert.doesNotMatch(renderPage({ title: "<x>", lede: "a&b", note: '"' }), /<x>|a&b/);
+test("the counter rule matches Booklet's", () => {
   assert.deepEqual(tally({ day: "d", total: 94_998 }, "d", 2), { day: "d", total: 95_000, over: true });
   assert.deepEqual(tally({ day: "old", total: 99_999 }, "d", 1), { day: "d", total: 1, over: false });
 });
@@ -134,21 +118,20 @@ test("over the shared daily limit, traffic still reaches the origin", async () =
   const ok = new Response("hi", { status: 200 });
   const calls = origin(() => ok);
   const e = env(true);
-  for (let i = 0; i < 12; i++) await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), e, ctx());
+  for (let i = 0; i < 12; i++) await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/"), e, ctx());
   await new Promise((r) => setTimeout(r, 0));
-  const res = await worker.fetch(new Request("https://brnr.ashwinsathian.com/"), e, ctx());
+  const res = await worker.fetch(new Request("https://brnr-api.ashwinsathian.com/"), e, ctx());
   assert.equal(res, ok);
   assert.equal(calls.length, 13);
 });
 
 test("plain HTTP is redirected to HTTPS", async () => {
   origin(() => new Response("x"));
-  const res = await worker.fetch(new Request("http://brnr.ashwinsathian.com/a?b=1"), env(false), ctx());
+  const res = await worker.fetch(new Request("http://brnr-api.ashwinsathian.com/a?b=1"), env(false), ctx());
   assert.equal(res.status, 301);
 });
 
 
 test("no daily-limit page or API copy is left: the Worker never refuses for the limit (SEC-4)", () => {
   assert.equal(Object.keys(COPY).some((k) => /limit/i.test(k)), false);
-  assert.equal(renderPage({ title: "t", lede: "l", note: "n" }).includes("data-reopens"), false);
 });

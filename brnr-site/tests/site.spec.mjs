@@ -3,13 +3,13 @@
 // itself, no request to another origin but the chat app's prefetch, axe in both schemes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer as createHttp, request as httpRequest } from "node:http";
 import { createServer as createHttps } from "node:https";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { CHAT, PAGES, parseHeaders, REDIRECTS, serveSite } from "../../scripts/site-gates.mjs";
 
 const site = resolve(import.meta.dirname, "..");
@@ -241,10 +241,22 @@ test.describe("the old app's service worker", () => {
     if (tmp) rmSync(tmp, { recursive: true, force: true });
   });
 
+  /** The built app as a static host with SPA fallback (what PM2's `serve -s` did on brnr.). */
+  const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain" };
+  function serveApp(port) {
+    const server = createHttp((req, res) => {
+      let file = join(app, decodeURIComponent(new URL(req.url, "http://x").pathname));
+      if (!file.startsWith(app) || !existsSync(file) || statSync(file).isDirectory()) file = join(app, "index.html");
+      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+      res.end(readFileSync(file));
+    }).listen(port, "127.0.0.1");
+    return { kill: () => (server.closeAllConnections(), server.close()) };
+  }
+
   /** Serves the built app at `origin`, with its real worker installed and controlling `page`. */
   async function oldApp(context, port) {
     const origin = `http://127.0.0.1:${port}`;
-    appServer = spawn("node", [join(root, "node_modules/serve/build/main.js"), app, "-s", "-l", `tcp://127.0.0.1:${port}`, "--no-clipboard", "-L"], { stdio: "ignore" });
+    appServer = serveApp(port);
     for (let i = 0; i < 100 && !(await fetch(origin).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
     const page = await context.newPage();
     await page.goto(`${origin}/`);

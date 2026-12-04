@@ -7,13 +7,11 @@ on `brnr-api.ashwinsathian.com` and answers in BRNR's place when that happens:
 - the API, its WebSocket and any `fetch()` caller get JSON in brnr-api's error shape with
   `code: "SERVER_DOWN"`; the web and mobile apps show their own "BRNR is down" state for it;
 - `GET /__brnr/status` asks the origin directly and returns `{ up, reason?, checkedAt }`. CORS
-  is allowed for the app's origins, `https://chat.brnr.ashwinsathian.com` and, until S4 of
-  `docs/plans/brand-site`, `https://brnr.ashwinsathian.com`.
+  is allowed for the app's origin, `https://chat.brnr.ashwinsathian.com`, only.
 
-Until S3 of that plan it also sat on `brnr.ashwinsathian.com`, where a browser got a BRNR down
-page (503) that polled `/__brnr/status` and reloaded when BRNR answered. The app and the brand
-site are now static Workers that don't depend on this machine. The page code stays in
-`src/index.js` until S4, because S3's rollback in MAINTENANCE.md puts the `brnr.` route back.
+The web app and the brand site are static Workers that don't depend on this machine, so the
+browser down page this Worker once served on `brnr.ashwinsathian.com` is gone
+(`docs/plans/brand-site`, S4).
 
 At every other time it passes the request to the origin and the response back, unchanged.
 `src/index.js` says exactly when it steps in. Copy follows `docs/voice.md`.

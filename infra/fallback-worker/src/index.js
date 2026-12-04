@@ -1,18 +1,17 @@
-// BRNR's fallback, for when the machine behind the tunnel cannot be reached.
+// BRNR's fallback for brnr-api.ashwinsathian.com, for when the machine behind the tunnel cannot
+// be reached. The web app and the brand site are static Workers that don't depend on it.
 //
 // Every request goes to the origin as it came, and the origin's answer comes back unchanged.
 // The Worker answers in the origin's place only when there is no origin to answer:
 //
 //   - the fetch throws or times out (GET and HEAD only, see ORIGIN_TIMEOUT_MS), or
 //   - Cloudflare answers 520 to 530 (530 with error 1033 is "the tunnel has no connection"), or
-//   - a 502, 503 or 504 arrives without a Content-Security-Policy header. Both BRNR origins
-//     (`serve` for the web, helmet for the API) put one on every response, so a 5xx without it
-//     came from cloudflared or Cloudflare, not from BRNR.
+//   - a 502, 503 or 504 arrives without a Content-Security-Policy header. The API (helmet) puts
+//     one on every response, so a 5xx without it came from cloudflared or Cloudflare, not BRNR.
 //
-// Then a browser gets a page that checks /__brnr/status and lets the person back in as soon as
-// BRNR answers again; the API and its WebSocket get a JSON 503 with `code: "SERVER_DOWN"`, which
-// the mobile app reads. A browser fetch() that needs a CORS preflight sees only a network error,
-// because the preflight itself gets the 503.
+// Then the API and its WebSocket get a JSON 503 with `code: "SERVER_DOWN"`, which the apps read.
+// A browser fetch() that needs a CORS preflight sees only a network error, because the preflight
+// itself gets the 503. /__brnr/status asks the origin directly.
 //
 // Request bodies are never read and a request is never sent twice, so a POST is not replayed.
 //
@@ -32,116 +31,15 @@ const CUTOFF = 0.95;
 // (an evicted isolate loses up to nine). The 5% under the limit is the margin.
 const BATCH = 10;
 
-const WEB_HOST = "brnr.ashwinsathian.com";
-const API_HOST = "brnr-api.ashwinsathian.com";
-// The app's origins: chat.brnr. now, and brnr. until S4 of docs/plans/brand-site closes it.
-const WEB_ORIGINS = new Set(["https://chat.brnr.ashwinsathian.com", `https://${WEB_HOST}`]);
+// The app's one origin (brnr. became the brand site in docs/plans/brand-site).
+const WEB_ORIGIN = "https://chat.brnr.ashwinsathian.com";
 const STATUS_PATH = "/__brnr/status";
 
 // ── Copy (docs/voice.md) ─────────────────────────────────────────────────────
 
 export const COPY = {
-  downTitle: "The fire’s out for a moment.",
-  downLede:
-    "BRNR runs on a single machine, and right now it isn’t answering. That’s on our side, not your connection.",
-  downNote:
-    "Messages that were already sent are still on the server, encrypted, and expire on their usual timer. This page lets you back in the moment BRNR answers.",
-  checkNow: "Check now",
-  noscript: "This page reloads itself every minute.",
   apiDown: "BRNR’s server isn’t reachable right now. The app keeps trying on its own.",
 };
-
-// The page's own script: polls the status endpoint with backoff and reloads when BRNR is up.
-const PAGE_SCRIPT = `(() => {
-  const line = document.getElementById("status");
-  const button = document.getElementById("check");
-  let wait = 15, timer = 0, tries = 0;
-  const say = (t) => { line.textContent = t; };
-  async function check() {
-    clearTimeout(timer);
-    tries++;
-    say("Checking\\u2026");
-    button.disabled = true;
-    try {
-      const r = await fetch(${JSON.stringify(STATUS_PATH)}, { cache: "no-store" });
-      const s = await r.json();
-      if (s.up) { say("It\\u2019s back. Taking you in\\u2026"); location.reload(); return; }
-    } catch (e) {}
-    button.disabled = false;
-    say((tries > 1 ? "Still out. " : "") + "Checking again in " + wait + " s.");
-    let left = wait;
-    const tick = () => { left--; if (left <= 0) { check(); return; } say((tries > 1 ? "Still out. " : "") + "Checking again in " + left + " s."); timer = setTimeout(tick, 1000); };
-    timer = setTimeout(tick, 1000);
-    wait = Math.min(wait * 2, 120);
-  }
-  button.addEventListener("click", () => { wait = 15; check(); });
-  window.addEventListener("online", () => { wait = 15; check(); });
-  check();
-})();`;
-
-let scriptHash = null;
-async function pageScriptHash() {
-  if (scriptHash === null) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PAGE_SCRIPT));
-    scriptHash = `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
-  }
-  return scriptHash;
-}
-
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-export function renderPage({ title, lede, note }) {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex">
-<meta name="theme-color" content="#0D0B0A">
-<noscript><meta http-equiv="refresh" content="60"></noscript>
-<title>BRNR · ${escapeHtml(title)}</title>
-<style>
-:root{--bg:#0D0B0A;--fg:#F5EDE8;--muted:#9C847A;--ember:#FF5C3A;--panel:#171311;color-scheme:dark}
-*{box-sizing:border-box;margin:0}
-html,body{min-height:100%;background:var(--bg);color:var(--fg)}
-body{display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:calc(32px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));font-family:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}
-main{max-width:30rem;text-align:center}
-.ember{position:relative;width:96px;height:96px;margin:0 auto 28px}
-.ember span{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 60%,rgba(255,92,58,.95),rgba(255,92,58,.25) 45%,transparent 70%);filter:blur(2px);animation:glow 3.2s ease-in-out infinite}
-.ember span:nth-child(2){inset:22px;background:radial-gradient(circle,#FFB199,rgba(255,92,58,.6) 60%,transparent 75%);animation-delay:-1.1s}
-.ember b{position:absolute;left:50%;bottom:58%;width:4px;height:4px;border-radius:50%;background:var(--ember);opacity:0;animation:spark 3.6s ease-out infinite}
-.ember b:nth-of-type(2){margin-left:-14px;animation-delay:-1.4s}
-.ember b:nth-of-type(3){margin-left:12px;animation-delay:-2.5s}
-@keyframes glow{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.04)}}
-@keyframes spark{0%{opacity:0;transform:translateY(0)}15%{opacity:1}100%{opacity:0;transform:translateY(-46px)}}
-@media (prefers-reduced-motion:reduce){.ember span,.ember b{animation:none}.ember b{display:none}}
-.brand{font-weight:900;font-size:15px;letter-spacing:.32em;color:var(--ember);margin-bottom:18px}
-h1{font-family:"Bricolage Grotesque","Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:clamp(26px,6vw,34px);font-weight:700;letter-spacing:-.03em;line-height:1.1;text-wrap:balance;margin-bottom:14px}
-p{color:var(--muted);font-size:16px}
-.lede{color:var(--fg);opacity:.86;margin-bottom:22px}
-.status{display:inline-block;margin:6px 0 24px;padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid #2A221F;font-size:14px;color:var(--fg);min-height:38px}
-button{display:block;margin:0 auto 28px;padding:14px 28px;min-height:48px;border:0;border-radius:14px;background:var(--ember);color:#fff;font:700 15px/1 "Figtree",system-ui,sans-serif;cursor:pointer}
-button:disabled{opacity:.5;cursor:default}
-button:focus-visible{outline:3px solid #FFB199;outline-offset:3px}
-.note{font-size:14px}
-</style>
-</head>
-<body>
-<main>
-<div class="ember" aria-hidden="true"><span></span><span></span><b></b><b></b><b></b></div>
-<div class="brand">BRNR</div>
-<h1>${escapeHtml(title)}</h1>
-<p class="lede">${escapeHtml(lede)}</p>
-<p class="status" id="status" role="status" aria-live="polite"></p>
-<button id="check" type="button">${escapeHtml(COPY.checkNow)}</button>
-<noscript><p class="note">${escapeHtml(COPY.noscript)}</p></noscript>
-<p class="note">${escapeHtml(note)}</p>
-</main>
-<script>${PAGE_SCRIPT}</script>
-</body>
-</html>
-`;
-}
 
 // ── Responses ────────────────────────────────────────────────────────────────
 
@@ -157,26 +55,12 @@ const BASE_HEADERS = {
 /** CORS for the web app, which reads the API's fallback answers and status from another origin. */
 function cors(request) {
   const origin = request.headers.get("origin");
-  return WEB_ORIGINS.has(origin) ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
+  return origin === WEB_ORIGIN ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
 }
 
-/** True for a top-level page load in a browser. */
-const wantsPage = (request, url) =>
-  url.hostname !== API_HOST &&
-  (request.method === "GET" || request.method === "HEAD") &&
-  (request.headers.get("accept") ?? "").includes("text/html");
-
-async function answer(request, url, { retryAfter }) {
+function answer(request, { retryAfter }) {
   const headers = { ...BASE_HEADERS, ...cors(request), "retry-after": String(retryAfter) };
   const head = request.method === "HEAD";
-  if (wantsPage(request, url)) {
-    const page = renderPage({ title: COPY.downTitle, lede: COPY.downLede, note: COPY.downNote });
-    const csp = `default-src 'none'; script-src ${await pageScriptHash()}; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
-    return new Response(head ? null : page, {
-      status: 503,
-      headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": csp },
-    });
-  }
   // The shape of brnr-api's own errors (NestJS), plus a code the apps act on.
   const body = {
     statusCode: 503,
@@ -235,14 +119,13 @@ function count(env, ctx, now) {
 
 // ── Status ───────────────────────────────────────────────────────────────────
 
-/** Asks the origin directly whether BRNR is answering; used by the down page and the apps. */
+/** Asks the origin directly whether BRNR is answering; the apps read it. */
 async function status(request, url, env, now) {
   const headers = { ...BASE_HEADERS, ...cors(request), "content-type": "application/json; charset=utf-8" };
-  const probePath = url.hostname === API_HOST ? "/v1/health" : "/";
-  const probe = new URL(probePath, env.ORIGIN ?? url.origin);
+  const probe = new URL("/v1/health", env.ORIGIN ?? url.origin);
   let reason = "server-down";
   try {
-    const r = await fetch(probe, { method: url.hostname === API_HOST ? "GET" : "HEAD", signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), redirect: "manual" });
+    const r = await fetch(probe, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS), redirect: "manual" });
     // A 5xx that carries BRNR's CSP is BRNR answering that it is unwell (e.g. Redis is down).
     if (!originIsDown(r)) reason = r.status < 500 ? null : "degraded";
   } catch {
@@ -283,9 +166,9 @@ const worker = {
     try {
       response = await fetch(target, timed ? { signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) } : undefined);
     } catch {
-      return answer(request, url, { retryAfter: RETRY_AFTER_SECONDS });
+      return answer(request, { retryAfter: RETRY_AFTER_SECONDS });
     }
-    return originIsDown(response) ? answer(request, url, { retryAfter: RETRY_AFTER_SECONDS }) : response;
+    return originIsDown(response) ? answer(request, { retryAfter: RETRY_AFTER_SECONDS }) : response;
   },
 };
 
