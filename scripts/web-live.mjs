@@ -10,7 +10,7 @@
 // and on the new host only:
 //   - Cache-Control is what serve.json sets for that file (no-cache, no-transform where it sets none), so the
 //     zone's Browser Cache TTL isn't rewriting it (the old host shows that rewrite today)
-//   - X-Robots-Tag: noindex
+//   - X-Robots-Tag: noindex, and scripts and styles under /assets/ compressed
 //   - Content-Type's media type matches the old host's
 // Exit 1 on any miss. Prints paths and header names, never bodies.
 import { createHash } from "node:crypto";
@@ -78,6 +78,8 @@ export async function checkHosts({ oldBase, newBase, dist, conf }) {
     if (!got.new) continue;
     const cache = got.new.get("cache-control");
     if (cache !== (want["cache-control"] ?? "no-cache, no-transform")) fails.push(`new ${path}: cache-control ${JSON.stringify(cache)}, serve.json says ${JSON.stringify(want["cache-control"] ?? "(none: no-cache, no-transform)")}`);
+    // Edge compression: lost if a no-transform reaches these (see brnr-web/public/_headers).
+    if (/^\/assets\/.*\.(js|css)$/.test(path) && !got.new.get("content-encoding")) fails.push(`new ${path}: not compressed`);
     if (got.new.get("x-robots-tag") !== "noindex") fails.push(`new ${path}: x-robots-tag ${JSON.stringify(got.new.get("x-robots-tag"))}`);
     if (got.old && mime(got.old) !== mime(got.new)) fails.push(`new ${path}: content-type ${got.new.get("content-type")}, old ${got.old.get("content-type")}`);
     if (got.old && want["cache-control"] && got.old.get("cache-control") !== want["cache-control"]) zoneRewrites++;
