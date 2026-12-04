@@ -1,7 +1,7 @@
 # Web UX overhaul follow-ups: deferred loupe items and two enhancements
 
-Status: building · Tier: brief · Baseline: af9b34e · Updated: 2026-12-04
-Now: S3.
+Status: shipped · Tier: brief · Baseline: af9b34e · Updated: 2026-12-04
+Now: shipped 2026-12-04 (release 20261204T065733-ea485ca).
 
 ## Outcome
 The three items the overhaul's after-review deferred are fixed and its two enhancements are built:
@@ -48,7 +48,7 @@ Touch: `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/ChatPage.tsx`, 
 Checks: C2, C3
 - Risk: `@property` inside the ink-fuse override resolves the wrong colour. Detect: C2 reads the rail and waiting fuses too. Fallback: set `--fuse-ember` directly in those selectors.
 
-### S3: Review, verify, ship [doing]
+### S3: Review, verify, ship [done]
 Goal: fresh-context code review and a loupe pass on the changed screens, findings fixed; docs updated; deployed and smoke-tested.
 Touch: `docs/reviews/ux-overhaul-2026-12/after-review.md`, `docs/design-system.md`
 Checks: C4, C5
@@ -62,3 +62,5 @@ Checks: C4, C5
 - 2026-12-04 11:58: jig verify S2: C2 pass; C3 pass
 - 2026-12-04: S2 done. Ended and left screens show the code struck (sr: "Chat code …"); with motion the strike draws across and a burned chat's code cools with its flame; reduced motion and forced colours keep a plain line-through. The fuse's ember is a registered `--fuse-ember` colour on a new `--dur-cool` (1400 ms, also the flame's), so it cools to ash when they leave and, as a side effect, warms from ink to ember when they join instead of jumping. Chromium and WebKit pass.
 - 2026-12-04: Fresh-context review (jig-reviewer, blind phase): 2 Important, 7 Nits. Fixed: 07 and 10 still opened Safety number in a mocked chat (the full chromium run confirmed both; 07's safety scan moved to 15's real-socket safety test, 10's backdrop test uses Report); the @ended test could pass without cooling or the drawn strike (now checks the wiped code starts warm and cools, the ::after strike, and forced colours and reduced motion separately); the burned code lost its rise and shifted the stagger; the chip test now checks the code's line keeps its tap; shield, menu and rail agree (no Safety number after they leave); the card scrolled 68 px with the QR open (portrait cap is 75dvh now); the cooling code starts from ink, not ember (accent count). Kept: the placeholder copy change (a real clip at 320, owner told). Firefox 125–127 fuse jumps instead of fading: documented. Touch grew 07-accessibility.spec.ts, 10-ui-foundation.spec.ts and the two docs. @overlay now asserts the no-`overlay` fallback, so it passes on WebKit.
+- 2026-12-04 12:32: jig verify S3: C4 pass; C5 pass
+- 2026-12-04: S3 done; shipped. Release 20261204T065733-ea485ca is live and smoke passed. Every done-when command passed.
