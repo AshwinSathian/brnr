@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
 Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S6 doing.
+Now: S7 doing.
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -78,13 +78,13 @@ Touch: `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/components/c
 Checks: C4
 - Risk: losing a fact the chips showed. Detect: C4 asserts Encrypted and verification state are reachable from the header. Fallback: keep one compact lock+state token.
 
-### S6: Desktop rail and phone sheet [doing]
+### S6: Desktop rail and phone sheet [done]
 Goal: at ≥1100px a side rail holds chat facts and actions; on phone the same content opens as a sheet from the header; the kebab menu keeps only what the rail doesn't hold.
-Touch: `brnr-web/src/components/chat/ChatRail.tsx` (new), `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new)
+Touch: `brnr-web/src/components/chat/ChatRail.tsx` (new), `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/helpers.ts`, `brnr-web/tests/e2e/05-chat-page.spec.ts`, `brnr-web/tests/e2e/07-accessibility.spec.ts`, `brnr-web/tests/e2e/09-lifecycle.spec.ts`, `brnr-web/tests/e2e/10-ui-foundation.spec.ts`, `brnr-web/tests/e2e/13-z-logic.spec.ts`, `brnr-web/tests/e2e/14-z-ui.spec.ts`
 Checks: C5
 - Risk: duplicate actions. Detect: C5 asserts each action appears once per viewport. Fallback: hide menu items the rail shows.
 
-### S7: Start, waiting, invite, join, ended, privacy [todo]
+### S7: Start, waiting, invite, join, ended, privacy [doing]
 Goal: Start recomposed around the wordmark and one action, TTL as an inline fuse segmented control (no Change/Done); waiting screen states the code once, no internal scroll; /c shows the honest unavailable line instead of an invite; ended/refusal pages get a designed close with the wordmark and a next step; privacy has a back link.
 Touch: `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/JoinPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/pages/PrivacyPage.tsx`, `brnr-web/src/components/chat/CodeCard.tsx`, `brnr-web/src/components/chat/EmptyState.tsx`, `brnr-web/src/lib/ttlCopy.ts`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `brnr-web/tests/e2e/02-start-page.spec.ts`
 Checks: C6
@@ -126,3 +126,6 @@ Checks: C8, C9, C10
 - 2026-12-04 05:00: jig verify S5: C4 pass
 - 2026-12-04: S5 done. The header is one row: code, one status sentence (away and reconnecting debounced 1 s so a blip doesn't flash), the trust state as one shield button (ink with a check once verified), and the fuse along its foot. Leaving and verifying are timestamped lines in the log; key-change lines are moot because a key change closes the chat (D9). When they leave, the composer becomes a bar with Wipe now and Start a new chat; the leaver lands on "You left the chat." The burn glyph is a ring that empties by quarter.
 - 2026-12-04: S5 also fixed two things the slice exposed. The header and message menus closed themselves when a scroll event moved nothing (the log re-pinning); Menu now hides on scroll only when its trigger moved. And on WebKit an entering message's translate and scale added scrollable overflow that no ResizeObserver saw, so the pin chased it and lost; .chat-log-content now clips its block axis. Specs that sent with Enter now press Send, since S3 made Enter a newline on touch; those runs found it on mobile-safari.
+- 2026-12-04 05:41: jig verify S6: C5 pass
+- 2026-12-04: S6 done. From 1100px a rail beside the centred log column holds the code with Copy, the timer in words over a resting fuse, the burn rule with What burns, the safety state, and the actions (Quick exit, Settings, Report, Leave, Wipe); the header then drops its chip, shield and ⋮ so each action is in one place. Changed from the plan: no separate phone sheet. Below 1100px the header already shows every fact and its ⋮ menu is the rail's actions with full keyboard support, so a sheet would duplicate it. The burn explainer moved out of ChatHeader so the chip and the rail open the same dialog. Specs reach actions through a chatAction helper; 09 runs at 1024px since it tests the header's chip and shield.
+- 2026-12-04: Pre-existing, logged for the owner: 09-lifecycle never ran on WebKit (its contexts asked for clipboard-write, which WebKit refuses). Only Chromium gets that permission now, and 09 on mobile-safari shows older failures (CDP-only calls, WebKit's Tab skipping buttons, two-tab and return-list timing). Mocked chat specs (05) also race the real local socket on WebKit, which answers "chat gone" and swaps the page mid-test. No gate runs e2e on WebKit; not fixed here.

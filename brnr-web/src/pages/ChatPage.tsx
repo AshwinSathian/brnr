@@ -17,7 +17,9 @@ import { alertJoined, askToNotify, clearJoinAlert, initialNotifyState, type Noti
 import { CodeCard } from "../components/chat/CodeCard";
 import { JoinedRow, LogEventRow } from "../components/chat/JoinedRow";
 import { ChatRefusal } from "./ChatRefusal";
-import { ChatHeader } from "../components/chat/ChatHeader";
+import { BurnExplainer, ChatHeader } from "../components/chat/ChatHeader";
+import { ChatRail } from "../components/chat/ChatRail";
+import { chipWords } from "../components/chat/chipWords";
 import { Composer } from "../components/chat/Composer";
 import { TypingIndicator } from "../components/chat/TypingIndicator";
 import { CHAT_BURN_MS, MessageActionBar, MessageList, type LogInsert } from "../components/chat/MessageList";
@@ -309,6 +311,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
+  const [explainerOpen, setExplainerOpen] = useState(false);
   /** The one destructive dialog open, if any: each flow has exactly one confirm (CQ-16, D12). */
   const [confirm, setConfirm] = useState<"wipe" | "clear" | "leave" | null>(null);
   /** We left: the ended screen says so, with the way to a new chat. */
@@ -619,6 +622,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     );
   }
 
+  const endsAt = state.chatEndsAt === null ? null : state.chatEndsAt - session.skewMs;
   return (
     <>
       <title>{tabTitle(phase, unread)}</title>
@@ -645,12 +649,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onShowSafety={() => setSafetyOpen(true)}
             onReport={handleReport}
             chatTtl={state.chatTtl}
-            endsAt={state.chatEndsAt === null ? null : state.chatEndsAt - session.skewMs}
+            endsAt={endsAt}
             endsIn={msLeft === null ? null : countdownLabel(msLeft)}
             nextBurnIn={nextBurnLeft === null ? null : countdownLabel(nextBurnLeft)}
             lifeLeft={msLeft === null ? null : msLeft / DAY_MS}
             peerNickname={state.peerNickname}
             menuTriggerRef={menuTriggerRef}
+            onExplain={() => setExplainerOpen(true)}
           />
 
           <ConnectivityBanner suspect={suspect} {...conn} onRetry={retryConnection} />
@@ -777,7 +782,28 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           />
           )}
         </main>
+        <ChatRail
+          chatId={chatId}
+          chatTtl={state.chatTtl}
+          ends={endsAt === null ? null : endsAtLabel(endsAt)}
+          timer={msLeft === null ? null : chipWords(state.chatTtl, countdownLabel(msLeft), nextBurnLeft === null ? null : countdownLabel(nextBurnLeft))[0]}
+          lifeLeft={msLeft === null ? null : msLeft / DAY_MS}
+          encrypted={!!state.peerSafetyGroups}
+          verified={state.verified}
+          peerNickname={state.peerNickname}
+          inert={!!state.refusal && !shownRefusal}
+          onCopyCode={handleCopyCode}
+          onExplain={() => setExplainerOpen(true)}
+          onShowSafety={() => setSafetyOpen(true)}
+          onQuickExit={quickExit}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onReport={handleReport}
+          onLeave={() => setConfirm("leave")}
+          onPanicWipe={openWipe}
+        />
       </div>
+
+      <BurnExplainer open={explainerOpen} onClose={() => setExplainerOpen(false)} chatTtl={state.chatTtl} endsAt={endsAt} />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 

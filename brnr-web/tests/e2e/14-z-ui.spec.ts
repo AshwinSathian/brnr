@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { PREFS_KEY, goToChat } from "./helpers";
+import { PREFS_KEY, chatAction, goToChat } from "./helpers";
 
 // Re-audit 2026-11-07 (ux.md, a11y.md): the chat UI fixes. The first group runs on the mocked
 // API; the second needs real sockets (the local test stack, as 09-lifecycle).
@@ -28,8 +28,7 @@ test.describe("mocked chat", () => {
 
   test("the nickname field ignores an IME's Enter (ZUX-1)", async ({ page }) => {
     await goToChat(page);
-    await page.getByRole("button", { name: "More options" }).click();
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await chatAction(page, "Settings", "click");
     const nick = page.getByRole("textbox", { name: "Nickname" });
     await nick.fill("ゆき");
     await nick.focus();
@@ -39,10 +38,9 @@ test.describe("mocked chat", () => {
 
   test("one red item ends the chat, and offline its dialog is titled for what it does (ZUX-5, ZA11Y-9)", async ({ page }) => {
     await goToChat(page);
-    await page.getByRole("button", { name: "More options" }).click();
-    const menu = page.getByRole("menu", { name: "More options" });
-    await expect(menu.getByRole("menuitem", { name: "Block chat" })).toHaveCount(0);
-    await menu.getByRole("menuitem", { name: "Wipe chat" }).click();
+    await expect(page.getByRole("button", { name: "Block chat" })).toHaveCount(0);
+    await chatAction(page, "Wipe chat");
+    await expect(page.getByRole("menuitem", { name: "Block chat" })).toHaveCount(0);
     // Not connected here: the dialog can only clear this screen.
     const dialog = page.getByRole("dialog", { name: "Clear this screen?" });
     await expect(dialog).toBeVisible();

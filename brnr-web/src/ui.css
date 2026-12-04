@@ -1136,3 +1136,67 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
   .action-bar-btn:hover { background: var(--panel-hover); }
   .return-row:hover { background: var(--panel-hover); }
 }
+
+/* ── S6: desktop rail ─────────────────────────────────────────────────────── */
+/* From 1100px the chat's facts and actions sit in a rail beside a centred log column; the
+   header drops what the rail holds (timer chip, shield, ⋮) so each is in one place. */
+.chat-rail { display: none; }
+@media (min-width: 1100px) {
+  .chat-page { flex-direction: row; }
+  .chat-column { flex: 1 1 auto; min-inline-size: 0; }
+  .chat-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+    flex: 0 0 20rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--sp-5) var(--sp-5) calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
+    border-inline-start: 1px solid var(--border);
+  }
+  .chat-header .chip-btn,
+  .chat-header .safety-btn,
+  .chat-header .header-more { display: none; }
+}
+.rail-section { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rail-code { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.rail-code > .mono { font-size: var(--text-lg); letter-spacing: 0.08em; }
+.rail-timer { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rail-timer-words { font-family: var(--font-display); font-size: var(--text-xl); line-height: var(--leading-xl); }
+/* The header's fuse, laid flat in the rail. */
+.rail-fuse { position: relative; block-size: 2px; margin-block: var(--sp-1); }
+.rail-fuse .fuse { inset-block-end: 0; }
+.rail-link {
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: var(--hit);
+  padding-inline: var(--sp-2);
+  margin-inline: calc(-1 * var(--sp-2));
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.rail-safety { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-muted); }
+.rail-safety[data-verified] { color: var(--text-primary); }
+.rail-actions { gap: 0; margin-block-start: auto; }
+.rail-action {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-block-size: var(--hit);
+  padding-inline: var(--sp-2);
+  margin-inline: calc(-1 * var(--sp-2)); /* icons line up with the section's text */
+  border-radius: var(--r-md);
+  color: var(--text-primary);
+  text-align: start;
+  transition: background-color var(--dur-micro) var(--ease-out), scale var(--dur-press) var(--ease-out);
+}
+.rail-action > svg { color: var(--text-muted); flex-shrink: 0; }
+.rail-action[data-danger], .rail-action[data-danger] > svg { color: var(--danger); }
+.rail-action:active { scale: var(--press-scale); }
+.rail-action:focus-visible, .rail-link:focus-visible { background: var(--panel-hover); color: var(--text-primary); }
+@media (hover: hover) {
+  .rail-action:hover, .rail-link:hover { background: var(--panel-hover); }
+}

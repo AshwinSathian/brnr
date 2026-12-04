@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { bodyRgb, goToChat, goToStart, PREFS_KEY, settle } from "./helpers";
+import { bodyRgb, chatAction, goToChat, goToStart, PREFS_KEY, settle } from "./helpers";
 
 // UX overhaul (docs/plans/web-ux-overhaul/PLAN.md). Tags pick a slice's checks: @foundation,
 // @log, @bubble, @burn, @header, @rail, @start, @overlay. Mocked tests run anywhere; the
@@ -386,7 +386,7 @@ test.describe("@header header, fuse, log events, leaving", () => {
     const header = p1.locator(".chat-header");
     expect((await header.boundingBox())!.height).toBeLessThanOrEqual(64);
     // The chat's life as a line: nearly whole at the start of a 24 h chat.
-    const fuse = p1.locator(".fuse");
+    const fuse = p1.locator(".chat-header .fuse");
     await expect(fuse).toBeVisible();
     const left = Number(await fuse.evaluate((e) => getComputedStyle(e).getPropertyValue("--left")));
     expect(left).toBeGreaterThan(0.95);
@@ -407,8 +407,7 @@ test.describe("@header header, fuse, log events, leaving", () => {
   test("they leave: a line in the log and the composer offers Wipe now or a new chat; the leaver sees You left", async ({ browser }) => {
     const [p1, p2] = await pair(browser, { viewport: { width: 390, height: 700 } });
     await send(p1, p2, "bye?");
-    await p2.getByRole("button", { name: "More options" }).click();
-    await p2.getByRole("menuitem", { name: "Leave chat" }).click();
+    await chatAction(p2, "Leave chat", "click");
     await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
     await expect(p2.getByRole("heading", { name: "You left the chat." })).toBeVisible({ timeout: 10_000 });
     await expect(p2.getByRole("button", { name: "Start a new chat" })).toBeVisible();
@@ -427,5 +426,53 @@ test.describe("@header header, fuse, log events, leaving", () => {
     const glyph = p1.locator(".msg-mine .burn-glyph").last();
     await expect(glyph.locator("svg circle")).toHaveCount(2);
     await expect(glyph).toHaveAttribute("data-step", "0");
+  });
+});
+
+test.describe("@rail desktop rail", () => {
+  const ACTIONS = ["Copy code", "Safety number", "Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
+
+  test("at 1100px and wider the rail holds the facts and actions, each once, beside the log", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await goToChat(page);
+    const rail = page.getByRole("complementary", { name: "Chat details" });
+    await expect(rail).toBeVisible();
+    const col = (await page.locator(".chat-column").boundingBox())!;
+    const r = (await rail.boundingBox())!;
+    expect(r.x).toBeGreaterThanOrEqual(col.x + col.width - 1);
+    await expect(page.getByRole("button", { name: "More options" })).toBeHidden();
+    for (const name of ACTIONS) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(1);
+    await expect(rail.getByText(/^[0-9a-z]{4} [0-9a-z]{4} [0-9a-z]{4}$/)).toBeVisible();
+    // A dialog from the rail gives focus back to the rail's button.
+    await rail.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(rail.getByRole("button", { name: "Settings" })).toBeFocused();
+  });
+
+  test("narrower, the actions stay in the ⋮ menu and there is no rail", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await goToChat(page);
+    await expect(page.getByRole("complementary", { name: "Chat details" })).toBeHidden();
+    await page.getByRole("button", { name: "More options" }).click();
+    const menu = page.getByRole("menu", { name: "More options" });
+    for (const name of ACTIONS) await expect(menu.getByRole("menuitem", { name, exact: true }), name).toHaveCount(1);
+  });
+
+  test.describe("real sockets", () => {
+    test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
+    test.afterEach(async ({ browser }) => {
+      for (const c of browser.contexts()) await c.close();
+    });
+
+    test("the rail tells the timer, the fuse and the safety state in words", async ({ browser }) => {
+      const [p1] = await pair(browser, { viewport: { width: 1280, height: 800 } });
+      const rail = p1.getByRole("complementary", { name: "Chat details" });
+      await expect(rail.getByText(/^Ends in /)).toBeVisible();
+      await expect(rail.locator(".fuse")).toBeVisible();
+      await expect(rail.getByText("Not verified yet")).toBeVisible();
+      await rail.getByRole("button", { name: "What burns" }).click();
+      await expect(p1.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeVisible();
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToChat } from "./helpers";
+import { chatAction, goToChat } from "./helpers";
 
 test.describe("Chat Page", () => {
   let chatId: string;
@@ -99,7 +99,8 @@ test.describe("Chat Page", () => {
     ).toBeVisible({ timeout: 5000 });
   });
 
-  test("More options button accessible", async ({ page }) => {
+  test("More options button accessible below the rail's width", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
     await expect(
       page.getByRole("button", { name: "More options" })
     ).toBeVisible({ timeout: 5000 });
@@ -122,15 +123,16 @@ test.describe("Chat Page", () => {
   });
 
   test("discreet mode blurs message text until hovered; Esc twice leaves no code behind (O6, UX-17)", async ({ page }) => {
-    await page.getByRole("button", { name: "More options" }).click();
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await chatAction(page, "Settings", "click");
     await page.getByRole("switch", { name: "Discreet mode" }).check();
     await page.keyboard.press("Escape");
     await page.getByLabel("Message input").fill("secret words");
     await page.getByRole("button", { name: "Send message" }).click();
     const text = page.locator(".msg-text", { hasText: "secret words" });
     await expect(text).toHaveCSS("filter", /blur/);
-    await text.hover();
+    // Hover where hover is real; on touch a tap selects the message, which reveals it.
+    if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) await text.hover();
+    else await text.tap();
     await expect(text).toHaveCSS("filter", "none");
     await page.mouse.move(0, 0);
     // Hidden tab: the whole app blurs.

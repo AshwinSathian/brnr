@@ -93,6 +93,8 @@ test.describe("Tokens and first paint", () => {
 });
 
 test.describe("Primitives", () => {
+  // The chat menu lives in the header below the rail's 1100px; these test the Menu itself.
+  test.use({ viewport: { width: 1024, height: 768 } });
   test("Menu: arrows, Home/End, Escape returns focus to the trigger", async ({ page }) => {
     await goToChat(page);
     const trigger = page.getByRole("button", { name: "More options" });

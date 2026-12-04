@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 export const PREFS_KEY = "brnr.web.prefs";
 
@@ -169,4 +169,18 @@ export async function settle(page: Page): Promise<void> {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+}
+
+/**
+ * Runs a chat action (Settings, Report, Leave chat, Wipe chat…) from wherever this width keeps
+ * it: the rail from 1100px, the ⋮ menu below. Returns the control that was used.
+ */
+export async function chatAction(page: Page, name: string, how: "click" | "dblclick" = "click"): Promise<Locator> {
+  await page.locator(".chat-header").waitFor();
+  const rail = page.getByRole("complementary", { name: "Chat details" });
+  const control = (await rail.isVisible())
+    ? rail.getByRole("button", { name, exact: true })
+    : (await page.getByRole("button", { name: "More options" }).click(), page.getByRole("menuitem", { name, exact: true }));
+  await control[how]();
+  return control;
 }

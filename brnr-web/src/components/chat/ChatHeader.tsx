@@ -65,6 +65,8 @@ type Props = {
   peerNickname: string | null;
   /** The ⋮ trigger; dialogs opened from the menu return focus here. */
   menuTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  /** Opens "What happens when this chat burns?" (the timer chip, and the rail's link). */
+  onExplain: () => void;
 };
 
 /** The phase line (L3, Appendix B): an icon and words, never colour alone. */
@@ -109,10 +111,10 @@ export function ChatHeader({
   lifeLeft,
   peerNickname,
   menuTriggerRef,
+  onExplain,
 }: Props): React.ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
-  const [explainerOpen, setExplainerOpen] = useState(false);
   const [icon, label] = phaseLine(phase, status, encrypted, offline);
   const ends = endsAt === null ? null : endsAtLabel(endsAt);
   const nick = peerNickname ? sanitizeNickname(peerNickname) : "";
@@ -120,8 +122,7 @@ export function ChatHeader({
   const burnsBeforeEnd = chatTtl === "1h" || chatTtl === "4h";
 
   return (
-    <>
-      <header className="chat-header">
+    <header className="chat-header">
         <button type="button" className="icon-btn" onClick={onBack} aria-label="Back to start">
           <ArrowLeft size={20} className="icon-dir" aria-hidden="true" />
         </button>
@@ -137,7 +138,7 @@ export function ChatHeader({
               {label}
             </span>
             {ends && (
-              <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={() => setExplainerOpen(true)}>
+              <button type="button" className="chip-btn" aria-haspopup="dialog" onClick={onExplain}>
                 <Flame size={12} aria-hidden="true" />
                 {/* Narrow headers show the short form; the name keeps the whole phrase (A11Y-9). */}
                 <span className="chip-wide">{chipWide}</span>
@@ -178,7 +179,7 @@ export function ChatHeader({
         <button
           ref={menuTriggerRef}
           type="button"
-          className="icon-btn"
+          className="icon-btn header-more"
           popoverTarget={menuId}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
@@ -199,8 +200,24 @@ export function ChatHeader({
         </Menu>
         <Fuse left={lifeLeft} />
       </header>
+  );
+}
 
-      <Dialog open={explainerOpen} onClose={() => setExplainerOpen(false)} title="What happens when this chat burns?">
+/** What burns and what doesn't, for this chat's real timer (UX-13). */
+export function BurnExplainer({
+  open,
+  onClose,
+  chatTtl,
+  endsAt,
+}: {
+  open: boolean;
+  onClose: () => void;
+  chatTtl: ChatTtlOption | null;
+  endsAt: number | null;
+}): React.ReactElement {
+  const ends = endsAt === null ? null : endsAtLabel(endsAt);
+  return (
+      <Dialog open={open} onClose={onClose} title="What happens when this chat burns?">
         {/* UX-13: what burns, for this chat's real timer, and what no timer can reach. */}
         <div className="dialog-body">
           <h3 className="section-label">What burns</h3>
@@ -235,6 +252,5 @@ export function ChatHeader({
           <Link to="/privacy" className="settings-link">Read the privacy policy</Link>
         </div>
       </Dialog>
-    </>
   );
 }

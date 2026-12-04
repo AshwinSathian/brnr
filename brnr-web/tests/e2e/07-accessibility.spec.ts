@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { goToStart, goToChat, observe } from "./helpers";
+import { chatAction, goToStart, goToChat, observe } from "./helpers";
 
 test.describe("Accessibility & Responsiveness", () => {
   test("start page has no horizontal overflow", async ({ page }) => {
@@ -128,8 +128,7 @@ test.describe("axe sweep (TO-9, L5)", () => {
     await page.getByRole("button", { name: "Send message" }).click();
     expect(await scan(page)).toEqual([]);
     for (const item of ["Safety number", "Settings", "Report", "Leave chat", "Wipe chat"]) {
-      await page.getByRole("button", { name: "More options" }).click();
-      await page.getByRole("menuitem", { name: item }).click();
+      await chatAction(page, item, "click");
       await expect(page.getByRole("dialog")).toBeVisible();
       expect(await scan(page), item).toEqual([]);
       await page.keyboard.press("Escape");
@@ -140,8 +139,7 @@ test.describe("axe sweep (TO-9, L5)", () => {
   test("dialogs focus a control, never the scrolling sheet (A11Y-16)", async ({ page }) => {
     await goToChat(page);
     for (const item of ["Settings", "Report"]) {
-      await page.getByRole("button", { name: "More options" }).click();
-      await page.getByRole("menuitem", { name: item }).click();
+      await chatAction(page, item, "click");
       const tag = await page.evaluate(() => document.activeElement?.tagName);
       expect(["BUTTON", "INPUT", "TEXTAREA", "H2"]).toContain(tag);
       await page.keyboard.press("Escape");

@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { PREFS_KEY, observe, settle } from "./helpers";
+import { PREFS_KEY, chatAction, observe, settle } from "./helpers";
 
 // Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
 // dist-e2e on :4175 and the test API with JWT_ACCESS_TTL_SEC=60 and SESSION_GRACE_SEC=5.
@@ -18,7 +18,10 @@ async function openPage(browser: Browser): Promise<Page> {
   const ip = `10.9.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
   // The header reaches the socket's handshake too (routes don't see WebSocket upgrades), so
   // each context has its own connect budget, as each phone would behind cloudflared.
-  const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders: { "cf-connecting-ip": ip } });
+  // Only Chromium knows the clipboard permissions; WebKit refuses the context outright.
+  const clip = browser.browserType().name() === "chromium" ? ["clipboard-read", "clipboard-write"] : [];
+  // 1024 wide: these journeys use the header's chip, shield and ⋮; @rail covers the rail.
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 720 }, permissions: clip, extraHTTPHeaders: { "cf-connecting-ip": ip } });
   contexts.push(ctx);
   ctx.on("request", (r) => seen.push(r.url().split("#")[0] ?? ""));
   // Each context is its own client: the test API, like production behind cloudflared, trusts
@@ -117,7 +120,7 @@ test("create, join, message both ways; the contact closes the tab and comes back
   auditUrls(code);
 });
 
-test("the waiting room pins the code card, then the joined row lands on both sides (L3, O6)", async ({ browser }) => {
+test("the waiting room pins the code card, then the joined row lands on both sides (L3, O6)", async ({ browser, browserName }) => {
   const [p1, code] = await create(browser);
   const groups = code.match(/.{4}/g)!.join(" ");
   await expect(p1).toHaveTitle("Waiting · BRNR");
@@ -146,7 +149,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   await expect(card.getByText("The first person to join with this link gets the seat.", { exact: false })).toBeVisible();
   await card.getByRole("button", { name: "Share link" }).click();
   await expect(p1.getByText("Link copied")).toBeVisible();
-  expect(await p1.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(p1.url()).origin}/c#${code}.24h`);
+  if (browserName === "chromium") expect(await p1.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(p1.url()).origin}/c#${code}.24h`);
   await card.getByRole("button", { name: "Tell me when they join" }).click();
   await expect(card.getByText("We'll tell you when they join.", { exact: false })).toBeVisible();
   // Nothing on an idle chat page loops forever.
@@ -266,12 +269,12 @@ test("view once: tap to reveal, then gone 2 s later on both sides, however much 
   await p2.keyboard.press("Shift+F10");
   await expect(p2.getByRole("menu", { name: "Message actions" })).toBeHidden();
   // Nor does a report include it.
-  await p2.getByRole("button", { name: "More options" }).click();
-  await p2.getByRole("menuitem", { name: "Report" }).click();
+  const via = await chatAction(p2, "Report", "click");
   await expect(p2.getByRole("dialog").getByText("read me once")).toHaveCount(0);
   await p2.keyboard.press("Escape");
-  // The dialog's close event, a task later, returns focus to ⋮: let it land first.
-  await expect(p2.getByRole("button", { name: "More options" })).toBeFocused();
+  // The dialog's close event, a task later, returns focus to the rail's Report, or to ⋮ when a
+  // menu item opened it: let it land first.
+  await expect((await via.isVisible()) ? via : p2.getByRole("button", { name: "More options" })).toBeFocused();
   // The menu's own close (a toggle event) can return focus once more; no person types this fast.
   await observe(p2, 300);
   await reveal.focus();
@@ -592,16 +595,14 @@ test("wipe is one dialog, one confirm, resolves on the server ack, and both see 
 
   // A double-click on the menu item wipes nothing: the second click lands on the dialog's
   // backdrop (or Cancel), never on Wipe chat (D12).
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).dblclick();
+  await chatAction(p1, "Wipe chat", "dblclick");
   await observe(p1, 500);
   await expect(p1.getByText("wipe me")).toBeVisible();
   await expect(p2.getByText("wipe me")).toBeVisible();
   await expect(p1.getByText("Tap again", { exact: false })).toHaveCount(0);
   if (await p1.getByRole("dialog", { name: "Wipe this chat?" }).isVisible()) await p1.keyboard.press("Escape");
 
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await chatAction(p1, "Wipe chat", "click");
   const dialog = p1.getByRole("dialog", { name: "Wipe this chat?" });
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 
@@ -622,8 +623,7 @@ test("offline, wipe offers Clear this screen and keeps the seat (D11)", async ({
 
   await p1.context().setOffline(true);
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await chatAction(p1, "Wipe chat", "click");
   const dialog = p1.getByRole("dialog", { name: "Clear this screen?" });
   await expect(dialog.getByText("Can't reach BRNR, so the server copy stays until it burns", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Clear this screen" }).click();
@@ -642,8 +642,7 @@ test("a contact offline during the wipe sees who wiped it, and no messages, when
   await send(p1, p2, "gone soon");
   await p2.context().setOffline(true);
   await expect(status(p2)).not.toHaveText("Encrypted", { timeout: 30_000 });
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await chatAction(p1, "Wipe chat", "click");
   await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
   await p2.context().setOffline(false);
@@ -687,8 +686,7 @@ test("safety numbers: one dialog from the chip, a 4-column grid, Mark verified s
 
 test("Leave is one confirm, ends on You left with the way to Start, and the seat can't come back (D2, D22)", async ({ browser }) => {
   const [p1, p2, code] = await startPair(browser);
-  await p2.getByRole("button", { name: "More options" }).click();
-  await p2.getByRole("menuitem", { name: "Leave chat" }).click();
+  await chatAction(p2, "Leave chat", "click");
   const dialog = p2.getByRole("dialog", { name: "Leave this chat?" });
   await expect(dialog.getByText("You can't come back to it after leaving.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
@@ -733,8 +731,7 @@ test("delete for both waits for Undo; Report in the message menu isn't styled as
 
 test("a nickname can't carry hidden or reordering characters (SEC-9)", async ({ browser }) => {
   const [p1, p2] = await startPair(browser);
-  await p2.getByRole("button", { name: "More options" }).click();
-  await p2.getByRole("menuitem", { name: "Settings" }).click();
+  await chatAction(p2, "Settings", "click");
   await p2.getByLabel("Nickname").fill("Sam\u202E\u200B✓ok");
   await p2.getByLabel("Nickname").press("Enter");
   await expect(p1.locator(".chat-header-nick")).toHaveText("Says they're Sam✓ok", { timeout: 10_000 });

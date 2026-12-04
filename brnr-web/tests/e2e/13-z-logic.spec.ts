@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { PREFS_KEY, observe } from "./helpers";
+import { PREFS_KEY, chatAction, observe } from "./helpers";
 
 // Re-audit 2026-11-07 logic fixes (ZCOR-1, ZCOR-2, ZSEC-2, ZUX-6), with real sockets against the
 // local test stack (dist-e2e on :4175, the test API). Never against production.
@@ -76,8 +76,7 @@ test("ZCOR-1: a chat wiped while this browser was away leaves Your open chats on
   const list = p2.getByRole("region", { name: "Your open chats" });
   await expect(list.getByRole("listitem")).toHaveCount(1);
 
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  await chatAction(p1, "Wipe chat", "click");
   await p1.getByRole("dialog", { name: "Wipe this chat?" }).getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
 
