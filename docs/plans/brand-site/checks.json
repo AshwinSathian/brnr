@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-site run check",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C2",
+      "slice": "S1",
+      "kind": "perf",
+      "cmd": "npm -w brnr-site run lighthouse",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C3",
+      "slice": "S1",
+      "kind": "e2e",
+      "cmd": "npm -w brnr-site run test:e2e",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C4",
+      "slice": "S2",
+      "kind": "acceptance",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C5",
+      "slice": "S2",
+      "kind": "differential",
+      "cmd": "node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": false
+    },
+    {
+      "id": "C6",
+      "slice": "S3",
+      "kind": "e2e",
+      "cmd": "node scripts/site-live.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C7",
+      "slice": "S2",
+      "kind": "e2e",
+      "cmd": "node scripts/smoke-prod.mjs https://chat.brnr.ashwinsathian.com",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C8",
+      "slice": "S4",
+      "kind": "security",
+      "cmd": "node scripts/site-live.mjs --old-origin-closed",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C9",
+      "slice": "S3",
+      "kind": "e2e",
+      "cmd": "node scripts/smoke-prod.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false
+    },
+    {
+      "id": "C10",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    }
+  ]
+}
