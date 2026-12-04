@@ -42,10 +42,29 @@ async function roomFor(env: Env, code: string): Promise<DurableObjectStub> {
 /** A JSON object body, or null. */
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return null;
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) return null;
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES || !request.body) return null;
+  // Counted as it arrives, so a body without Content-Length can't grow past the cap in memory.
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
   try {
-    const v: unknown = JSON.parse(text);
+    const v: unknown = JSON.parse(new TextDecoder().decode(bytes));
     return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
     return null;
