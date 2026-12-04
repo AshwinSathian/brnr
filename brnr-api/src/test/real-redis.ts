@@ -24,6 +24,13 @@ export function testRedisUrl(): string {
 }
 
 /**
+ * db 15 also holds the e2e stack's brnr-e2e:* keys (tens of thousands after a few runs, each
+ * with a TTL). SCAN's default of 10 keys a call made every cleanup thousands of round trips and
+ * pushed specs past jest's 5 s timeout when the machine was busy.
+ */
+const SCAN_COUNT = 1000;
+
+/**
  * A RedisService on db 15 of a real Redis under a throwaway key prefix, for the Lua concurrency
  * specs. `cleanup` deletes every key it made. Any other db is refused, so a typo can never
  * point the specs at production keys.
@@ -62,13 +69,17 @@ export async function realRedis(overrides: Partial<Env> = {}) {
       const out: string[] = [];
       for await (const batch of redis.raw.scanIterator({
         MATCH: `${prefix}*`,
+        COUNT: SCAN_COUNT,
       }))
         out.push(...batch);
       return out;
     },
     async cleanup(): Promise<void> {
       const ks: string[] = [];
-      for await (const batch of redis.raw.scanIterator({ MATCH: `${prefix}*` }))
+      for await (const batch of redis.raw.scanIterator({
+        MATCH: `${prefix}*`,
+        COUNT: SCAN_COUNT,
+      }))
         ks.push(...batch);
       if (ks.length) await redis.raw.del(ks);
       await redis.onModuleDestroy();
