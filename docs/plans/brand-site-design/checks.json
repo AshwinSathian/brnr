@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-site run check",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 400,
+      "fast": false,
+      "protects": [
+        "scripts/site-gates.mjs",
+        "scripts/site-gates.test.mjs"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S5",
+      "kind": "perf",
+      "cmd": "npm -w brnr-site run lighthouse",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "scripts/site-gates.mjs"
+      ]
+    },
+    {
+      "id": "C3",
+      "slice": "S5",
+      "kind": "e2e",
+      "cmd": "npm -w brnr-site run test:e2e",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C4",
+      "slice": "S5",
+      "kind": "regression",
+      "cmd": "npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C5",
+      "slice": "S1",
+      "kind": "e2e",
+      "cmd": "cd brnr-site && node build.mjs && npx playwright test --project chromium --grep \"@s1|@design|@a11y\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 240,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C6",
+      "slice": "S2",
+      "kind": "e2e",
+      "cmd": "cd brnr-site && node build.mjs && npx playwright test --project chromium --grep \"@s2|@design|@a11y\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 240,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C7",
+      "slice": "S3",
+      "kind": "e2e",
+      "cmd": "cd brnr-site && node build.mjs && npx playwright test --project chromium --grep \"@s3|@design|@a11y\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 240,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C8",
+      "slice": "S4",
+      "kind": "e2e",
+      "cmd": "cd brnr-site && node build.mjs && npx playwright test --project chromium --grep \"@s4|@design|@a11y\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 240,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C9",
+      "slice": "S2",
+      "kind": "perf",
+      "cmd": "npm -w brnr-site run lighthouse",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "scripts/site-gates.mjs"
+      ]
+    }
+  ]
+}
