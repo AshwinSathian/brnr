@@ -76,7 +76,7 @@ type SocketData = {
   chatId?: string;
   chatEndsAt?: number;
   ttlSec?: number;
-  /** The seat's bound box key (D1): every bundle this socket publishes must carry it. */
+  /** The seat's bound box key (e2ee-2 plan: wire protocol 3): every bundle this socket publishes must carry it. */
   boxPk?: string;
   helloInFlight?: boolean;
   /** Its disconnect is not a presence change: the seat moved to another tab, left, or the chat ended. */
@@ -1010,7 +1010,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       return this.refuse(client, 'BAD_PAYLOAD', ack);
     const stored = await this.seats.get(seat.chatId, seat.participantId);
     if (!stored?.creator) return this.refuse(client, 'FORBIDDEN', ack);
-    // Strict parse, then the seat's device id and box key (D1, P-B3), before it reaches Redis.
+    // Strict parse, then the seat's device id and boxPk (e2ee-2 plan: wire protocol 3), before it reaches Redis.
     const bundle = parsedBundle(dto.bundle, stored);
     if (bundle === null) return this.refuse(client, 'BAD_PAYLOAD', ack);
 

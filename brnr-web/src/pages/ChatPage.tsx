@@ -511,7 +511,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     [sendReport, showToast],
   );
 
-  // The link carries the invite, so it exists only once the server holds our bundle (SPEC §16.4).
+  // The link carries the invite, so it exists only once the server holds our bundle (SPEC §16 item 4).
   const inviteLink = state.invite ? chatLink(chatId, state.chatTtl, state.invite) : null;
 
   const handleShare = useCallback(() => {

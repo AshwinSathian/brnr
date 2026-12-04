@@ -141,7 +141,7 @@ describe("refusals", () => {
     expect(refusalFor({ ok: false, code: "UNAUTHENTICATED" }, ME)).toBeNull();
     expect(refusalFor({ ok: false, code: "RATE_LIMITED" }, ME)).toBeNull();
   });
-  it("forgets nothing on a rejoin refusal: CHAT_NOT_FOUND leaves the pin", () => {
+  it("forgets nothing on a rejoin refusal: CHAT_NOT_FOUND keeps the chat's keys", () => {
     expect(refusalForgetsChat({ kind: "not_found" }, "rejoin")).toBe(false);
     expect(refusalForgetsChat({ kind: "ended", reason: "wiped", by: null }, "rejoin")).toBe(false);
     expect(refusalForgetsChat({ kind: "full" }, "claim")).toBe(true);

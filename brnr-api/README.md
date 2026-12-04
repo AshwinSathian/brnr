@@ -216,14 +216,13 @@ Connect with a valid access token in the first `client_hello` payload (not in ha
 
 ## E2EE overview
 
-BRNR uses E2EE protocol v2: [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 1.1.0 (X3DH, 4-DH when a one-time prekey is available, feeding a Double Ratchet with XChaCha20-Poly1305), installed from npm with a provenance attestation. The server uses the library only to check bundles and message format; it never decrypts.
+BRNR uses E2EE protocol 3: [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 2.0.0 (hybrid PQXDH with X25519 and ML-KEM-1024, feeding a Double Ratchet), installed from npm with a provenance attestation. The server uses the library only to check bundle and message shapes; it never decrypts.
 
-1. On `server_hello`, each client publishes its signed prekey bundle and requests its peer's bundle over the `/chat` gateway.
-2. The server runs the library's strict parse and `verifyDeviceBundle` on every uploaded bundle (hello and publish), requires it to name the authenticated device and carry no OTP, and rejects anything else with `BAD_PAYLOAD`.
-   A hello without `e2eeProtocol: 2` is refused. OTP batches are `{ otpId, pk }`; the pool keeps each for at most 24 h and never holds an `otpId` twice.
-3. Once both bundles are exchanged, messages are encrypted client-side before sending and decrypted client-side on receipt. The server accepts only E2EE bodies: the canonical JSON of a valid message, at most 12,288 bytes, whose associated data names the chat and the sending device.
-4. The server stores only ciphertext; it cannot decrypt messages.
-5. Prekey bundles are relay state, not identity state: they're stored in Redis with a 30-minute TTL, keyed per chat + participant (`prekey-bundle.repo.ts`), and are unrelated to the longer-lived device identity itself.
+1. `POST /chats` binds seat 1 to the creator's chat-scoped `deviceId` and `boxPk`. A hello must carry `e2eeProtocol: 3` and an `e2eeDevice` matching its seat, or it is refused (`CLIENT_OUTDATED`, `SEAT_MISMATCH`).
+2. Only the creator's seat may publish a bundle (`chat:prekey_bundle_publish`). The server runs the library's strict `parseBundle` and requires the bundle to name the seat's device and box key. The first publish wins; an identical republish is acked, a different one is refused, because the prekey never rotates.
+3. `POST /chats/availability` returns that bundle while seat 2 is free. The joiner checks it against the commitment in the invite link before it claims; the invite itself lives in the URL fragment and never reaches the server.
+4. The server accepts only E2EE bodies: the canonical JSON of a valid `MessageV3`, at most 16,384 bytes, whose associated data names the chat, the sending device and the other seat's device. It stores only ciphertext.
+5. The bundle is stored in Redis per chat and participant (`prekey-bundle.repo.ts`) and expires at the chat's end. Leaving deletes the leaver's bundle, and ending the chat deletes every seat's.
 
 See [SECURITY.md](../SECURITY.md) for the full threat model.
 

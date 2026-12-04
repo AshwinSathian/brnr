@@ -92,7 +92,7 @@ async function bootstrap() {
       .setTitle('BRNR API')
       .setDescription(
         'Privacy-first ephemeral messaging API. ' +
-          'All chat traffic is end-to-end encrypted (X3DH + Double Ratchet v2). ' +
+          'All chat traffic is end-to-end encrypted (brnr-e2ee 2.0: hybrid PQXDH + Double Ratchet, protocol 3). ' +
           'No PII is stored server-side.',
       )
       .setVersion('1')

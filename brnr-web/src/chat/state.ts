@@ -28,7 +28,7 @@ export type ChatState = Readonly<{
   peer: Peer | null;
   peerSafetyGroups: string[] | null;
   /**
-   * The creator's invite for the link's fragment, once the server holds its bundle (SPEC §16.4).
+   * The creator's invite for the link's fragment, once the server holds its bundle (SPEC §16 item 4).
    * Memory only: never history state, storage or the server.
    */
   invite: InviteSecret | null;

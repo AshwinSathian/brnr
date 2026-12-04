@@ -3,9 +3,9 @@
  * (founding the chat's one session from the invite), receiving (accepting it), and safety
  * numbers. A message that fails to decrypt is dropped and has no other effect (SPEC §8).
  *
- * Every encrypt and decrypt goes through withSession (SPEC §16.2). The creator is the
- * responder and the joiner the initiator; only the joiner ever founds (§16.5). Error codes are
- * returned to the caller for local decisions only and must never be sent to the server (§16.8).
+ * Every encrypt and decrypt goes through withSession (SPEC §16 item 2). The creator is the
+ * responder and the joiner the initiator; only the joiner ever founds (§16 item 5). Error codes are
+ * returned to the caller for local decisions only and must never be sent to the server (§16 item 8).
  */
 import {
   isE2eeError,

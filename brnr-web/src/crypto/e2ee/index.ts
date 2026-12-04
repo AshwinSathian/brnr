@@ -11,9 +11,9 @@
  *
  * Trust: the creator (responder) stores its prekey before the link exists and puts the invite
  * (commitment, psk) only in the link's fragment. The joiner (initiator) keeps the invite in its
- * chat database until it founds the one session, then deletes it (SPEC §16.3). The commitment
+ * chat database until it founds the one session, then deletes it (SPEC §16 item 3). The commitment
  * authenticates the creator and psk the joiner; there is nothing to pin. Error codes stay on
- * this device (§16.8).
+ * this device (§16 item 8).
  */
 import {
   openConversation,
@@ -163,7 +163,7 @@ export async function seatSecretHash(secret: string): Promise<string> {
 
 /**
  * Stores a chat's identity and seat. The keys are written first: a seat never exists without
- * them. The creator's prekey is made and stored here, before the link exists (SPEC §16.4); the
+ * them. The creator's prekey is made and stored here, before the link exists (SPEC §16 item 4); the
  * joiner's `found` (the creator's bundle and the invite) is kept until it founds the session.
  */
 export async function saveSeat(
@@ -286,7 +286,7 @@ export async function getDeviceId(chatId: ChatId): Promise<string> {
   return (await ctx(chatId)).self.deviceId;
 }
 
-/** The device the hello names: the seat binds its box key (D1). */
+/** The device the hello names: the seat binds its boxPk (e2ee-2 plan: wire protocol 3). */
 export async function helloDevice(chatId: ChatId): Promise<E2eeDevice> {
   const { self } = await ctx(chatId);
   return { deviceId: self.deviceId, boxPk: self.boxPk };
@@ -449,7 +449,7 @@ export async function keyStatus(chatId: ChatId): Promise<KeyStatus> {
   if (status === "lost") return "lost";
   const pending = await c.store.getValue<Founding>(PENDING_KEY);
   if (status === "ok") {
-    // A crash between founding and deleting the invite: delete it now (SPEC §16.3).
+    // A crash between founding and deleting the invite: delete it now (SPEC §16 item 3).
     if (pending) await c.store.deleteValue(PENDING_KEY);
     const cur = await c.store.getSession(chatId);
     return cur && c.e2ee.inspectSession(c.e2ee.parseState(cur.serialized)).pending ? "connecting" : "ready";
@@ -489,7 +489,7 @@ export type DecryptOutcome =
   | Readonly<{ kind: "control"; accepted: boolean }>
   /** The stored session doesn't parse: the chat can't continue here (SPEC §8). */
   | Readonly<{ kind: "lost" }>
-  /** `code` is for local decisions and tests only; never send it to the server (SPEC §16.8). */
+  /** `code` is for local decisions and tests only; never send it to the server (SPEC §16 item 8). */
   | Readonly<{ kind: "failed"; code: string }>;
 
 /**

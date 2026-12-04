@@ -7,7 +7,7 @@ export function formatChatCode(code: string): string {
 
 /**
  * The creator's invite (brnr-e2ee SPEC §5.3): a commitment to its bundle and the psk. A bearer
- * secret: it rides only in the link's fragment and never reaches the server or a log (§16.3).
+ * secret: it rides only in the link's fragment and never reaches the server or a log (§16 item 3).
  */
 export type InviteSecret = Readonly<{ commitment: string; psk: string }>;
 

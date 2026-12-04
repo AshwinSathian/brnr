@@ -1,17 +1,18 @@
 # BRNR Web
 
 React 19 / Vite PWA — browser client for BRNR. Same product as
-[`brnr-mobile`](../brnr-mobile/), same `brnr-e2ee` protocol and shared flows,
-different platform.
+[`brnr-mobile`](../brnr-mobile/), different platform. Web is on `brnr-e2ee` 2.0 (protocol 3);
+mobile stays on 1.1.0 until its own migration, and the API refuses its hellos until then.
 
 ## What this app does
 
 - **Create or join a burner chat** by entering a 12-character chat code — random or
   user-chosen
 - **Real-time encrypted messaging** over Socket.IO
-- **End-to-end encryption** via an X3DH handshake feeding a Double Ratchet ([`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee),
-  from npm with provenance) — the server cannot read your
-  messages
+- **End-to-end encryption** via a hybrid PQXDH handshake (X25519 and ML-KEM-1024) feeding a
+  Double Ratchet ([`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 2.0, from npm with
+  provenance) — the server cannot read your messages. The invite that authenticates both sides
+  travels in the link's fragment, which the server never receives
 - **Installable PWA** — offline fallback page, update-available prompt, precached
   static assets (Workbox via `vite-plugin-pwa`)
 - **Ephemeral by design** — messages expire after 24 hours; panic-wipe clears
@@ -19,10 +20,9 @@ different platform.
 
 Privacy guardrails:
 
-- Device identity (signing/box/signed-prekey keypairs) and TOFU peer-identity pins are
-  kept in IndexedDB so they survive a full browser restart, not just the tab lifetime.
-- Double-ratchet session state is kept in `sessionStorage`, cleared per tab — matching
-  the ephemeral nature of BRNR chats.
+- Each chat has its own device identity, prekey and Double Ratchet session, kept in that
+  chat's IndexedDB database (`brnr-chat:<dbId>`) so a chat survives a browser restart. The
+  database is deleted when the chat is forgotten, or by the sweep once its end has passed.
 - Decrypted plaintext is cached only in in-memory session state for rendering; it is
   never written to `localStorage` or IndexedDB.
 - No user accounts, email, or phone numbers.

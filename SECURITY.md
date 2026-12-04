@@ -48,136 +48,133 @@ switch to a proprietary licence remain under the AGPL-3.0 terms they were releas
 
 ---
 
-## E2EE Hardening RFC: Open Question Decisions (2026-07-12)
+## Decision log
 
-Source: `PLAN-e2ee-security-hardening.md` (E2EE & Chat Security Hardening RFC, since removed after
-execution). Recorded here per the RFC's own requirement that every Open Question have a dated
-acceptance decision on the record.
+Dated owner decisions on the open questions of the 2026-07-12 audit (OQ1–OQ6). The RFC that
+raised them was removed after execution; this list is the record.
 
-- **OQ1 (Web identity persistence)**: **Persist.** Web device identity (signing/box/signed-prekey
-  keypairs) moved from `sessionStorage` (regenerated every tab) to `IndexedDB` (survives browser
-  restarts), matching mobile's `expo-secure-store` persistence model. Decided 2026-07-12 by the
-  project owner. Rationale: per-tab regeneration made TOFU pinning (C-2) meaningless beyond a single
-  open tab. Every new tab was a fresh trust-on-first-use event with no continuity. A stable
-  cross-session identity is a prerequisite for the pinning and safety-number verification ceremony to
-  mean anything. Accepted tradeoff: a device now carries a longer-lived, potentially more
-  fingerprintable identity across sessions than before.
-- **OQ4 (Identity-change UX)**: **Block until verified.** A detected identity-key change for a
-  previously-pinned device blocks sending in that conversation until the user explicitly
-  re-verifies/acknowledges the new safety number (Signal-style), rather than a dismissible banner.
-  Decided 2026-07-12 by the project owner.
-- **OQ2 (OTP batch size / watermark)**: Accepted as proposed, batch size 20, replenish watermark 5.
-  Decided 2026-07-12 (Phase 3 kickoff), to be revisited if telemetry shows a mismatch with real
-  reconnect/churn patterns.
-- **OQ3 (v2→v3 deprecation window)**: **Superseded.** The project owner instructed a hard cutover
-  ("complete disregard to backwards compatibility... only the latest one remains in the system
-  end to end") on 2026-07-13, before this deprecation window was ever needed. There is no v2 code
-  path, no capability negotiation, and no dual-protocol period anywhere in the system. Every client
-  and the server speak exactly one E2EE suite. `e2ee_session_version_total` was removed as a metric
-  since there is nothing left to track adoption of.
-- **OQ5 (Panic-wipe confirmation)**: Confirmed intentional (see "Panic wipe behavior" below). No
-  confirmation step added; unilateral, no-confirmation wipe is the deliberate design (burner-chat
-  product tone: the entire point is that a user under duress can wipe instantly with zero extra taps).
-- **Superseded for web, 2026-10-27** (`PLAN-web-loupe-remediation.md`, Phase 2): **OQ1** — web
-  identity is now one identity *per chat* (D3), deleted when the chat ends, so a browser can't be
-  linked across chats. **OQ4** — a key change no longer blocks until re-verified: it ends the chat
-  for that browser (D9). A seat is bound to the chat-scoped signing key, so a genuine contact can't
-  change keys and keep their seat; a change can only be key substitution or a new person.
-  **OQ5** — wipe now has one confirmation dialog with Cancel focused (D12, owner decision); the
-  double-click hazard is removed instead.
-- **OQ6 (External audit vendor)**: Not commissioned as part of this engineering pass. Vendor
-  selection, contracting, and budget are a follow-on business decision for the project owner. Scope
-  document prepared: `docs/external-security-audit-scope.md`.
+- **OQ1 (web identity persistence), OQ2 (one-time prekey batch size) and OQ4 (identity-change
+  UX)** no longer apply. Web identity became one identity per chat on 2026-10-27 (D3, kept in
+  protocol 3). Protocol 3 (2026-12-04) has no one-time prekeys and no pins that could change.
+- **OQ3 (deprecation window between protocol versions):** none. Each cutover is hard: every
+  client and the server speak exactly one E2EE protocol, now protocol 3.
+- **OQ5 (panic-wipe confirmation):** one confirmation dialog with Cancel focused (D12, owner
+  decision 2026-10-27).
+- **OQ6 (external audit vendor):** not commissioned. Vendor, contract and budget are the owner's
+  decision. Scope: `docs/external-security-audit-scope.md`.
 
 # BRNR E2EE Security Notes
 
-**BRNR's end-to-end encryption has not had an independent security audit**, and neither has
-the `brnr-e2ee` library it uses. The library's own SPEC.md, THREATMODEL.md and SECURITY.md
-(public repository [AshwinSathian/brnr-e2ee](https://github.com/AshwinSathian/brnr-e2ee)) are the
-normative description of the protocol.
+**Neither BRNR's end-to-end encryption nor the `brnr-e2ee` library has had an independent
+security audit.** The library's SPEC.md, THREATMODEL.md and SECURITY.md at tag `v2.0.0` of
+[AshwinSathian/brnr-e2ee](https://github.com/AshwinSathian/brnr-e2ee) are the normative
+description of the protocol. "SPEC §n" below refers to that SPEC.
 
-## Protocol (E2EE protocol v2, `brnr-e2ee` 1.1.0)
+## Protocol (E2EE protocol 3, `brnr-e2ee` 2.0.0)
 
-- **Library.** Every client encrypts with `brnr-e2ee`, suite
-  `x25519-xchacha20poly1305-sha256-v1`: X3DH key agreement (4-DH when the responder has a one-time
-  prekey, 3-DH otherwise), the Double Ratchet, and Sesame-style management of up to three
-  sessions per peer device with routing by session id. Primitives are X25519, Ed25519,
-  XChaCha20-Poly1305, HKDF-SHA256, HMAC-SHA256 and SHA-256/512 from `@noble/*`.
-- **Distribution.** The library comes from npm, pinned to an exact version in every workspace,
+- **Library.** brnr-web, brnr-api and brnr-contracts use `brnr-e2ee` 2.0.0, suite
+  `x25519-mlkem1024-chacha20poly1305-sha256-v3`: a hybrid handshake (three X25519 exchanges, one
+  ML-KEM-1024 encapsulation and the invite's `psk`, SPEC §6) and the Double Ratchet with
+  ChaCha20-Poly1305 and a random 12-byte nonce (SPEC §7). Primitives come from `@noble/curves`,
+  `@noble/ciphers`, `@noble/hashes` and `@noble/post-quantum` 0.7.1. There are no signatures, no
+  one-time prekeys, no signed-prekey rotation and no session recovery.
+- **Distribution.** The library comes from npm, pinned to the exact version in each workspace,
   with its sha512 in `package-lock.json`. Each release is published from the library's GitHub
-  Actions workflow through npm trusted publishing and carries a provenance attestation; `npm
-  audit signatures` checks it in CI, `check:all` and the setup and deploy scripts. Installs never
-  run lifecycle scripts (`.npmrc` `ignore-scripts=true`).
-- **E2EE only.** The server accepts only protocol-v2 clients (`e2eeProtocol: 2` in the hello)
-  and only E2EE message bodies. Clients neither send nor display plaintext. Nothing can be sent
-  until the peer has joined and its bundle has been verified and pinned.
-- **One code path.** Both clients run the same caller-side flows
-  (`brnr-contracts/src/e2ee/`): the receive and conflict flow, recovery and refresh with a
-  `session-refresh` control message, the delete path and the prekey lifecycle. Every encrypt
-  and decrypt goes through the library's `withSession`.
+  Actions workflow through npm trusted publishing with a provenance attestation. `npm audit
+  signatures` checks it in CI, `check:all` and the setup and deploy scripts. Installs never run
+  lifecycle scripts (`.npmrc` `ignore-scripts=true`).
+- **E2EE only.** The server accepts only hellos with `e2eeProtocol: 3` (anything else gets
+  `CLIENT_OUTDATED`) and only E2EE message bodies. Clients neither send nor display plaintext.
+- **One code path.** The caller-side flows live once in `brnr-contracts/src/e2ee/`: `sendText`
+  (which founds the session from the invite), `receiveMessage` (which accepts it) and
+  `sessionSafetyNumber`. Every encrypt and decrypt goes through the library's `withSession`.
 
-## Keys and storage
+## Invites and the one session
 
-- **Device identity.** One Ed25519 + X25519 identity per registered device, bound to its
-  `deviceId`. A new `deviceId` (for example after a panic wipe) discards every old key,
-  session and pin.
-- **Signed prekeys** rotate every 7 days; a retired SPK and its replay set are kept 48 hours
-  (the longest offline-delivery window is 24 h messages plus a 30 min bundle), then deleted.
-  **One-time prekeys** are generated in batches of 20, ids come from persisted counters and are
-  never reused, and each is deleted 72 hours after upload. The server hands out an OTP at most
-  24 hours after it was published and never pools an `otpId` twice.
-- **Web** keeps one IndexedDB database per chat (`brnr-e2ee-v2:<dbId>`): that chat's own
-  device identity, prekeys, sessions and pin (D3). `dbId` is random and kept in the seat, so no
-  database name shows the chat code (ZSEC-2). One transaction writes a session, its recovery
-  tracker, OTP deletions and replay records together. `navigator.locks` serialises work across
-  tabs, and an exclusive lock per chat keeps one tab per seat. A separate `brnr-seats` database
-  holds each chat's seat secret and end time. A chat's database and seat are deleted when this
-  browser wipes or leaves it, and at startup once its end time has passed. A chat the
-  server reports as ended or unknown keeps its pin until then, so a server can't reset trust by
-  faking an end.
-- **Mobile** keeps sessions in two-slot files encrypted with XChaCha20-Poly1305 under a
-  wrapping key in SecureStore. Every SecureStore item holding E2EE keys, pins or participant ids
-  uses `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so it never moves to another device. Because keychain
-  items survive app deletion and same-device restores while files do not, a sentinel file marks
-  the session container: keychain state without it (reinstall, restore) is discarded and a new
-  identity is made. Chats not opened for 7 days lose their sessions, pin and participant id. Session files are excluded from iOS backups (a local Expo
-  module) and Android backup is disabled (`allowBackup: false`). OTP deletions follow the
-  session write and are tracked by version-aware tombstones, so an OTP is never deleted before
-  the session that used it is durable. Mobile passes the platform CSPRNG to the library and
-  installs a WebCrypto polyfill before the library loads, so `@noble/curves` can blind scalar
-  multiplications.
+- **Roles.** The chat's creator (seat 1) is the responder and the joiner (seat 2) the initiator.
+  `conversationId` is the chat code, and the prekey id is always 1.
+- **The creator** makes the chat's identity and prekey, stores the prekey, and builds the bundle
+  and the invite (`createInvite`: a SHA-256 commitment to the bundle, and a 32-byte `psk`). It
+  publishes the bundle over the socket and shows the link only after the server acks. It stores
+  no invite: it rebuilds the invite from the stored prekey whenever the waiting card needs the
+  link.
+- **The link** is `/c#<code>.<ttl>.<commitment>.<psk>`. The invite rides only in the URL
+  fragment, which browsers don't send. No request, socket frame or log carries it.
+- **The joiner.** JoinPage parses the fragment and calls `POST /v1/chats/availability`. While
+  seat 2 is free, the answer includes the creator's public bundle. Join shows only once
+  `verifyBundle` says that bundle matches the link's commitment. Until then the page says
+  "Checking the link…"; with no bundle, a failed check, or no answer after 5 s it says "Not ready
+  yet. Try again in a moment." (a later answer can still bring Join). A bundle that doesn't match
+  says "This link is damaged.", and a link without an invite (an old link or a bare code) says
+  "This link is cut short.". None of these claims anything. On Join, the bundle and invite go
+  into the chat's database and the history entry is replaced with `/chat`.
+- **Founding.** After its claim, the joiner founds the chat's one session with `initiateSession`
+  (which checks the bundle against the commitment again) and sends a hidden
+  `{"_brnrControl":"connect"}`. The creator accepts it with `acceptSession`, which checks the
+  `psk` tag before any ML-KEM work. The prekey is deleted in the same transaction that stores the
+  session. The creator then sends its own connect (SPEC §8 consumer rule) and the messages it
+  queued while waiting. The joiner deletes its stored invite once its session is stored. Each
+  side sends its connect again once per hello while it still owes one (the joiner until the
+  creator answers, the creator after accepting); duplicates are hidden controls.
+- **What each side sees.** The creator's waiting card offers the link (Copy link, share, QR) only
+  once the server has acked its bundle, and the menu's Copy link only until the contact joins.
+  The header says "Joined, connecting…" until the session is ready and the safety number is
+  computed, and only then "Encrypted".
+- **Couldn't connect.** With both sides connected and the contact present, 60 s without a ready
+  session sets a notice; any break in those conditions restarts the clock. The creator sees
+  "They joined, but the chat couldn't connect. Start a new chat and send them the new link." with
+  a Start a new chat button; the joiner sees "Couldn't connect to them. Ask them to start a new
+  chat and send you a new link." The header says "Couldn't connect". It is a notice, not an end:
+  it clears if the session becomes ready.
+- **Only the joiner founds, and nothing re-founds.** A message that fails to decrypt is dropped
+  and changes nothing (SPEC §8). A device whose session is lost, or no longer parses, stops the
+  chat and shows "This chat can't continue here." ("This browser no longer has the keys for it.
+  They won't be told."). Its only action is Start a new chat, which forgets the chat in this
+  browser; nothing is sent to the server, and the seat ends with the chat. Messages still queued
+  become Not sent.
+- **Authentication.** The commitment authenticates the creator, and `psk` the joiner (SPEC §5.3,
+  §6). There are no TOFU pins and no signing keys.
+
+## Keys and storage (web)
+
+- **One identity per chat (D3).** Each chat has its own X25519 device identity, prekey and
+  session in its own IndexedDB database `brnr-chat:<dbId>`, with stores `kv`, `sessions` and
+  `prekeys`. `dbId` is random and kept in the seat, so no database name shows the chat code
+  (ZSEC-2). `putSession` writes the session and deletes the consumed prekey in one readwrite
+  transaction. `navigator.locks` serialises work across tabs.
+- **Seats.** A separate `brnr-seats-3` database holds each chat's seat secret, its end time and
+  whether this browser created the chat. A chat's database and seat are deleted when this browser
+  wipes or leaves it, when Start a new chat is chosen on the session-lost screen, and by the
+  sweep once its end time has passed.
+- **Launch sweep.** The first sweep after each launch deletes every IndexedDB database whose name
+  starts with `brnr-` and isn't `brnr-chat:<dbId>` or `brnr-seats-3`. 1.x key stores are deleted,
+  not migrated.
+- **The server's copy of the bundle** lives until the chat's end time (`PXAT`). Only the
+  creator's seat may publish. The first publish wins, an identical republish is a no-op and a
+  different one is refused. Ending the chat, or the creator leaving, deletes it.
 
 ## Trust model
 
-- **TOFU per chat.** BRNR chats are 1:1, so each chat pins one peer identity from the first
-  bundle that passes `verifyDeviceBundle`. Any later bundle with another device or other keys,
-  whichever participant the server attributes it to, re-pins the chat as **blocked**, ends its
-  sessions and, on web, ends the chat for this browser (D9): the seat secret is dropped, queued
-  messages are marked not sent, and the pin stays until the chat's end time.
 - **Seats keep out other people with the code, not the server.** Each chat has two seats. A
   browser claims one with a 32-byte secret it generated (the server stores its SHA-256) and the
-  chat-scoped signing key from its verified hello bundle; every later hello must present both
-  (D1). Seats are never reissued: a seat that left still counts (D2). Only an explicit "claim"
-  (the Join tap, or creating the chat) can take a free seat. A server that controls Redis can
-  still seat anyone; safety numbers are the defence against that.
-- **Contacts can't link chats; the server can, per tab.** Each chat has its own device
-  identity, but a tab keeps one burner session (sessionStorage), so chats opened in one tab share
-  a burner userId in the server's records and hellos (≤ 24 h). API logs no longer name deviceIds.
-- **Codes** are 12 Crockford base32 characters (60 bits), generated by the server. Share links
-  carry them in the URL fragment (`/c#<code>`), which browsers never send; the API takes them only
-  in POST bodies, and logs replace them with a per-process hash (D4, D5).
-- **Pinned keys only.** The peer box key the library checks a handshake against always comes
-  from the pin, never from the message (SPEC §19.4). A handshake with any other key fails.
-- **Safety numbers** use the library's libsignal-style fingerprint over each device's signing
-  key with its `deviceId` as the stable id (BRNR has no accounts): 60 digits in 12 groups. Web
-  shows the digits only (no emoji), a Copy button and a QR of `brnr-sn:<digits>` that the other
-  phone can scan (BarcodeDetector, where the browser has it; the page's Permissions-Policy allows
-  `camera=(self)` for this). "They match. Mark verified." stamps the pin with `verifiedAt`; a
-  key change makes a new pin without it.
-- **The v2 cutover reset all pins.** Every identity key is new, so every chat starts again from
-  trust on first use. Compare safety numbers again.
-- **First contact** is still trust on first use: without comparing safety numbers, a server
-  that substitutes keys before the first pin is not detected.
+  chat-scoped `boxPk` from its hello's `e2eeDevice`. Every later hello must present both, and the
+  secret is checked first (`CLAIM_SEAT` in `brnr-api/src/chat/lua.ts`). Seats are never reissued:
+  a seat that left still counts (D2). Only an explicit claim (the Join tap, or creating the chat)
+  can take a free seat. A server that controls Redis can still seat anyone; the invite and safety
+  numbers are the defence against that.
+- **Contacts can't link chats; the server can, per tab.** Each chat has its own device identity,
+  but a tab keeps one burner session (sessionStorage), so chats opened in one tab share a burner
+  userId in the server's records and hellos (≤ 24 h). API logs don't name deviceIds.
+- **Codes** are 12 Crockford base32 characters (60 bits), generated by the server. The API takes
+  them only in POST bodies, and logs replace them with a per-process hash (D4, D5).
+- **Safety numbers v2** (SPEC §11) are computed from the session. They cover the founding
+  handshake and the creator's prekey, including its ML-KEM key: 60 digits in 12 groups. Web shows
+  the digits, a Copy button and a QR of `brnr-sn:` plus the library's 66-byte direction-bound
+  payload, which the other phone can scan (BarcodeDetector where the browser has it; the page's
+  Permissions-Policy allows `camera=(self)`). A scan is checked with
+  `verifySafetyNumberPayload`, so scanning your own code never matches. "They match. Mark
+  verified." stores `verifiedAt` in the chat's database. Comparing safety numbers is the only
+  check against someone who holds the invite.
 
 ## Server storage (Redis)
 
@@ -226,19 +223,26 @@ These bound what one client can make the server store; the constants are in `brn
 
 ## Server-side checks
 
-- Every uploaded bundle (hello and publish) passes the library's strict parse and both
-  signatures, carries no OTP and names the authenticated device; otherwise `BAD_PAYLOAD`.
-- An E2EE body must be the canonical JSON of a valid message (`canonicalJson(parseMessage(body))`),
-  at most 12,288 bytes (`MAX_WIRE_BYTES`), whose associated data names the chat and the sending
-  device. The server never decrypts.
-- A hello without `e2eeProtocol: 2` is refused with an "update the app" message.
+- The hello's `e2eeDevice` is `{deviceId, boxPk}`. `boxPk` must be canonical base64url of 32
+  bytes, and `deviceId` 16 to 64 base64url characters (`PARTICIPANT_ID_REGEX`). The seat binds
+  that `boxPk`.
+- A published bundle must pass the library's strict parse (`parseBundle`) and carry the seat's
+  device id and `boxPk`; otherwise `BAD_PAYLOAD`. The server can't vouch for a bundle beyond
+  that. Only the invite's commitment authenticates it (SPEC §5.2).
+- An E2EE body must be the canonical JSON of a valid `MessageV3`
+  (`canonicalJson(parseMessage(body))`), at most 16,384 bytes (`MAX_E2EE_BODY_BYTES`, equal to
+  the library's `MAX_WIRE_BYTES`). Its associated data must name the chat, the sending device and
+  the other seat's device. With no other seat, nothing is accepted. The server never decrypts.
 
 ## Reports (D14)
-- A report carries, per message, the stored envelope id, the MessageV2, its message key and the
-  plaintext (`buildReportDisclosure`). The server checks the MessageV2 is exactly what it stored,
-  that it came from the *other* seat, and `verifyReportDisclosureItem`; each item is stored as
-  verified or not. The reporter must hold a seat (seat secret). Reports are kept 30 days,
-  encrypted at rest.
+- A report carries, per message, the stored envelope id, the `MessageV3`, its message key and
+  the plaintext (`buildReportDisclosure`, disclosure v3). The server checks that the message is
+  exactly what it stored and that it came from the *other* seat, then runs
+  `verifyReportDisclosureItem`. Each item is stored as verified or not. The reporter must hold a
+  seat (seat secret). Reports are kept 30 days, encrypted at rest.
+- A stored report holds only the category, each item's verdict and plaintext, and the note
+  (`ReportPlaintext` in `brnr-api/src/chat/reports.service.ts`), with no library structure.
+  Reports stored before protocol 3 stay readable to admins.
 
 ## Quick exit (web)
 - Esc twice in a chat, or Quick exit in the ⋮ menu, empties the page and replaces the current
@@ -250,34 +254,79 @@ These bound what one client can make the server store; the constants are in `brn
   browser's history, can come back to it.
 
 ## Panic wipe behavior
-- Panic wipe ends the chat on the server: every message, seat and prekey is deleted, and the
-  record stays 24 hours past the chat's end so late hellos learn it was wiped. The server acks
+- Panic wipe ends the chat on the server: every message, seat and stored bundle is deleted, and
+  the record stays 24 hours past the chat's end so late hellos learn it was wiped. The server acks
   before it tells the room and disconnects it (D11).
-- Locally it runs the delete path for the chat (pending OTP deletions and replay records are
-  flushed first, then sessions, trackers and the pin are deleted) and clears in-memory
-  plaintext. On mobile it also drops the device registration, so the next start creates a new
-  identity and discards every remaining key.
+- Locally it deletes the chat's database (identity, prekey, session and any stored invite) and
+  its seat, and clears in-memory plaintext.
 
 ## Metadata and padding
 - Plaintext is padded to the library's buckets (64 bytes to 8 KiB) before encryption; E2EE
   messages carry no separate length field.
-- The server sees who talks in which chat, when, ciphertext size buckets, session ids and
-  handshakes (no header encryption or sealed sender).
-- `session-refresh` control messages are ordinary-looking short messages. They still cause a
-  stored history entry; the receiving client drops them.
+- The server sees who talks in which chat, when, ciphertext size buckets and the founding
+  handshake (no header encryption or sealed sender). Until the creator's connect arrives, every
+  message the joiner sends carries the founding handshake, so those messages are larger.
+- The two `connect` control messages are ordinary E2EE messages. Each causes a stored history
+  entry; the receiving client hides it.
 
 ## Push notifications
 - The API has no push code: no FCM, APNs or Expo push, and no push tokens are stored. Push was
   part of the paused mobile app and will need its own review if mobile resumes.
 
-## Accepted deviations and residual risks
-- **Skipped message keys are deleted by time, not by event** (Double Ratchet §8.7): keys for
-  out-of-order messages live up to 30 days or until 2,000 are held, then the oldest go. BRNR
-  messages live at most 24 hours on the server, so this bounds exposure acceptably.
-- A hostile server can force up to three session re-initiations per chat per day, delaying a
-  genuine recovery by up to a day (library THREATMODEL).
-- A worst-case message (2,000 skipped keys) takes about 0.6 s to decrypt on Hermes on a laptop
-  and likely 1–2 s on a phone (`docs/e2ee-hermes-timing.md`).
-- Restored backups of session state would lose messages; the stores prevent backups rather than
-  detect rollback.
+## Accepted limits
+
+The owner accepted each of these. The library's own accepted risks (SPEC §18, THREATMODEL.md)
+also apply: no independent audit, no post-quantum post-compromise security, no constant-time
+claim for ML-KEM in JavaScript, no zeroisation of keys, and no detection of restored state.
+
+- **The web app's host can read the invite.** On web, whoever serves the JavaScript can read the
+  URL fragment, and with it the commitment and `psk` (SPEC §18). The invite protects against the
+  network and the message server, not against whoever controls `brnr.ashwinsathian.com` or its
+  build. Why accepted: SPEC §18 lists it as a limit of any web client, and BRNR ships only on
+  the web for now. *Would change with:* a native client, or web code delivered and pinned
+  outside BRNR's own server.
+- **A link opened in full can stay in browser history.** JoinPage keeps the fragment in the URL
+  until Join, so a reload before Join still works, and then replaces the tab's history entry with
+  `/chat`. That removes the link from Back, not from the browser's global history: the visit was
+  recorded with the full link, invite included, and may sync to the profile's other devices.
+  Why accepted: the invite is a one-use secret; once the session is founded the creator's prekey
+  is gone, and when the chat ends everything is. *Would change with:* a way to join that never
+  puts the invite in a URL, since removing the fragment after load can't take it out of history.
+- **A damaged or wrong `psk` still takes seat 2.** JoinPage checks the bundle against the
+  commitment, not the `psk`, so a link with a damaged `psk` (or a hostile client holding only the
+  code) can claim seat 2. The creator drops the founding message at its `psk` tag check, so the
+  chat can never be founded. While both are connected and present, each side shows the
+  couldn't-connect notice after 60 s, and the creator's prekey stays. The people
+  involved have to start a new chat. Why accepted: owner decision 2026-12-04; the cost is one
+  lost chat, never a readable one. *Would change with:* a join token derived from the invite
+  that the server checks before it gives out seat 2 (a planned follow-up).
+- **Seats bind the box key without proof of possession.** A seat records the `boxPk` from the
+  hello, and the server never checks that the client holds the private key: 2.0 dropped
+  signatures by design. The 32-byte seat secret is what authenticates a rejoin, and it is checked
+  first. A copied `boxPk` can't found a session: that needs the `psk` and the matching private
+  key. *Would change with:* a key-possession challenge in the hello, if the seat secret alone
+  ever proves too weak.
+- **Some events follow a decrypt, so the server learns some decrypt outcomes.**
+  `docs/external-security-audit-scope.md` lists every event a client sends after a decrypt. In
+  short: the creator's connect follows at once the message that founded the session.
+  `MessageBurn` follows only a view-once message that decrypted and was revealed. `MessageSeen`
+  goes for each received message row that is half on screen while receipts are on, readable or
+  not, but never for a message that decrypted to a hidden control or reaction. A server that
+  forges or alters messages can therefore tell some successful decrypts from failed ones, and
+  when they happened. Error codes never leave the device (SPEC §16 item 8). Why accepted:
+  forged messages never decrypt, so this tells the server about delivery and attention, not
+  content, and it can already drop or delay any message. *Would change with:* receipts sent
+  inside the E2EE channel, or on a schedule that doesn't depend on the decrypt.
+- **Mobile can't talk to web.** brnr-mobile is still on `brnr-e2ee` 1.1.0 (protocol 2), and the
+  server refuses its hellos with `CLIENT_OUTDATED`. Mobile is excluded from `verify`, `check:all`
+  and CI. Web and mobile must ship together: mobile moves to protocol 3 before it is released
+  again.
+- **Skipped message keys are deleted by time, not by event:** keys for out-of-order messages
+  live up to 30 days or until 2,000 are held, then the oldest go (SPEC §15). BRNR messages live
+  at most 24 hours on the server, so this bounds exposure.
+- **No phone timing.** A worst-case decrypt (2,000 skips and a DH ratchet) takes about 17 ms on
+  node on a laptop (`docs/e2ee-hermes-timing.md`). Protocol 3 hasn't been timed on Hermes or on a
+  phone.
+- **Restored backups** of session state would let the server replay messages, and reuse message
+  keys (SPEC §18). The web store is never exported, and nothing detects a restore.
 - Multi-device, groups, key backup and sealed sender are out of scope.

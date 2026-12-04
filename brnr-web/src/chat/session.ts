@@ -754,7 +754,7 @@ export class ChatSession {
   // ── Keys ───────────────────────────────────────────────────────────────────
 
   /**
-   * The creator publishes its bundle (SPEC §16.4), and the link shows only once the server has
+   * The creator publishes its bundle (SPEC §16 item 4), and the link shows only once the server has
    * it: a joiner checks that bundle against the link before claiming.
    */
   private async publishBundle(): Promise<void> {
@@ -1076,8 +1076,8 @@ export class ChatSession {
   // ── Actions ────────────────────────────────────────────────────────────────
 
   /**
-   * Shows the message at once. It sends now when the contact's keys are ready, and waits in
-   * the queue otherwise (D8): before they join, while offline, or until keys arrive.
+   * Shows the message at once. It sends now when the chat's session exists, and waits in the
+   * queue otherwise (D8): before they join, while offline, or until the session is founded.
    */
   sendMessage = (text: string, opts?: { burnAfterReading?: boolean }): void => {
     const selfId = this.selfId;

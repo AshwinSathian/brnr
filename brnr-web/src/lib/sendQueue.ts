@@ -26,7 +26,7 @@ export async function flushSerially<T>(
   return { sent, failed: null };
 }
 
-/** The contact's keys changed: nothing queued may go to whoever holds them now. */
+/** The session is lost: nothing queued can be sent, so each becomes Not sent. Keys never change (D8). */
 export function discardQueue(messages: ReadonlyArray<ChatMessage>): ChatMessage[] {
   return messages.map((m) => (m.queued ? { ...m, queued: false, sendFailed: true } : m));
 }

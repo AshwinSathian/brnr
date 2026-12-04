@@ -21,6 +21,8 @@ The primitives come from `@noble/curves`, `@noble/ciphers` and `@noble/hashes`, 
 `brnr-e2ee` library. Nothing else in the app uses encryption beyond the TLS provided
 by the operating system.
 
+The table describes the mobile app (`brnr-e2ee` 1.1.0). Web and the API now use `brnr-e2ee` 2.0, which replaces X3DH and the Ed25519 signatures with a hybrid X25519 + ML-KEM-1024 (FIPS 203) handshake from `@noble/post-quantum`, and encrypt messages with ChaCha20-Poly1305 (RFC 8439); mobile moves to it in its own migration.
+
 All of it protects the content of messages between the two people in a chat.
 
 ## App Store Connect answers

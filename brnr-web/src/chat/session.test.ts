@@ -394,7 +394,7 @@ describe("connect", () => {
     await open();
     expect(st().refusal).toEqual({ kind: "ended", reason: "wiped", by: "contact" });
     expect(e2.forgetChat).not.toHaveBeenCalled();
-    // ZCOR-1: the seat is marked ended, so the Return list drops it; keys stay (TOFU).
+    // ZCOR-1: the seat is marked ended, so the Return list drops it; keys stay until the sweep.
     expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "ended", reason: "wiped", by: "contact" });
   });
 

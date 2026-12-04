@@ -32,7 +32,7 @@ export function parsedBundle(
 
 /**
  * An E2EE message body is accepted only as the canonical JSON of a valid MessageV3 within
- * MAX_WIRE_BYTES (SPEC §12, §16.9), whose associated data names this chat, the sending device
+ * MAX_WIRE_BYTES (SPEC §12, §16 item 9), whose associated data names this chat, the sending device
  * and the other seat's device. With no other seat there is no recipient, and nothing is
  * accepted. The server never decrypts anything.
  */

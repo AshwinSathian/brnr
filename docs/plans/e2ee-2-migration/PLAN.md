@@ -1,7 +1,7 @@
 # Migrate web, api and contracts to brnr-e2ee 2.0.0
 
 Status: building · Tier: full · Baseline: 464968d · Updated: 2026-12-04
-Now: S7 next (docs on branch s7-docs to merge, then code citations and READMEs).
+Now: All slices done; done-when checks next.
 
 ## Outcome
 Web chats run on brnr-e2ee 2.0.0. The creator puts the invite (commitment, psk) in the link's fragment, and only the joiner founds the chat's one session. Nothing from 1.x remains in web, api or contracts.
@@ -88,7 +88,7 @@ Touch: `brnr-web/tests/e2e/16-e2ee-v3.spec.ts (new)`, `brnr-web/src/pages/JoinPa
 Checks: C14, C15, C16, C17, C18, C23
 - Risk: the leak test misses WebSocket frames. Detect: C17 also fails on a planted psk in a test-only frame. Fallback: record frames with CDP `Network.webSocketFrameSent`.
 
-### S7: Docs, citations, guard, bench [todo]
+### S7: Docs, citations, guard, bench [done]
 Goal:
 - README, SECURITY.md (protocol 3, invite model, no TOFU) and docs/external-security-audit-scope.md are updated.
 - SECURITY.md records the accepted limit: on web, whoever serves the JS can read the fragment and the invite (SPEC §18), and a link visited in full can stay in the browser's global history.
@@ -130,3 +130,6 @@ Checks: C19, C20
 - 2026-12-04: S6 review round 1 (adversarial + loupe), all decided under the owner's delegation. Leave dropped from the session-lost Decision: a local-only "Leave" implied the contact is told (both reviews); Start a new chat now does the local forget, and the body says they won't be told. Added C23 (the whole 16-e2ee-v3 file), so reload-before-join, creator-offline and session-lost run under a check. Keys checks are shared and re-read, ignore a finished run, and retry on the 60 s tick. Rail Copy link removed (the card has it). JoinPage: a checking screen, not ready only after 5 s, focus on each state's heading, "cut short" and "damaged" copy. Header says "Couldn't connect" once stuck; only the creator's notice has a Start a new chat button.
 - 2026-12-04 18:28: jig verify S6: C14 pass; C15 pass; C16 pass; C17 pass; C18 pass; C23 pass
 - 2026-12-04: S6 done. A new two-browser spec (16-e2ee-v3) covers the full flow on chromium and webkit, missing psk, wrong commitment, wrong psk, reload before Join, a creator offline past 60 s, session lost and an invite-leak check with a planted-psk self-test. The header says Encrypted only once the session is ready, a 60 s couldn't-connect notice runs only while the contact is present, Copy link replaces Copy code, and JoinPage gained a checking screen, focus moves and plainer copy. Reviewed by jig-reviewer (1 Important, 6 Nits) and loupe (4 P1, 7 lower); all fixed, and C23 now runs the whole spec.
+- 2026-12-04 18:42: jig verify S7: C19 pass; C20 pass
+- 2026-12-04: S7 done. The s7-docs commit (SECURITY.md, audit scope, MAINTENANCE.md, ci.yml mobile note, hermes-bench on 2.0, the 1.x guard in check:all) is applied; the contracts, api and web READMEs now describe protocol 3; export-compliance.md says web and api moved to 2.0; code comments cite `SPEC §16 item N`, seat binding cites the wire-protocol-3 decision, and the last pin, TOFU and X3DH wording is gone. SECURITY.md and the audit scope now match S6 (JoinPage states, the 60 s couldn't-connect notice, local-only session lost, Encrypted only when ready, Copy link only while an invite exists), and two wrong claims were fixed: Join replaces the URL with `/chat`, not `/c`, and replacing it doesn't remove the link from global history.
+- 2026-12-04: S7 Touch extended: brnr-api/README.md, brnr-web/README.md, brnr-contracts/README.md, docs/export-compliance.md, docs/rfc-safety-phrase.md, scripts/e2ee-1x-guard.test.mjs, scripts/hermes-bench/run.sh and poly.mjs, brnr-api/src/main.ts (Swagger text), and comment-only edits in chat.gateway(.spec).ts, e2ee(.spec).ts, prekeys.ts, limits.ts, state.ts, chatCode(.test).ts, lib.test.ts, sendQueue.ts and ChatPage.tsx (SPEC §16 item N citations and 1.x wording).

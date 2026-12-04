@@ -593,7 +593,7 @@ describe('ChatGateway (real Redis)', () => {
       );
     });
 
-    describe('E2EE bodies (SPEC §16.9)', () => {
+    describe('E2EE bodies (SPEC §16 item 9)', () => {
       it('the cap equals the library MAX_WIRE_BYTES', () => {
         expect(MAX_E2EE_BODY_BYTES).toBe(LIMITS.MAX_WIRE_BYTES);
       });

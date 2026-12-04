@@ -40,7 +40,7 @@ function body(
   return lib.canonicalJson({ ...message, ad: { ...message.ad, ...ad } });
 }
 
-describe('isAcceptableE2eeBody (SPEC §7.3, §12, §16.9)', () => {
+describe('isAcceptableE2eeBody (SPEC §7.3, §12, §16 item 9)', () => {
   const ok = body();
   const accept = (b: string, recipient: string | null = creator.deviceId) =>
     isAcceptableE2eeBody(b, CHAT, joiner.deviceId, recipient);

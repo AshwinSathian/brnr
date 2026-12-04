@@ -46,7 +46,8 @@ jobs:
       - name: Build shared packages
         run: npm run build:contracts
 
-      # brnr-mobile is out of scope and no longer compiles; run the web + API checks directly.
+      # brnr-mobile is skipped: it is still on brnr-e2ee 1.1.0 (protocol 2), outside the 2.0
+      # migration, and no longer compiles. Migrate it to protocol 3 before it ships again.
       - name: API lint, test, typecheck
         run: npm run verify
 

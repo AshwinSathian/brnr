@@ -2,6 +2,8 @@
 
 > Status: PROPOSED, for the brnr-e2ee track. Nothing here is built. Raised by audit finding
 > UX-16 (docs/reviews/audit-web-2026-11-06/ux.md) during Phase 4 of PLAN-web-audit-2026-11.md.
+> Written against brnr-e2ee 1.x. In 2.0 the chat identity key is the X25519 `boxPk`, bundles
+> are not signed and there are no pins, so the open questions below need restating.
 
 ## Problem
 
@@ -19,8 +21,8 @@ the short value collides with the one the victim expects (loupe #17).
 A commitment-based short authentication string, as in ZRTP:
 
 1. Each device commits to its chat identity key before it learns the other's: it sends
-   `H(signPk ‖ nonce)` first.
-2. Only after both commitments are exchanged does each device reveal `signPk ‖ nonce`.
+   `H(boxPk ‖ nonce)` first.
+2. Only after both commitments are exchanged does each device reveal `boxPk ‖ nonce`.
 3. Both derive the phrase from `H(commit_a ‖ commit_b ‖ reveal_a ‖ reveal_b)`, mapped to 4–5
    words from a fixed list (about 44–55 bits).
 

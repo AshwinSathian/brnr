@@ -78,18 +78,18 @@ import {
 ```ts
 import {
   BRNR_CHATS_ROUTES,
-  ChatRoomStatus,
-  BrnrChatAvailabilityResponseDto,
+  CreateChatRequestDto,
+  CreateChatResponseDto,
+  ChatAvailabilityRequestDto,
+  ChatAvailabilityResponseDto,
 } from "@brnr/contracts";
 ```
 
 | Export | Description |
 |---|---|
-| `BRNR_CHATS_ROUTES.root` | `"chats"` |
-| `BRNR_CHATS_ROUTES.availabilityPattern` | `":chatId/availability"` — for use in NestJS `@Get()` decorator |
-| `BRNR_CHATS_ROUTES.availabilitySuffix` | `"availability"` — for client-side URL construction |
-| `ChatRoomStatus` | `"open" \| "waiting" \| "full"` |
-| `BrnrChatAvailabilityResponseDto` | `{ participantCount: 0 \| 1 \| 2, status: ChatRoomStatus }` |
+| `BRNR_CHATS_ROUTES.root` | `"chats"`; `POST /chats` creates a chat and binds seat 1 to `deviceId`, `boxPk` and `seatSecretHash` |
+| `BRNR_CHATS_ROUTES.availability` | `"availability"`; `POST /chats/availability` with the code in the body |
+| `ChatAvailabilityResponseDto` | `{ status: "not_found" \| "waiting" \| "unavailable", bundle?: Bundle }`; `bundle` is the creator's public bundle, sent only while seat 2 is free |
 
 ### WebSocket — Chat (`/chat` namespace)
 
@@ -97,40 +97,51 @@ import {
 import { ChatEvents, MessageBodyType, DeleteCapabilityErrorCode } from "@brnr/contracts";
 import type {
   ClientHelloPayload,
-  ServerHelloPayload,
+  ClientHelloAck,
   MessageEnvelope,
   DeleteEnvelope,
   ParticipantJoinedPayload,
   ErrorPayload,
   SendMessagePayload,
   PrekeyBundlePublishPayload,
-  PrekeyBundleRequestPayload,
-  PrekeyBundleResponsePayload,
 } from "@brnr/contracts";
 ```
 
-`ChatEvents` enum contains all event name strings (e.g. `ChatEvents.ClientHello`, `ChatEvents.ServerHello`, etc.).
+`ChatEvents` enum contains all event name strings (e.g. `ChatEvents.ClientHello`, `ChatEvents.PrekeyBundlePublish`).
 
 > There is no `/matchmaking` namespace or random-match feature in the current codebase — it shipped in `0.9.0` and was removed as part of the ephemeral-messaging relaunch (see [CHANGELOG.md](../CHANGELOG.md)). BRNR is chat-code-only: create or join a room by its 12-character id.
 
-### E2EE types
+### E2EE wire types (protocol 3, brnr-e2ee 2.0)
 
 ```ts
-import type {
-  ParticipantId,
-  DeviceKeyBundleV1,
-  E2eeDoubleRatchetMessage,
-  E2eeAssociatedData,
-  E2eeHandshakeInit,
-} from "@brnr/contracts";
-import { PARTICIPANT_ID_REGEX } from "@brnr/contracts";
+import { E2EE_PROTOCOL, MAX_E2EE_BODY_BYTES, PARTICIPANT_ID_REGEX } from "@brnr/contracts";
+import type { E2eeDevice, ParticipantId, PrekeyBundlePublishPayload } from "@brnr/contracts";
 ```
 
-E2EE wire types are v2 (`PublishedDeviceBundle`, `PrekeyBundlePublishPayloadV2`, `PrekeyBundleResponsePayloadV2`, `E2EE_PROTOCOL`, `MAX_E2EE_BODY_BYTES`).
+| Export | Description |
+|---|---|
+| `E2EE_PROTOCOL` | `3`; sent in ClientHello, any other value gets `CLIENT_OUTDATED` |
+| `E2eeDevice` | `{ deviceId, boxPk }`; the chat-scoped device the seat binds |
+| `PrekeyBundlePublishPayload` | `{ v: 3, chatId, participantId, bundle }`; only the creator's seat may publish, and the first publish wins |
+| `MAX_E2EE_BODY_BYTES` | `16384`; cap on one message body, equal to brnr-e2ee's `MAX_WIRE_BYTES` |
+
+`Bundle`, `MessageV3` and `ReportDisclosure` come from `brnr-e2ee` itself.
 
 ## Shared E2EE flows (`src/e2ee/`)
 
-The one implementation of BRNR's caller-side `brnr-e2ee` flows, used by both clients: `receiveMessage` (SPEC §8.3), `sendText`, `maintainSession` (recovery, refresh and the control message, §8.4), `deleteConversationSession` (§8.5), `nextChatPin` (TOFU per chat), `brnrSafetyNumber` and `currentSpk` (the chat identity's one signed prekey). This is the only part of the package with runtime behaviour beyond constants.
+BRNR's caller-side `brnr-e2ee` 2.0 flows, written once for every client. Each chat has its own identity and one session; the creator is the responder and the joiner founds the session from the invite in the link.
+
+| Export | What it does |
+|---|---|
+| `openConversation(e2ee, self, conversationId)` | The creator's prekey (`PREKEY_ID`, never rotated), the bundle it publishes and the invite for the link |
+| `sendText(ctx, conversationId, text, found?)` | Encrypts on the chat's session; with no session, `found` (`Founding`: bundle, commitment, psk) founds it. Returns null with neither |
+| `receiveMessage(ctx, conversationId, senderDeviceId, message)` | Decrypts, accepting the session if this device has none. A failure is dropped and changes nothing |
+| `sessionStatus(ctx, conversationId)` | `"none"`, `"ok"` or `"lost"` (a stored state that no longer parses) |
+| `sessionSafetyNumber(ctx, conversationId)` | Safety number v2 of the session, or null |
+| `CONTROL_CONNECT`, `isControlMessage` | The hidden connect control each side sends once the session exists, and its matcher |
+| `brnrAd`, `utf8Encode`, `utf8DecodeStrict` | Associated data with the recipient's device id, and UTF-8 helpers that work without `TextDecoder` |
+
+`ctx` is `BrnrE2ee`: `{ e2ee, store, self }`. Every encrypt and decrypt runs inside `withSession`. This is the only part of the package with runtime behaviour beyond constants and validators.
 
 ---
 
@@ -139,8 +150,8 @@ The one implementation of BRNR's caller-side `brnr-e2ee` flows, used by both cli
 ### Client-side URL construction
 
 ```ts
-// GET /chats/{chatId}/availability
-const path = `${BRNR_CHATS_ROUTES.root}/${chatId}/${BRNR_CHATS_ROUTES.availabilitySuffix}`;
+// POST /chats/availability (the code goes in the body)
+const path = `${BRNR_CHATS_ROUTES.root}/${BRNR_CHATS_ROUTES.availability}`;
 
 // POST /devices/register
 const path = `${BRNR_DEVICES_ROUTES.root}/${BRNR_DEVICES_ROUTES.register}`;
@@ -151,8 +162,8 @@ const path = `${BRNR_DEVICES_ROUTES.root}/${BRNR_DEVICES_ROUTES.register}`;
 ```ts
 @Controller(BRNR_CHATS_ROUTES.root)
 export class ChatsController {
-  @Get(BRNR_CHATS_ROUTES.availabilityPattern)
-  getAvailability(@Param('chatId') chatId: string): BrnrChatAvailabilityResponseDto { ... }
+  @Post(BRNR_CHATS_ROUTES.availability)
+  availability(@Body() body: ChatAvailabilityRequestDto): Promise<ChatAvailabilityResponseDto> { ... }
 }
 ```
 

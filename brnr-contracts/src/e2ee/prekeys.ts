@@ -5,7 +5,7 @@
  */
 import type { Bundle, DeviceIdentity, E2ee, Invite, Prekey } from "brnr-e2ee";
 
-/** The one prekey's id: identity is per chat, so ids never need to differ (SPEC §16.4). */
+/** The one prekey's id: identity is per chat, so ids never need to differ (SPEC §16 item 4). */
 export const PREKEY_ID = 1;
 
 /** A new prekey for `conversationId`, the bundle the server publishes and the invite for the link. */

@@ -14,8 +14,15 @@ https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, Launch
   `git push` (the pre-push hook) and the pre-commit hook.
 
 ## Quarterly
-- Signed prekeys rotate automatically every 7 days (`brnr-contracts/src/e2ee/prekeys.ts`); nothing to do by hand.
-- Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in every workspace that depends on it, run `npm install --ignore-scripts`, then `npm run check:all`.
+- Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in brnr-web, brnr-api and brnr-contracts, run `npm install --ignore-scripts`, then `npm run check:all`.
+
+## brnr-mobile is outside the checks
+- `verify`, `check:all` and CI skip brnr-mobile. It is still on `brnr-e2ee` 1.1.0 (protocol 2),
+  which the 2.0 migration left out of scope; the server refuses its hellos with
+  `CLIENT_OUTDATED`, and it no longer compiles. Migrate it to protocol 3 and put it back in the
+  checks before it ships again. Web and mobile must ship on the same protocol.
+- `scripts/e2ee-1x-guard.sh` (in `check:all`) fails on any brnr-e2ee 1.x name outside
+  changelogs, plans, reviews and brnr-mobile.
 
 ## Redis
 - Ping: `REDISCLI_AUTH=$(awk '$2=="default"{print substr($4,2)}' ~/.brnr/redis/auth.conf) redis-cli -p 6380 --user default ping`.

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { chatLink, parseInvite, type InviteSecret } from "./chatCode";
 
 /**
- * The invite link (brnr-e2ee 2.0 SPEC §5.3, §16.3): `/c#<code>.<ttl>.<commitment>.<psk>`.
+ * The invite link (brnr-e2ee 2.0 SPEC §5.3, §16 item 3): `/c#<code>.<ttl>.<commitment>.<psk>`.
  * commitment and psk are base64url of 32 bytes. Anything else gives `invite: null`, never a throw.
  */
 const C = "Hm1yRV9bQXcz4b0Ds3kF7nVq2Lw8tYp5aGxEo6uJ-_A";
