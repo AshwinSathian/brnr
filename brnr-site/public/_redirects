@@ -1,0 +1,5 @@
+# Old app paths, 301 to the chat host. Browsers carry the link's #… across the redirect, so
+# invite links already sent still join (SPEC.md, Redirects).
+/c https://chat.brnr.ashwinsathian.com/c 301
+/chat https://chat.brnr.ashwinsathian.com/chat 301
+/start https://chat.brnr.ashwinsathian.com/ 301

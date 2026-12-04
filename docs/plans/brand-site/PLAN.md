@@ -1,7 +1,7 @@
 # BRNR brand site at brnr., chat app at chat.brnr.
 
-Status: approved · Tier: full · Baseline: 4b72456 · Updated: 2026-12-04
-Now: S1. Next: S2.
+Status: building · Tier: full · Baseline: 4b72456 · Updated: 2026-12-04
+Now: S2. Next: S3 (waits for the owner's go, and their choice on the sw.js /chat tabs).
 
 ## Outcome
 brnr.ashwinsathian.com is a fast static brand site that says what BRNR is, what it can and can't protect, and starts a chat in one tap. The chat app moves to chat.brnr.ashwinsathian.com, served from Cloudflare's edge instead of the home server. Old invite links, bookmarks and installed copies still land somewhere that works.
@@ -40,7 +40,7 @@ Done when:
 
 ## Slices
 
-### S1: The site, built and checked locally [todo]
+### S1: The site, built and checked locally [done]
 Goal: `brnr-site/` builds the three pages, 404 and SEO files from SPEC.md, passes C1–C3 against `wrangler dev`, and deploys to a workers.dev preview only. Production is untouched.
 Touch: `brnr-site/ (new)`, `brnr-site/wrangler.jsonc (new)`, `brnr-site/public/_redirects (new)`, `package-lock.json`, `scripts/site-gates.mjs (new)`, `scripts/site-gates.test.mjs (new)`, `package.json`, `scripts/web-tells.sh`, `docs/plans/brand-site/`
 Checks: C1, C2, C3
@@ -72,3 +72,11 @@ Checks: C8, C10
 - 2026-12-04: Survey (hosting, host references, service worker, API origins) and research (competitors, SEO/AEO/GEO, trust content, Cloudflare certificates and Workers assets) done in this session; findings are in the Decisions and SPEC.md.
 - 2026-12-04: Plan review (fix first, 8 Important): the protocol is the hybrid X25519 + ML-KEM-1024 handshake, not X3DH; the hero fuse is ink and focus follows design-system.md; PM2 web stays as the rollback until S4 and S2 owns the Worker rollback; brnr-site's wrangler and redirects move to S1; web-gates, serve.json, chat.gateway.ts and package-lock join Touch; C4/C10 are named as regression gates and C5 checks the live build id; the old service worker is tested in a browser with the real app worker; the banned-claims check uses exact allowed sentences; observability is off on both Workers; owner SEO steps are listed. All ten findings applied.
 - 2026-12-04: Approved by the owner through the implementation prompt (PROMPT.md), including the four one-way decisions.
+- 2026-12-04 22:45: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-04: S1 decisions and deviations for the owner. (1) The CSP adds `connect-src 'self'` to SPEC's: Lighthouse's robots.txt audit fetches from inside the page, and without it SEO scored 92; the page runs no script, so nothing can use it (SPEC updated). (2) The draft's "Can't see: your safety number" was dropped: brnr-e2ee SPEC §11 computes it from public inputs, so the server could too; the Security page now says it comes from the public keys and the handshake. (3) The sw.js `/chat` exemption can't do what SPEC wants: `Client.url` is the URL a tab loaded with in Chromium, Firefox and WebKit (measured), and the app reaches `/chat` through the history API, so a chat in progress on brnr. is reloaded and lost when the new worker activates; only a tab loaded at `/chat` (a chat that was reloaded) is spared. Kept as written under the plan's "no real users" assumption, pinned by C3; owner to choose before S3 between this and reloading no tab (returning visitors would then see the old app once). (4) "How it works" timer copy corrected against brnr-web/src/lib/ttlCopy.ts (1 h and 4 h burn per message; every chat ends by 24 h; "until you both leave" is 10 minutes after), added to SPEC's fact table. (5) Ports: 8791 was taken by another local app, so the suite uses 8811 and 8812. compatibility_date is 2026-09-15, the newest wrangler 4.130.0's workerd supports.
+- 2026-12-04: S1 loupe pass on /, /security, /privacy and the 404 at 390 and 1440, light and dark (measure, interact and stress runners): 0 fails. Fixed: grid tracks grew to a long line's min-content (a sideways scroll at 320 px and under text spacing), the phone header now holds Start a chat (Security and Privacy are in the footer), focus states on the wordmark, prose and footer links, 44 px targets for standalone links, long email addresses wrap, the FAQ chevron's 4 px overflow. Declined: the 76 px display h1 grows to about 110 px, not 152, at 200% root size (it's rem-based, so browser zoom scales it in full, and doubling a line that size would push the page's only action off a laptop screen); 44 px for inline links in sentences (WCAG 2.5.8's inline exception).
+- 2026-12-04: S1 deployed to the workers.dev preview only (`brnr-site`, account 5e8cabf1, version f3bd056b). Checked from outside: the three pages 200, /nope 404 with the site's page, `x-robots-tag: noindex`, the CSP and the other headers, immutable fonts, and the three 301s. Observability is off in wrangler.jsonc; the dashboard setting wasn't read. Speculation Rules prefetch was confirmed in Chromium (C3 sees the hover prefetch from a cross-site origin); same-site in Chrome on brnr. can only be checked after S3. The MAINTENANCE.md note for sw.js (keep until 2027-06) is written in S3, which owns MAINTENANCE.md.
+- 2026-12-04: S1 review round 1 (jig-reviewer, diff mode): fix first, 2 Important. Fixed: the Security page's safety-number sentence. Taken to the owner: the sw.js `/chat` exemption (above), with the test now pinning what happens to a tab moved to /chat in-app. Nits fixed: timer copy, focus matches hover on every control, the CSP deviation logged; the noindex header was checked live; the MAINTENANCE.md note moves to S3.
+- 2026-12-04 22:54: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-04: S1 review round 2: ready. Two comments that still called a tab on /chat a chat in progress were corrected. S1 done: brnr-site builds three pages, a 404 and the plumbing from SPEC.md with no framework, no dependency and no page script; scripts/site-gates.mjs and its test hold the static gates and the banned-claims list, brnr-site/tests/site.spec.mjs the browser checks against wrangler dev, and the site is live only at brnr-site.ashwinsathyan19.workers.dev.
+- 2026-12-04 22:59: jig verify S1: C1 pass; C2 pass; C3 pass

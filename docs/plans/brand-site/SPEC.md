@@ -40,6 +40,7 @@ goes on the site.
 | Not independently audited; closed source | voice.md, LICENSE |
 | No analytics, ad networks, cookies or trackers, on the site or the app | PrivacyPage.tsx, this plan |
 | Free | product |
+| Timers: messages burn 1 or 4 hours after they're sent, when the chat ends 24 hours after it starts, or 10 minutes after both have left | brnr-web/src/lib/ttlCopy.ts (added in S1) |
 
 Never write: unhackable, military-grade, unbreakable, audited, fully anonymous, untraceable,
 zero-knowledge, open source, "Signal Protocol", "quantum-proof", "nobody can ever read",
@@ -179,9 +180,10 @@ The page should look edited, not assembled. Specifically:
 
 ## Headers on the site (`_headers`)
 
-`Content-Security-Policy: default-src 'none'; style-src 'sha256-…' (generated per build);
+`Content-Security-Policy: default-src 'none'; connect-src 'self'; style-src 'sha256-…' (generated per build);
 font-src 'self'; img-src 'self'; script-src 'inline-speculation-rules'; base-uri 'none';
-form-action 'none'; frame-ancestors 'none'`, plus HSTS with `includeSubDomains`,
+form-action 'none'; frame-ancestors 'none'` (`connect-src 'self'` added in S1: Lighthouse's
+robots.txt audit fetches from inside the page, and the page runs no script that could use it), plus HSTS with `includeSubDomains`,
 `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy:
 same-origin`, a `Permissions-Policy` that denies everything, and immutable caching for fonts.
 HTML and `/sw.js` are `no-cache`.

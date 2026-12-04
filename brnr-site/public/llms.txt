@@ -1,0 +1,10 @@
+# BRNR
+
+> BRNR is a private, end-to-end encrypted chat for two people that runs in the browser. One person starts a chat and sends a link; whoever opens it first joins. There's no account, email or phone number, and the server deletes encrypted messages within 24 hours. It's free.
+
+BRNR hasn't been independently audited, and its code isn't public. For people you talk to every week, a messenger like Signal is the better tool.
+
+- [BRNR](https://brnr.ashwinsathian.com/): what it is, how it works, what the server sees, and its limits
+- [How BRNR's encryption works](https://brnr.ashwinsathian.com/security): the handshake (X25519 and ML-KEM-1024, then the Double Ratchet), where keys live, what the server stores and for how long
+- [Privacy policy](https://brnr.ashwinsathian.com/privacy): what BRNR collects, stores and shares
+- [Start a chat](https://chat.brnr.ashwinsathian.com/)

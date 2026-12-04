@@ -1,0 +1,65 @@
+<!--{
+  "title": "Privacy policy · BRNR",
+  "description": "What BRNR collects, stores and shares: no account, encrypted messages gone within 24 hours, IP addresses kept up to a day, and no analytics, ads or trackers.",
+  "ogTitle": "BRNR privacy policy"
+}-->
+<div class="wrap">
+  <header class="doc-head">
+    <h1>Privacy policy</h1>
+    <p class="meta">Last updated: December 2026</p>
+  </header>
+
+  <div class="doc-sections">
+    <section class="section" aria-labelledby="collect">
+      <h2 id="collect">What we collect</h2>
+      <ul class="list">
+        <li>No email or phone number. A nickname only if you set one, and nicknames are not encrypted.</li>
+        <li>Each tab gets a random sign-in token the first time it starts or joins a chat. It stays in that tab only.</li>
+        <li>Each chat gets its own keys in your browser. They're deleted when the chat ends, or the next time you open BRNR after that.</li>
+        <li>The server sees metadata: when you connect, which chat you're in, when messages are sent and roughly how long they are. It uses your IP address for rate limits and keeps it for up to a day.</li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="store">
+      <h2 id="store">What we store</h2>
+      <ul class="list">
+        <li>Your messages, encrypted. We can't read them; only you and the person you chat with hold the keys.</li>
+        <li>Encrypted messages stay on our server until they burn: at most 24 hours, sooner on a shorter timer, or when you've both left a chat set to end that way.</li>
+        <li>Server logs keep chat activity for 2 days, without chat codes.</li>
+        <li>After a chat ends, a small record (when it started, its timer, how it ended and by whom) stays until 24 hours after it was due to end: at most 2 days after it started.</li>
+        <li>If either of you reports messages, we keep those messages, which we can read, and the chat's code for 30 days.</li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="share">
+      <h2 id="share">What we share</h2>
+      <p>We don't share, sell or trade any data.</p>
+    </section>
+
+    <section class="section" aria-labelledby="where">
+      <h2 id="where">Where data lives</h2>
+      <ul class="list">
+        <li>This site and the app's pages are served by Cloudflare's network, with Workers logging turned off.</li>
+        <li>Chats (the API and encrypted messages) run on one private machine, not a cloud server. Traffic reaches it through Cloudflare, which handles the connection but can't read your encrypted messages.</li>
+        <li>No analytics, ad networks, cookies or tracking pixels, on this site or in the app.</li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="legal">
+      <h2 id="legal">Legal contact</h2>
+      <p>Legal requests only, not support: <a href="mailto:{{CONTACT}}">{{CONTACT}}</a></p>
+    </section>
+
+    <section class="section" aria-labelledby="security">
+      <h2 id="security">Security</h2>
+      <p>BRNR's encryption has not been independently audited. To report a vulnerability, email <a href="mailto:{{CONTACT}}?subject=%5BBRNR%20Security%5D">{{CONTACT}}</a> with the subject <code>[BRNR Security]</code>. Please don't post details publicly. <a href="/security">How the encryption works</a>.</p>
+    </section>
+
+    <section class="section" aria-labelledby="canary">
+      <h2 id="canary">Warrant canary</h2>
+      <div class="card">
+        <p>As of <strong>December 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, any reported messages for 30 days, and the metadata listed above.</p>
+      </div>
+    </section>
+  </div>
+</div>

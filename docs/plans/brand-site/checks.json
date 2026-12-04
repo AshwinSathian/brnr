@@ -10,7 +10,11 @@
         "exit": 0
       },
       "timeout_s": 300,
-      "fast": false
+      "fast": false,
+      "protects": [
+        "scripts/site-gates.mjs",
+        "scripts/site-gates.test.mjs"
+      ]
     },
     {
       "id": "C2",
@@ -21,7 +25,10 @@
         "exit": 0
       },
       "timeout_s": 600,
-      "fast": false
+      "fast": false,
+      "protects": [
+        "scripts/site-gates.mjs"
+      ]
     },
     {
       "id": "C3",
@@ -32,7 +39,10 @@
         "exit": 0
       },
       "timeout_s": 600,
-      "fast": false
+      "fast": false,
+      "protects": [
+        "brnr-site/tests/site.spec.mjs"
+      ]
     },
     {
       "id": "C4",

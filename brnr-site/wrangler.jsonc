@@ -1,0 +1,18 @@
+// BRNR's brand site: static assets only, no Worker script (PLAN.md decision 2). Requests for
+// static assets are free and don't count against the account's 100,000 Worker requests a day.
+// S1 serves it at a workers.dev preview only; S3 adds the brnr.ashwinsathian.com Custom Domain.
+{
+  "name": "brnr-site",
+  "compatibility_date": "2026-09-15",
+  "assets": {
+    "directory": "./dist",
+    // /security serves security.html; anything else gets 404.html with a 404.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off (ZSEC-3, as on the fallback Worker): Cloudflare kept sampled request logs for 3 days,
+  // longer than the Privacy page promises.
+  "observability": { "enabled": false }
+}

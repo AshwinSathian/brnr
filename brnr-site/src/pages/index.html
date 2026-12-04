@@ -1,0 +1,94 @@
+<!--{
+  "title": "BRNR: a private chat for two that burns out within a day",
+  "description": "BRNR is a private chat for two in your browser. Send one link, talk end-to-end encrypted, and the server deletes your messages within 24 hours. Free.",
+  "ogTitle": "BRNR: a private chat that burns out within a day"
+}-->
+<div class="wrap">
+  <section class="hero" aria-labelledby="top">
+    <div class="hero-text">
+      <h1 id="top">A private chat that burns out within a day.</h1>
+      <p class="lede">Start a chat, send the link to one person, and talk end-to-end encrypted in your browser. Nobody signs up, there's nothing to install, and the server deletes your messages within 24 hours.</p>
+      <div class="hero-act">
+        <a class="cta" href="{{CHAT}}/">Start a chat</a>
+        <p class="meta">Free. Works in any modern browser.</p>
+      </div>
+    </div>
+    <figure class="demo">
+      <div class="demo-screen" role="img" aria-label="BRNR waiting for the other person: a card that says Send this link to one person, with the link and a Copy link button.">
+        <div class="demo-bar" aria-hidden="true">
+          <b>Waiting for them to join</b>
+          <span class="num">Ends in 24 h</span>
+          <span class="fuse"><span class="fuse-burn"></span></span>
+        </div>
+        <div class="demo-body" aria-hidden="true">
+          <div class="demo-card">
+            <p class="demo-title">Send this link to one person</p>
+            <p class="demo-link">chat.brnr.ashwinsathian.com/c#4F7K…</p>
+            <div class="demo-row"><span class="demo-btn demo-btn-ink">Share link</span><span class="demo-btn">Copy link</span></div>
+            <p class="meta">Whoever opens it first gets the seat.</p>
+          </div>
+        </div>
+      </div>
+      <figcaption class="meta">The line under the header is the chat's fuse. It burns down to the moment the chat ends.</figcaption>
+    </figure>
+  </section>
+
+  <section class="section" aria-labelledby="how">
+    <h2 id="how">How it works</h2>
+    <ol class="steps">
+      <li><h3>Start a chat</h3><p>Pick a timer. Messages can burn 1 or 4 hours after they're sent, when the chat ends at 24 hours, or 10 minutes after you've both left.</p></li>
+      <li><h3>Send the link to one person</h3><p>Whoever opens it first gets the seat. Nobody else can join.</p></li>
+      <li><h3>Talk</h3><p>Each message is encrypted in your browser before it leaves.</p></li>
+      <li><h3>It burns</h3><p>Each message burns on its timer, and no chat lasts more than 24 hours. When a message burns, the server deletes it.</p></li>
+    </ol>
+  </section>
+
+  <section class="section" aria-labelledby="sees">
+    <h2 id="sees">What the server sees</h2>
+    <table class="sheet sheet-2 wide">
+      <thead><tr><th scope="col">Can see</th><th scope="col">Can't see</th></tr></thead>
+      <tbody>
+        <tr><td>When you connect, and which chat you're in</td><td>What you write</td></tr>
+        <tr><td>When messages are sent, and roughly how long they are</td><td>The key in your link, the part after the <code>#</code></td></tr>
+        <tr><td>Your IP address, kept up to a day for rate limits</td><td>Your email or phone number: BRNR never asks for them</td></tr>
+        <tr><td>Your nickname, if you set one: it isn't encrypted</td><td></td></tr>
+      </tbody>
+    </table>
+    <p>BRNR deletes encrypted messages from its server within 24 hours. Reported messages are the exception: kept 30 days so they can be reviewed.</p>
+    <p><a class="more" href="/security">How the encryption works</a></p>
+  </section>
+
+  <section class="section" aria-labelledby="else">
+    <h2 id="else">When to use something else</h2>
+    <div class="prose">
+      <p>BRNR is for a conversation you don't want to keep, with someone you'd rather not give your number to. There's no contact list, and each chat is one link that lasts a day at most.</p>
+      <p>For people you talk to every week, a messenger like Signal is the better tool.</p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="limits">
+    <h2 id="limits">What it doesn't protect against</h2>
+    <ul class="list">
+      <li>Someone holding your unlocked phone or computer.</li>
+      <li>Screenshots. The other person can copy or photograph anything you send, view once included.</li>
+      <li>A forwarded link. Whoever opens it first gets the seat, so send it only to the person you mean.</li>
+      <li>A changed app. A web app's code comes from the server on every visit, so you trust BRNR not to change it, for example to read the key in your link.</li>
+      <li>Unchecked code. BRNR hasn't been independently audited, and its code isn't public.</li>
+    </ul>
+    <p>If one of these is your worry, BRNR is the wrong tool for this conversation.</p>
+  </section>
+
+  <section class="section" aria-labelledby="faq">
+    <h2 id="faq">Questions</h2>
+    <div class="faq">
+      <details><summary>Is BRNR free?</summary><p>Yes. There are no ads and nothing to sign up for.</p></details>
+      <details><summary>Do I need an account?</summary><p>No. BRNR never asks for an email or phone number, and the nickname you can set is optional and isn't encrypted.</p></details>
+      <details><summary>How long do messages last?</summary><p>At most 24 hours on the server, or less on a shorter timer. Your browser deletes the chat's keys when it ends, or the next time you open BRNR.</p></details>
+      <details><summary>Can BRNR read my messages?</summary><p>Not from what its server stores: messages are encrypted in your browser and the server keeps only the encrypted text. The exception is a message either of you reports, which reaches BRNR readable and is kept 30 days.</p></details>
+      <details><summary>What if someone else opens the link first?</summary><p>They get the seat, and the person you meant can't join. Start a new chat and send a new link, then compare safety numbers to be sure who's on the other end.</p></details>
+      <details><summary>Does it work on iPhone and Android?</summary><p>Yes, in Safari, Chrome or any modern browser. There's nothing to install.</p></details>
+      <details><summary>Has anyone checked the encryption?</summary><p>No. BRNR hasn't been independently audited, and its code isn't public.</p></details>
+      <details><summary>What's a safety number?</summary><p>A 60-digit number you and the other person can compare to check nobody is in the middle. If both screens show the same number, the keys weren't swapped on the way.</p></details>
+    </div>
+  </section>
+</div>

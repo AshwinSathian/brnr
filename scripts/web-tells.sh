@@ -25,5 +25,10 @@ check "a middle dot as a separator in JSX text" --include='*.tsx' '>[^<{]* · [^
 check "deleted components" 'AmbientBackground|OnboardingPage|useFocusTrap'
 check "colours in TSX (tokens only)" --include='*.tsx' '#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\(|oklch\('
 check "the retired --fg token" 'var\(--fg\)'
+# The brand site (brnr-site/src): the same visual tells, and no emoji in its pages.
+cd ../../brnr-site/src || exit 1
+check "site: gradient text, stripes, glows, blur glass, uppercase, transition: all" \
+  'gradient-text|repeating-linear-gradient|backdrop-filter|text-transform:\s*uppercase|transition:\s*all'
+check "site: UI emoji" --include='*.html' '🔥|🚫|✅|💬|🔑|ⓘ|👤|🔒'
 [ $fail -eq 0 ] && echo "web-tells: clean"
 exit $fail

@@ -1,0 +1,84 @@
+<!--{
+  "title": "How BRNR's encryption works · BRNR",
+  "description": "How BRNR sets up an end-to-end encrypted chat from one link, where the keys live, what its server stores and for how long, and what it can't protect against.",
+  "ogTitle": "How BRNR's encryption works"
+}-->
+<div class="wrap">
+  <header class="doc-head">
+    <h1>How BRNR's encryption works</h1>
+    <p class="lede">The plain version first, then the details. Neither BRNR nor brnr-e2ee, the library it uses, has been independently audited. Read this as a description of the design, not a guarantee.</p>
+  </header>
+
+  <div class="doc-sections">
+    <section class="section" aria-labelledby="setup">
+      <h2 id="setup">How a chat is set up</h2>
+      <div class="prose">
+        <p>When you start a chat, your browser makes the chat's keys and builds the link. The part after the <code>#</code> holds a one-time key and a commitment to your public keys. Browsers never send that part to a server, so BRNR's server never receives it.</p>
+        <p>When they open the link, their browser asks the server for your public keys and checks them against the commitment. If they don't match, the page says the link is damaged and won't let them join.</p>
+        <p>The two browsers then agree on a key with a hybrid handshake: three X25519 exchanges, one ML-KEM-1024 encapsulation (a post-quantum algorithm) and the one-time key from the link. After that, every message goes through the Double Ratchet with ChaCha20-Poly1305.</p>
+        <p>All of this is BRNR's own library, brnr-e2ee 2.0. It isn't Signal's code.</p>
+      </div>
+      <dl class="facts wide">
+        <dt>Suite</dt><dd><code>x25519-mlkem1024-chacha20poly1305-sha256-v3</code></dd>
+        <dt>Handshake</dt><dd>3 × X25519, 1 × ML-KEM-1024, and the link's one-time key</dd>
+        <dt>Messages</dt><dd>Double Ratchet, ChaCha20-Poly1305, a random 12-byte nonce</dd>
+        <dt>Padding</dt><dd>Messages are padded to size buckets from 64 bytes to 8 KiB before encryption</dd>
+        <dt>Primitives</dt><dd>@noble/curves, @noble/ciphers, @noble/hashes and @noble/post-quantum</dd>
+        <dt>Signatures</dt><dd>None, by design. The link's commitment authenticates the person who started the chat, and its one-time key the person who joins.</dd>
+      </dl>
+    </section>
+
+    <section class="section" aria-labelledby="keys">
+      <h2 id="keys">Where keys live</h2>
+      <div class="prose">
+        <p>In your browser's IndexedDB, in a separate database for each chat. They're deleted when the chat ends, when you wipe or leave it, or the next time you open BRNR after it has ended.</p>
+        <p>Each chat has its own keys. They're never exported or backed up.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="stored">
+      <h2 id="stored">What the server stores, and for how long</h2>
+      <table class="sheet sheet-stack wide">
+        <thead><tr><th scope="col">What</th><th scope="col">How long</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Encrypted messages</th><td data-label="Kept:">Until they burn: at most 24 hours, sooner on a shorter timer</td></tr>
+          <tr><th scope="row">Your IP address, for rate limits</th><td data-label="Kept:">Up to a day</td></tr>
+          <tr><th scope="row">Server logs of chat activity, without chat codes</th><td data-label="Kept:">2 days</td></tr>
+          <tr><th scope="row">A record of how a chat ended: when it started, its timer, how it ended and by whom</th><td data-label="Kept:">24 hours past the chat's end, at most 2 days after it started</td></tr>
+          <tr><th scope="row">Reported messages, readable, and the chat's code</th><td data-label="Kept:">30 days</td></tr>
+        </tbody>
+      </table>
+      <p>The message store keeps nothing on disk. When a message is deleted or expires, it's gone. The server also sees who talks in which chat, when, and each message's size bucket.</p>
+    </section>
+
+    <section class="section" aria-labelledby="safety">
+      <h2 id="safety">Safety numbers</h2>
+      <div class="prose">
+        <p>Each chat has a 60-digit safety number, worked out from both browsers' public keys and the handshake that set up the chat. Compare it with the other person, or scan the QR code on their screen. If the numbers match, nobody swapped keys between you.</p>
+        <p>It's the only check against someone who got hold of your link before the person you meant.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="limits">
+      <h2 id="limits">What it doesn't protect against</h2>
+      <ul class="list">
+        <li>Someone holding your unlocked phone or computer.</li>
+        <li>Screenshots and copying. A view-once message is gone 2 seconds after it's revealed, and they could still screenshot it.</li>
+        <li>A forwarded link. Whoever opens it first gets the seat. Compare safety numbers to be sure.</li>
+        <li>Whoever serves the app. A web app's code comes from the server on every visit, and that code can read the part of your link after the <code>#</code>. BRNR's app is served by Cloudflare's network from BRNR's account, so you trust both not to change it.</li>
+        <li>Metadata. The server sees when you connect, which chat you're in, and when and roughly how much you send.</li>
+        <li>Browser history. A link you opened stays in your browser's history, and may sync to your other devices.</li>
+        <li>Some quantum and timing attacks. There's no post-quantum protection after a key is compromised, and the JavaScript ML-KEM code isn't claimed to run in constant time.</li>
+        <li>A copied browser. Keys aren't wiped from memory, and nothing detects a restored backup of a browser's state.</li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="report">
+      <h2 id="report">Audits and reporting a vulnerability</h2>
+      <div class="prose">
+        <p>BRNR hasn't been independently audited, and its code isn't public.</p>
+        <p>To report a vulnerability, email <a href="mailto:{{CONTACT}}?subject=%5BBRNR%20Security%5D">{{CONTACT}}</a> with the subject <code>[BRNR Security]</code>. You'll hear back within 48 hours. Please don't post details publicly before a fix ships. There's no bug bounty, but you'll be credited in the release notes if you'd like.</p>
+      </div>
+    </section>
+  </div>
+</div>
