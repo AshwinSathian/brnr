@@ -254,7 +254,8 @@ test.describe("@bubble bubble content and state", () => {
     await p.getByLabel("Message input").press("Enter");
     const item = p.locator("li.msg-mine").last();
     await expect(item).toHaveAttribute("data-pending", "true");
-    expect(Number(await item.locator(".bubble").evaluate((e) => getComputedStyle(e).opacity))).toBeLessThan(1);
+    // Pending is ash, not faded (loupe #1); the colours are checked in @start.
+    expect(await item.locator(".bubble").evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
   });
 
   test("on touch, Return is a newline", async ({ browser }) => {
@@ -430,6 +431,7 @@ test.describe("@header header, fuse, log events, leaving", () => {
 });
 
 test.describe("@rail desktop rail", () => {
+  // Waiting, the code card holds Copy code (the rail's copy steps aside).
   const ACTIONS = ["Copy code", "Safety number", "Quick exit", "Settings", "Report", "Leave chat", "Wipe chat"];
 
   test("at 1100px and wider the rail holds the facts and actions, each once, beside the log", async ({ page }) => {
@@ -474,6 +476,17 @@ test.describe("@rail desktop rail", () => {
       await rail.getByRole("button", { name: "What burns" }).click();
       await expect(p1.getByRole("dialog", { name: "What happens when this chat burns?" })).toBeVisible();
     });
+
+    test("after they leave, the rail stops offering a live chat; the footer owns Wipe now", async ({ browser }) => {
+      const [p1, p2] = await pair(browser, { viewport: { width: 1280, height: 800 } });
+      const rail = p1.getByRole("complementary", { name: "Chat details" });
+      await expect(rail.getByRole("button", { name: "Safety number" })).toBeVisible();
+      await p2.getByRole("complementary", { name: "Chat details" }).getByRole("button", { name: "Leave chat" }).click();
+      await p2.getByRole("dialog", { name: "Leave this chat?" }).getByRole("button", { name: "Leave chat" }).click();
+      await expect(rail.getByText("They left", { exact: true })).toBeVisible({ timeout: 10_000 });
+      for (const name of ["Safety number", "Leave chat", "Wipe chat"]) await expect(rail.getByRole("button", { name })).toHaveCount(0);
+      await expect(p1.getByRole("button", { name: "Wipe now" })).toHaveCount(1);
+    });
   });
 });
 
@@ -491,6 +504,14 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
     await expect(group.getByRole("radio", { name: "4 hours", exact: true })).toBeChecked();
     await expect(page.getByText("Messages burn 4 hours after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
     expect(parseFloat(await lit())).toBe(0.5);
+  });
+
+  test("a queued message is ash, not faded: its text keeps full contrast", async ({ page }) => {
+    await goToStart(page);
+    const html = '<ol><li class="msg" data-pending><div class="bubble bubble-mine">queued</div></li></ol>';
+    expect(await styleOf(page, html, ".bubble", "opacity")).toBe("1");
+    const ash = await styleOf(page, '<div class="bubble bubble-mine" style="background: var(--bubble-mine-3)">x</div>', ".bubble", "background-color");
+    expect(await styleOf(page, html, ".bubble", "background-color")).toBe(ash);
   });
 
   test("privacy has a way back at the top", async ({ page }) => {
@@ -520,6 +541,11 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
       const log = p1.locator(".chat-log");
       expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(p1.getByRole("button", { name: "Share link" })).toBeInViewport();
+      // The card owns sharing while it shows; the header's share icon steps aside.
+      await expect(p1.getByRole("button", { name: "Share chat" })).toBeHidden();
+      // The timer chip still reads whole beside "Waiting for them to join" (loupe #2).
+      const chip = p1.locator(".chip-btn");
+      expect(await chip.evaluate((el) => [...el.querySelectorAll<HTMLElement>(".chip-wide, .chip-narrow")].filter((s) => s.offsetWidth > 1).every((s) => s.scrollWidth <= s.clientWidth))).toBe(true);
     });
 
     test("an invite for a chat that has two people says so before any Join; opening it twice takes no seat", async ({ browser }) => {
@@ -558,7 +584,6 @@ test.describe("@overlay overlays and transitions", () => {
   test("a dialog closes at once but stays painted through its exit, and gives focus back", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await goToChat(page);
-    const trigger = page.getByRole("button", { name: "More options" });
     await chatAction(page, "Settings");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible();
@@ -607,7 +632,7 @@ test.describe("@overlay overlays and transitions", () => {
     const menu = page.getByRole("menu", { name: "More options" });
     await expect(menu).toBeVisible();
     await settle(page);
-    const running = await menu.evaluate((el) => {
+    const running = await menu.evaluate((el: HTMLElement) => {
       el.hidePopover();
       return el.getAnimations().length;
     });

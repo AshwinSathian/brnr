@@ -6,7 +6,7 @@ import type { Plugin } from "vite";
 
 // Preloads the display and body faces (src/index.css) so the first paint doesn't swap fonts.
 // Mono only shows chat codes, so it loads on demand.
-const PRELOAD = /^(bricolage-grotesque|figtree)-latin-wght-normal-.*\.woff2$/;
+const PRELOAD = /^(bricolage-grotesque-display-700|figtree-latin-wght-normal)-.*\.woff2$/;
 const fontPreload = (): Plugin => ({
   name: "brnr-font-preload",
   transformIndexHtml: (_html, { bundle }) =>

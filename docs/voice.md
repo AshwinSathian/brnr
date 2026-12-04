@@ -43,6 +43,19 @@ after the facts; a pun is not.
 | "Couldn't…" plus what to do | "An error occurred" |
 | offline, can't reach BRNR | network error, ECONNREFUSED |
 
+## Patterns in the app
+
+- **One status sentence.** The chat header says one thing at a time: "Waiting for them to
+  join", "Encrypted", "They left this chat", "Reconnecting…". Brief blips aren't said at all.
+- **Times as people say them.** "Ends in 23 h", "Burns at 7:25 AM", "Burns tomorrow at
+  7:25 AM". Relative for the countdown, the clock time for when something happens.
+- **Dead ends name the way out.** A screen that can't go on says why in one line and offers one
+  action: "This chat already has two people, or it has ended." then Start a new chat.
+- **Events are log lines, not toasts.** Leaving, joining and verifying are short timestamped
+  lines in the chat ("They left the chat", "You verified their safety number").
+- **Confirm once, plainly.** A destructive dialog asks a question ("Leave this chat?"), says
+  the consequence in one sentence, and puts the safe choice first ("Stay").
+
 ## Before shipping copy
 
 Read it aloud. If a line only restates the one before it, cut it. If it would fit any app,

@@ -47,6 +47,10 @@ try {
   console.log(`bundle   main chunk ${(m.main / 1000).toFixed(1)} kB (≤ ${MAIN_MAX / 1000}), precache ${(m.precache / 1024).toFixed(1)} KiB (≤ ${PRECACHE_MAX / 1024})`);
   if (m.main > MAIN_MAX) fails.push(`main chunk ${m.main} B > ${MAIN_MAX} B`);
   if (m.precache > PRECACHE_MAX) fails.push(`precache ${m.precache} B > ${PRECACHE_MAX} B`);
+  // The display and body faces are preloaded (vite.config.ts PRELOAD); a renamed font file
+  // silently drops out of that pattern.
+  const preloads = (readFileSync(join(out, "index.html"), "utf8").match(/rel="preload"[^>]*as="font"/g) ?? []).length;
+  if (preloads !== 2) fails.push(`font preloads ${preloads}, expected 2 (display and body)`);
 
   const conf = readFileSync(join(web, "serve.json"), "utf8").replace(/connect-src [^;]*/, `connect-src 'self' ${NO_API} ws://127.0.0.1:9`);
   if (!conf.includes(NO_API)) throw new Error("serve.json has no connect-src to rewrite");

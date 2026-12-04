@@ -193,6 +193,8 @@ test.describe("accent allowlist (L7, Appendix A)", () => {
       await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Start a chat
       await page.goto("/c#0123456789ab.1h");
       await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Join this chat
+      // Wide, so the rail and its fuse count too: the waiting room's code and Share link.
+      await page.setViewportSize({ width: 1440, height: 900 });
       await goToChat(page);
       await expect.poll(async () => (await accentCount(page)).length).toBeLessThanOrEqual(2);
     });

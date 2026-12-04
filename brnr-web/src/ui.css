@@ -697,7 +697,9 @@
 /* ── Settings drawer ───────────────────────────────────────────────────────── */
 .settings { display: flex; flex-direction: column; gap: var(--sp-6); }
 .settings-section { display: flex; flex-direction: column; gap: var(--sp-2); }
-.settings-help { margin-block: var(--sp-1) var(--sp-2); }
+.settings-help { margin-block: var(--sp-1) var(--sp-2); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.settings .card:has(> .toggle + .toggle) { display: flex; flex-direction: column; gap: var(--sp-4); }
+.settings .radio-options { flex-direction: column; }
 .settings-link {
   display: inline-flex;
   align-items: center;
@@ -1050,7 +1052,9 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .ended-screen > .ended-icon[data-ember] { animation: rise var(--dur-enter) var(--ease-out) both, cool 1400ms var(--ease-out) both; }
 @media (forced-colors: active) { .ended-screen > .ended-icon[data-ember] { animation: none; } }
 .chip-narrow { display: none; }
-@media (width < 24rem) {
+/* Narrow by the room the status row has, not the viewport: the waiting label takes most of it. */
+.chat-header-status { container-type: inline-size; }
+@container (width < 17rem) {
   .chip-wide { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .chip-narrow { display: inline; }
 }
@@ -1116,7 +1120,8 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .fuse-tip {
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-start: calc(var(--left) * 100%);
+  /* Kept inside the line, so a full fuse's tip isn't cut off at the screen's edge. */
+  inset-inline-start: clamp(3px, calc(var(--left) * 100%), calc(100% - 3px));
   inline-size: 6px;
   block-size: 6px;
   translate: -50% -50%;
@@ -1168,13 +1173,16 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 /* ── S3: bubble content and state ──────────────────────────────────────────── */
 /* One to three emoji: large and bare, no bubble. */
 .msg .bubble[data-emoji] { background: none; border-color: transparent; padding: 0; font-size: 2.5rem; line-height: 1.15; }
-/* Not yet sent: the bubble is there, faint until the server has it. */
-.msg[data-pending] .bubble { opacity: 0.6; }
+/* Not yet sent: ash until the server has it. A fill, not opacity, so the text keeps its
+   contrast (loupe #1: 0.6 opacity measured 2.8:1). */
+.msg[data-pending] .bubble-mine { background: var(--bubble-mine-3); }
 /* A burned view once: an ash outline holds its place, with no text. */
 .msg .bubble-ash { background: none; border: 1px dashed var(--border-control); color: var(--text-muted); font-size: var(--text-sm); }
 .msg-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
 /* View once armed: the field itself turns ember. */
 .composer-field[data-armed] { border-color: var(--accent); background: var(--accent-tint); }
+/* Armed, the field is the composer's one ember thing: Send turns ink (accent allowlist). */
+.composer-field[data-armed] ~ .send-btn.send-btn:not(:disabled) { background: var(--text-primary); color: var(--bg); }
 
 @media (hover: hover) {
   .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
@@ -1222,7 +1230,7 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .rail-code { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .rail-code > .mono { font-size: var(--text-lg); letter-spacing: 0.08em; }
 .rail-timer { display: flex; flex-direction: column; gap: var(--sp-2); }
-.rail-timer-words { font-family: var(--font-display); font-size: var(--text-xl); line-height: var(--leading-xl); }
+.rail-timer-words { font-family: var(--font-display); font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: 700; letter-spacing: -0.02em; }
 /* The header's fuse, laid flat in the rail. */
 .rail-fuse { position: relative; block-size: 2px; margin-block: var(--sp-1); }
 .rail-fuse .fuse { inset-block-end: 0; }
@@ -1310,19 +1318,28 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .chat-header-phase { flex-shrink: 0; }
 .chip-btn { min-inline-size: 0; overflow: hidden; }
 .chip-btn > :is(.chip-wide, .chip-narrow) { overflow: hidden; text-overflow: ellipsis; }
-/* Start already spends its two accents (wordmark, Start a chat): the choice's fuse is ink. */
-.ttl-fuse-line .fuse { --accent: var(--text-primary); }
-.ttl-fuse-line .fuse-tip { box-shadow: none; }
+/* Ink fuses, where ember would spend a third accent: Start's choice (wordmark, Start a chat),
+   the rail's resting copy (the header's fuse is the live one), and the header's while waiting
+   (the code and Share link). The fuse lights when they join. */
+:is(.ttl-fuse-line, .rail-fuse, .chat-column:has(.code-card) .chat-header) .fuse { --accent: var(--text-primary); }
+:is(.ttl-fuse-line, .rail-fuse, .chat-column:has(.code-card) .chat-header) .fuse-tip { box-shadow: none; }
 
 /* ── S8: overlays and transitions ─────────────────────────────────────────── */
 /* Route changes (React <ViewTransition default="route">): the old page fades out quickly,
    the new one rises in on the spring. Reduced motion: a plain cross-fade. */
-::view-transition-old(.route) { animation: fadeOut var(--dur-exit) var(--ease-in) both; }
-::view-transition-new(.route) { animation: rise var(--dur-enter) var(--spring) both; }
+::view-transition-old(.route) { animation: fadeOut var(--dur-exit) var(--ease-out) both; }
+/* The new page waits for the old to go, so the two never print over each other. */
+::view-transition-new(.route) { animation: rise var(--dur-enter) var(--spring) var(--dur-exit) both; }
 /* Joining: the invite's code travels to the chat header and settles there, the one thing that
    carries across. Reduced motion: no travel, the pages just cross-fade. */
 ::view-transition-group(chat-code) { animation-duration: var(--dur-sheet); animation-timing-function: var(--spring); }
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-new(.route) { animation: fadeIn var(--dur-enter) var(--ease-out) both; }
+  ::view-transition-new(.route) { animation: fadeIn var(--dur-enter) var(--ease-out) var(--dur-exit) both; }
   ::view-transition-group(chat-code) { animation: none; }
 }
+
+/* ── S9: one place per action ─────────────────────────────────────────────── */
+/* While the code card shows, it owns Share and Copy: the header's share and the rail's copy go. */
+.chat-column:has(.code-card) .chat-header-share, .chat-page:has(.code-card) .rail-code .icon-btn { display: none; }
+/* Policy links (the contact address) wrap rather than widen the page at 200% text. */
+.doc a { overflow-wrap: anywhere; }

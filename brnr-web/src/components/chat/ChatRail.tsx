@@ -16,6 +16,8 @@ type Props = {
   encrypted: boolean;
   verified: boolean;
   peerNickname: string | null;
+  /** They left: nothing more happens here, so the rail stops offering what a live chat needs. */
+  peerLeft: boolean;
   inert: boolean;
   onCopyCode: () => void;
   onExplain: () => void;
@@ -40,7 +42,7 @@ export function ChatRail(p: Props): React.ReactElement {
     </button>
   );
   return (
-    <aside className="chat-rail" aria-label="Chat details" inert={p.inert || undefined}>
+    <aside className="chat-rail" aria-label="Chat details" data-ended={p.peerLeft || undefined} inert={p.inert || undefined}>
       <section className="rail-section">
         <h2 className="section-label">This chat</h2>
         <div className="rail-code">
@@ -75,20 +77,34 @@ export function ChatRail(p: Props): React.ReactElement {
             Says they're <bdi className="chat-header-nick-name">{nick}</bdi>
           </p>
         )}
-        <p className="rail-safety" data-verified={p.verified || undefined}>
-          {p.verified ? <ShieldCheck size={16} aria-hidden="true" /> : <Shield size={16} aria-hidden="true" />}
-          {!p.encrypted ? "Not connected yet" : p.verified ? "Verified by you" : "Not verified yet"}
-        </p>
-        {action("Safety number", <Shield size={16} aria-hidden="true" />, p.onShowSafety)}
+        {p.peerLeft ? (
+          <p className="rail-safety">
+            <LogOut size={16} aria-hidden="true" />
+            They left
+          </p>
+        ) : (
+          <>
+            <p className="rail-safety" data-verified={p.verified || undefined}>
+              {p.verified ? <ShieldCheck size={16} aria-hidden="true" /> : <Shield size={16} aria-hidden="true" />}
+              {!p.encrypted ? "Not connected yet" : p.verified ? "Verified by you" : "Not verified yet"}
+            </p>
+            {action("Safety number", <Shield size={16} aria-hidden="true" />, p.onShowSafety)}
+          </>
+        )}
       </section>
 
       <section className="rail-section rail-actions">
         {action("Quick exit", <DoorOpen size={16} aria-hidden="true" />, p.onQuickExit)}
         {action("Settings", <Settings size={16} aria-hidden="true" />, p.onOpenSettings)}
         {action("Report", <Flag size={16} aria-hidden="true" />, p.onReport)}
-        <hr className="menu-sep" />
-        {action("Leave chat", <LogOut size={16} aria-hidden="true" />, p.onLeave, true)}
-        {action("Wipe chat", <Flame size={16} aria-hidden="true" />, p.onPanicWipe, true)}
+        {/* After they leave, the composer's bar holds Wipe now and Start a new chat. */}
+        {!p.peerLeft && (
+          <>
+            <hr className="menu-sep" />
+            {action("Leave chat", <LogOut size={16} aria-hidden="true" />, p.onLeave, true)}
+            {action("Wipe chat", <Flame size={16} aria-hidden="true" />, p.onPanicWipe, true)}
+          </>
+        )}
       </section>
     </aside>
   );

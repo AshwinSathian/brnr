@@ -786,7 +786,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             onTypingStop={typingStop}
             disabled={state.peer?.state === "left" || !!state.refusal}
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
-            placeholder={waiting ? "Write the first message…" : undefined}
+            placeholder={waiting && state.messages.length === 0 ? "Write the first message…" : undefined}
           />
           )}
         </main>
@@ -799,6 +799,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           encrypted={!!state.peerSafetyGroups}
           verified={state.verified}
           peerNickname={state.peerNickname}
+          peerLeft={state.peer?.state === "left"}
           inert={!!state.refusal && !shownRefusal}
           onCopyCode={handleCopyCode}
           onExplain={() => setExplainerOpen(true)}
@@ -888,7 +889,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             {confirm === "leave" ? "Stay" : "Cancel"}
           </Button>
           {confirm === "leave" ? (
-            <Button variant="secondary" block icon={<LogOut size={16} />} loading={busy} onClick={runConfirm}>
+            <Button variant="danger" block icon={<LogOut size={16} />} loading={busy} onClick={runConfirm}>
               Leave chat
             </Button>
           ) : (

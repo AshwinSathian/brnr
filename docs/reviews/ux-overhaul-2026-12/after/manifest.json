@@ -1,0 +1,86 @@
+[
+  {
+    "file": "01-start-1440-dark.png",
+    "journey": "Start: wordmark, timer fuse, Start a chat, join by code"
+  },
+  {
+    "file": "01-start-1440-light.png",
+    "journey": "Start: wordmark, timer fuse, Start a chat, join by code"
+  },
+  {
+    "file": "01-start-390-dark.png",
+    "journey": "Start: wordmark, timer fuse, Start a chat, join by code"
+  },
+  {
+    "file": "01-start-390-light.png",
+    "journey": "Start: wordmark, timer fuse, Start a chat, join by code"
+  },
+  {
+    "file": "10-waiting-1440-dark.png",
+    "journey": "Waiting room: code card, share, QR behind a button, rail"
+  },
+  {
+    "file": "11-waiting-queued-1440-dark.png",
+    "journey": "Waiting room: a message queued before they join"
+  },
+  {
+    "file": "12-waiting-390-light.png",
+    "journey": "Waiting room on a phone: one code, the chip reads whole"
+  },
+  {
+    "file": "20-invite-390-light.png",
+    "journey": "Invite: what joining means, one Join button"
+  },
+  {
+    "file": "21-chat-1440-dark.png",
+    "journey": "Chat on desktop: header fuse, runs, receipts, rail"
+  },
+  {
+    "file": "22-chat-390-light.png",
+    "journey": "Chat on a phone: one-row header, fuse, composer"
+  },
+  {
+    "file": "23-message-menu-1440-dark.png",
+    "journey": "Message menu from its bubble"
+  },
+  {
+    "file": "24-view-once-armed-390-light.png",
+    "journey": "View once armed: the field turns ember"
+  },
+  {
+    "file": "30-safety-1440-dark.png",
+    "journey": "Safety number: compare first, verify second"
+  },
+  {
+    "file": "31-settings-drawer-1440-dark.png",
+    "journey": "Settings: drawer from the inline end"
+  },
+  {
+    "file": "32-header-menu-390-light.png",
+    "journey": "Header menu on a phone"
+  },
+  {
+    "file": "33-settings-sheet-390-light.png",
+    "journey": "Settings on a phone: a sheet from the bottom"
+  },
+  {
+    "file": "40-leave-confirm-390-light.png",
+    "journey": "Leave: one confirm, Stay first"
+  },
+  {
+    "file": "41-you-left-390-light.png",
+    "journey": "The leaver's ended screen"
+  },
+  {
+    "file": "42-they-left-1440-dark.png",
+    "journey": "The one who stayed: a log line and Wipe now / Start a new chat"
+  },
+  {
+    "file": "43-dead-invite-390-dark.png",
+    "journey": "A used invite says so before any Join button"
+  },
+  {
+    "file": "50-privacy-390-light.png",
+    "journey": "Privacy: back link at the top"
+  }
+]

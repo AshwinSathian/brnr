@@ -6,70 +6,106 @@ resumes and are not maintained.
 
 ## Web (brnr-web): Ash & Ember
 
-The source of truth is code: tokens in `brnr-web/src/index.css` (`:root`, light-dark pairs,
-`prefers-contrast: more`, `forced-colors`), components and layout in `brnr-web/src/ui.css`.
-`brnr-web/src/styles/contrast.test.ts` checks every text/surface pair; `scripts/web-tells.sh`
-(in `npm run check:all`) keeps the tells below out of the source.
+The source of truth is code: tokens in `brnr-web/src/index.css` (`:root`, `light-dark()` pairs,
+`prefers-reduced-motion`, `prefers-contrast: more`, `forced-colors`), components and layout in
+`brnr-web/src/ui.css`. `brnr-web/src/styles/contrast.test.ts` checks every text/surface pair;
+`scripts/web-tells.sh` (in `npm run check:all`) keeps the tells below out of the source;
+`brnr-web/tests/e2e/15-overhaul.spec.ts` holds the overhaul's acceptance checks by tag.
 
-### Roles
-- **Surfaces:** `--bg` (page, header), `--panel` (cards, dialogs, received bubbles, fields),
-  `--panel2` (menus, nested blocks, neutral banners), `--panel-hover`.
-- **Text:** `--text-primary` for every paragraph; `--text-muted` for one-line meta only. Text
-  pairs meet 4.5:1 (most are above 5.5:1); no text relies on a 3:1 ratio.
-- **Lines:** `--border` is decorative; `--border-control` outlines anything you can operate
-  (3:1 against its surface, as a non-text control).
+### Colour
+All tokens are OKLCH, dark and light set at equal contrast. The dark ground is warm charcoal;
+the light ground is neutral paper, not cream.
+- **Surfaces:** `--bg` (page, header, rail), `--panel` (dialogs, received bubbles, fields),
+  `--panel2` (menus, nested blocks), `--panel-hover`. `--overlay` dims behind dialogs.
+- **Text:** `--text-primary` for every paragraph; `--text-muted` for one-line meta only. Pairs
+  meet 4.5:1; no text relies on 3:1.
+- **Lines:** `--border` (alias `--edge`) is decorative; `--border-control` outlines anything you
+  can operate (3:1 against its surface).
 - **Meaning:** `--danger` always comes with an icon and a verb; `--success` only on
   "Verified by you".
 
 ### Type
-Three variable faces, self-hosted from `@fontsource-variable/*` with Latin `@font-face` rules
-in `index.css` (no CDN; CSP `font-src 'self'`). The display and body files are preloaded by
-`fontPreload` in `vite.config.ts`.
-- `--font-display`, Bricolage Grotesque: the wordmark, page titles (`.ended-title`), dialog
-  titles and `.doc-h2`. Weight 700, tracking -0.03em at display sizes and -0.02em at 1.25rem,
+Three variable faces, self-hosted (CSP `font-src 'self'`); display and body are preloaded.
+- `--font-display`, Bricolage Grotesque (optical-size file): the wordmark, page and dialog
+  titles. Weight 700, tracking -0.03em at display sizes, -0.02em at `--text-lg`,
   `text-wrap: balance`.
-- `--font-sans`, Figtree: everything else, including form controls (`font: inherit`) and small
-  `.section-label` headings. Body line-height 1.5; weights 400 and 600.
-- `--font-mono`, JetBrains Mono: only chat codes and safety digits (`.mono`, 500, ligatures
-  off). Changing times (message meta, the header chip, the retry countdown) use tabular figures.
-- Not on these faces: the PWA icon SVGs (a rasterised "B" in a system face) and the
-  Cloudflare fallback page (`infra/fallback-worker`), which loads no webfonts and names
-  Figtree and Bricolage only ahead of system fallbacks.
+- `--font-sans`, Figtree: everything else, controls included. Line-height 1.5; weights 400, 600.
+- `--font-mono`, JetBrains Mono: only chat codes and safety digits. The file is a 16 kB subset
+  (weight 500, Basic Latin; `src/assets/fonts/jetbrains-mono-code-500.woff2`). Changing numbers
+  (meta times, the timer, countdowns) use tabular figures (`.num`).
+- Scale: `--text-xs` .75 / `sm` .875 / `base` 1 / `lg` 1.25 / `xl` 1.75 / `2xl` 2.75rem, each
+  with its `--leading-*`; `--text-display` is the Start wordmark's fluid size.
+
+### Space and shape
+4px steps (`--sp-1` … `--sp-16`). Buttons and fields are pills (`--r-full`, 2.75rem minimum);
+dialogs and sheets `--r-2xl`; bubbles `--r-bubble` with a `--r-tail` corner on the sender's side
+of each run's last bubble. Shadows (`--shadow-md`, `--shadow-lg`) only on things that float:
+menus, dialogs, toasts.
+
+### Focus
+No focus rings. A focused control shows its hover state (the same background or underline);
+forced colours get a 2px `Highlight` outline because nothing else would show there.
 
 ### Accent allowlist
-Ember (`--accent`) appears only on: the wordmark; one primary action per view; the enabled
-send button; sent bubbles at steps 0–2; the live code in a waiting code card; the focus ring,
-toggle-on track and `accent-color`; the pressed View once toggle. An e2e test
-(`07-accessibility`) counts accent-painted elements per view (at most two, sent bubbles aside).
+Ember (`--accent`) appears only on: the wordmark; one primary action per view; the enabled send
+button; sent bubbles at steps 0–2; the live code in a waiting code card; the chat's fuse; the
+toggle-on track and `accent-color`; the pressed View once toggle; the armed composer field.
+`07-accessibility` counts accent-painted elements per view (at 1440, so the rail counts): at
+most two, sent bubbles aside. Where ember would spend a third, the second thing goes ink: Start's
+timer fuse (wordmark, Start a chat), the rail's resting fuse (the header's is the live one), the
+header fuse while waiting (code, Share link; it lights when they join), and Send while View once
+is armed (the field carries the warning).
 
 ### Expiry as material
-Sent bubbles move ember → ash as they age: with f = time left ÷ lifetime (a session chat's
-lifetime is its 24 hours), f > .5 is step 0, ≤ .5 step 1, ≤ .25 step 2, ≤ .1 step 3
-(`--bubble-mine` … `--bubble-mine-3`). The last bubble of each run, sent or received, also
-carries the burn glyph for the run's first message (it burns first): a small timer of four
-quarters that empties clockwise from twelve, one quarter per step, so the state never depends on
-colour. Filled quarters are solid, empty ones a 1px outline; in forced colours it stays
-CanvasText. It is not drawn as rising bars, which read as signal strength. Its words ("Burns at
-7:25 AM", "Burns tomorrow at 7:25 AM", with the day as `endsAtLabel` says it) are screen-reader
-text until step 3, when they show. One 60 s tick on the server's clock drives every bubble and
-the header's flame chip: "Ends in …" (the chat's end) on 24-hour and session chats; on 1-hour
-and 4-hour chats, where messages burn long before the chat ends, "Next burns in …" (or
-"Messages burn after 1 hour" before any message), with the chat's end in its accessible name.
+- **Bubbles** move ember to ash as they age: with f = time left ÷ lifetime, f > .5 is step 0,
+  ≤ .5 step 1, ≤ .25 step 2, ≤ .1 step 3 (`--bubble-mine` … `--bubble-mine-3`). The last bubble
+  of each run carries the burn glyph: a ring of four quarters that empties clockwise, one per
+  step, so the state never depends on colour. Its words are screen-reader text until step 3.
+- **The fuse** is the chat's life as a line: along the header's foot on every width (ember once
+  they join), at rest in ink in the rail, and on Start, lit as far as the chosen timer. It never animates while idle; it moves
+  only when the 60 s tick changes what's left.
+- **Burning:** a message that leaves (expiry, view once, delete for both) burns to char in
+  `--dur-burn` (700 ms): three mask layers (solid, a char noise, a rising line) with an ember
+  band, on an aria-hidden, text-free shape of the bubble, so no plaintext lingers. Reduced
+  motion keeps opacity only.
 
 ### Motion
-`--motion-micro` 120 ms (colour, border, background), `--motion-panel` 200 ms enter /
-120 ms exit, `--motion-burn` 600 ms: a message that leaves (expiry, view once, delete for
-both, a chat that ran out of time) burns for 600 ms before it goes: an aria-hidden, text-free shape
-of the bubble, so no plaintext lingers. A delete for both burns when it is held for Undo; Undo brings it
-back. A wipe or leave ends the screen at once. The ghost keeps a bubble's radius and roughly its
-height. Reduced motion keeps opacity only (120 ms).
-No overshoot; spinners appear after 1 s; nothing on an idle chat page loops.
+Tokens: `--dur-press` 90, `--dur-micro` 120, `--dur-enter` 220, `--dur-exit` 140,
+`--dur-sheet` 300, `--dur-burn` 700 ms; `--ease-out`, `--ease-in`, `--ease-inout`; `--spring`, a
+critically damped `linear()` curve (no overshoot, ever); `--travel-sm/md/lg` and
+`--enter-scale`, which reduced motion sets to zero and 1.
+- **Press:** every control scales on `:active` with `--dur-press`; hover rules sit under
+  `(hover: hover)`.
+- **Messages** grow in from their sender's corner on the spring (`@starting-style`, live
+  messages only, not history).
+- **Queued** messages (not yet on the server) sit in the ash fill, `--bubble-mine-3`, at full
+  opacity: never faded, since fading takes the text below 4.5:1.
+- **Dialogs** close at once, so the page takes keys again, then play their exit while the
+  `overlay` transition holds them in the top layer (`Dialog.tsx`, `data-leaving`). Phones: sheets
+  rise from the bottom edge, Settings included. Wider: dialogs rise a little; Settings is a
+  drawer from the inline end. Browsers without `overlay` (Safari) close without the exit.
+- **Menus** (Popover API) scale from their anchor and fade out (`allow-discrete`).
+- **Routes** fade through React `<ViewTransition default="route">`: the old page out, then the
+  new one in, never both at once. Joining, the invite's code travels into the chat header
+  (`chat-code`).
+- Exits run at about 0.6× their entrance, easing in. Spinners appear after 1 s. Nothing on an
+  idle chat page loops (an e2e check counts infinite animations).
 
-### Components (ui.css)
-Button (primary / secondary / text / danger, 2.75rem minimum), native `<dialog>` with one
-confirm for destructive actions and Cancel focused, Popover-API menus, a single toast status
-region, Toggle (checkbox with role switch), RadioGroup (fieldset and legend), the chat
-header, the code card, the message log (`role=log` over an `<ol>`), the composer.
+### Layout
+The chat page fits the visual viewport (height and iOS `offsetTop`) and pads the safe areas
+itself. The log pins to the newest message with `useLogPin` (a ResizeObserver; only the reader
+scrolling up unpins); short chats sit by the composer. From 1100px a rail (`ChatRail`) beside the
+centred log holds the code, the timer, the safety state and every action, and the header drops
+its chip, shield and ⋮, so each action lives in one place per width. While the code card shows,
+it owns Share and Copy. After they leave, the rail keeps Quick exit, Settings and Report; the
+composer's bar owns Wipe now and Start a new chat.
+
+### Components (ui.css, src/components/ui)
+Button (primary / secondary / text / danger), Dialog (native `<dialog>`, one confirm for
+destructive actions with the safe choice focused), Menu (Popover API, arrow keys, Home/End),
+Toast (a manual popover in the top layer, one status region), Toggle (checkbox with role
+switch), RadioGroup (fieldset and legend; takes `after` for the Start fuse), Fuse, the chat
+header, the code card, the message log (`role=log` over an `<ol>`), the composer, the rail.
 
 ### Tells kept out (scripts/web-tells.sh)
 Gradient text, stripes, glows, `backdrop-filter`, uppercase transforms, `transition: all`,

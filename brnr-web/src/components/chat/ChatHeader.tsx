@@ -174,7 +174,7 @@ export function ChatHeader({
         )}
 
         {canShare && (
-          <button type="button" className="icon-btn" onClick={onShare} aria-label="Share chat">
+          <button type="button" className="icon-btn chat-header-share" onClick={onShare} aria-label="Share chat">
             <Share2 size={18} aria-hidden="true" />
           </button>
         )}
