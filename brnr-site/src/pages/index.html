@@ -14,22 +14,24 @@
       </div>
     </div>
     <figure class="demo">
-      <div class="demo-screen" role="img" aria-label="BRNR waiting for the other person: a card that says Send this link to one person, with the link and a Copy link button.">
+      <div class="demo-screen" role="img" aria-label="A sample BRNR chat. They ask if the bike is still for sale and say they can come by after six. You send the gate code as a view-once message. They open it, it burns, and a line is left that says Opened, burned.">
         <div class="demo-bar" aria-hidden="true">
-          <b>Waiting for them to join</b>
-          <span class="num">Ends in 24 h</span>
+          <b>Encrypted</b>
+          <span class="num">Ends in 23 h</span>
           <span class="fuse"><span class="fuse-burn"></span></span>
         </div>
-        <div class="demo-body" aria-hidden="true">
-          <div class="demo-card">
-            <p class="demo-title">Send this link to one person</p>
-            <p class="demo-link">chat.brnr.ashwinsathian.com/c#4F7K…</p>
-            <div class="demo-row"><span class="demo-btn demo-btn-ink">Share link</span><span class="demo-btn">Copy link</span></div>
-            <p class="meta">Whoever opens it first gets the seat.</p>
-          </div>
-        </div>
+        <ol class="demo-log" aria-hidden="true">
+          <li class="m theirs"><p class="b">Is the bike still for sale?</p></li>
+          <li class="m theirs"><p class="b">I can come by after six.</p></li>
+          <li class="m mine once">
+            <p class="m-flag">View once · not opened yet</p>
+            <p class="b">Gate code 4471, flat 3.</p>
+            <p class="ash">Opened · burned</p>
+          </li>
+        </ol>
+        <div class="demo-composer" aria-hidden="true"><span>Message</span></div>
       </div>
-      <figcaption class="meta">The line under the header is the chat's fuse. It burns down to the moment the chat ends.</figcaption>
+      <figcaption class="meta">A sample chat. The gate code went view once, so it burned 2 seconds after they opened it.</figcaption>
     </figure>
   </div>
 </section>

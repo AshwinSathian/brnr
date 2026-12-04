@@ -64,10 +64,12 @@ phone. No section is a grid of three icon cards.
    - Primary button "Start a chat" → `https://chat.brnr.ashwinsathian.com/`. The only ember button
      on the page.
    - Under it, small: "Free. Works in any modern browser."
-   - Beside or under (by width): the product itself, drawn in HTML and CSS, not a screenshot: the
-     waiting card ("Send this link to one person", a link, Copy link) with the fuse burning down.
-     The fuse animation runs once, on a long duration, and is static under
-     `prefers-reduced-motion`. This is the page's one picture.
+   - Beside or under (by width): the product itself, drawn in HTML and CSS, not a screenshot: a
+     short sample chat, labelled as a sample, in which a view-once message arrives, cools from
+     ember to ash and burns to the app's ash line ("Opened · burned"). It plays once; under
+     `prefers-reduced-motion` it shows the end state and nothing moves. The header's fuse burns
+     once on a long duration. This is the page's one picture. (Changed 2026-12-05 from the
+     waiting card, which shows the one state where nothing burns: brand-site-design S2.)
 2. **How it works.** An ordered list, not cards, using the app's own words:
    start a chat; send the link to one person (whoever opens it first gets the seat); talk; it burns
    at the timer or when you both leave. One line each.
@@ -122,7 +124,9 @@ Use the app's identity so the hop from site to app feels like one product: Ash &
 source), Bricolage Grotesque 700 for the display lines, Figtree for text, OKLCH colours, light and
 dark through `prefers-color-scheme` and `light-dark()`. Ember follows design-system.md's allowlist
 and its two-per-view rule: the wordmark and the one primary button. The hero's fuse is ink, as
-Start's timer fuse is in the app. Nothing else is ember.
+Start's timer fuse is in the app. Nothing else is ember, except the hero drawing's one sent
+bubble, which uses the app's sent-bubble material (`--bubble-mine`): design-system.md's allowlist
+permits it and keeps it outside the two-per-view count, and C3 counts it (one, on `/` only).
 
 The page should look edited, not assembled. Specifically:
 
@@ -137,7 +141,7 @@ The page should look edited, not assembled. Specifically:
   `pretty` on paragraphs. No gradients, glass, glows, blobs or stock illustration.
 - The "what the server sees" table is the second visual anchor: real table markup, set like a spec
   sheet.
-- Motion: the fuse only, plus cross-document view transitions between the three pages
+- Motion: the hero drawing's one burn and its fuse, plus cross-document view transitions between the three pages
   (`@view-transition { navigation: auto; }`). Everything respects `prefers-reduced-motion`.
 - Touch targets at least 44 px; focus follows design-system.md (a focused control shows its hover
   state; forced colours get a 2px `Highlight` outline); contrast AA at least (aim AAA for body

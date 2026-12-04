@@ -199,33 +199,77 @@ strong { font-weight: 600; }
   border-block-end: 1px solid var(--border);
 }
 .demo-bar b { font-weight: 600; }
-.demo-body { padding: var(--sp-6) var(--sp-5) var(--sp-8); background: var(--bg); }
-.demo-card {
-  background: var(--panel);
-  border-radius: var(--r-xl);
-  padding: var(--sp-6) var(--sp-5);
-  display: flex; flex-direction: column; align-items: center; gap: var(--sp-3);
-  text-align: center;
+
+/* The log, as the app draws it: their bubbles on panel, a sent bubble in the sent-bubble
+   material (on design-system.md's allowlist, outside the two-per-view count), tails on the
+   sender's side of a run's last bubble. */
+.demo-log {
+  list-style: none;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: var(--sp-2);
+  min-block-size: 16rem;
+  padding: var(--sp-6) var(--sp-4) var(--sp-4);
 }
-.demo-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); line-height: var(--leading-lg); letter-spacing: -0.02em; }
-.demo-link {
-  inline-size: 100%;
+.m { display: grid; justify-items: start; gap: var(--sp-1); }
+.m.mine { justify-items: end; }
+.b {
+  max-inline-size: 80%;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-bubble);
+  line-height: var(--leading-base);
+}
+.theirs .b { background: var(--panel); border-end-start-radius: var(--r-tail); }
+.theirs + .theirs .b { border-start-start-radius: var(--r-tail); }
+.theirs:has(+ .theirs) .b { border-end-start-radius: var(--r-bubble); }
+.mine .b { background: var(--bubble-mine); color: var(--on-bubble-mine); border-end-end-radius: var(--r-tail); }
+.m-flag { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-muted); }
+/* A burned view once: an ash outline holds the bubble's place, with no text from it. The
+   bubble and the ash share one cell, so the burn moves nothing. */
+.once > .b, .once > .ash { grid-area: 2 / 1; }
+.ash {
+  align-self: center;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px dashed var(--border-control);
+  border-radius: var(--r-bubble);
+  font-size: var(--text-sm); line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+.demo-composer { padding: 0 var(--sp-4) var(--sp-4); }
+.demo-composer span {
+  display: block;
   padding: var(--sp-2) var(--sp-4);
   border: 1.5px solid var(--border-control);
   border-radius: var(--r-full);
-  font-size: var(--text-sm); line-height: var(--leading-sm);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text-muted);
 }
-.demo-row { display: flex; gap: var(--sp-2); inline-size: 100%; }
-.demo-btn {
-  flex: 1;
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-full);
-  border: 1.5px solid var(--border-control);
-  font-weight: 600; font-size: var(--text-sm); line-height: var(--leading-sm);
+
+/* The burn, once. Resting (and reduced motion) is where it ends: the bubble gone, the ash line
+   left. With motion: their two messages arrive, the gate code arrives, cools from ember to ash
+   (--dur-cool) and chars from the bottom up (--dur-burn), as the app's view once does. */
+.once > .b, .once > .m-flag { visibility: hidden; }
+@property --burn { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@media (prefers-reduced-motion: no-preference) {
+  .m { animation: msg-in var(--dur-sheet) var(--spring) both; transform-origin: bottom left; }
+  .m.mine { transform-origin: bottom right; }
+  .m:nth-child(1) { animation-delay: 0.5s; }
+  .m:nth-child(2) { animation-delay: 1.4s; }
+  .m:nth-child(3) { animation-delay: 2.6s; }
+  .once > .m-flag { visibility: visible; animation: fade-out var(--dur-exit) var(--ease-in) 6.3s both; }
+  .once > .b {
+    visibility: visible;
+    mask-image: linear-gradient(to top, transparent calc(var(--burn) - 12%), #000 var(--burn));
+    animation: cool var(--dur-cool) linear 4.6s both, char var(--dur-burn) var(--ease-in) 6s both;
+  }
+  .once > .ash { animation: fade-in var(--dur-enter) var(--ease-out) 6.7s both; }
 }
-.demo-btn-ink { background: var(--text-primary); color: var(--bg); border-color: var(--text-primary); }
-.demo .meta { text-align: center; }
+@keyframes msg-in { from { opacity: 0; translate: 0 var(--travel-md); scale: var(--enter-scale); } }
+@keyframes cool {
+  0% { background-color: var(--bubble-mine); }
+  40% { background-color: var(--bubble-mine-1); }
+  75% { background-color: var(--bubble-mine-2); }
+  100% { background-color: var(--bubble-mine-3); }
+}
+@keyframes char { from { --burn: 0%; } to { --burn: 112%; visibility: hidden; } }
+@media (forced-colors: active) { .mine .b { border: 1px solid CanvasText; } }
 .demo figcaption { margin-block-start: var(--sp-4); }
 
 /* The fuse, in ink (as Start's is): one long burn from full toward the start, once. */

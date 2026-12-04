@@ -274,6 +274,49 @@ test.describe("charcoal bands and display scale @s1", () => {
   });
 });
 
+test.describe("the hero drawing burns @s2", () => {
+  // The hero is the app's chat drawn in HTML: a view-once message is opened and burns to the
+  // app's ash line, once. Reduced motion shows where it ends.
+  const state = (page) =>
+    page.locator(".demo").evaluate((demo) => {
+      const once = demo.querySelector(".once");
+      const shown = (el) => getComputedStyle(el).visibility === "visible" && Number(getComputedStyle(el).opacity) > 0.99;
+      return {
+        bubble: shown(once.querySelector(".b")),
+        flag: shown(once.querySelector(".m-flag")),
+        ash: shown(once.querySelector(".ash")) ? once.querySelector(".ash").textContent.trim() : null,
+        box: JSON.stringify(demo.getBoundingClientRect()),
+        anims: demo.getAnimations({ subtree: true }).map((a) => a.effect.getComputedTiming().iterations),
+      };
+    });
+
+  test("it says it's a sample, and shows one sent bubble", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator(".demo figcaption")).toContainText("sample");
+    await expect(page.locator(".demo [role=img]")).toHaveAttribute("aria-label", /sample/i);
+    await expect(page.locator(".demo .theirs")).toHaveCount(2);
+    await expect(page.locator(".demo .mine")).toHaveCount(1);
+  });
+
+  test("with motion the view-once message burns once to 'Opened · burned', and nothing moves", async ({ page }) => {
+    await page.goto("/");
+    const start = await state(page);
+    expect(start.bubble || start.anims.length > 0, "the bubble is there to burn").toBe(true);
+    expect(start.anims.length, "the drawing animates").toBeGreaterThan(3);
+    expect(start.anims.every((n) => n === 1), `every animation runs once: ${start.anims}`).toBe(true);
+    await page.locator(".demo").evaluate((d) => d.getAnimations({ subtree: true }).forEach((a) => a.finish()));
+    const end = await state(page);
+    expect(end).toMatchObject({ bubble: false, flag: false, ash: "Opened · burned" });
+    expect(end.box, "the drawing keeps its size").toBe(start.box);
+  });
+
+  test("with reduced motion it starts burned, with nothing running", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    expect(await state(page)).toMatchObject({ bubble: false, flag: false, ash: "Opened · burned", anims: [] });
+  });
+});
+
 test.describe("accessibility @a11y", () => {
   for (const scheme of ["light", "dark"]) {
     for (const width of [390, 1440]) {
