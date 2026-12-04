@@ -110,9 +110,7 @@ wrangler pages deploy dist --project-name=brnr-web
 ```
 
 `VITE_API_BASE_URL` / `VITE_WS_BASE_URL` are set via the Cloudflare Pages environment
-variable dashboard for production builds. `ecosystem.config.cjs` is an alternative PM2
-config for self-hosting the built `dist/` output directly (matching how `brnr-api` is
-self-hosted — see [`brnr-api/README.md`](../brnr-api/README.md#self-hosting-local-machine--internet)).
+variable dashboard for production builds.
 
 ---
 

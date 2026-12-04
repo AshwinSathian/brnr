@@ -95,7 +95,7 @@ curl http://localhost:3000/v1/health
 
 Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/styles/contrast.test.ts`) and component/state classes in `brnr-web/src/ui.css` (logical properties only). New UI uses those classes and tokens, never colour literals or pixel font sizes in TSX.
 
-## Live dist: `npm -w brnr-web run build` is a deploy
+## Live dist: builds switch what the next deploy sends
 
 `npm -w brnr-web run deploy` uploads `brnr-web/dist` to the `brnr-web` Worker (`chat.brnr.ashwinsathian.com`). The PM2 API on `127.0.0.1:3000` is production too. So:
 

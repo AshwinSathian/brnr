@@ -59,7 +59,7 @@
       "id": "C5",
       "slice": "S2",
       "kind": "differential",
-      "cmd": "node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com",
+      "cmd": "node scripts/web-live.mjs",
       "expect": {
         "exit": 0
       },

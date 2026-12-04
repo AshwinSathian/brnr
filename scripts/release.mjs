@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Releases for brnr-web and brnr-api (TO-3). Each build goes into <pkg>/releases/<id>/ and then
-// <pkg>/dist, which PM2 serves, is switched to it with one rename(2). A build never empties what
+// <pkg>/dist (the API's PM2 process loads it; `npm -w brnr-web run deploy` uploads the web one) is switched to it with one rename(2). A build never empties what
 // is live, and a rollback is one more switch.
 //
 //   node scripts/release.mjs <web|api>                 build, switch, keep the newest 5
 //   node scripts/release.mjs <web|api> rollback [id]   switch back (default: the one before live)
 //
-// The API needs a PM2 reload after either (scripts/rollback.sh does it); serve picks up the web
-// switch on the next request.
+// The API needs a PM2 reload after either (scripts/rollback.sh does it); the web switch goes live
+// on the next upload.
 // An API release carries its own copy of brnr-contracts (node resolves the nearest node_modules),
 // so a later `build:contracts` (every check:all, so every push) never changes what is live.
 // Releases come from a clean main only; BRNR_RELEASE_FORCE=1 overrides, with a warning.

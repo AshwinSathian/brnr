@@ -70,9 +70,11 @@ web_start() {
     w.assets.directory = dir;
     require("fs").writeFileSync(out, JSON.stringify(w));
   ' "$ROOT/brnr-web/wrangler.jsonc" "$ROOT/brnr-web/dist-e2e" "$STATE/web-wrangler.json"
+  local inspector
+  inspector=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   cd "$ROOT"
   WRANGLER_SEND_METRICS=false nohup npx -y wrangler@4.130.0 dev --config "$STATE/web-wrangler.json" \
-    --port "$WEB_PORT" --ip 127.0.0.1 --inspector-port 9475 --log-level warn >> "$STATE/web.log" 2>&1 &
+    --port "$WEB_PORT" --ip 127.0.0.1 --inspector-port "$inspector" --log-level warn >> "$STATE/web.log" 2>&1 &
   echo $! > "$STATE/web.pid"
   for _ in $(seq 600); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null && return 0; sleep 0.1; done
   echo "web did not come up; see $STATE/web.log" >&2

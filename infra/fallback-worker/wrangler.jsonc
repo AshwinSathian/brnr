@@ -2,6 +2,8 @@
 // itself only when the origin cannot be reached (src/index.js says exactly when). See README.md.
 {
   "name": "brnr-fallback",
+  // The owner's personal account; the login also reaches another, and a deploy must not prompt.
+  "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
   "main": "src/index.js",
   "compatibility_date": "2026-09-15",
   "workers_dev": false,

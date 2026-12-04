@@ -1,7 +1,7 @@
 # BRNR brand site at brnr., chat app at chat.brnr.
 
-Status: building · Tier: full · Baseline: 4b72456 · Updated: 2026-12-05
-Now: S4. Next: none.
+Status: shipped · Tier: full · Baseline: 4b72456 · Updated: 2026-12-05
+Now: none (shipped). Next: none.
 
 ## Outcome
 brnr.ashwinsathian.com is a fast static brand site that says what BRNR is, what it can and can't protect, and starts a chat in one tap. The chat app moves to chat.brnr.ashwinsathian.com, served from Cloudflare's edge instead of the home server. Old invite links, bookmarks and installed copies still land somewhere that works.
@@ -9,7 +9,7 @@ Done when:
 - `npm -w brnr-site run check` exits 0: build, budgets, SEO files, axe, Lighthouse (C1, C2)
 - `npm -w brnr-site run test:e2e` exits 0: redirects keep the link's `#…`, the old service worker is removed, headers (C3)
 - `npm run check:all` still exits 0 as a regression gate (C4, C10)
-- `node scripts/web-live.mjs` exits 0: chat.brnr. serves the build just deployed, with the same headers serve.json sent (C5)
+- `node scripts/web-live.mjs` exits 0: chat.brnr. serves the build just deployed, with the headers its _headers sets and the security floor web-live.mjs holds independently (C5; reworded in S4 when serve.json was deleted)
 - `node scripts/site-live.mjs` and `node scripts/smoke-prod.mjs` print PASS against production (C6, C9)
 
 ## Decisions
@@ -61,7 +61,7 @@ Checks: C6, C9
 - Risk: a returning visitor keeps the old app. Detect: C3 (local) and C6 (live) fetch `/sw.js` and check it unregisters. Fallback: keep `/sw.js` live; it runs on the next navigation.
 - Risk: the switch leaves `brnr.` with no certificate or no record for a few minutes. Detect: C6 from outside. Fallback: remove the site's Custom Domain, re-add the tunnel ingress, DNS record and fallback route; PM2 web is still running (all written out in MAINTENANCE.md before the switch).
 
-### S4: After a week: close the old origin [doing]
+### S4: After a week: close the old origin [done]
 Goal: the API and fallback Worker stop accepting `https://brnr.ashwinsathian.com` as an app origin; the PM2 web process, its watchdog and the `brnr.` ingress in the tunnel config are removed; owner tasks are done or recorded.
 Touch: `brnr-api/ecosystem.config.js`, `brnr-api/src/config/env.schema.ts`, `brnr-api/src/main.ts`, `brnr-api/src/chat/chat.gateway.ts`, `infra/fallback-worker/src/index.js`, `infra/fallback-worker/test/index.test.mjs`, `brnr-web/` (serve.json and ecosystem.config.cjs deleted), `scripts/web-gates.mjs`, `scripts/web-live.mjs`, `scripts/site-live.mjs`, `scripts/e2e-stack.sh`, `scripts/server-setup.sh`, `scripts/rollback.sh`, `brnr-site/tests/site.spec.mjs`, `infra/fallback-worker/`, `package-lock.json`, `.loupe.md`, `DEVELOPMENT.md`, `MAINTENANCE.md`, `docs/plans/brand-site/`
 Checks: C8, C10
@@ -99,3 +99,7 @@ Checks: C8, C10
 - 2026-12-05: S3 done. brnr. is the brand site on its own static Worker, the app is only on chat.brnr., the app's Privacy page and canary test moved to the site, and the switch and its rollback are in MAINTENANCE.md. Not verified: real phones, and a browser that installed the old app on brnr. meeting the new sw.js (C3 covers it with the real app worker locally). Owner: delete the leftover `brnr-s3-rehearsal` CNAME. S4 is due no earlier than 2026-12-12.
 - 2026-12-05: S4 started the same day as S3, on the owner's word: "We have no active users so we can actually run S4 and teardown the service here on the machine completely now". The 7-day wait existed only for tabs still open on the old origin. "The service here" is read as the web copy (PM2 `brnr-web`, its watchdog entry and the tunnel's `brnr.` ingress); the API stays on this machine. Worked in a separate worktree because the design agent holds the main checkout.
 - 2026-12-05: S4 decisions. (1) serve.json and the `serve` package go with the PM2 copy; three things used them: web-live.mjs now checks a host against the build and its own `_headers` (headersFor from site-live.mjs; passes on chat.brnr., fails against brnr.), the real-socket e2e stack serves dist-e2e through `wrangler dev` as production does, and C3's stand-in old app is a small node static server in the test. (2) The fallback Worker's down page and the brnr. origin are deleted (only the API host remains). (3) The watchdog's template drops brnr-web, and the installed copy must change before the process goes, or the watchdog restarts it. (4) C8 is `site-live.mjs --old-origin-closed`: CORS on the API's REST, its socket.io handshake and the fallback status refuses brnr. and allows chat.brnr., and nothing listens on 127.0.0.1:4174. Seen failing before the teardown with exactly those five misses.
+- 2026-12-05 03:44: jig verify S4: C8 pass; C10 pass. checks changed since HEAD: C5 (cmd)
+- 2026-12-05: S4 review fixes. C5's command is `node scripts/web-live.mjs` (chat.brnr. only) and Done-when's C5 line no longer cites serve.json. web-live.mjs now also holds a header floor that doesn't come from `_headers` (noindex; CSP frame-ancestors, script-src, object-src; HSTS of a year or more; no-cache on pages, sw.js, manifest; live: connect-src naming the production API), so deleting a rule there fails it. e2e-stack.sh takes a free inspector port.
+- 2026-12-05: S4 production changes (owner-authorised, on this machine and Cloudflare): brnr-api reloaded with ALLOWED_ORIGIN and ALLOWED_WS_ORIGIN set to chat.brnr. only; the PM2 watchdog regenerated without brnr-web and kickstarted; `pm2 delete brnr-web` and `pm2 save` (PM2 now runs brnr-api and the owner's other apps; :4174 is free); the tunnel ingress for brnr. removed from ~/.cloudflared/config.yml (validated, cloudflared kickstarted, API 200 through the tunnel); fallback Worker version af3e7aef with the down page deleted, route brnr-api. only; brnr-web PM2 logs deleted. C8 and smoke-prod PASS after.
+- 2026-12-05: S4 done and the plan shipped. Nothing on this machine serves a web page now: the site and the app are static-assets Workers, and the machine runs only the API behind the tunnel. Left for the owner: delete the `brnr-s3-rehearsal` DNS record.
