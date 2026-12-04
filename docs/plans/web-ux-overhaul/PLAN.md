@@ -1,7 +1,7 @@
 # BRNR web UX overhaul (Dec 2026)
 
-Status: building · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
-Now: S9 doing.
+Status: shipped · Tier: full · Baseline: f9072aa · Updated: 2026-12-04
+Now: shipped 2026-12-04 (release 20261204T023552-d985d89).
 
 ## Outcome
 BRNR web feels like a 2027 product: one idea (the chat's lifetime is a fuse, messages are ember that
@@ -96,7 +96,7 @@ Touch: `brnr-web/src/components/ui/Dialog.tsx`, `brnr-web/src/components/ui/Menu
 Checks: C7
 - Risk: focus return breaks with deferred unmount. Detect: C7 + 07-accessibility. Fallback: unmount at once under reduced motion or without transition support.
 
-### S9: Review, visual verification, ship [doing]
+### S9: Review, visual verification, ship [done]
 Goal: fresh-context code review and loupe review of the result; fixes; screenshots of every journey per manifest; docs/voice/design-system current; release and smoke.
 Touch: `docs/reviews/ux-overhaul-2026-12/after-review.md` (new), `docs/reviews/ux-overhaul-2026-12/after/check.mjs` (new), `docs/reviews/ux-overhaul-2026-12/after/manifest.json` (new), `docs/design-system.md`, `docs/voice.md`, `brnr-web/src/ui.css`, `brnr-web/tests/e2e/15-overhaul.spec.ts` (new), `docs/reviews/ux-overhaul-2026-12/after/*.png` (new), `brnr-web/src/index.css`, `brnr-web/src/assets/fonts/bricolage-grotesque-display-700.woff2` (new), `brnr-web/vite.config.ts`, `scripts/web-gates.mjs`, `brnr-web/src/components/chat/ChatRail.tsx`, `brnr-web/src/components/chat/ChatHeader.tsx`, `brnr-web/src/pages/ChatPage.tsx`, `brnr-web/tests/e2e/07-accessibility.spec.ts`
 Checks: C8, C9, C10
@@ -138,3 +138,6 @@ Checks: C8, C9, C10
 - 2026-12-04: S8 fixes found on the way, by the suite and a fresh-context review. /c waits for the availability answer (up to 1.5 s, later answers dropped) before showing Join, so Join never appears and then vanishes under a tap. The log's pin and New messages pill rebind when the log remounts after Take over (callback ref; 09's two-tab test now checks the newest message is in view). Menu attaches its toggle listener and open sync in layout effects: passive effects waited out the route's view transition, and a trigger pressed in that gap opened a menu the late mount effect shut. Test harness: 09 allows service workers (the join notification shows through the worker; S7 had blocked them for all specs), and goToChat's socket goes to a silent stand-in, because the fake chat reaching the real server was refused or rate-limited depending on run order and the page changed under the test.
 - 2026-12-04: S9 reviews. Fresh-context code review: 3 Important (log pin lost after Take over, invite swap after the 1.5 s cap, dialog content rebuilt at exit) and 2 Nits, all fixed in S8. Loupe: 1 Blocker (queued bubble text 2.8:1 from opacity) and 2 Major (waiting chip truncated at 390; rail kept offering a live chat after they left), fixed with 6 of the Minors; #8, #10, #11 and both enhancements deferred with reasons in after-review.md. Own shot review: desktop waiting showed four ember elements and armed View once three, so the rail fuse is ink, the header fuse is ink until they join, and Send is ink while armed; 07 now counts at 1440.
 - 2026-12-04: Precache went over (808 KiB). Bricolage is now pinned to wght 700 with its opsz axis kept (37 kB, was 77; every display use is 700), so 771 KiB. The font preload had matched nothing since S1 renamed the display file; fixed, and web-gates now fails unless the build preloads exactly two fonts. The rail's timer words became 700 at --text-lg (the one display use not at 700).
+- 2026-12-04 08:10: jig verify S9: C8 pass; C9 pass; C10 pass
+- 2026-12-04: S9 done; shipped. Release 20261204T023552-d985d89 is live. The first smoke failed: smoke-prod.mjs still opened the ⋮ menu, which the S6 rail hides at its default 1280 width. The product was fine; the script now uses the rail's Wipe chat and passes. The failed run's chat was left unwiped on production and burns on its own timer. Every done-when command passed (check:all, the 15 spec in the full chromium run of 175, C10, C9).
+- 2026-12-04: Status shipped. Left for the owner: the after-review's Deferred and Not verified lists (WebKit runs of the S8 exits and transitions, real-device keyboard, loupe #8/#10/#11, two enhancements) and the plan-level external audit noted in earlier work.

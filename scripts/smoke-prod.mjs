@@ -39,8 +39,8 @@ try {
   }
   step("message both ways");
 
-  await p1.getByRole("button", { name: "More options" }).click();
-  await p1.getByRole("menuitem", { name: "Wipe chat" }).click();
+  // 1280 wide (the default): the actions are in the rail, not the ⋮ menu.
+  await p1.getByRole("complementary", { name: "Chat details" }).getByRole("button", { name: "Wipe chat" }).click();
   await p1.getByRole("dialog", { name: "Wipe this chat?" }).getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 15_000 });
   await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 15_000 });
