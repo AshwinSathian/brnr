@@ -1,0 +1,19 @@
+// The web app at chat.brnr.ashwinsathian.com: static assets only, no Worker script.
+// `npm -w brnr-web run deploy` builds a release (scripts/release.mjs switches dist to it, which
+// PM2 also serves on brnr. until S4 of docs/plans/brand-site) and uploads that same dist here.
+// Headers are in public/_headers. Rollback: scripts/rollback.sh web (MAINTENANCE.md).
+{
+  "name": "brnr-web",
+  "compatibility_date": "2026-09-15",
+  "assets": {
+    "directory": "./dist",
+    // Every app route (/start, /chat, /c, /privacy, anything unknown) gets index.html.
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [{ "pattern": "chat.brnr.ashwinsathian.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Off (ZSEC-3): Cloudflare kept sampled request logs for 3 days, longer than the Privacy page
+  // promises. Static asset requests need none.
+  "observability": { "enabled": false }
+}

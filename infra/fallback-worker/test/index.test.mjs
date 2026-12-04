@@ -97,11 +97,12 @@ test("only GET/HEAD without upgrade get a timeout; a POST or WebSocket is never 
   assert.equal(calls[2].init, undefined);
 });
 
-test("CORS is given to the web app only", async () => {
+test("CORS is given to the web app's two origins only", async () => {
   origin(() => new Response(null, { status: 530 }));
   const from = (o) =>
     worker.fetch(new Request("https://brnr-api.ashwinsathian.com/v1/health", { headers: { origin: o } }), env(), ctx());
   assert.equal((await from("https://brnr.ashwinsathian.com")).headers.get("access-control-allow-origin"), "https://brnr.ashwinsathian.com");
+  assert.equal((await from("https://chat.brnr.ashwinsathian.com")).headers.get("access-control-allow-origin"), "https://chat.brnr.ashwinsathian.com");
   assert.equal((await from("https://evil.example")).headers.get("access-control-allow-origin"), null);
 });
 

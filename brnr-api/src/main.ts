@@ -27,7 +27,8 @@ async function bootstrap() {
   // Reused for both CORS and the CSP connect-src below, so the browser-facing
   // app origin(s) are configured in exactly one place.
   const allowedOrigins = (
-    process.env.ALLOWED_ORIGIN ?? 'https://brnr.ashwinsathian.com'
+    process.env.ALLOWED_ORIGIN ??
+    'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com'
   )
     .split(',')
     .map((o) => o.trim())

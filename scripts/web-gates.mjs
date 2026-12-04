@@ -2,23 +2,27 @@
 // Web gates, run by `npm run check:all` and CI. Builds brnr-web into a temp dir (never dist)
 // against an API that isn't there (127.0.0.1:9), then:
 //   1. bundle budget (scripts/bundle-budget.mjs),
-//   2. serves the build with the production headers (brnr-web/serve.json, connect-src pointed
-//      at that API) on a free loopback port,
-//   3. Lighthouse (mobile) on /, /start and /privacy: perf ≥ 95, a11y 100, best practices ≥ 95,
-//   4. the mocked Playwright suite (incl. the axe sweep) against it.
+//   2. serves the build as production does: `wrangler dev` with brnr-web/wrangler.jsonc's asset
+//      settings and the build's _headers (connect-src pointed at that API), on a free port,
+//   3. checks every path's headers against serve.json, which the PM2 copy on brnr. still uses
+//      (scripts/web-live.mjs, the same check C5 runs live),
+//   4. Lighthouse (mobile) on /, /start and /privacy: perf ≥ 95, a11y 100, best practices ≥ 95,
+//   5. the mocked Playwright suite (incl. the axe sweep) against it.
 // The real-socket specs (09-*) need the local test stack and run separately (DEVELOPMENT.md).
 // Usage: node scripts/web-gates.mjs [--no-e2e]   Exit 1 on any miss.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { measure, MAIN_MAX, PRECACHE_MAX } from "./bundle-budget.mjs";
+import { serveSite } from "./site-gates.mjs";
+import { checkHosts } from "./web-live.mjs";
 
 export const LH_MIN = { performance: 95, accessibility: 100, "best-practices": 95 };
 const LIGHTHOUSE = "lighthouse@13.6.0";
 const ROUTES = ["/", "/start", "/privacy"];
 const NO_API = "http://127.0.0.1:9";
+const toNoApi = (text) => text.replace(/connect-src [^;\n]*/, `connect-src 'self' ${NO_API} ws://127.0.0.1:9`);
 
 const root = resolve(import.meta.dirname, "..");
 const web = join(root, "brnr-web");
@@ -26,14 +30,6 @@ const tmp = mkdtempSync(join(tmpdir(), "brnr-gates-"));
 const out = join(tmp, "dist");
 const fails = [];
 let server;
-
-const freePort = () =>
-  new Promise((ok) => {
-    const s = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => ok(port));
-    });
-  });
 
 try {
   execFileSync("npx", ["vite", "build", "--outDir", out, "--emptyOutDir"], {
@@ -52,14 +48,21 @@ try {
   const preloads = (readFileSync(join(out, "index.html"), "utf8").match(/rel="preload"[^>]*as="font"/g) ?? []).length;
   if (preloads !== 2) fails.push(`font preloads ${preloads}, expected 2 (display and body)`);
 
-  const conf = readFileSync(join(web, "serve.json"), "utf8").replace(/connect-src [^;]*/, `connect-src 'self' ${NO_API} ws://127.0.0.1:9`);
-  if (!conf.includes(NO_API)) throw new Error("serve.json has no connect-src to rewrite");
-  writeFileSync(join(tmp, "serve.json"), conf);
+  const headers = toNoApi(readFileSync(join(out, "_headers"), "utf8"));
+  const conf = toNoApi(readFileSync(join(web, "serve.json"), "utf8"));
+  if (!headers.includes(NO_API) || !conf.includes(NO_API)) throw new Error("_headers or serve.json has no connect-src to rewrite");
+  writeFileSync(join(out, "_headers"), headers);
+  // The Worker's own config, minus its domain, pointed at this build.
+  const worker = JSON.parse(readFileSync(join(web, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  delete worker.routes;
+  worker.assets.directory = "./dist";
+  writeFileSync(join(tmp, "wrangler.json"), JSON.stringify(worker));
+  server = await serveSite(tmp);
+  const { base } = server;
 
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  server = spawn("node", [join(root, "node_modules/serve/build/main.js"), out, "-l", `tcp://127.0.0.1:${port}`, "-c", "../serve.json", "--no-clipboard", "-L"], { stdio: "ignore" });
-  for (let i = 0; i < 50 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
+  const live = await checkHosts({ newBase: base, dist: out, conf: JSON.parse(conf) });
+  console.log(`headers  ${live.paths} paths against serve.json${live.fails.length ? `: ${live.fails.length} misses` : ""}`);
+  fails.push(...live.fails.map((f) => `headers ${f}`));
 
   // One discarded warm-up run (a cold runner scores the first page low), then up to 3 runs a
   // route, keeping each category's best: Lighthouse CI's "optimistic" aggregation.
@@ -91,7 +94,7 @@ try {
 } catch (e) {
   fails.push(String(e?.message ?? e).split("\n")[0]);
 } finally {
-  server?.kill();
+  server?.stop();
   rmSync(tmp, { recursive: true, force: true });
 }
 

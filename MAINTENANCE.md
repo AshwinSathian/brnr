@@ -1,9 +1,12 @@
 # BRNR Maintenance Notes
 
-Owner runbook for the production stack on this machine: `brnr-web` (`serve` under PM2 on
-127.0.0.1:4174, https://brnr.ashwinsathian.com), `brnr-api` (PM2 on 127.0.0.1:3000,
+Owner runbook for the production stack: the web app on the `brnr-web` Worker
+(https://chat.brnr.ashwinsathian.com, static assets on Cloudflare's edge, account
+`5e8cabf1f94e15e681dfe58d4164a8ed`), and on this machine `brnr-api` (PM2 on 127.0.0.1:3000,
 https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, LaunchAgent
-`com.brnr.redis`). cloudflared is the only way in.
+`com.brnr.redis`). cloudflared is the only way in to this machine. Until S3 of
+`docs/plans/brand-site` switches it to the brand site, https://brnr.ashwinsathian.com still serves
+the same app from `serve` under PM2 on 127.0.0.1:4174, which stays as the web rollback until S4.
 
 ## Monthly
 - Renew the warrant canary in `brnr-web/src/pages/PrivacyPage.tsx`: change "As of <Month Year>"
@@ -33,9 +36,15 @@ https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, Launch
   (`noeviction`) rather than evict.
 
 ## Releases and rollback
-- Deploy order: `npm run build:contracts && npm -w brnr-api run build && npm -w brnr-web run build && pm2 restart brnr-api`.
-  Both builds only switch `dist`, so the old API keeps running until the one restart at the end,
-  and the web and API change protocol within seconds of each other. Each build goes into
+- Deploy order: `npm run build:contracts && npm -w brnr-api run build && npm -w brnr-web run deploy && pm2 restart brnr-api`.
+  The builds only switch `dist`, so the old API keeps running until the one restart at the end,
+  and the web and API change protocol within seconds of each other. `deploy` builds the web
+  release (switching `dist`, which PM2 serves on brnr.) and uploads that `dist` to the `brnr-web`
+  Worker with `npx -y wrangler@4.130.0 deploy`; its headers are in `brnr-web/public/_headers`.
+  Check both hosts after: `node scripts/web-live.mjs https://brnr.ashwinsathian.com https://chat.brnr.ashwinsathian.com`
+  (same build id, same bytes, serve.json's headers on both). After an `ALLOWED_ORIGIN` change in
+  `brnr-api/ecosystem.config.js`, restart with `pm2 startOrReload brnr-api/ecosystem.config.js --only brnr-api --update-env`;
+  a plain `pm2 restart` keeps the old environment. Each build goes into
   `brnr-<app>/releases/<stamp>-<sha>/` and switches `dist` to it; the newest 5 are kept. The live id is in `/v1/health` (`build`) and in
   `<meta name="brnr-build">` on the web app.
 - `scripts/release.mjs` (what both `build` scripts run) refuses to build off `main` or with
@@ -43,6 +52,12 @@ https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, Launch
   ends in `-dirty` if the tree was dirty.
 - Rollback: `scripts/rollback.sh web` or `scripts/rollback.sh api` (one release back; pass an id from
   `ls brnr-<app>/releases` to pick one). The API rollback reloads PM2 and waits for `/v1/health`.
+  The web rollback switches `dist` and uploads that same release to the Worker, then prints the
+  build id from both hosts. With this machine down, roll the Worker back on its own:
+  `npx -y wrangler@4.130.0 rollback --name brnr-web -m "<why>"` (the version before the live one;
+  `npx -y wrangler@4.130.0 versions list --name brnr-web` lists them).
+- `brnr-web/serve.json` holds the same headers for the PM2 copy. `scripts/web-gates.mjs` (in
+  `check:all`) fails if `_headers` serves anything else; both go when S4 removes the PM2 web process.
 - Each API release carries its own copy of `brnr-contracts` and of `brnr-e2ee` with its
   dependencies (`releases/<id>/node_modules/`), so rolling back the API rolls contracts and the
   crypto library back too, and a later `npm run build:contracts` or `npm install` never changes
@@ -59,7 +74,7 @@ https://brnr-api.ashwinsathian.com) and BRNR's own Redis (127.0.0.1:6380, Launch
 - `~/.brnr/brnr-probe.sh` is a copy of `scripts/brnr-probe.sh`. After editing the script, re-run
   `bash scripts/server-setup.sh` to copy it again.
 - Production smoke, by hand: `node scripts/smoke-prod.mjs [base-url]` (default
-  https://brnr.ashwinsathian.com). Two headless browsers create a chat, join it, send a message
+  https://chat.brnr.ashwinsathian.com). Two headless browsers create a chat, join it, send a message
   each way and wipe it. It prints one line per step and `PASS` or `FAIL <reason>`, never the chat
   code, and exits 1 on the first failed step. Each run creates one real chat, which counts against
   the API's per-IP create limit.

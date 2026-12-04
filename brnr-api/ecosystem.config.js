@@ -19,8 +19,12 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: '3000',
-        ALLOWED_ORIGIN: 'https://brnr.ashwinsathian.com',
-        ALLOWED_WS_ORIGIN: 'https://brnr.ashwinsathian.com',
+        // The app moved to chat.brnr. (docs/plans/brand-site); brnr. stays allowed until S4 so
+        // tabs still open on the old origin keep working for a week.
+        ALLOWED_ORIGIN:
+          'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com',
+        ALLOWED_WS_ORIGIN:
+          'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com',
       },
 
       out_file: '/Users/ashwinsathian/.brnr/logs/brnr-api.out.log',

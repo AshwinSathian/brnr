@@ -192,8 +192,11 @@ HTML and `/sw.js` are `no-cache`.
 
 `/sw.js` on the site: `skipWaiting()` on install; on activate, delete every Cache Storage entry,
 `registration.unregister()`, then navigate each open window client to its own URL so it reloads
-as the site, except clients on `/chat` (a chat in progress on the old origin: it keeps running
-and gets the site on its next navigation). A client on `/c` reloads into the 301 and lands on
+as the site, except a client with a chat open: one holding the old app's `brnr-seat:<chatId>` Web
+Lock (`navigator.locks.query()`; it keeps running and gets the site on its next navigation). Where
+a held lock's `clientId` matches no client (Chromium reports another identifier), navigate none.
+(Changed 2026-12-05 from "clients on `/chat`": `Client.url` is the URL a tab loaded with, and the
+app reaches `/chat` through the history API; PLAN.md's Log has the measurements.) A client on `/c` reloads into the 301 and lands on
 `chat.…/c#…`; the old app's Join needs a tap, so the reload comes first in practice. C3 proves
 this with the real old worker: serve the built app at a local origin, register its service
 worker, swap that origin to the site build, open `/c#<invite>`, and assert the page ends on the

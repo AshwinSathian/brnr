@@ -120,7 +120,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
   namespace: '/chat',
   cors: {
     origin: (
-      process.env['ALLOWED_WS_ORIGIN'] ?? 'https://brnr.ashwinsathian.com'
+      process.env['ALLOWED_WS_ORIGIN'] ??
+      'https://chat.brnr.ashwinsathian.com,https://brnr.ashwinsathian.com'
     )
       .split(',')
       .map((o) => o.trim())

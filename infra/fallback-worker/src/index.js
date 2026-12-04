@@ -34,7 +34,8 @@ const BATCH = 10;
 
 const WEB_HOST = "brnr.ashwinsathian.com";
 const API_HOST = "brnr-api.ashwinsathian.com";
-const WEB_ORIGIN = `https://${WEB_HOST}`;
+// The app's origins: chat.brnr. now, and brnr. until S4 of docs/plans/brand-site closes it.
+const WEB_ORIGINS = new Set(["https://chat.brnr.ashwinsathian.com", `https://${WEB_HOST}`]);
 const STATUS_PATH = "/__brnr/status";
 
 // ── Copy (docs/voice.md) ─────────────────────────────────────────────────────
@@ -155,9 +156,8 @@ const BASE_HEADERS = {
 
 /** CORS for the web app, which reads the API's fallback answers and status from another origin. */
 function cors(request) {
-  return request.headers.get("origin") === WEB_ORIGIN
-    ? { "access-control-allow-origin": WEB_ORIGIN, vary: "Origin" }
-    : {};
+  const origin = request.headers.get("origin");
+  return WEB_ORIGINS.has(origin) ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
 }
 
 /** True for a top-level page load in a browser. */

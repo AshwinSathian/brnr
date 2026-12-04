@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Production smoke: two browsers create a chat, join it, send a message each way and wipe it.
-// Usage: node scripts/smoke-prod.mjs [base-url]   (default https://brnr.ashwinsathian.com)
+// Usage: node scripts/smoke-prod.mjs [base-url]   (default https://chat.brnr.ashwinsathian.com)
 // Exit 0 on pass, 1 on the first failed step. Prints step names only, never the chat code or link.
 // Each run creates one real chat (counts against the API's per-IP create limit) and wipes it.
 import { chromium } from "playwright";
 import { expect } from "@playwright/test";
 
-const base = (process.argv[2] ?? "https://brnr.ashwinsathian.com").replace(/\/$/, "");
+const base = (process.argv[2] ?? "https://chat.brnr.ashwinsathian.com").replace(/\/$/, "");
 const t0 = Date.now();
 const step = (name) => console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 
