@@ -1,10 +1,10 @@
 export const MAX_MESSAGE_LEN = 1000 as const;
 export const MAX_MESSAGE_BODY_LEN = 2048 as const;
 /**
- * Cap on an E2EE message body: the canonical JSON of one MessageV2, at most
- * brnr-e2ee's LIMITS.MAX_WIRE_BYTES (SPEC §17, §19.9). brnr-api asserts the two agree.
+ * Cap on an E2EE message body: the canonical JSON of one MessageV3, equal to brnr-e2ee's
+ * LIMITS.MAX_WIRE_BYTES (SPEC §15, §16.9). brnr-api asserts the two agree.
  */
-export const MAX_E2EE_BODY_BYTES = 12288 as const;
+export const MAX_E2EE_BODY_BYTES = 16384 as const;
 export const MESSAGE_TTL_SEC = 86400 as const;
 export const REDIS_PREFIX = "brnr:" as const;
 export const CHAT_ROOM_PREFIX = "chat:" as const;

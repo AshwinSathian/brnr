@@ -3,13 +3,11 @@ import type {
   ChatEndedPayload,
   ChatEndReason,
   ChatErrorCode,
-  ChatId,
   ChatParticipantPayload,
   ClientHelloAck,
   ErrorPayload,
   MessageSeenPayloadV1,
   NicknameUpdatedPayload,
-  ParticipantId,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
   PresencePayload,
@@ -20,8 +18,6 @@ import {
   ChatEvents,
   DeleteCapabilityErrorCode,
   E2EE_PROTOCOL,
-  type PrekeyBundleRequestPayload,
-  type PrekeyBundleResponsePayloadV2,
   MessageBodyType,
 } from '@brnr/contracts';
 import {
@@ -58,7 +54,7 @@ import {
 import { MetricsService } from '../metrics/metrics.service';
 import { PresenceRegistry } from '../presence/presence.registry';
 import { MEMORY_FULL, RedisService } from '../redis/redis.service';
-import { isAcceptableE2eeBody, verifiedPublishedBundle } from './e2ee';
+import { isAcceptableE2eeBody, parsedBundle } from './e2ee';
 import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import { chatRoom } from './room';
 import { SeatsRepo } from './seats.repo';
@@ -68,7 +64,6 @@ import {
   MessageBurnDto,
   MessageSeenDto,
   PrekeyBundlePublishDto,
-  PrekeyBundleRequestDto,
   SendMessageDto,
   SetNicknameDto,
   TypingDto,
@@ -317,7 +312,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
   private async dropPrekeys(chatId: string, participantId: string) {
     await this.prekeyRepo.delete(chatId, participantId);
-    await this.prekeyRepo.takeWaiting(chatId, participantId);
   }
 
   /** The chat's last socket went away: a session chat starts its grace period (D7). */
@@ -529,20 +523,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    // The participant is the chat-scoped device in the bundle (D3): strict parse, both
-    // signatures, no OTP.
-    const deviceId = isObject(dto.e2eeDeviceBundle)
-      ? dto.e2eeDeviceBundle.deviceId
-      : undefined;
-    const bundle =
-      typeof deviceId === 'string'
-        ? verifiedPublishedBundle(dto.e2eeDeviceBundle, deviceId)
-        : null;
-    if (bundle === null) {
-      reply({ ok: false, code: 'BAD_PAYLOAD' });
-      return;
-    }
-    const participantId = bundle.deviceId;
+    // The participant is the chat-scoped device (D3); the seat binds its box key.
+    const participantId = dto.e2eeDevice.deviceId;
+    const boxPk = dto.e2eeDevice.boxPk;
 
     let userId: string;
     try {
@@ -584,7 +567,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
     const claim = await this.seats.claim(dto.chatId, {
       participantId,
-      boxPk: bundle.deviceBoxPk,
+      boxPk,
       seatSecret: dto.seatSecret,
       intent: dto.intent,
     });
@@ -647,7 +630,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     client.data.chatId = dto.chatId;
     client.data.chatEndsAt = record.chatEndsAt;
     client.data.ttlSec = record.ttlSec;
-    client.data.boxPk = bundle.deviceBoxPk;
+    client.data.boxPk = boxPk;
 
     // Gone while touch ran (a concurrent hello may have moved the seat): don't kick the winner.
     if (!client.connected) {
@@ -736,11 +719,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     )
       return reply({ ok: false, code: 'RATE_LIMITED' });
 
-    // E2EE v2 only: a plaintext body can't be authenticated, and accepting one would let
-    // a server or client downgrade a chat (plan §8.7).
+    // A lone seat has no one to write to: nothing is stored (the store says the same).
+    const recipient =
+      (await this.seats.list(dto.chatId)).find(
+        (s) => s.participantId !== seat.participantId,
+      )?.participantId ?? null;
+    if (recipient === null) return reply({ ok: false, code: 'NOT_READY' });
+    // E2EE only: a plaintext body can't be authenticated, and accepting one would let a
+    // server or client downgrade a chat. The AD must name this chat, the sender and the
+    // other seat (SPEC §7.3).
     if (
       dto.bodyType !== MessageBodyType.E2EE ||
-      !isAcceptableE2eeBody(dto.body, dto.chatId, seat.participantId)
+      !isAcceptableE2eeBody(dto.body, dto.chatId, seat.participantId, recipient)
     )
       return reply({ ok: false, code: 'BAD_PAYLOAD' });
 
@@ -990,12 +980,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
   // ── Prekeys ────────────────────────────────────────────────────────────────
 
+  /**
+   * The creator's bundle (SPEC §5.2): only the creator's seat publishes, the bundle must parse
+   * and carry the seat's device and box key, and the first publish wins until the chat ends. An
+   * identical republish is acked ok; a different one is refused (the prekey never rotates).
+   */
   @SubscribeMessage(ChatEvents.PrekeyBundlePublish)
   async onPrekeyBundlePublish(
     @ConnectedSocket() client: ChatSocket,
     @MessageBody() raw: unknown,
+    @Ack() ack?: AckFn,
   ): Promise<void> {
-    const seat = this.seated(client);
+    const seat = this.seated(client, ack);
     if (!seat) return;
     if (
       !(await this.wsAllow(client, ChatEvents.PrekeyBundlePublish, {
@@ -1003,138 +999,32 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         windowMs: 60_000,
       }))
     )
-      return;
+      return this.refuse(client, 'RATE_LIMITED', ack);
     let dto: PrekeyBundlePublishDto;
     try {
       dto = await this.validateDto(raw, PrekeyBundlePublishDto);
     } catch {
-      return this.refuse(client, 'BAD_PAYLOAD');
+      return this.refuse(client, 'BAD_PAYLOAD', ack);
     }
     if (dto.chatId !== seat.chatId || dto.participantId !== seat.participantId)
-      return this.refuse(client, 'BAD_PAYLOAD');
-
-    // M-1: refuse a bundle that fails the strict parse or a signature, carries an OTP, or
-    // names another device, before it reaches Redis (SPEC §5.4).
-    const bundle = verifiedPublishedBundle(dto.bundle, seat.participantId);
-    // Same device id, other keys: a key swap on a seat bound to its box key (D1, P-B3).
-    if (bundle === null || bundle.deviceBoxPk !== client.data.boxPk)
-      return this.refuse(client, 'BAD_PAYLOAD');
+      return this.refuse(client, 'BAD_PAYLOAD', ack);
+    const stored = await this.seats.get(seat.chatId, seat.participantId);
+    if (!stored?.creator) return this.refuse(client, 'FORBIDDEN', ack);
+    // Strict parse, then the seat's device id and box key (D1, P-B3), before it reaches Redis.
+    const bundle = parsedBundle(dto.bundle, stored);
+    if (bundle === null) return this.refuse(client, 'BAD_PAYLOAD', ack);
 
     // A write racing the chat's end would outlive it.
-    if (!(await this.seats.isOpen(seat.chatId))) return;
-    // First publish wins until the chat ends; a different bundle is refused (the prekey
-    // never rotates). Both seats still publish on 1.x; S5 limits it to the creator's.
-    const stored = await this.prekeyRepo.upsert(
+    if (!(await this.seats.isOpen(seat.chatId)))
+      return this.refuse(client, 'CHAT_ENDED', ack);
+    const result = await this.prekeyRepo.upsert(
       dto.chatId,
       dto.participantId,
       bundle,
       client.data.chatEndsAt ?? Date.now(),
     );
-    if (stored === 'conflict') return this.refuse(client, 'BAD_PAYLOAD');
-    await this.deliverToWaiter(dto.chatId, dto.participantId);
-  }
-
-  @SubscribeMessage(ChatEvents.PrekeyBundleRequest)
-  async onPrekeyBundleRequest(
-    @ConnectedSocket() client: ChatSocket,
-    @MessageBody() raw: unknown,
-  ): Promise<void> {
-    const seat = this.seated(client);
-    if (!seat) return;
-    if (
-      !(await this.wsAllow(client, ChatEvents.PrekeyBundleRequest, {
-        limit: 10,
-        windowMs: 30_000,
-      }))
-    )
-      return;
-    let dto: PrekeyBundleRequestDto;
-    try {
-      dto = await this.validateDto(raw, PrekeyBundleRequestDto);
-    } catch {
-      return this.refuse(client, 'BAD_PAYLOAD');
-    }
-    if (
-      dto.chatId !== seat.chatId ||
-      dto.requesterParticipantId !== seat.participantId
-    )
-      return this.refuse(client, 'BAD_PAYLOAD');
-
-    const response = await this.bundleResponse(
-      dto.chatId,
-      dto.requesterParticipantId,
-      dto.targetParticipantId,
-    );
-    if (
-      !response.found &&
-      (await this.seats.get(dto.chatId, dto.targetParticipantId))?.state ===
-        'active'
-    ) {
-      // Ask the target to publish, and remember who asked: the bundle is pushed to them
-      // when it lands (deliverToWaiter).
-      await this.prekeyRepo.markWaiting(
-        dto.chatId,
-        dto.targetParticipantId,
-        dto.requesterParticipantId,
-        client.data.chatEndsAt ?? Date.now(),
-      );
-      this.askToPublish({
-        v: 1,
-        chatId: dto.chatId,
-        requesterParticipantId: dto.requesterParticipantId,
-        targetParticipantId: dto.targetParticipantId,
-      });
-    }
-    client.emit(ChatEvents.PrekeyBundleResponse, response);
-  }
-
-  /** Relays a bundle request to the target's sockets: they publish. */
-  private askToPublish(req: PrekeyBundleRequestPayload): void {
-    const payload: PrekeyBundleRequestPayload = {
-      v: 1,
-      chatId: req.chatId,
-      requesterParticipantId: req.requesterParticipantId,
-      targetParticipantId: req.targetParticipantId,
-    };
-    for (const sid of this.presence.socketIds(
-      req.chatId,
-      req.targetParticipantId,
-    ))
-      this.server.to(sid).emit(ChatEvents.PrekeyBundleRequest, payload);
-  }
-
-  /** A bundle response for `requester`, only while `target` holds an active seat (C8). */
-  private async bundleResponse(
-    chatId: ChatId,
-    requester: ParticipantId,
-    target: ParticipantId,
-  ): Promise<PrekeyBundleResponsePayloadV2> {
-    const seat = await this.seats.get(chatId, target);
-    const stored =
-      seat?.state === 'active'
-        ? await this.prekeyRepo.get(chatId, target)
-        : null;
-    return {
-      v: 2,
-      chatId,
-      requesterParticipantId: requester,
-      targetParticipantId: target,
-      found: Boolean(stored),
-      ...(stored ? { bundle: stored.bundle } : {}),
-    };
-  }
-
-  /** Pushes `target`'s new bundle to whoever asked for it before it existed. */
-  private async deliverToWaiter(
-    chatId: ChatId,
-    target: ParticipantId,
-  ): Promise<void> {
-    if (!(await this.prekeyRepo.get(chatId, target))) return;
-    const requester = await this.prekeyRepo.takeWaiting(chatId, target);
-    if (!requester) return;
-    const response = await this.bundleResponse(chatId, requester, target);
-    for (const sid of this.presence.socketIds(chatId, requester))
-      this.server.to(sid).emit(ChatEvents.PrekeyBundleResponse, response);
+    if (result === 'conflict') return this.refuse(client, 'BAD_PAYLOAD', ack);
+    ack?.({ ok: true });
   }
 
   // ── Relays ─────────────────────────────────────────────────────────────────

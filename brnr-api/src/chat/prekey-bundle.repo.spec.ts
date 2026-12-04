@@ -5,11 +5,11 @@ import { hashSeatSecret, newChatCode, SeatsRepo } from './seats.repo';
 
 const lib = createE2ee();
 
+/** A fresh prekey's bundle for `deviceId`: same device, a different bundle every call. */
 function bundleFor(deviceId: string) {
-  const device = lib.generateDeviceIdentity(deviceId);
-  return lib.buildDeviceBundle({
-    device,
-    spk: lib.generateSignedPrekey(device, 1),
+  return lib.buildBundle({
+    device: lib.generateIdentity(deviceId),
+    prekey: lib.generatePrekey({ conversationId: 'c', prekeyId: 1 }),
   });
 }
 

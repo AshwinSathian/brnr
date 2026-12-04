@@ -7,6 +7,7 @@
  */
 import {
   ChatEvents,
+  CONTROL_CONNECT,
   E2EE_PROTOCOL,
   MessageBodyType,
   NICKNAME_MAX_LEN,
@@ -16,7 +17,6 @@ import {
   type ChatEndedPayload,
   type ChatId,
   type ClientHelloAck,
-  type ClientHelloPayload,
   type ClientToServerEvents,
   type HelloOk,
   type MessageEnvelope,
@@ -27,48 +27,43 @@ import {
   type SendMessagePayload,
   type ServerToClientEvents,
 } from "@brnr/contracts";
-import type { MessageV2 } from "brnr-e2ee";
+import type { MessageV3 } from "brnr-e2ee";
 import { io, type Socket } from "socket.io-client";
 import { submitReport as submitReportApi } from "../api/chats";
 import { expireToken, tokenForDevice } from "../api/client";
 import {
   buildDisclosures,
-  closeSeat,
+  creatorInvite,
   decryptIncoming,
   encryptOutgoing,
   forgetChat,
   getDeviceId,
-  getPin,
   getSeat,
-  helloBundle,
+  helloDevice,
+  isVerified,
+  keyStatus,
   loadLocal,
-  markPinVerified,
   markSeatClaimed,
-  observePeerBundle,
-  pinVerified,
+  markVerified as markChatVerified,
   safetyQr,
   verifySafetyScan,
   peerSafetyGroups,
-  prekeyPublishPayload,
   saveLocal,
   seatLockName,
   endSeat,
+  type KeyStatus,
   type SeatRecord,
 } from "../crypto/e2ee";
 import { isUnsent, type ChatMessage } from "../lib/messageMerge";
 import { forgetOpenChat } from "../lib/openChat";
 import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
-import { canFlush, flushSerially, queueRefusal } from "../lib/sendQueue";
+import { flushSerially, queueRefusal } from "../lib/sendQueue";
 import { updateAndReload } from "../lib/swUpdate";
 import { VIEW_ONCE_MS } from "../lib/viewOnce";
 import { initialState, reduce, type Action, type ChatState } from "./state";
 
-/** Undecrypted messages and a missing peer bundle are retried on this interval. */
+/** Decrypts that hit a storage error, and an unacked bundle publish, are retried on this interval. */
 const RETRY_INTERVAL_MS = 60_000;
-/** The server keeps a published bundle 30 min; republish well inside that. */
-const REPUBLISH_INTERVAL_MS = 20 * 60_000;
-/** Bundle requests are spaced out: the server rate-limits them. */
-const BUNDLE_REQUEST_MIN_GAP_MS = 15_000;
 /** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
 const RETRY_AFTER_DROP_MS = 5_000;
 const HELLO_TIMEOUT_MS = 10_000;
@@ -109,7 +104,7 @@ export const UNDO_DELETE_MS = 5_000;
 
 export type ReportPreviewItem = Readonly<{ envelopeId: string; mine: boolean; plaintext: string; sentAt: string }>;
 
-type Cached = { text: string; message?: MessageV2; messageKey?: Uint8Array };
+type Cached = { text: string; message?: MessageV3; messageKey?: Uint8Array };
 
 /** setTimeout that survives waits past 2^31 ms (about 24.8 days) by clamping (CQ-13). */
 const later = (fn: () => void, ms: number) => setTimeout(fn, Math.max(0, Math.min(ms, 2 ** 31 - 1)));
@@ -171,6 +166,8 @@ export class ChatSession {
   /** The last hello ack had no contact: one in the next means they joined while we were away. */
   private syncedWithoutPeer = false;
   private selfId: ParticipantId | null = null;
+  /** Where the chat's one session stands, from the last check (refreshKeys). */
+  private keys: KeyStatus | null = null;
   /** serverNow − Date.now() from the last ack, for expiry timers. */
   private skew = 0;
   private releaseLock: (() => void) | null = null;
@@ -183,7 +180,7 @@ export class ChatSession {
 
   /** Decrypted text and its disclosure material, in memory only, keyed sender|messageId. */
   private plaintext = new Map<string, Cached>();
-  /** E2EE envelopes to decrypt again: no verified pin yet, or a decrypt that threw. */
+  /** E2EE envelopes to decrypt again: a decrypt that hit a storage error. */
   private pendingDecrypt = new Map<string, MessageEnvelope>();
   /** Incoming envelopes are decrypted one at a time, in arrival order. */
   private decryptChain: Promise<unknown> = Promise.resolve();
@@ -197,9 +194,11 @@ export class ChatSession {
   private burns = new Set<string>();
   /**
    * Hidden controls not yet acked (COR-4), each with the cmid every resend reuses (COR-7 dedupe).
-   * Nothing queues one yet: S5 adds the producer (the connect controls).
+   * Each send is a fresh encrypt: a joiner still pending attaches the founding again by itself.
    */
-  private controls: Array<{ cmid: string; body: string }> = [];
+  private controls: Array<{ cmid: string; text: string }> = [];
+  /** The joiner's connect was stored by the server in this run: later hellos don't queue another. */
+  private connectSent = false;
   private flushingControls = false;
   /** Our messages deleted while their send was in flight: deleted for both once acked (COR-7). */
   private deleteOnAck = new Set<string>();
@@ -210,7 +209,6 @@ export class ChatSession {
   private viewOnceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Deletes for both past their Undo window that the server hasn't acked (kept like burns). */
   private deletes = new Set<string>();
-  private lastBundleRequest = new Map<string, number>();
   /** The notice the current run of failed hellos already showed. */
   private helloNotice: Notice["kind"] | null = null;
   /** Between this chat's tabs: "Use it here" hands the unsent messages over (ZCOR-2). In memory only. */
@@ -278,17 +276,16 @@ export class ChatSession {
     };
     window.addEventListener("pagehide", pagehide);
     const retryTimer = setInterval(() => {
-      if (this.ready) this.retryPending();
-      if (this.state.peer?.state === "active") void this.ensurePeerBundle();
+      if (!this.ready) return;
+      this.retryPending();
+      if (this.seat?.creator && !this.state.invite && !this.state.joined) void this.publishBundle().catch(() => undefined);
     }, RETRY_INTERVAL_MS);
-    const republishTimer = setInterval(() => void this.publishPrekeys().catch(() => undefined), REPUBLISH_INTERVAL_MS);
     this.cleanups.push(() => {
       channel?.close();
       window.removeEventListener("online", wake);
       window.removeEventListener("pagehide", pagehide);
       document.removeEventListener("visibilitychange", wake);
       clearInterval(retryTimer);
-      clearInterval(republishTimer);
     });
     return () => this.dispose();
   }
@@ -318,12 +315,14 @@ export class ChatSession {
     this.claimPending = false;
     this.syncedWithoutPeer = false;
     this.selfId = null;
+    this.keys = null;
     this.plaintext = new Map();
     this.pendingDecrypt = new Map();
     this.early = [];
     this.hidden = new Set();
     this.burns = new Set();
     this.controls = [];
+    this.connectSent = false;
     this.flushingControls = false;
     this.helloNotice = null;
     this.flushing = false;
@@ -336,7 +335,6 @@ export class ChatSession {
     for (const t of this.viewOnceTimers.values()) clearTimeout(t);
     this.viewOnceTimers = new Map();
     this.attempts = new Map();
-    this.lastBundleRequest = new Map();
   }
 
   private alive(gen: number): boolean {
@@ -364,6 +362,8 @@ export class ChatSession {
       this.viewOnceTimers.clear();
     } else this.flushReveals();
     if (refusal?.kind === "moved") this.handOver();
+    // A lost session can't come back, so the chat leaves the Return list (local only).
+    if (refusal?.kind === "session_lost") void endSeat(this.chatId, refusal).catch(() => undefined);
     this.stopped = true;
     this.ready = false;
     this.socket?.disconnect();
@@ -426,7 +426,6 @@ export class ChatSession {
     const seat = await getSeat(chatId);
     if (gen !== this.gen) return;
     if (!seat || seat.forgotten) return this.stop({ kind: "not_seated" });
-    if (seat.closed) return this.stop({ kind: "identity" });
     if (seat.ended) return this.stop(seat.ended);
     this.seat = seat;
     this.claimPending = !seat.claimed;
@@ -477,7 +476,6 @@ export class ChatSession {
       reconnectionDelayMax: 30_000,
     });
     this.socket = socket;
-    const { chatId } = this;
     const selfId = this.selfId!;
 
     /** Before the hello ack, room events wait so its sync can't undo them. */
@@ -487,27 +485,6 @@ export class ChatSession {
     socket.on("connect", () => {
       this.early = [];
       void this.hello(gen, socket.id, {});
-    });
-
-    socket.on(ChatEvents.PrekeyBundleResponse, (p) => {
-      if (p.v !== 2 || !p.found || !p.bundle) return;
-      if (p.chatId !== chatId || p.requesterParticipantId !== selfId) return;
-      void (async () => {
-        const r = await observePeerBundle(chatId, p.targetParticipantId, p.bundle);
-        // A tampered or invalid bundle is never pinned or used.
-        if (!this.alive(gen) || !r.verified) return;
-        if (r.blocked) return this.endForIdentityChange();
-        this.dispatch({ t: "safety", groups: await peerSafetyGroups(chatId) });
-        if (await pinVerified(chatId)) this.dispatch({ t: "verified", on: true });
-        this.retryPending();
-        await this.flushQueue();
-      })().catch(() => undefined);
-    });
-
-    // The server relays a bundle request when it holds no bundle for us.
-    socket.on(ChatEvents.PrekeyBundleRequest, (req) => {
-      if (req.chatId === chatId && req.targetParticipantId === selfId)
-        void this.publishPrekeys().catch(() => undefined);
     });
 
     socket.on(ChatEvents.MessageCreated, (envelope) => afterAck(() => void this.processEnvelope(envelope)));
@@ -526,16 +503,12 @@ export class ChatSession {
         const first = !this.state.joined;
         this.dispatch({ t: "joined", participant: p.participant });
         if (first) this.notice({ kind: "peer_joined" });
-        void this.publishPrekeys().catch(() => undefined);
-        this.requestPeerBundle(p.participant.participantId);
       }),
     );
 
     socket.on(ChatEvents.Presence, (p) =>
       afterAck(() => {
         this.dispatch({ t: "presence", participantId: p.participantId, online: p.online });
-        // They're back: if we still lack their keys, ask now, not on our next send (COR-1).
-        if (p.online && p.participantId === this.state.peer?.participantId) void this.ensurePeerBundle();
       }),
     );
 
@@ -573,10 +546,10 @@ export class ChatSession {
     const { chatId } = this;
     const intent = seat.claimed ? "rejoin" : "claim";
     let token: string;
-    let bundle: ClientHelloPayload["e2eeDeviceBundle"];
+    let device: Awaited<ReturnType<typeof helloDevice>>;
     try {
       token = await tokenForDevice(selfId, { reregister: retried.device });
-      bundle = await helloBundle(chatId);
+      device = await helloDevice(chatId);
     } catch (err) {
       if (!this.alive(gen)) return;
       // The chat's keys went after boot (another tab's sweep or forget): it can never connect (ZCOR-7).
@@ -596,7 +569,7 @@ export class ChatSession {
       intent,
       seatSecret: seat.secret,
       e2eeProtocol: E2EE_PROTOCOL,
-      e2eeDeviceBundle: bundle,
+      e2eeDevice: device,
     }).catch(() => null);
     if (!this.alive(gen)) return;
     // Dropped by the server mid-hello: socket.id is gone, so retry later rather than stall.
@@ -626,7 +599,7 @@ export class ChatSession {
       if (refusal) {
         this.stop(refusal);
         if (refusalForgetsChat(refusal, intent)) await this.forgetLocal();
-        // A rejoin keeps keys and pin (TOFU), but the chat leaves the Return list (ZCOR-1).
+        // A rejoin keeps its keys until the sweep, but the chat leaves the Return list (ZCOR-1).
         else if (intent === "rejoin") await endSeat(chatId, refusal).catch(() => undefined);
         return;
       }
@@ -710,8 +683,15 @@ export class ChatSession {
     // Messages and deletes that raced the ack win over the older sync.
     for (const apply of early) apply();
 
-    await this.publishPrekeys();
-    if (peer?.state === "active") await this.ensurePeerBundle(true);
+    if (this.seat!.creator) await this.publishBundle();
+    await this.refreshKeys();
+    if (!this.alive(gen)) return;
+    // The joiner founds the chat's one session with a hidden connect, sent until the server
+    // stores it, and once more per run while the creator hasn't answered. The creator answers
+    // once per run after accepting, since an answer lost to a reload would leave the joiner
+    // pending (SPEC §8 consumer rule). Both are at-least-once; duplicates are hidden controls.
+    const owesConnect = this.seat!.creator ? this.keys === "ready" : this.keys === "waiting" || this.keys === "connecting";
+    if (!this.connectSent && owesConnect) this.queueControl(CONTROL_CONNECT);
     for (const id of this.burns) if (!this.viewOnceTimers.has(id)) void this.sendBurn(id);
     for (const id of this.deletes) void this.sendDelete(id);
     await this.flushControls();
@@ -744,48 +724,53 @@ export class ChatSession {
 
   // ── Keys ───────────────────────────────────────────────────────────────────
 
-  private requestPeerBundle(target: ParticipantId): void {
+  /**
+   * The creator publishes its bundle (SPEC §16.4), and the link shows only once the server has
+   * it: a joiner checks that bundle against the link before claiming.
+   */
+  private async publishBundle(): Promise<void> {
     const socket = this.socket;
     const self = this.selfId;
     if (!socket?.connected || !this.ready || !self) return;
-    const now = Date.now();
-    if (now - (this.lastBundleRequest.get(target) ?? 0) < BUNDLE_REQUEST_MIN_GAP_MS) return;
-    this.lastBundleRequest.set(target, now);
-    socket.emit(ChatEvents.PrekeyBundleRequest, { v: 1, chatId: this.chatId, requesterParticipantId: self, targetParticipantId: target });
+    const link = await creatorInvite(this.chatId);
+    if (!link || socket !== this.socket) return;
+    const ack = await withTimeout(socket, SEND_TIMEOUT_MS)
+      .emitWithAck(ChatEvents.PrekeyBundlePublish, { v: 3, chatId: this.chatId, participantId: self, bundle: link.bundle })
+      .catch(() => null);
+    if (ack?.ok && socket === this.socket) this.dispatch({ t: "invite", invite: link.invite });
+  }
+
+  /** Where the one session stands. Lost ends the chat here (SPEC §8); founded shows the safety number. */
+  private async refreshKeys(): Promise<void> {
+    const keys = await keyStatus(this.chatId);
+    this.keys = keys;
+    if (keys === "lost") return this.stop({ kind: "session_lost" });
+    if (keys === "waiting") return;
+    this.dispatch({ t: "safety", groups: await peerSafetyGroups(this.chatId) });
+    // Only ever up from here: a stale read must not undo a fresh Mark verified.
+    if (await isVerified(this.chatId)) this.dispatch({ t: "verified", on: true });
+  }
+
+  /** Messages can go once the session exists: founded by us (joiner) or accepted (creator). */
+  private async canSend(): Promise<boolean> {
+    const keys = await keyStatus(this.chatId);
+    return keys === "ready" || keys === "connecting";
+  }
+
+  private queueControl(text: string): void {
+    if (!this.controls.some((c) => c.text === text)) this.controls.push({ cmid: crypto.randomUUID(), text });
   }
 
   /**
-   * Asks for the contact's bundle only when it's needed (COR-1): no ok pin yet, or something
-   * waits on it. A pinned chat with nothing waiting just shows the safety number from the pin.
+   * The founding reached us (creator): answer with our connect at once (SPEC §8 consumer rule),
+   * then send what was queued while waiting.
    */
-  private async ensurePeerBundle(showSafety = false): Promise<void> {
-    const peer = this.state.peer;
-    if (!peer || peer.state !== "active" || !this.ready) return;
-    const pin = await getPin(this.chatId);
-    const waiting = this.pendingDecrypt.size > 0 || this.state.messages.some((m) => m.queued);
-    if (!canFlush(pin) || waiting) this.requestPeerBundle(peer.participantId);
-    if (showSafety && canFlush(pin)) {
-      this.dispatch({ t: "safety", groups: await peerSafetyGroups(this.chatId) });
-      // Only ever up from here: a stale read must not undo a fresh Mark verified. A key change
-      // ends the chat (D9) and clears it through the "safety" action.
-      if (await pinVerified(this.chatId)) this.dispatch({ t: "verified", on: true });
-    }
-  }
-
-  private async publishPrekeys(): Promise<void> {
-    const self = this.selfId;
-    if (!self || !this.ready) return;
-    const payload = await prekeyPublishPayload(this.chatId, self);
-    const socket = this.socket;
-    if (!socket?.connected || !this.ready) return;
-    socket.emit(ChatEvents.PrekeyBundlePublish, payload);
-  }
-
-  /** D9: the contact's keys changed. The chat ends for this browser, and the lock goes (COR-11). */
-  private async endForIdentityChange(): Promise<void> {
-    this.stopped = true;
-    await closeSeat(this.chatId).catch(() => undefined);
-    this.stop({ kind: "identity" });
+  private onAccepted(): void {
+    this.queueControl(CONTROL_CONNECT);
+    void (async () => {
+      await this.flushControls();
+      await this.flushQueue();
+    })().catch(() => undefined);
   }
 
   /** Controls go until each is acked; a failure keeps it for the next hello (COR-4). */
@@ -795,10 +780,16 @@ export class ChatSession {
     const gen = this.gen;
     this.flushingControls = true;
     try {
+      let sent = false;
       for (let c = this.controls[0]; c; c = this.controls[0]) {
-        if (!(await this.sendHidden(c.body, c.cmid))) return;
+        const body = await encryptOutgoing(this.chatId, c.text);
+        if (body === null || !(await this.sendHidden(body, c.cmid))) break;
         if (this.controls[0] === c) this.controls = this.controls.slice(1);
+        if (c.text === CONTROL_CONNECT) this.connectSent = true;
+        sent = true;
       }
+      // The joiner's connect founds the session: the safety number and the queue follow.
+      if (sent && gen === this.gen && this.keys !== "ready") await this.refreshKeys();
     } finally {
       // A run that finished after a restart must not clear the new run's flag.
       if (gen === this.gen) this.flushingControls = false;
@@ -833,6 +824,11 @@ export class ChatSession {
     const cached = this.plaintext.get(cacheKey(envelope));
     if (cached) return { ...envelope, plaintext: cached.text };
     const outcome = await decryptIncoming(this.chatId, envelope.senderDeviceId, envelope.body);
+    if (outcome.kind === "lost") {
+      this.stop({ kind: "session_lost" });
+      return { ...envelope, plaintext: null, unreadable: true };
+    }
+    if (outcome.kind !== "failed" && outcome.accepted) this.onAccepted();
     if (outcome.kind === "control") return null;
     if (outcome.kind === "text") {
       this.pendingDecrypt.delete(envelope.messageId);
@@ -840,11 +836,6 @@ export class ChatSession {
       if (!this.isHidden(envelope))
         this.plaintext.set(cacheKey(envelope), { text: outcome.text, message: outcome.message, messageKey: outcome.messageKey });
       return { ...envelope, plaintext: outcome.text };
-    }
-    if (outcome.kind === "pending") {
-      this.pendingDecrypt.set(envelope.messageId, envelope);
-      if (this.state.peer) this.requestPeerBundle(this.state.peer.participantId);
-      return { ...envelope, plaintext: null };
     }
     // Failed: only this message is dropped (SPEC §8).
     return { ...envelope, plaintext: null, unreadable: true };
@@ -938,7 +929,6 @@ export class ChatSession {
     }
     if (body === null) {
       patch({ queued: true, pending: false });
-      if (this.state.peer) this.requestPeerBundle(this.state.peer.participantId);
       return false;
     }
     // Reconnected while encrypting: the new hello isn't acked, so it waits in the queue.
@@ -991,7 +981,7 @@ export class ChatSession {
     return true;
   }
 
-  /** Sends queued messages in order, one at a time, once the contact's pin is ok (D8). */
+  /** Sends queued messages in order, one at a time, once the chat's session exists (D8). */
   private async flushQueue(): Promise<void> {
     if (!this.ready) return;
     // A flush is running: it picks up whatever was queued meanwhile before it stops.
@@ -1004,7 +994,7 @@ export class ChatSession {
     try {
       do {
         this.flushAgain = false;
-        if (!canFlush(await getPin(this.chatId))) return;
+        if (!(await this.canSend())) return;
         const queued = this.state.messages.flatMap((m) => (m.queued && m.clientMessageId ? [m.clientMessageId] : []));
         const { failed } = await flushSerially(queued, (cmid) => this.sendOne(cmid));
         if (failed) return;
@@ -1036,9 +1026,9 @@ export class ChatSession {
     const createdAt = new Date(Date.now() + this.skew).toISOString();
     const viewOnce = Boolean(opts?.burnAfterReading);
     void (async () => {
-      const pinOk = canFlush(await getPin(this.chatId).catch(() => null));
+      const keysOk = await this.canSend().catch(() => false);
       if (gen !== this.gen) return;
-      const sendNow = this.ready && pinOk && !this.state.messages.some((m) => m.queued);
+      const sendNow = this.ready && keysOk && !this.state.messages.some((m) => m.queued);
       const refused = sendNow ? null : this.queueRefusal(this.state.messages, viewOnce);
       this.dispatch({
         t: "add",
@@ -1170,9 +1160,9 @@ export class ChatSession {
     return this.skew;
   }
 
-  /** "They match. Mark verified." (L4). False if the pin isn't ok (a key change, or none yet). */
+  /** "They match. Mark verified." (L4). False while there is no session to compare. */
   markVerified = async (): Promise<boolean> => {
-    const ok = await markPinVerified(this.chatId);
+    const ok = await markChatVerified(this.chatId);
     if (ok) this.dispatch({ t: "verified", on: true, now: true });
     return ok;
   };

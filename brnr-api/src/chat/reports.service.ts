@@ -75,7 +75,7 @@ export class ReportsService {
 
   /**
    * One item, judged (D14). Verified only when the server still holds the envelope, it was
-   * sent by the other seat, the disclosed MessageV2 is exactly what was stored, and the
+   * sent by the other seat, the disclosed MessageV3 is exactly what was stored, and the
    * message key opens it to the disclosed plaintext.
    */
   private async judge(

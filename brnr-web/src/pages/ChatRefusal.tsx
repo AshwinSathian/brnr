@@ -28,11 +28,11 @@ function copyFor(r: Refusal): Copy {
       return { icon: <Users size={40} />, title: "This chat already has two people." };
     case "not_seated":
       return { icon: <MonitorSmartphone size={40} />, title: "This chat is tied to the browser you joined it in.", body: "Open it there." };
-    case "identity":
+    case "session_lost":
       return {
         icon: <KeyRound size={40} />,
-        title: "Their keys changed.",
-        body: "In BRNR that only happens if someone swapped in their own keys, so this chat is closed. Start a new chat and compare safety numbers.",
+        title: "This chat can't continue here.",
+        body: "This browser no longer has the keys for it. Start a new chat.",
       };
     case "other_tab":
       return { icon: <MonitorSmartphone size={40} />, title: "This chat is open in another tab." };

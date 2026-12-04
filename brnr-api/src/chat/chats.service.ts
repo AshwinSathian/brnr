@@ -1,7 +1,7 @@
 import {
   CHAT_ID_REGEX,
   DevicePlatform,
-  type ChatAvailabilityStatus,
+  type ChatAvailabilityResponseDto,
   type CreateChatRequestDto,
   type CreateChatResponseDto,
 } from '@brnr/contracts';
@@ -20,6 +20,7 @@ import type { Env } from '../config/env.schema';
 import { DeviceRepo } from '../devices/repos/device.repo';
 import { MetricsService } from '../metrics/metrics.service';
 import { MEMORY_FOR_NEW_CHATS, RedisService } from '../redis/redis.service';
+import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import { newChatCode, SeatsRepo } from './seats.repo';
 
 const DAY_MS = 86_400_000;
@@ -29,6 +30,7 @@ const HOUR_MS = 3_600_000;
 export class ChatsService {
   constructor(
     private readonly seats: SeatsRepo,
+    private readonly prekeys: PrekeyBundleRepo,
     private readonly devices: DeviceRepo,
     private readonly redis: RedisService,
     private readonly config: ConfigService<Env, true>,
@@ -88,13 +90,15 @@ export class ChatsService {
 
   /**
    * Full, ended and wiped all read as `unavailable`. An IP gets 20 `not_found` answers an
-   * hour, then 429 for the rest of that hour (guessing codes).
+   * hour, then 429 for the rest of that hour (guessing codes). While seat 2 is free, the
+   * creator's bundle comes too: public data the joiner checks against the invite before it
+   * claims.
    */
   async availability(
     code: string,
     ip: string,
     now = Date.now(),
-  ): Promise<ChatAvailabilityStatus> {
+  ): Promise<ChatAvailabilityResponseDto> {
     if (!CHAT_ID_REGEX.test(code))
       throw new BadRequestException('Invalid chat code');
     const nfKey = this.key('avail_nf', ip);
@@ -108,11 +112,14 @@ export class ChatsService {
           'Too many lookups',
           HttpStatus.TOO_MANY_REQUESTS,
         );
-      return 'not_found';
+      return { status: 'not_found' };
     }
-    if (rec.state === 'ended' || rec.chatEndsAt <= now) return 'unavailable';
-    return (await this.seats.list(code)).length >= 2
-      ? 'unavailable'
-      : 'waiting';
+    if (rec.state === 'ended' || rec.chatEndsAt <= now)
+      return { status: 'unavailable' };
+    const seats = await this.seats.list(code);
+    const creator = seats.find((s) => s.creator);
+    if (seats.length >= 2 || !creator) return { status: 'unavailable' };
+    const stored = await this.prekeys.get(code, creator.participantId);
+    return { status: 'waiting', ...(stored ? { bundle: stored.bundle } : {}) };
   }
 }

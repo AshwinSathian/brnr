@@ -144,9 +144,10 @@ describe("chat reducer", () => {
       }],
     ["end with clear drops every message", base({ messages: [msg("a")] }), [{ t: "end", refusal: { kind: "ended", reason: "wiped", by: "you" }, clear: true }],
       (s) => expect(s).toMatchObject({ status: "disconnected", messages: [], refusal: { kind: "ended" } })],
-    ["end for an identity change marks the queue Not sent (D9)", base({ messages: [unsent("c", { queued: true })] }), [{ t: "end", refusal: { kind: "identity" } }],
+    ["end for a lost session marks the queue Not sent", base({ messages: [unsent("c", { queued: true })] }), [{ t: "end", refusal: { kind: "session_lost" } }],
       (s) => expect(s.messages[0]).toMatchObject({ queued: false, sendFailed: true })],
     ["end with no refusal keeps an earlier one", base({ refusal: { kind: "moved" } }), [{ t: "end", refusal: null }], (s) => expect(s.refusal).toEqual({ kind: "moved" })],
+    ["invite: the link can show", base(), [{ t: "invite", invite: { commitment: "c", psk: "p" } }], (s) => expect(s.invite).toEqual({ commitment: "c", psk: "p" })],
     ["outdated", base(), [{ t: "outdated" }], (s) => expect(s).toMatchObject({ outdated: true, status: "disconnected" })],
   ];
   for (const [name, start, actions, check] of cases) it(name, () => check(run(start, ...actions)));

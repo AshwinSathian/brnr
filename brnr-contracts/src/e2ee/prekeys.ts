@@ -1,26 +1,20 @@
 /**
- * The signed prekey for BRNR clients, shared by web and mobile. Identity is per chat (D3), so
- * each chat identity has one SPK for its whole life: no rotation and no one-time prekeys, so
- * every handshake is 3-DH. Each platform supplies a PrekeyStore.
+ * The creator's prekey, bundle and invite for one chat (brnr-e2ee SPEC §5), shared by web and
+ * mobile. Identity is per chat (D3), so each chat has one prekey for its whole life: it is never
+ * rotated, and its id never needs to differ.
  */
-import type { DeviceIdentityKeyPair, E2ee, KeyStore, SignedPrekeyPair } from "brnr-e2ee";
+import type { Bundle, DeviceIdentity, E2ee, Invite, Prekey } from "brnr-e2ee";
 
-/** The one SPK's id: identity is per chat, so ids never need to differ. */
-export const SPK_ID = 1;
+/** The one prekey's id: identity is per chat, so ids never need to differ (SPEC §16.4). */
+export const PREKEY_ID = 1;
 
-export interface PrekeyStore extends Pick<KeyStore, "getSpk"> {
-  putSpk(spk: SignedPrekeyPair): Promise<void>;
-}
-
-/** The SPK to publish: generated and stored on first use, the same one after that. */
-export async function currentSpk(
+/** A new prekey for `conversationId`, the bundle the server publishes and the invite for the link. */
+export function openConversation(
   e2ee: E2ee,
-  device: DeviceIdentityKeyPair,
-  store: PrekeyStore,
-): Promise<SignedPrekeyPair> {
-  const stored = await store.getSpk(SPK_ID);
-  if (stored !== undefined) return stored;
-  const spk = e2ee.generateSignedPrekey(device, SPK_ID);
-  await store.putSpk(spk);
-  return spk;
+  self: DeviceIdentity,
+  conversationId: string,
+): { prekey: Prekey; bundle: Bundle; invite: Invite } {
+  const prekey = e2ee.generatePrekey({ conversationId, prekeyId: PREKEY_ID });
+  const bundle = e2ee.buildBundle({ device: self, prekey });
+  return { prekey, bundle, invite: e2ee.createInvite({ conversationId, bundle, prekey }) };
 }

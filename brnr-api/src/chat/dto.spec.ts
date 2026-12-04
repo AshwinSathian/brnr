@@ -7,7 +7,6 @@ import {
 import {
   ClientHelloDto,
   PrekeyBundlePublishDto,
-  PrekeyBundleRequestDto,
   SendMessageDto,
   SetNicknameDto,
 } from './dto';
@@ -127,11 +126,14 @@ describe('Participant id validation', () => {
     chatId: 'a1b2c3d4e5f6',
     intent: 'claim',
     seatSecret: 'A'.repeat(43),
-    e2eeProtocol: 2,
-    e2eeDeviceBundle: { v: 2 },
+    e2eeProtocol: 3,
+    e2eeDevice: {
+      deviceId: '00000000-0000-4000-8000-000000000000',
+      boxPk: 'A'.repeat(43),
+    },
   };
 
-  it('accepts the v2 hello: intent, seat secret and a bundle', async () => {
+  it('accepts the protocol-3 hello: intent, seat secret and the device', async () => {
     await expect(
       pipe.transform(hello, { type: 'body', metatype: ClientHelloDto }),
     ).resolves.toMatchObject({ intent: 'claim' });
@@ -145,8 +147,16 @@ describe('Participant id validation', () => {
       { ...hello, intent: 'take' },
       { ...hello, seatSecret: 'short' },
       { ...hello, e2eeProtocol: 1 },
+      { ...hello, e2eeProtocol: 2 },
       { ...hello, chatId: 'a1b2c3d4e5fu' },
-      { ...hello, e2eeDeviceBundle: undefined },
+      { ...hello, e2eeDevice: undefined },
+      { ...hello, e2eeDeviceBundle: { v: 2 } },
+      {
+        ...hello,
+        e2eeDevice: { ...hello.e2eeDevice, boxPk: 'A'.repeat(42) + 'B' },
+      },
+      { ...hello, e2eeDevice: { ...hello.e2eeDevice, deviceId: 'short' } },
+      { ...hello, e2eeDevice: { ...hello.e2eeDevice, signPk: 'A'.repeat(43) } },
     ]) {
       await expect(
         pipe.transform(bad, { type: 'body', metatype: ClientHelloDto }),
@@ -155,9 +165,9 @@ describe('Participant id validation', () => {
   });
 
   // Bundle contents are checked by brnr-e2ee in the gateway, not by class-validator.
-  it('accepts a v2 prekey publish envelope and rejects v1', async () => {
+  it('accepts a v3 prekey publish envelope and rejects v2', async () => {
     const payload = {
-      v: 2,
+      v: 3,
       chatId: 'a1b2c3d4e5f6',
       participantId: 'from_AbCdEfGhIjKlMn',
       bundle: { v: 2 },
@@ -169,27 +179,10 @@ describe('Participant id validation', () => {
     expect(result.participantId).toBe(payload.participantId);
     await expect(
       pipe.transform(
-        { ...payload, v: 1 },
+        { ...payload, v: 2 },
         { type: 'body', metatype: PrekeyBundlePublishDto },
       ),
     ).rejects.toThrow(BadRequestException);
-  });
-
-  it('validates prekey bundle request routing payloads', async () => {
-    const payload = {
-      v: 1,
-      chatId: 'a1b2c3d4e5f6',
-      requesterParticipantId: 'rqst_AbCdEfGhIjKlMn',
-      targetParticipantId: 'targ_AbCdEfGhIjKlMn',
-    };
-
-    const result = (await pipe.transform(payload, {
-      type: 'body',
-      metatype: PrekeyBundleRequestDto,
-    })) as PrekeyBundleRequestDto;
-
-    expect(result.requesterParticipantId).toBe(payload.requesterParticipantId);
-    expect(result.targetParticipantId).toBe(payload.targetParticipantId);
   });
 });
 

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockAuth, randomChatId } from "./helpers";
+import { goToStart, makeInvite, mockAuth, mockChatAvailability } from "./helpers";
 
 test.describe("E2E Flows", () => {
   test("full flow: first visit → start a chat → back to Start", async ({ page }) => {
@@ -11,10 +11,13 @@ test.describe("E2E Flows", () => {
     await expect(page).toHaveURL("/", { timeout: 5000 });
   });
 
-  test("join via code input: fill code → join → chat", async ({ page }) => {
+  test("join via a pasted link: paste → Join → invite page → Join this chat → chat", async ({ page }) => {
     await goToStart(page);
-    await page.getByLabel("Have a code or link?").fill(randomChatId());
+    const { bundle, link } = makeInvite();
+    await mockChatAvailability(page, "waiting", bundle);
+    await page.getByLabel("Have a link?").fill(`https://brnr.ashwinsathian.com${link}`);
     await page.getByRole("button", { name: "Join", exact: true }).click();
+    await page.getByRole("button", { name: "Join this chat" }).click();
     await expect(page).toHaveURL(/\/chat$/, { timeout: 5000 });
   });
 
@@ -30,14 +33,14 @@ test.describe("E2E Flows", () => {
     expect(await page.locator("html").getAttribute("data-theme")).toBe("light");
   });
 
-  test("paste into code input fills correctly", async ({ page }) => {
+  test("paste into the link field keeps it exactly", async ({ page }) => {
     await goToStart(page);
-    const chatId = randomChatId();
-    const codeInput = page.getByLabel("Have a code or link?");
+    const url = `https://brnr.ashwinsathian.com${makeInvite().link}`;
+    const codeInput = page.getByLabel("Have a link?");
     await codeInput.focus();
-    // A real paste goes through the native field: the link lands as typed, lowercase.
-    await page.keyboard.insertText(`https://brnr.ashwinsathian.com/c#${chatId.toUpperCase()}.1h`);
-    expect(await codeInput.inputValue()).toBe(`https://brnr.ashwinsathian.com/c#${chatId}.1h`);
+    // A real paste goes through the native field: the link lands as sent (the invite is case-sensitive).
+    await page.keyboard.insertText(url);
+    expect(await codeInput.inputValue()).toBe(url);
   });
 
 });

@@ -9,7 +9,7 @@ import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
 import { refusalFor, refusalForgetsChat } from "./refusal";
-import { canFlush, discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
+import { discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
 
 const ME = "me-device";
 const THEM = "them-device";
@@ -107,11 +107,6 @@ describe("pre-join queue (D8)", () => {
     expect(queueRefusal(q.slice(1), false)).toBeNull();
     expect(queueRefusal(q, false)).toBe("full");
     expect(queueRefusal([], true)).toBe("view_once");
-  });
-  it("flushes only to an ok pin", () => {
-    expect(canFlush(null)).toBe(false);
-    expect(canFlush({ status: "blocked" })).toBe(false);
-    expect(canFlush({ status: "ok" })).toBe(true);
   });
   it("sends one at a time, in order, and stops at the first failure", async () => {
     const log: string[] = [];
@@ -247,7 +242,6 @@ describe("return list (D17)", () => {
       seat("old", { createdAt: now - 5_000 }),
       seat("new", { createdAt: now - 10 }),
       seat("unclaimed", { claimed: false }),
-      seat("closed", { closed: true }),
       seat("forgotten", { forgotten: true }),
       seat("ended", { chatEndsAt: now - 1 }),
       seat("refused", { ended: { kind: "ended", reason: "absent", by: null } }),
@@ -257,7 +251,6 @@ describe("return list (D17)", () => {
     expect(ids).toHaveLength(RETURN_MAX);
     expect(ids[0]).toBe("new");
     expect(ids).not.toContain("unclaimed");
-    expect(ids).not.toContain("closed");
     expect(ids).not.toContain("ended");
     // ZCOR-1: a rejoin refused while away (seat ended) leaves the list at once.
     expect(ids).not.toContain("refused");

@@ -14,9 +14,7 @@ import type {
   PanicWipePayload,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
-  PrekeyBundlePublishPayloadV2,
-  PrekeyBundleRequestPayload,
-  PrekeyBundleResponsePayloadV2,
+  PrekeyBundlePublishPayload,
   PresencePayload,
   SendMessageAck,
   SendMessagePayload,
@@ -42,8 +40,8 @@ export const ChatEvents = {
   PanicWipe: "chat:panic_wipe",
   /** Acked before the socket is disconnected. The seat can never be used again (D2). */
   Leave: "chat:leave",
+  /** The creator's bundle. Acked with OkAck. */
   PrekeyBundlePublish: "chat:prekey_bundle_publish",
-  PrekeyBundleRequest: "chat:prekey_bundle_request",
   TypingStart: "chat:typing_start",
   TypingStop: "chat:typing_stop",
   /** Read receipts: relayed, never stored. */
@@ -57,7 +55,6 @@ export const ChatEvents = {
   MessageCreated: "chat:message_created",
   MessageDeleted: "chat:message_deleted",
   Error: "chat:error",
-  PrekeyBundleResponse: "chat:prekey_bundle_response",
   /** The other seat was claimed for the first time. Never sent on a rejoin. */
   ParticipantJoined: "chat:participant_joined",
   /** A seated participant's sockets went from 0 to 1 or from 1 to 0. */
@@ -83,8 +80,6 @@ export interface ServerToClientEvents {
   [ChatEvents.MessageCreated]: (e: MessageEnvelope) => void;
   [ChatEvents.MessageDeleted]: (e: DeleteEnvelope) => void;
   [ChatEvents.Error]: (e: ErrorPayload) => void;
-  [ChatEvents.PrekeyBundleResponse]: (e: PrekeyBundleResponsePayloadV2) => void;
-  [ChatEvents.PrekeyBundleRequest]: (e: PrekeyBundleRequestPayload) => void;
   [ChatEvents.ParticipantJoined]: (e: ParticipantJoinedPayload) => void;
   [ChatEvents.Presence]: (e: PresencePayload) => void;
   [ChatEvents.ParticipantLeft]: (e: ParticipantLeftPayload) => void;
@@ -103,8 +98,7 @@ export interface ClientToServerEvents {
   [ChatEvents.PanicWipe]: (p: PanicWipePayload, ack: (a: OkAck) => void) => void;
   [ChatEvents.Leave]: (p: LeavePayload, ack: (a: OkAck) => void) => void;
   [ChatEvents.MessageBurn]: (p: MessageBurnPayload, ack: (a: OkAck) => void) => void;
-  [ChatEvents.PrekeyBundlePublish]: (p: PrekeyBundlePublishPayloadV2) => void;
-  [ChatEvents.PrekeyBundleRequest]: (p: PrekeyBundleRequestPayload) => void;
+  [ChatEvents.PrekeyBundlePublish]: (p: PrekeyBundlePublishPayload, ack: (a: OkAck) => void) => void;
   [ChatEvents.TypingStart]: (p: TypingPayload) => void;
   [ChatEvents.TypingStop]: (p: TypingPayload) => void;
   [ChatEvents.MessageSeen]: (p: MessageSeenPayloadV1) => void;

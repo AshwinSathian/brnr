@@ -1,4 +1,5 @@
 import {
+  BOX_PK_REGEX,
   CHAT_ID_REGEX,
   DELETE_TOKEN_MAX_LEN,
   DELETE_TOKEN_MIN_LEN,
@@ -24,13 +25,32 @@ import {
   MinLength,
   MaxLength,
   Matches,
+  ValidateNested,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const DELETE_TOKEN_SHA256_HEX_REGEX = new RegExp(
   `^[a-f0-9]{${DELETE_TOKEN_SHA256_HEX_LEN}}$`,
 );
+
+/** The chat-scoped device (D3): its id is the participantId, and the seat binds its box key. */
+export class E2eeDeviceDto {
+  @ApiProperty({
+    description:
+      'Chat-scoped device id; also the participantId. A brnr-e2ee identifier.',
+  })
+  @IsString()
+  @Matches(PARTICIPANT_ID_REGEX)
+  deviceId!: string;
+
+  @ApiProperty({
+    description: 'X25519 box key: canonical base64url of 32 bytes.',
+  })
+  @IsString()
+  @Matches(BOX_PK_REGEX)
+  boxPk!: string;
+}
 
 export class ClientHelloDto {
   @ApiProperty({ description: 'JWT access token issued by the auth endpoint.' })
@@ -58,19 +78,17 @@ export class ClientHelloDto {
   seatSecret!: string;
 
   @ApiProperty({
-    description: 'E2EE protocol spoken by the client. Only 2 is accepted.',
+    description: 'E2EE protocol spoken by the client. Only 3 is accepted.',
     enum: [E2EE_PROTOCOL],
   })
   @IsIn([E2EE_PROTOCOL])
   e2eeProtocol!: typeof E2EE_PROTOCOL;
 
-  @ApiProperty({
-    description:
-      'The chat-scoped brnr-e2ee DeviceBundleV2 without an OTP; its deviceId is the participantId. Parsed strictly and signature-checked.',
-    type: Object,
-  })
+  @ApiProperty({ type: E2eeDeviceDto })
   @IsObject()
-  e2eeDeviceBundle!: Record<string, unknown>;
+  @ValidateNested()
+  @Type(() => E2eeDeviceDto)
+  e2eeDevice!: E2eeDeviceDto;
 }
 
 export class SendMessageDto {
@@ -116,7 +134,7 @@ export class SendMessageDto {
 
   @ApiProperty({
     description:
-      `Message body: the canonical JSON of one brnr-e2ee MessageV2 (at most ${MAX_E2EE_BODY_BYTES} bytes). ` +
+      `Message body: the canonical JSON of one brnr-e2ee MessageV3 (at most ${MAX_E2EE_BODY_BYTES} bytes). ` +
       'bodyType must be e2ee; plaintext bodies are refused.',
     minLength: 1,
     maxLength: MAX_E2EE_BODY_BYTES,
@@ -175,10 +193,10 @@ export class MessageBurnDto {
   messageId!: string;
 }
 
-class PrekeyBundlePayloadDto {
-  @ApiProperty({ description: 'Envelope schema version.', enum: [2] })
-  @IsIn([2])
-  v!: 2;
+export class PrekeyBundlePublishDto {
+  @ApiProperty({ description: 'Envelope schema version.', enum: [3] })
+  @IsIn([3])
+  v!: 3;
 
   @ApiProperty({ description: 'Chat room identifier.' })
   @IsString()
@@ -186,7 +204,8 @@ class PrekeyBundlePayloadDto {
   chatId!: string;
 
   @ApiProperty({
-    description: 'Participant ID of the device publishing this bundle.',
+    description:
+      "Participant ID of the creator's device publishing this bundle.",
   })
   @IsString()
   @Matches(PARTICIPANT_ID_REGEX)
@@ -194,38 +213,11 @@ class PrekeyBundlePayloadDto {
 
   @ApiProperty({
     description:
-      'brnr-e2ee DeviceBundleV2 without an OTP. Parsed strictly and signature-checked by the gateway.',
+      'brnr-e2ee Bundle (v3). Parsed strictly by the gateway and bound to the seat.',
     type: Object,
   })
   @IsObject()
   bundle!: Record<string, unknown>;
-}
-
-export class PrekeyBundlePublishDto extends PrekeyBundlePayloadDto {}
-
-export class PrekeyBundleRequestDto {
-  @ApiProperty({ description: 'Envelope schema version.', enum: [1] })
-  @IsIn([1])
-  v!: 1;
-
-  @ApiProperty({ description: 'Chat room identifier.' })
-  @IsString()
-  @Matches(CHAT_ID_REGEX)
-  chatId!: string;
-
-  @ApiProperty({
-    description: 'Participant ID of the device requesting a bundle.',
-  })
-  @IsString()
-  @Matches(PARTICIPANT_ID_REGEX)
-  requesterParticipantId!: string;
-
-  @ApiProperty({
-    description: 'Participant ID of the device whose bundle is requested.',
-  })
-  @IsString()
-  @Matches(PARTICIPANT_ID_REGEX)
-  targetParticipantId!: string;
 }
 
 export class TypingDto {

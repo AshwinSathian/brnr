@@ -1,4 +1,4 @@
-import { observe } from "./helpers";
+import { copyInviteLink, observe } from "./helpers";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 
 // Needs a VITE_PROFILE=1 build of dist-e2e and the local test stack (DEVELOPMENT.md).
@@ -24,9 +24,8 @@ test("CQ-3: a typing event, a receipt and a presence change re-render no message
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(p1.locator(".chat-header-phase")).toHaveText("Waiting for them to join", { timeout: 15_000 });
-  const code = (await p1.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
   const p2 = await open(browser);
-  await p2.goto(`/c#${code}`);
+  await p2.goto(await copyInviteLink(p1));
   await p2.getByRole("button", { name: "Join this chat" }).click();
   await expect(p1.locator(".chat-header-phase")).toHaveText("Encrypted", { timeout: 15_000 });
   for (let i = 0; i < 5; i++) {

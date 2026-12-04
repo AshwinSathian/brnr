@@ -31,6 +31,7 @@ import { BlockService } from './block.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './chats.service';
+import { PrekeyBundleRepo } from './prekey-bundle.repo';
 import { reportsIndexKey } from './reports-keys';
 import {
   REPORTS_MAX_LIVE,
@@ -43,14 +44,21 @@ const lib = createE2ee();
 
 function member() {
   const deviceId = crypto.randomUUID();
-  const device = lib.generateDeviceIdentity(deviceId);
-  const spk = lib.generateSignedPrekey(device, 1);
   return {
     deviceId,
-    device,
-    spk,
-    bundle: lib.buildDeviceBundle({ device, spk }),
+    device: lib.generateIdentity(deviceId),
     secret: randomBytes(32).toString('base64url'),
+  };
+}
+
+/** `m`'s prekey, bundle and invite for `chatId`, as the creator makes them (SPEC §5). */
+function open(chatId: string, m: Member) {
+  const prekey = lib.generatePrekey({ conversationId: chatId, prekeyId: 1 });
+  const bundle = lib.buildBundle({ device: m.device, prekey });
+  return {
+    prekey,
+    bundle,
+    invite: lib.createInvite({ conversationId: chatId, bundle, prekey }),
   };
 }
 type Member = ReturnType<typeof member>;
@@ -61,6 +69,7 @@ describe('ChatsController (real Redis)', () => {
   let seats: SeatsRepo;
   let store: MessageStoreService;
   let devices: InMemoryDeviceRepo;
+  let prekeys: PrekeyBundleRepo;
   const gateway = {
     endChat: jest.fn(),
     notifyEnded: jest.fn(),
@@ -71,6 +80,7 @@ describe('ChatsController (real Redis)', () => {
     seats = new SeatsRepo(ctx.redis, ctx.config);
     store = new MessageStoreService(ctx.redis, ctx.config, ctx.logger);
     devices = new InMemoryDeviceRepo();
+    prekeys = new PrekeyBundleRepo(ctx.redis, ctx.config);
     gateway.endChat.mockImplementation(
       async (id: string, reason: 'frozen', by: string) =>
         (await seats.end(id, reason, by)) !== null,
@@ -85,6 +95,7 @@ describe('ChatsController (real Redis)', () => {
         BlockService,
         MetricsService,
         { provide: SeatsRepo, useValue: seats },
+        { provide: PrekeyBundleRepo, useValue: prekeys },
         { provide: MessageStoreService, useValue: store },
         { provide: RedisService, useValue: ctx.redis },
         { provide: ConfigService, useValue: ctx.config },
@@ -127,7 +138,7 @@ describe('ChatsController (real Redis)', () => {
   const createBody = (m: Member, chatTtl = '1h') => ({
     chatTtl,
     deviceId: m.deviceId,
-    boxPk: m.bundle.deviceBoxPk,
+    boxPk: m.device.boxPk,
     seatSecretHash: hashSeatSecret(m.secret),
   });
 
@@ -139,7 +150,7 @@ describe('ChatsController (real Redis)', () => {
       expect(res.body.chatEndsAt).toBeGreaterThan(Date.now() + 23 * 3_600_000);
       expect(await seats.get(res.body.code, m.deviceId)).toMatchObject({
         state: 'active',
-        boxPk: m.bundle.deviceBoxPk,
+        boxPk: m.device.boxPk,
       });
       expect(
         await devices.getByUserDevice('burner-1', m.deviceId),
@@ -183,23 +194,47 @@ describe('ChatsController (real Redis)', () => {
   });
 
   describe('POST /chats/availability', () => {
-    it('is waiting with one seat, unavailable when full, ended or wiped', async () => {
+    it("is waiting with one seat and the creator's bundle once published, unavailable and bundle-less when full, ended or wiped", async () => {
       const a = member();
       const { body } = await post('/chats', createBody(a)).expect(201);
-      const status = async (code: string) =>
-        (await post('/chats/availability', { code }).expect(200)).body.status;
-      expect(await status(body.code)).toBe('waiting');
+      const check = async (code: string) =>
+        (await post('/chats/availability', { code }).expect(200)).body;
+      // Not published yet: waiting, no bundle.
+      expect(await check(body.code)).toEqual({ status: 'waiting' });
+      const { bundle, invite } = open(body.code, a);
+      await prekeys.upsert(
+        body.code,
+        a.deviceId,
+        bundle,
+        Date.now() + 3_600_000,
+      );
+      const waiting = await check(body.code);
+      expect(waiting).toEqual({ status: 'waiting', bundle });
+      // The joiner can check what it got against the invite before it claims.
+      expect(
+        lib.verifyBundle({
+          conversationId: body.code,
+          bundle: waiting.bundle,
+          commitment: invite.commitment,
+        }),
+      ).toBe(true);
       await seats.claim(body.code, {
         participantId: 'joiner-device-0001',
         boxPk: 'A'.repeat(43),
         seatSecret: 's',
         intent: 'claim',
       });
-      expect(await status(body.code)).toBe('unavailable');
-      const wiped = (await post('/chats', createBody(member())).expect(201))
-        .body.code;
+      expect(await check(body.code)).toEqual({ status: 'unavailable' });
+      const c = member();
+      const wiped = (await post('/chats', createBody(c)).expect(201)).body.code;
+      await prekeys.upsert(
+        wiped,
+        c.deviceId,
+        open(wiped, c).bundle,
+        Date.now() + 3_600_000,
+      );
       await seats.end(wiped, 'wiped');
-      expect(await status(wiped)).toBe('unavailable');
+      expect(await check(wiped)).toEqual({ status: 'unavailable' });
     });
 
     it('answers 20 not_found an hour per IP, then 429', async () => {
@@ -262,17 +297,18 @@ describe('ChatsController (real Redis)', () => {
       to: Member,
       text: string,
     ) {
+      // `from` founds a session with `to`, which accepts it as the creator would.
+      const { prekey, bundle, invite } = open(chatId, to);
       const state = lib.initiateSession({
         conversationId: chatId,
         self: from.device,
-        peerBundle: to.bundle,
+        peerBundle: bundle,
+        ...invite,
       });
       const ad = {
         conversationId: chatId,
         senderDeviceId: from.deviceId,
         recipientDeviceId: to.deviceId,
-        suite: 'x25519-xchacha20poly1305-sha256-v2' as const,
-        v: 2 as const,
       };
       const { message } = lib.encrypt({
         state,
@@ -292,12 +328,8 @@ describe('ChatsController (real Redis)', () => {
       const accepted = lib.acceptSession({
         conversationId: chatId,
         self: to.device,
-        expectedPeerBoxPk: from.device.boxPk,
-        expectedPeerSignPk: from.device.signPk,
         message,
-        lookupSpk: () => to.spk,
-        lookupOtp: () => undefined,
-        seenHandshake: () => false,
+        lookupPrekey: (id) => (id === prekey.prekeyId ? prekey : undefined),
       });
       const r = lib.decrypt({ state: accepted, message, expectedAd: ad });
       return lib.buildReportDisclosure([
@@ -316,7 +348,7 @@ describe('ChatsController (real Redis)', () => {
       const { body } = await post('/chats', createBody(a)).expect(201);
       await seats.claim(body.code, {
         participantId: b.deviceId,
-        boxPk: b.bundle.deviceBoxPk,
+        boxPk: b.device.boxPk,
         seatSecret: b.secret,
         intent: 'claim',
       });

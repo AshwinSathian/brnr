@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, mockAuth, mockChatAvailability, PREFS_KEY, observe } from "./helpers";
+import { goToStart, makeInvite, mockAuth, mockChatAvailability, PREFS_KEY, observe } from "./helpers";
 
 test.describe("Start Page", () => {
   test.beforeEach(async ({ page }) => {
@@ -55,52 +55,65 @@ test.describe("Start Page", () => {
     await expect(page.locator(".chat-header-code")).toHaveText(/^[0-9a-z]{4} [0-9a-z]{4} [0-9a-z]{4}$/);
   });
 
-  test("one join field, labelled, for a code or a link", async ({ page }) => {
-    await expect(page.getByLabel("Have a code or link?")).toBeVisible();
+  test("one join field, labelled, for a link", async ({ page }) => {
+    await expect(page.getByLabel("Have a link?")).toBeVisible();
     await expect(page.getByRole("button", { name: "Join", exact: true })).toBeVisible();
   });
 
-  test("Join with nothing says what a code is, in a status region", async ({ page }) => {
+  test("Join with nothing says what to paste, in a status region", async ({ page }) => {
     await page.getByRole("button", { name: "Join", exact: true }).click();
     const status = page.locator("#join-error");
     await expect(status).toHaveAttribute("role", "status");
-    await expect(status).toHaveText("That isn't a BRNR code or link. Codes are 12 letters and numbers.");
-    await expect(page.getByLabel("Have a code or link?")).toHaveAttribute("aria-invalid", "true");
+    await expect(status).toHaveText("That isn't a BRNR link. Paste the whole link you were sent.");
+    await expect(page.getByLabel("Have a link?")).toHaveAttribute("aria-invalid", "true");
   });
 
-  test("the field shows what was typed in lowercase (UX-12)", async ({ page }) => {
-    const field = page.getByLabel("Have a code or link?");
-    await field.fill("ABC1 23DE F456");
-    await expect(field).toHaveValue("abc1 23de f456");
+  test("the field keeps what was pasted as-is: the invite is case-sensitive", async ({ page }) => {
+    const field = page.getByLabel("Have a link?");
+    await field.fill("https://brnr.ashwinsathian.com/c#ABC123DEF456.1h.AbC");
+    await expect(field).toHaveValue("https://brnr.ashwinsathian.com/c#ABC123DEF456.1h.AbC");
     expect(await field.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
   });
 
-  test("checks availability only on submit, with the code in the body; a pasted link works", async ({ page }) => {
+  test("a pasted link opens its invite page, which checks availability with the code in the body", async ({ page }) => {
+    const { code, bundle, link } = makeInvite("aabbccddeeff", "4h");
+    await mockChatAvailability(page, "waiting", bundle);
     const urls: string[] = [];
     page.on("request", (r) => urls.push(r.url()));
-    await page.getByLabel("Have a code or link?").fill("https://brnr.ashwinsathian.com/c#aabbccddeeff.4h");
+    await page.getByLabel("Have a link?").fill(`https://brnr.ashwinsathian.com${link}`);
     await observe(page, 500);
     expect(urls.filter((u) => u.includes("availability"))).toEqual([]);
     const req = page.waitForRequest("**/v1/chats/availability");
-    await page.getByLabel("Have a code or link?").press("Enter");
-    expect((await req).postDataJSON()).toEqual({ code: "aabbccddeeff" });
-    await expect(page).toHaveURL(/\/chat$/);
-    expect(urls.some((u) => u.includes("aabbccddeeff"))).toBe(false);
+    await page.getByLabel("Have a link?").press("Enter");
+    expect((await req).postDataJSON()).toEqual({ code });
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
+    expect(urls.some((u) => u.includes(code))).toBe(false);
   });
 
-  test("a typo code says no chat has it", async ({ page }) => {
-    await mockChatAvailability(page, "not_found");
-    await page.getByLabel("Have a code or link?").fill("aabbccddeeff");
+  test("a bare code is refused before any request: it has no key", async ({ page }) => {
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.getByLabel("Have a link?").fill("aabbccddeeff");
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.getByText("No chat with that code. Check it with whoever sent it.")).toBeVisible();
-    await expect(page).not.toHaveURL(/\/chat$/);
+    await expect(page.locator("#join-error")).toHaveText("That link is missing its key. Paste the whole link you were sent.");
+    await expect(page).toHaveURL(/\/start$/);
+    expect(urls.filter((u) => u.includes("/v1/chats"))).toEqual([]);
+  });
+
+  test("a link with no chat says no chat has it", async ({ page }) => {
+    await mockChatAvailability(page, "not_found");
+    await page.getByLabel("Have a link?").fill(makeInvite().link);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(page.getByText("No chat with that code.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   });
 
   test("a full or ended chat says so", async ({ page }) => {
     await mockChatAvailability(page, "unavailable");
-    await page.getByLabel("Have a code or link?").fill("aabbccddeeff");
+    await page.getByLabel("Have a link?").fill(makeInvite().link);
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.getByText("That chat already has two people, or it has ended.")).toBeVisible();
+    await expect(page.getByText("This chat already has two people, or it has ended.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   });
 
   test("What our server sees, in a disclosure", async ({ page }) => {

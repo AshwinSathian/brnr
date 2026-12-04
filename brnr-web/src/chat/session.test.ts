@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake socket takes any event payload */
 // ChatSession against a fake socket and a mocked E2EE adapter: one behaviour per test.
-import { ChatEvents, type ClientToServerEvents, type HelloOk, type MessageEnvelope } from "@brnr/contracts";
+import { ChatEvents, CONTROL_CONNECT, type ClientToServerEvents, type HelloOk, type MessageEnvelope } from "@brnr/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── Browser globals the session touches (vitest runs in node) ────────────────
@@ -120,19 +120,17 @@ const e2 = vi.hoisted(() => ({
   getDeviceId: vi.fn(),
   loadLocal: vi.fn(),
   saveLocal: vi.fn(),
-  helloBundle: vi.fn(),
+  helloDevice: vi.fn(),
   markSeatClaimed: vi.fn(),
-  getPin: vi.fn(),
+  keyStatus: vi.fn(),
   peerSafetyGroups: vi.fn(),
-  prekeyPublishPayload: vi.fn(),
+  creatorInvite: vi.fn(),
   encryptOutgoing: vi.fn(),
   decryptIncoming: vi.fn(),
-  observePeerBundle: vi.fn(),
   forgetChat: vi.fn(),
-  closeSeat: vi.fn(),
   buildDisclosures: vi.fn(),
-  markPinVerified: vi.fn(),
-  pinVerified: vi.fn(),
+  markVerified: vi.fn(),
+  isVerified: vi.fn(),
   endSeat: vi.fn(),
   seatLockName: (c: string) => `brnr-seat:${c}`,
 }));
@@ -142,7 +140,6 @@ const { ChatSession } = await import("./session");
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const PIN = { deviceId: THEM, signPk: "s", boxPk: "b", status: "ok" as const };
 const peer = (state: "active" | "left" = "active", online = true) => ({ participantId: THEM, state, online });
 
 function helloOk(over: Partial<HelloOk> & { messages?: MessageEnvelope[] } = {}): HelloOk {
@@ -212,11 +209,12 @@ beforeEach(() => {
   e2.getDeviceId.mockResolvedValue(ME);
   e2.loadLocal.mockResolvedValue({ hidden: [], burns: [] });
   e2.saveLocal.mockResolvedValue(undefined);
-  e2.helloBundle.mockResolvedValue({ deviceId: ME });
+  e2.helloDevice.mockResolvedValue({ deviceId: ME, boxPk: "box" });
   e2.markSeatClaimed.mockResolvedValue(undefined);
-  e2.getPin.mockResolvedValue(PIN);
+  // The chat's session exists (founded and answered) unless a test says otherwise.
+  e2.keyStatus.mockResolvedValue("ready");
   e2.peerSafetyGroups.mockResolvedValue(["11111"]);
-  e2.prekeyPublishPayload.mockResolvedValue({ v: 2, kind: "bundle" });
+  e2.creatorInvite.mockResolvedValue(null);
   e2.encryptOutgoing.mockImplementation((_c: string, text: string) => Promise.resolve(`enc:${text}`));
   e2.decryptIncoming.mockImplementation((_c: string, _f: string, body: string) =>
     Promise.resolve({
@@ -224,14 +222,13 @@ beforeEach(() => {
       text: body.replace("body:", "text:"),
       message: {},
       messageKey: new Uint8Array(1),
+      accepted: false,
     }),
   );
-  e2.observePeerBundle.mockResolvedValue({ verified: true, blocked: false });
   e2.forgetChat.mockResolvedValue(undefined);
-  e2.closeSeat.mockResolvedValue(undefined);
   e2.endSeat.mockResolvedValue(undefined);
   e2.buildDisclosures.mockImplementation((items: unknown[]) => items);
-  e2.pinVerified.mockResolvedValue(false);
+  e2.isVerified.mockResolvedValue(false);
 });
 afterEach(() => {
   dispose?.();
@@ -241,14 +238,13 @@ afterEach(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("connect", () => {
-  it("helloes, becomes connected, publishes only the bundle, and shows the safety number from the pin", async () => {
+  it("helloes with protocol 3 and the device, becomes connected, and shows the safety number from the session", async () => {
     await open();
     expect(st()).toMatchObject({ status: "connected", selfId: ME, chatTtl: "1h", chatEndsAt: ENDS, peerSafetyGroups: ["11111"] });
-    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toEqual([{ v: 2, kind: "bundle" }]);
-    expect(sock.emitted.map(([ev]) => ev)).not.toContain("chat:one_time_prekeys_publish");
-    expect(e2.prekeyPublishPayload).toHaveBeenCalledWith(CHAT, ME);
-    // A pinned chat with nothing waiting asks for no bundle.
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toEqual([]);
+    expect(sock.sent(ChatEvents.ClientHello)[0]).toMatchObject({ e2eeProtocol: 3, e2eeDevice: { deviceId: ME, boxPk: "box" } });
+    // The joiner publishes nothing; a founded chat sends no connect.
+    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toEqual([]);
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
     expect(e2.markSeatClaimed).toHaveBeenCalledWith(CHAT, ENDS, expect.any(Number));
   });
 
@@ -258,11 +254,11 @@ describe("connect", () => {
     expect(Math.round((s.serverNow() - Date.now()) / 60_000)).toBe(120);
   });
 
-  it("CQ-20: builds the hello bundle on every connect", async () => {
+  it("CQ-20: reads the hello device on every connect", async () => {
     await open();
     sock.disconnect().connect();
     await tick();
-    expect(e2.helloBundle).toHaveBeenCalledTimes(2);
+    expect(e2.helloDevice).toHaveBeenCalledTimes(2);
     expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(2);
   });
 
@@ -330,16 +326,21 @@ describe("connect", () => {
     });
   }
 
-  it("L4: the pin's verified mark reaches the state, and Mark verified sets it", async () => {
-    e2.pinVerified.mockResolvedValue(false);
+  it("L4: a stored verified mark reaches the state on connect", async () => {
+    e2.isVerified.mockResolvedValue(true);
+    await open();
+    expect(st()).toMatchObject({ peerSafetyGroups: ["11111"], verified: true });
+  });
+
+  it("L4: Mark verified sets it", async () => {
     await open();
     expect(st()).toMatchObject({ peerSafetyGroups: ["11111"], verified: false });
-    e2.markPinVerified.mockResolvedValue(true);
+    e2.markVerified.mockResolvedValue(true);
     expect(await s.markVerified()).toBe(true);
     expect(st().verified).toBe(true);
-    // A failed mark (or a stale read) never takes verified back down; a key change ends the chat (D9).
-    e2.markPinVerified.mockResolvedValue(false);
-    e2.pinVerified.mockResolvedValue(false);
+    // A failed mark (or a stale read) never takes verified back down.
+    e2.markVerified.mockResolvedValue(false);
+    e2.isVerified.mockResolvedValue(false);
     expect(await s.markVerified()).toBe(false);
     expect(st().verified).toBe(true);
   });
@@ -420,7 +421,7 @@ describe("connect", () => {
   });
 
   it("ZCOR-7: keys gone after boot (swept elsewhere) end as not_seated instead of reconnecting forever", async () => {
-    e2.helloBundle.mockRejectedValue(new Error("NO_CHAT_IDENTITY"));
+    e2.helloDevice.mockRejectedValue(new Error("NO_CHAT_IDENTITY"));
     await open();
     expect(st().refusal).toEqual({ kind: "not_seated" });
     expect(e2.forgetChat).toHaveBeenCalledWith(CHAT);
@@ -442,14 +443,10 @@ describe("connect", () => {
     expect(st().status).toBe("connected");
   });
 
-  it("refuses without a seat, with a closed seat, and when another tab holds the lock", async () => {
+  it("refuses without a seat, and when another tab holds the lock", async () => {
     e2.getSeat.mockResolvedValueOnce(null);
     await open();
     expect(st().refusal).toEqual({ kind: "not_seated" });
-    dispose();
-    e2.getSeat.mockResolvedValueOnce({ chatId: CHAT, secret: "", chatEndsAt: ENDS, createdAt: 0, claimed: true, closed: true });
-    await open();
-    expect(st().refusal).toEqual({ kind: "identity" });
     dispose();
     const first = await open();
     const second = new ChatSession(CHAT);
@@ -561,67 +558,127 @@ describe("connect", () => {
   });
 });
 
-describe("keys (COR-1, COR-6)", () => {
-  it("asks for the contact's bundle when there is no pin: on hello, when they come back, and on the tick", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    e2.getPin.mockResolvedValue(null);
-    s = new ChatSession(CHAT);
-    dispose = s.start();
-    await vi.advanceTimersByTimeAsync(10);
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(16_000);
-    sock.fire(ChatEvents.Presence, { participantId: THEM, online: true });
-    await vi.advanceTimersByTimeAsync(10);
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(3);
+describe("keys: one session per chat (SPEC §8)", () => {
+  const LINK = { bundle: { deviceId: ME }, invite: { commitment: "c".repeat(43), psk: "p".repeat(43) } };
+  const creatorSeat = () => ({ chatId: CHAT, secret: "sec", chatEndsAt: ENDS, createdAt: Date.now(), claimed: true, creator: true });
+  const alone = () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }] });
+
+  it("the creator publishes its bundle with an ack, and the link shows only after the server has it", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    e2.keyStatus.mockResolvedValue("waiting");
+    e2.creatorInvite.mockResolvedValue(LINK);
+    let publishOk = false;
+    respond = server({ [ChatEvents.ClientHello]: alone, [ChatEvents.PrekeyBundlePublish]: () => (publishOk ? { ok: true } : { ok: false, code: "BAD_PAYLOAD" }) });
+    await open();
+    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toEqual([{ v: 3, chatId: CHAT, participantId: ME, bundle: LINK.bundle }]);
+    expect(st().invite).toBeNull();
+    // Waiting for the founding: no safety number, and the creator never founds or sends a connect.
+    expect(st().peerSafetyGroups).toBeNull();
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
+    publishOk = true;
+    sock.disconnect().connect();
+    await tick();
+    expect(st().invite).toEqual(LINK.invite);
   });
 
-  it("a verified bundle pins, shows the safety number, decrypts what waited and flushes the queue", async () => {
-    e2.getPin.mockResolvedValue(null);
-    e2.decryptIncoming.mockResolvedValueOnce({ kind: "pending", reason: "no-pin" });
+  it("the creator accepts the founding, answers with its connect, then flushes what it queued", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    e2.keyStatus.mockResolvedValue("waiting");
+    e2.creatorInvite.mockResolvedValue(LINK);
     await open();
-    sock.fire(ChatEvents.MessageCreated, env("m1"));
+    s.sendMessage("written while waiting");
     await tick();
-    s.sendMessage("queued one");
-    await tick();
-    expect(st().messages.map((m) => [m.plaintext, Boolean(m.queued)])).toEqual([[null, false], ["queued one", true]]);
-    e2.getPin.mockResolvedValue(PIN);
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: { b: 1 } });
-    await tick();
+    expect(st().messages[0]).toMatchObject({ queued: true });
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
+    // The joiner's hidden connect founds the session here.
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: true });
+    e2.keyStatus.mockResolvedValue("ready");
+    sock.fire(ChatEvents.MessageCreated, env("connect-in"));
+    await tick(12);
+    expect(e2.encryptOutgoing.mock.calls.map((c: unknown[]) => c[1])).toEqual([CONTROL_CONNECT, "written while waiting"]);
+    const sent = sock.sent(ChatEvents.SendMessage);
+    expect(sent.map((p) => p.body)).toEqual([`enc:${CONTROL_CONNECT}`, "enc:written while waiting"]);
+    // Neither control shows: the incoming one is removed, ours is hidden by its cmid.
+    expect(st().messages.map((m) => m.plaintext)).toEqual(["written while waiting"]);
+    expect(st().messages[0]).toMatchObject({ queued: false, pending: false });
     expect(st().peerSafetyGroups).toEqual(["11111"]);
-    expect(st().messages.map((m) => m.plaintext)).toEqual(["text:m1", "queued one"]);
-    expect(st().messages[1]).toMatchObject({ queued: false, pending: false });
-    expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(1);
   });
 
-  it("ignores another requester's or an unverified bundle; a blocked one ends the chat (D9) and frees the lock", async () => {
+  it("the joiner founds with a hidden connect after the hello; a dropped ack resends it on the next hello", async () => {
+    e2.keyStatus.mockResolvedValue("waiting");
+    let drop = true;
+    respond = server({
+      [ChatEvents.SendMessage]: (p) =>
+        drop
+          ? DROP
+          : { ok: true, messageId: `srv-${p.clientMessageId}`, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), serverNow: Date.now() },
+    });
     await open();
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: "x", targetParticipantId: THEM, found: true, bundle: {} });
-    e2.observePeerBundle.mockResolvedValueOnce({ verified: false });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
-    await tick();
-    expect(e2.observePeerBundle).toHaveBeenCalledTimes(1);
+    const first = sock.sent(ChatEvents.SendMessage);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ body: `enc:${CONTROL_CONNECT}` });
+    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toEqual([]);
+    // The lost ack drops the socket; the next hello sends the same control again, freshly encrypted.
+    drop = false;
+    e2.keyStatus.mockResolvedValue("connecting");
+    sock.disconnect().connect();
+    await tick(12);
+    const all = sock.sent(ChatEvents.SendMessage);
+    expect(all).toHaveLength(2);
+    expect(all[1]!.clientMessageId).toBe(all[0]!.clientMessageId);
+    expect(e2.encryptOutgoing.mock.calls.filter((c) => c[1] === CONTROL_CONNECT)).toHaveLength(2);
+    expect(st().messages).toEqual([]);
+    expect(st().peerSafetyGroups).toEqual(["11111"]);
+    // Stored once: a later hello in this run doesn't send another.
+    sock.disconnect().connect();
+    await tick(12);
+    expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(2);
+  });
+
+  it("a wrong commitment (the encrypt refuses) sends nothing and keeps the connect for later", async () => {
+    e2.keyStatus.mockResolvedValue("waiting");
+    e2.encryptOutgoing.mockResolvedValue(null);
+    await open();
+    expect(e2.encryptOutgoing).toHaveBeenCalledWith(CHAT, CONTROL_CONNECT);
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
     expect(st().refusal).toBeNull();
-    e2.observePeerBundle.mockResolvedValueOnce({ verified: true, blocked: true });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
-    await tick();
-    expect(st().refusal).toEqual({ kind: "identity" });
-    expect(e2.closeSeat).toHaveBeenCalledWith(CHAT);
+  });
+
+  it("a session that can never be founded or continued here ends the chat as session lost, and nothing is sent", async () => {
+    e2.keyStatus.mockResolvedValue("lost");
+    await open();
+    expect(st().refusal).toEqual({ kind: "session_lost" });
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
+    expect(e2.forgetChat).not.toHaveBeenCalled();
+    // It can't come back, so it leaves the Return list.
+    expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "session_lost" });
     expect((await navigator.locks.query()).held?.filter((l) => l.name === `brnr-seat:${CHAT}`)).toEqual([]);
   });
 
-  it("a relayed request republishes the bundle", async () => {
+  it("a stored state that stops parsing mid-chat ends it as session lost", async () => {
     await open();
-    const before = sock.sent(ChatEvents.PrekeyBundlePublish).length;
-    sock.fire(ChatEvents.PrekeyBundleRequest, { v: 1, chatId: CHAT, requesterParticipantId: THEM, targetParticipantId: ME });
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "lost" });
+    sock.fire(ChatEvents.MessageCreated, env("m1"));
     await tick();
-    expect(e2.prekeyPublishPayload).toHaveBeenLastCalledWith(CHAT, ME);
-    expect(sock.sent(ChatEvents.PrekeyBundlePublish)).toHaveLength(before + 1);
+    expect(st().refusal).toEqual({ kind: "session_lost" });
+    expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "session_lost" });
   });
 
-  it("a joiner gets our prekeys and a bundle request, and a notice", async () => {
-    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }] }) });
+  it("a creator that accepted answers with its connect once per run, so a reload can't leave the joiner pending", async () => {
+    e2.getSeat.mockResolvedValue(creatorSeat());
+    e2.keyStatus.mockResolvedValue("ready");
+    e2.creatorInvite.mockResolvedValue(LINK);
+    await open();
+    await tick(12);
+    expect(sock.sent(ChatEvents.SendMessage).map((p) => p.body)).toEqual([`enc:${CONTROL_CONNECT}`]);
+    // Acked: a later hello in this run sends no other.
+    sock.disconnect().connect();
+    await tick(12);
+    expect(sock.sent(ChatEvents.SendMessage)).toHaveLength(1);
+  });
+
+  it("a joiner arriving gives the creator a notice and a joined row", async () => {
+    respond = server({ [ChatEvents.ClientHello]: alone });
     await open();
     const notices: string[] = [];
     s.onNotice((x) => notices.push(x.kind));
@@ -631,7 +688,6 @@ describe("keys (COR-1, COR-6)", () => {
     expect(st().peer).toMatchObject({ participantId: THEM, online: true });
     // L3: the joined moment is a row in the log, not a toast.
     expect(st().joined).toMatchObject({ by: "contact", sent: 0 });
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
   });
 });
 
@@ -658,13 +714,13 @@ describe("sending", () => {
     expect(sock.sent(ChatEvents.SendMessage)[0]?.clientMessageId).toBe(m.clientMessageId);
   });
 
-  it("no session yet: the message waits in the queue and asks for the bundle", async () => {
+  it("an encrypt that can't go yet puts the message back in the queue", async () => {
     await open();
     e2.encryptOutgoing.mockResolvedValue(null);
     s.sendMessage("x");
     await tick();
     expect(st().messages[0]).toMatchObject({ queued: true, pending: false });
-    expect(sock.sent(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
+    expect(sock.sent(ChatEvents.SendMessage)).toEqual([]);
   });
 
   it("a refused send is Not sent; RATE_LIMITED tells the page; CHAT_ENDED rehelloes", async () => {
@@ -891,7 +947,7 @@ describe("sending", () => {
   });
 
   it("D8: view once can't wait in the queue, and the queue holds 20", async () => {
-    e2.getPin.mockResolvedValue(null);
+    e2.keyStatus.mockResolvedValue("waiting");
     respond = server({ [ChatEvents.ClientHello]: () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }] }) });
     await open();
     s.sendMessage("v", { burnAfterReading: true });
@@ -990,17 +1046,6 @@ describe("incoming", () => {
     ]);
   });
 
-  it("COR-3: a decrypt that throws shows a row and is retried when keys arrive", async () => {
-    e2.decryptIncoming.mockRejectedValueOnce(new DOMException("closed", "InvalidStateError"));
-    await open();
-    sock.fire(ChatEvents.MessageCreated, env("m1"));
-    await tick();
-    expect(st().messages[0]).toMatchObject({ messageId: "m1", plaintext: null });
-    sock.fire(ChatEvents.PrekeyBundleResponse, { v: 2, chatId: CHAT, requesterParticipantId: ME, targetParticipantId: THEM, found: true, bundle: {} });
-    await tick();
-    expect(st().messages[0]?.plaintext).toBe("text:m1");
-  });
-
   it("a failed decrypt only drops that message: nothing is sent or deleted, and the next one decrypts", async () => {
     e2.decryptIncoming.mockResolvedValueOnce({ kind: "failed", code: "E2EE_DECRYPT_FAILED" });
     await open();
@@ -1010,7 +1055,7 @@ describe("incoming", () => {
     expect(st().messages[0]).toMatchObject({ messageId: "bad", plaintext: null, unreadable: true });
     expect(sock.emitted.slice(emitted)).toEqual([]);
     expect(e2.forgetChat).not.toHaveBeenCalled();
-    expect(e2.closeSeat).not.toHaveBeenCalled();
+    expect(st().refusal).toBeNull();
     sock.fire(ChatEvents.MessageCreated, env("good"));
     await tick();
     expect(st().messages.map((m) => [m.messageId, m.plaintext])).toEqual([

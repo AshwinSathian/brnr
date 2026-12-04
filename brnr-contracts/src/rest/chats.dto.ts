@@ -1,3 +1,4 @@
+import type { Bundle } from "brnr-e2ee";
 import { IsIn, IsString, IsUUID, Matches } from "class-validator";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "../limits";
 import { BOX_PK_REGEX, SEAT_SECRET_HASH_REGEX } from "./constants";
@@ -41,4 +42,9 @@ export type ChatAvailabilityStatus = "not_found" | "waiting" | "unavailable";
 
 export class ChatAvailabilityResponseDto {
   status!: ChatAvailabilityStatus;
+  /**
+   * The creator's published bundle, only while the chat is open, seat 2 is free and a bundle is
+   * stored. Public data: the joiner checks it against the invite's commitment before it claims.
+   */
+  bundle?: Bundle;
 }

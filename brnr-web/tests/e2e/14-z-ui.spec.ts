@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { PREFS_KEY, chatAction, goToChat } from "./helpers";
+import { PREFS_KEY, chatAction, copyInviteLink, goToChat } from "./helpers";
 
 // Re-audit 2026-11-07 (ux.md, a11y.md): the chat UI fixes. The first group runs on the mocked
 // API; the second needs real sockets (the local test stack, as 09-lifecycle).
@@ -84,9 +84,9 @@ test.describe("real sockets", () => {
     }
     await p1.getByRole("button", { name: "Start a chat" }).click();
     await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
-    const code = (await p1.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
+    const link = await copyInviteLink(p1);
     const p2 = await openPage(browser);
-    await p2.goto(`/c#${code}`);
+    await p2.goto(link);
     await p2.getByRole("button", { name: "Join this chat" }).click();
     await expect(status(p1)).toHaveText("Encrypted", { timeout: 15_000 });
     await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });

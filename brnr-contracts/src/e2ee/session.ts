@@ -1,29 +1,24 @@
 /**
- * BRNR's caller-side brnr-e2ee flows, shared by web and mobile so they exist once:
- * the SPEC §8.3 receive flow, sending, the §8.5 delete path and safety numbers. A message
- * that fails to decrypt is dropped and has no other effect.
+ * BRNR's caller-side brnr-e2ee flows, shared by web and mobile so they exist once: sending
+ * (founding the chat's one session from the invite), receiving (accepting it), and safety
+ * numbers. A message that fails to decrypt is dropped and has no other effect (SPEC §8).
  *
- * Every encrypt and decrypt goes through withSession (SPEC §19.3). The peer's box key
- * always comes from a pinned, verified bundle, never from the message (§19.4). Error
- * codes are returned to the caller for local decisions only and must never be sent to
- * the server (§19.10).
+ * Every encrypt and decrypt goes through withSession (SPEC §16.2). The creator is the
+ * responder and the joiner the initiator; only the joiner ever founds (§16.5). Error codes are
+ * returned to the caller for local decisions only and must never be sent to the server (§16.8).
  */
 import {
-  E2eeError,
+  isE2eeError,
   withSession,
   type AssociatedData,
-  type DeviceBundleV2,
-  type DeviceIdentityKeyPair,
+  type Bundle,
+  type DeviceIdentity,
   type E2ee,
   type E2eeErrorCode,
   type KeyStore,
-  type MessageV2,
-  type SessionState,
-  type SuiteId,
+  type MessageV3,
+  type SafetyNumber,
 } from "brnr-e2ee";
-
-/** A cached peer bundle older than this is not used to initiate: its SPK may be retired. */
-export const BUNDLE_MAX_AGE_MS = 25 * 60 * 1000;
 
 /** A hidden `{"_brnrControl":"<name>"}` message: never shown, never stored. */
 export function isControlMessage(text: string): boolean {
@@ -35,69 +30,24 @@ export function isControlMessage(text: string): boolean {
   }
 }
 
-/** A KeyStore that can also delete a session and its tracker. The caller holds withLock. */
-export interface BrnrKeyStore extends KeyStore {
-  deleteSession(peerDeviceId: string, conversationId: string): Promise<void>;
-}
-
-/** A peer identity pinned from a bundle that passed verifyDeviceBundle (TOFU, OQ4). */
-export type PinnedPeer = Readonly<{
-  deviceId: string;
-  signPk: string;
-  boxPk: string;
-  /** "blocked" after a key change until the user re-verifies; nothing is sent or accepted. */
-  status: "ok" | "blocked";
-}>;
-
-/** The one peer identity pinned for a 1:1 chat, with the participant it was served for. */
-/** `verifiedAt`: the person marked the safety numbers as matching (web, L4). */
-export type ChatPin = PinnedPeer & Readonly<{ participantId: string; verifiedAt?: number }>;
-
 /**
- * TOFU for a 1:1 chat: the first verified bundle is pinned. Any later bundle naming another
- * device or other keys (whatever participant the server says it belongs to) replaces the pin
- * as "blocked" until the user re-verifies. The bundle must already have passed
- * verifyDeviceBundle.
+ * The control each side sends once: the joiner's founds the session, and the creator's ends the
+ * joiner's pending phase as soon as it accepts (SPEC §8 consumer rule).
  */
-export function nextChatPin(
-  existing: ChatPin | null,
-  participantId: string,
-  bundle: Pick<DeviceBundleV2, "deviceId" | "deviceSignPk" | "deviceBoxPk">,
-): { pin: ChatPin; keyChanged: boolean } {
-  const same =
-    existing !== null &&
-    existing.deviceId === bundle.deviceId &&
-    existing.signPk === bundle.deviceSignPk &&
-    existing.boxPk === bundle.deviceBoxPk;
-  if (same) return { pin: { ...existing, participantId }, keyChanged: false };
-  return {
-    pin: {
-      participantId,
-      deviceId: bundle.deviceId,
-      signPk: bundle.deviceSignPk,
-      boxPk: bundle.deviceBoxPk,
-      status: existing === null ? "ok" : "blocked",
-    },
-    keyChanged: existing !== null,
-  };
-}
+export const CONTROL_CONNECT = '{"_brnrControl":"connect"}';
 
 export type BrnrE2ee = Readonly<{
   e2ee: E2ee;
-  store: BrnrKeyStore;
-  self: DeviceIdentityKeyPair;
+  store: KeyStore;
+  self: DeviceIdentity;
 }>;
 
-/** The AD for one message. Suite v2 also names the recipient device (SPEC §7.4). */
-export function brnrAd(
-  conversationId: string,
-  senderDeviceId: string,
-  recipientDeviceId: string,
-  suite: SuiteId,
-): AssociatedData {
-  return suite === "x25519-xchacha20poly1305-sha256-v2"
-    ? { conversationId, senderDeviceId, recipientDeviceId, suite, v: 2 }
-    : { conversationId, senderDeviceId, suite, v: 2 };
+/** What the joiner needs to found the session: the creator's bundle and the invite from the link. */
+export type Founding = Readonly<{ bundle: Bundle; commitment: string; psk: string }>;
+
+/** The AD for one message (SPEC §7.3). */
+export function brnrAd(conversationId: string, senderDeviceId: string, recipientDeviceId: string): AssociatedData {
+  return { conversationId, senderDeviceId, recipientDeviceId };
 }
 
 // ── UTF-8 (TextEncoder/TextDecoder where present; Hermes may lack TextDecoder) ──
@@ -111,8 +61,7 @@ export function utf8Encode(s: string): Uint8Array {
 /** Strict: returns null for invalid UTF-8. */
 export function utf8DecodeStrict(b: Uint8Array): string | null {
   try {
-    if (typeof TextDecoder !== "undefined")
-      return new TextDecoder("utf-8", { fatal: true }).decode(b);
+    if (typeof TextDecoder !== "undefined") return new TextDecoder("utf-8", { fatal: true }).decode(b);
     let bin = "";
     for (const x of b) bin += String.fromCharCode(x);
     return decodeURIComponent(escape(bin));
@@ -121,191 +70,121 @@ export function utf8DecodeStrict(b: Uint8Array): string | null {
   }
 }
 
-// ── Receive (SPEC §8.3) ──────────────────────────────────────────────────────
-
-export type ReceiveResult =
-  /** `messageKey` lets the user disclose this message in a report (D14). Keep it in memory only. */
-  | Readonly<{ ok: true; text: string; control: boolean; messageKey: Uint8Array }>
-  | Readonly<{ ok: false; code: E2eeErrorCode | "PEER_BLOCKED" | "INVALID_UTF8" | "UNREADABLE_STATE" }>;
+// ── State ────────────────────────────────────────────────────────────────────
 
 /**
- * Decrypts one message from `peer`, accepting a new session when the message founds one.
- * A failure persists nothing: the message is dropped and the session is unchanged.
+ * The chat's stored session: none yet, a readable one, or one that no longer parses. A lost
+ * session ends the chat on this device (SPEC §8); nothing re-founds it. Read-only.
+ */
+export async function sessionStatus(ctx: BrnrE2ee, conversationId: string): Promise<"none" | "ok" | "lost"> {
+  const cur = await ctx.store.getSession(conversationId);
+  if (cur === null) return "none";
+  try {
+    ctx.e2ee.parseState(cur.serialized);
+    return "ok";
+  } catch (err) {
+    if (isE2eeError(err)) return "lost";
+    throw err;
+  }
+}
+
+// ── Receive ──────────────────────────────────────────────────────────────────
+
+export type ReceiveResult =
+  /**
+   * `messageKey` lets the user disclose this message in a report. Keep it in memory only.
+   * `accepted`: this message founded the session, so the creator now sends its connect control.
+   */
+  | Readonly<{ ok: true; text: string; control: boolean; messageKey: Uint8Array; accepted: boolean }>
+  | Readonly<{ ok: false; code: E2eeErrorCode | "INVALID_UTF8" }>;
+
+/**
+ * Decrypts one message from `senderDeviceId` (the server-attested envelope field), accepting the
+ * session when this device has none. A failure persists nothing: the message is dropped and the
+ * session is unchanged (SPEC §8). A stored state that no longer parses is reported as
+ * E2EE_INVALID_STATE without calling withSession.
  */
 export async function receiveMessage(
   ctx: BrnrE2ee,
   conversationId: string,
-  peer: PinnedPeer,
-  message: MessageV2,
+  senderDeviceId: string,
+  message: MessageV3,
 ): Promise<ReceiveResult> {
-  if (peer.status !== "ok") return { ok: false, code: "PEER_BLOCKED" };
   const { e2ee, store, self } = ctx;
-  const expectedAd = brnrAd(conversationId, peer.deviceId, self.deviceId, message.suite);
-
-  const accept = async (existing: SessionState | null): Promise<SessionState> => {
-    const h = message.handshake;
-    const spk = h ? await store.getSpk(h.spkId) : undefined;
-    const otp = h?.otpId !== undefined ? await store.getOtp(h.otpId) : undefined;
-    const seen = h ? await store.hasAcceptedHandshake(h.spkId, e2ee.handshakeDigest(h)) : false;
-    return e2ee.acceptSession({
-      conversationId,
-      self,
-      // Pinned from a verified bundle, never from the message (SPEC §19.4, F-4).
-      expectedPeerBoxPk: peer.boxPk,
-      expectedPeerSignPk: peer.signPk,
-      message,
-      lookupSpk: (id) => (h && id === h.spkId ? spk : undefined),
-      lookupOtp: (id) => (h && id === h.otpId ? otp : undefined),
-      seenHandshake: () => seen,
-      ...(existing ? { existing } : {}),
-    });
-  };
-
-  try {
-    return await withSession<ReceiveResult>(e2ee, store, peer.deviceId, conversationId, async (state, tracker) => {
-      try {
-        let r;
-        if (state === null) {
-          r = e2ee.decrypt({ state: await accept(null), message, expectedAd });
-        } else {
-          try {
-            r = e2ee.decrypt({ state, message, expectedAd });
-          } catch (err) {
-            if (!(err instanceof E2eeError) || err.code !== "E2EE_SESSION_CONFLICT") throw err;
-            r = e2ee.decrypt({ state: await accept(state), message, expectedAd });
-          }
-        }
-        const text = utf8DecodeStrict(r.plaintext);
-        // The message was consumed either way, so the new state is persisted.
-        const result: ReceiveResult =
-          text === null
-            ? { ok: false, code: "INVALID_UTF8" }
-            : { ok: true, text, control: isControlMessage(text), messageKey: r.messageKey };
-        // 1.1.0's withSession still loads a tracker; it is passed back unchanged.
-        return { state: r.state, tracker, result };
-      } catch (err) {
-        if (!(err instanceof E2eeError)) throw err;
-        return { state: null, tracker: null, result: { ok: false, code: err.code } };
-      }
-    });
-  } catch (err) {
-    if (await deleteIfUnreadable(ctx, peer.deviceId, conversationId, err))
-      return { ok: false, code: "UNREADABLE_STATE" };
-    throw err;
-  }
-}
-
-/**
- * SPEC §19.13: if the stored state or tracker no longer parses, its pending lists are
- * unreadable; delete the session and tracker (the OTP expiry covers the rest).
- */
-async function deleteIfUnreadable(
-  ctx: BrnrE2ee,
-  peerDeviceId: string,
-  conversationId: string,
-  err: unknown,
-): Promise<boolean> {
-  if (!(err instanceof E2eeError)) return false;
-  if (err.code !== "E2EE_INVALID_STATE" && err.code !== "E2EE_UNSUPPORTED_VERSION") return false;
-  const unreadable = await ctx.store.withLock(conversationId, async () => {
-    const cur = await ctx.store.getSession(peerDeviceId, conversationId);
-    if (!cur) return false;
+  if ((await sessionStatus(ctx, conversationId)) === "lost") return { ok: false, code: "E2EE_INVALID_STATE" };
+  const expectedAd = brnrAd(conversationId, senderDeviceId, self.deviceId);
+  return withSession<ReceiveResult>(e2ee, store, conversationId, async (state) => {
     try {
-      if (cur.serialized !== null) ctx.e2ee.parseState(cur.serialized);
-      if (cur.tracker !== null) ctx.e2ee.parseTracker(cur.tracker);
-      return false;
-    } catch {
-      return true;
+      let s = state;
+      if (s === null) {
+        // SPEC §6.4: the prekey is preloaded, and lookupPrekey is synchronous.
+        const hs = message.handshake;
+        const prekey = hs ? await store.getPrekey(hs.prekeyId) : undefined;
+        s = e2ee.acceptSession({
+          conversationId,
+          self,
+          message,
+          lookupPrekey: (id) => (hs && id === hs.prekeyId ? prekey : undefined),
+        });
+      }
+      const r = e2ee.decrypt({ state: s, message, expectedAd });
+      const text = utf8DecodeStrict(r.plaintext);
+      // The message was consumed either way, so the new state is persisted.
+      const result: ReceiveResult =
+        text === null
+          ? { ok: false, code: "INVALID_UTF8" }
+          : { ok: true, text, control: isControlMessage(text), messageKey: r.messageKey, accepted: state === null };
+      return { state: r.state, result };
+    } catch (err) {
+      if (!isE2eeError(err)) throw err;
+      return { state: null, result: { ok: false, code: err.code } };
     }
   });
-  // The delete path flushes whatever pending lists are still readable (SPEC §19.6).
-  if (unreadable) await deleteConversationSession(ctx.e2ee, ctx.store, peerDeviceId, conversationId);
-  return unreadable;
 }
 
 // ── Send ─────────────────────────────────────────────────────────────────────
 
-function bundleMatchesPin(b: DeviceBundleV2, peer: PinnedPeer): boolean {
-  return b.deviceId === peer.deviceId && b.deviceSignPk === peer.signPk && b.deviceBoxPk === peer.boxPk;
-}
-
 /**
- * Encrypts `text` for `peer`, initiating a session when there is none. `takeBundle` returns
- * the peer's latest verified bundle (with its single-use OTP, if any) and must not hand the
- * same OTP out twice. Returns null when there is no session and no bundle yet. The state is
- * persisted before the message is returned (SPEC §19.2).
+ * Encrypts `text` on the chat's session. With no session, `found` founds it (the joiner only,
+ * SPEC §6.3); without `found` this returns null. The state is persisted before the message is
+ * returned (SPEC §10). The recipient is the session's peer.
  */
 export async function sendText(
   ctx: BrnrE2ee,
   conversationId: string,
-  peer: PinnedPeer,
   text: string,
-  takeBundle: () => DeviceBundleV2 | null,
-): Promise<MessageV2 | null> {
-  if (peer.status !== "ok") return null;
+  found: Founding | null = null,
+): Promise<MessageV3 | null> {
   const { e2ee, store, self } = ctx;
   const plaintext = utf8Encode(text);
+  return withSession<MessageV3 | null>(e2ee, store, conversationId, async (state) => {
+    let s = state;
+    if (s === null) {
+      if (found === null) return { state: null, result: null };
+      s = e2ee.initiateSession({
+        conversationId,
+        self,
+        peerBundle: found.bundle,
+        commitment: found.commitment,
+        psk: found.psk,
+      });
+    }
+    const ad = brnrAd(conversationId, self.deviceId, e2ee.inspectSession(s).peerDeviceId);
+    const r = e2ee.encrypt({ state: s, plaintext, ad });
+    return { state: r.state, result: r.message };
+  });
+}
+
+// ── Safety numbers (SPEC §11) ────────────────────────────────────────────────
+
+/** The safety number of the chat's session, or null when there is none or it doesn't parse. Read-only. */
+export async function sessionSafetyNumber(ctx: BrnrE2ee, conversationId: string): Promise<SafetyNumber | null> {
+  const cur = await ctx.store.getSession(conversationId);
+  if (cur === null) return null;
   try {
-    return await withSession<MessageV2 | null>(e2ee, store, peer.deviceId, conversationId, async (state) => {
-      let s = state;
-      if (s === null) {
-        const bundle = takeBundle();
-        if (bundle === null || !bundleMatchesPin(bundle, peer)) return { state: null, tracker: null, result: null };
-        s = e2ee.initiateSession({ conversationId, self, peerBundle: bundle });
-      }
-      const ad = brnrAd(conversationId, self.deviceId, peer.deviceId, e2ee.inspectSession(s).suite);
-      const r = e2ee.encrypt({ state: s, plaintext, ad });
-      return { state: r.state, tracker: null, result: r.message };
-    });
+    return ctx.e2ee.safetyNumber(ctx.e2ee.parseState(cur.serialized));
   } catch (err) {
-    if (await deleteIfUnreadable(ctx, peer.deviceId, conversationId, err)) return null;
+    if (isE2eeError(err)) return null;
     throw err;
   }
-}
-
-// ── Delete (SPEC §8.5, §19.6, §19.11) ────────────────────────────────────────
-
-/**
- * Deletes one session and its tracker. Pending OTP deletions and replay records are flushed
- * first. Every BRNR path that deletes a session goes through here.
- */
-export async function deleteConversationSession(
-  e2ee: E2ee,
-  store: BrnrKeyStore,
-  peerDeviceId: string,
-  conversationId: string,
-): Promise<void> {
-  await store.withLock(conversationId, async () => {
-    const cur = await store.getSession(peerDeviceId, conversationId);
-    if (cur === null) return;
-    let info = null;
-    try {
-      info = cur.serialized === null ? null : e2ee.inspectSession(e2ee.parseState(cur.serialized));
-    } catch {
-      // Unreadable: nothing to flush (SPEC §19.13); the OTP expiry covers it.
-    }
-    if (info !== null && (info.pendingOtpDeletes.length > 0 || info.pendingReplayRecords.length > 0)) {
-      await store.putSession(peerDeviceId, conversationId, null, cur.version, {
-        deleteOtpIds: info.pendingOtpDeletes,
-        acceptedHandshakes: info.pendingReplayRecords,
-      });
-      for (const id of info.pendingOtpDeletes) await store.deleteOtp(id);
-    }
-    await store.deleteSession(peerDeviceId, conversationId);
-  });
-}
-
-// ── Safety numbers (plan §8 step 6a) ─────────────────────────────────────────
-
-/** BRNR has no accounts: the device signPk stands in for accountSignPk, deviceId for stableId. */
-export function brnrSafetyNumber(
-  e2ee: E2ee,
-  self: DeviceIdentityKeyPair,
-  peer: Pick<PinnedPeer, "deviceId" | "signPk">,
-): { digits: string; groups: string[]; number: ReturnType<E2ee["computeSafetyNumber"]> } {
-  const n = e2ee.computeSafetyNumber({
-    local: { accountSignPk: self.signPk, stableId: self.deviceId },
-    remote: { accountSignPk: peer.signPk, stableId: peer.deviceId },
-  });
-  return { digits: n.digits, groups: n.groups, number: n };
 }

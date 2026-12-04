@@ -26,27 +26,42 @@ type Member = ReturnType<typeof member>;
 /** A browser in one chat: its chat-scoped identity (D3) and seat secret (D1). */
 function member() {
   const deviceId = crypto.randomUUID();
-  const device = lib.generateDeviceIdentity(deviceId);
-  const spk = lib.generateSignedPrekey(device, 1);
+  const device = lib.generateIdentity(deviceId);
   return {
     deviceId,
     device,
-    bundle: lib.buildDeviceBundle({ device, spk }),
+    hello: { deviceId, boxPk: device.boxPk },
     secret: randomBytes(32).toString('base64url'),
   };
 }
 
-/** A canonical v2 message from `from` in `chatId`, as the client sends it. */
+/** `m`'s prekey, bundle and invite for `chatId`, as the creator makes them (SPEC §5). */
+function open(chatId: string, m: Member) {
+  const prekey = lib.generatePrekey({ conversationId: chatId, prekeyId: 1 });
+  const bundle = lib.buildBundle({ device: m.device, prekey });
+  return {
+    prekey,
+    bundle,
+    invite: lib.createInvite({ conversationId: chatId, bundle, prekey }),
+  };
+}
+
+/**
+ * A canonical founding MessageV3 from `from` to `to` in `chatId`, as the client sends it:
+ * `from` initiates with a bundle and invite of `to`'s. The server checks only shape and AD.
+ */
 function e2eeBody(
   chatId: string,
   from: Member,
   to: Member,
   plaintext: Uint8Array = new TextEncoder().encode('hi'),
 ): string {
+  const { bundle, invite } = open(chatId, to);
   const state = lib.initiateSession({
     conversationId: chatId,
     self: from.device,
-    peerBundle: to.bundle,
+    peerBundle: bundle,
+    ...invite,
   });
   const { message } = lib.encrypt({
     state,
@@ -55,8 +70,6 @@ function e2eeBody(
       conversationId: chatId,
       senderDeviceId: from.deviceId,
       recipientDeviceId: to.deviceId,
-      suite: 'x25519-xchacha20poly1305-sha256-v2' as const,
-      v: 2,
     },
   });
   return lib.canonicalJson(message);
@@ -174,8 +187,8 @@ async function harness(env: { SESSION_GRACE_SEC?: number } = {}) {
         chatId,
         intent,
         seatSecret: m.secret,
-        e2eeProtocol: 2,
-        e2eeDeviceBundle: m.bundle,
+        e2eeProtocol: 3,
+        e2eeDevice: m.hello,
       },
       (r) => (ack = r),
     );
@@ -188,21 +201,21 @@ async function harness(env: { SESSION_GRACE_SEC?: number } = {}) {
     await seats.create(chatId, ttl, {
       participantId: creator.deviceId,
       deviceId: creator.deviceId,
-      boxPk: creator.bundle.deviceBoxPk,
+      boxPk: creator.device.boxPk,
       secretHash: hashSeatSecret(creator.secret),
     });
-    return { chatId, creator };
+    return { chatId, creator, ...open(chatId, creator) };
   }
 
   /** A chat with both seats taken and both sockets connected. */
   async function pairedChat(ttl: '1h' | 'session' = '1h') {
-    const { chatId, creator } = await createChat(ttl);
+    const { chatId, creator, bundle } = await createChat(ttl);
     const joiner = member();
     const a = socket();
     const b = socket();
     expect((await hello(a, chatId, creator)).ok).toBe(true);
     expect((await hello(b, chatId, joiner, 'claim')).ok).toBe(true);
-    return { chatId, creator, joiner, a, b };
+    return { chatId, creator, joiner, a, b, bundle };
   }
 
   return {
@@ -326,13 +339,10 @@ describe('ChatGateway (real Redis)', () => {
         code: 'NOT_SEATED',
       });
       // The right secret, but the deviceId re-keyed: a key swap (P-B3).
-      const other = lib.generateDeviceIdentity(creator.deviceId);
+      const other = lib.generateIdentity(creator.deviceId);
       const swapped = {
         ...creator,
-        bundle: lib.buildDeviceBundle({
-          device: other,
-          spk: lib.generateSignedPrekey(other, 1),
-        }),
+        hello: { deviceId: creator.deviceId, boxPk: other.boxPk },
       };
       expect(await h.hello(h.socket(), chatId, swapped)).toEqual({
         ok: false,
@@ -349,26 +359,38 @@ describe('ChatGateway (real Redis)', () => {
       expect(a.events(ChatEvents.Presence)).toEqual([]);
     });
 
-    it('refuses a v1 hello as CLIENT_OUTDATED', async () => {
-      let ack: any;
-      await h.gateway.onClientHello(
-        h.socket(),
+    it('refuses a v1 or protocol-2 hello as CLIENT_OUTDATED', async () => {
+      const { chatId, creator } = await h.createChat();
+      for (const raw of [
+        { accessToken: 't', chatId, participantId: 'p'.repeat(16) },
         {
           accessToken: 't',
-          chatId: newChatCode(),
-          participantId: 'p'.repeat(16),
+          chatId,
+          intent: 'rejoin',
+          seatSecret: creator.secret,
+          e2eeProtocol: 2,
+          e2eeDeviceBundle: { deviceId: creator.deviceId },
         },
-        (r) => (ack = r),
-      );
-      expect(ack).toEqual({ ok: false, code: 'CLIENT_OUTDATED' });
+      ]) {
+        let ack: any;
+        await h.gateway.onClientHello(h.socket(), raw, (r) => (ack = r));
+        expect(ack).toEqual({ ok: false, code: 'CLIENT_OUTDATED' });
+      }
     });
 
-    it('refuses a hello whose bundle is invalid or unsigned', async () => {
+    it('refuses a hello whose e2eeDevice is malformed', async () => {
       const { chatId, creator } = await h.createChat();
-      const other = member().bundle;
-      for (const bundle of [
-        { ...creator.bundle, spkPk: other.spkPk },
-        { v: 2 },
+      const pk = creator.device.boxPk;
+      // A 43rd char with a spare bit set: not canonical base64url of 32 bytes.
+      const nonCanonical = pk.slice(0, 42) + (pk[42] === 'B' ? 'C' : 'B');
+      for (const e2eeDevice of [
+        { deviceId: creator.deviceId, boxPk: nonCanonical },
+        { deviceId: creator.deviceId, boxPk: pk + 'A' },
+        { deviceId: 'short', boxPk: pk },
+        { deviceId: creator.deviceId + '/x', boxPk: pk },
+        { deviceId: creator.deviceId },
+        { deviceId: creator.deviceId, boxPk: pk, signPk: pk },
+        'nope',
       ]) {
         let ack: any;
         await h.gateway.onClientHello(
@@ -378,8 +400,8 @@ describe('ChatGateway (real Redis)', () => {
             chatId,
             intent: 'rejoin',
             seatSecret: creator.secret,
-            e2eeProtocol: 2,
-            e2eeDeviceBundle: bundle,
+            e2eeProtocol: 3,
+            e2eeDevice,
           },
           (r) => (ack = r),
         );
@@ -408,8 +430,8 @@ describe('ChatGateway (real Redis)', () => {
           chatId,
           intent: 'rejoin',
           seatSecret: creator.secret,
-          e2eeProtocol: 2,
-          e2eeDeviceBundle: creator.bundle,
+          e2eeProtocol: 3,
+          e2eeDevice: creator.hello,
         },
         (r) => (ack = r),
       );
@@ -427,8 +449,8 @@ describe('ChatGateway (real Redis)', () => {
           chatId,
           intent: 'rejoin',
           seatSecret: creator.secret,
-          e2eeProtocol: 2,
-          e2eeDeviceBundle: creator.bundle,
+          e2eeProtocol: 3,
+          e2eeDevice: creator.hello,
         },
         (r) => (ack = r),
       );
@@ -571,17 +593,18 @@ describe('ChatGateway (real Redis)', () => {
       );
     });
 
-    describe('E2EE bodies (SPEC §19.9)', () => {
+    describe('E2EE bodies (SPEC §16.9)', () => {
       it('the cap equals the library MAX_WIRE_BYTES', () => {
         expect(MAX_E2EE_BODY_BYTES).toBe(LIMITS.MAX_WIRE_BYTES);
       });
 
-      it('rejects non-canonical JSON, another sender, v1 and plaintext bodies', async () => {
+      it('rejects non-canonical JSON, another sender or recipient, v1 and plaintext bodies', async () => {
         const { chatId, creator, joiner, a } = await h.pairedChat();
         const ok = e2eeBody(chatId, creator, joiner);
         for (const [body, bodyType] of [
           [JSON.stringify(JSON.parse(ok), null, 1), 'e2ee'],
           [e2eeBody(chatId, joiner, creator), 'e2ee'],
+          [e2eeBody(chatId, creator, member()), 'e2ee'],
           [JSON.stringify({ v: 1, suite: 'double_ratchet' }), 'e2ee'],
           [ok + ' '.repeat(MAX_E2EE_BODY_BYTES), 'e2ee'],
           ['hello', 'plaintext'],
@@ -804,24 +827,22 @@ describe('ChatGateway (real Redis)', () => {
       expect(burn).toHaveBeenCalledWith({ ok: false, code: 'INTERNAL' });
     });
 
-    it('serves no bundle for a seat that left', async () => {
-      const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: joiner.bundle,
-      });
-      await h.gateway.onLeave(b, jest.fn());
-      await h.gateway.onPrekeyBundleRequest(a, {
-        v: 1,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-      });
-      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toMatchObject({
-        found: false,
-      });
+    it("deletes the creator's bundle when the creator leaves", async () => {
+      const { chatId, creator, a, bundle } = await h.pairedChat();
+      const ack = jest.fn();
+      await h.gateway.onPrekeyBundlePublish(
+        a,
+        { v: 3, chatId, participantId: creator.deviceId, bundle },
+        ack,
+      );
+      expect(ack).toHaveBeenCalledWith({ ok: true });
+      await h.gateway.onLeave(a, jest.fn());
+      expect(
+        await new PrekeyBundleRepo(h.redis, h.config).get(
+          chatId,
+          creator.deviceId,
+        ),
+      ).toBeNull();
     });
   });
 
@@ -907,52 +928,108 @@ describe('ChatGateway (real Redis)', () => {
     });
   });
 
-  describe('prekeys', () => {
+  describe('bundle publish', () => {
     beforeEach(async () => {
       h = await harness();
     });
 
-    it('serves the verified bundle as published, with no otp or remainingOtpCount', async () => {
-      const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: joiner.bundle,
+    const stored = (chatId: string, pid: string) =>
+      new PrekeyBundleRepo(h.redis, h.config).get(chatId, pid);
+
+    const publish = async (
+      sock: any,
+      chatId: string,
+      pid: string,
+      bundle: unknown,
+      v: unknown = 3,
+    ) => {
+      const ack = jest.fn();
+      await h.gateway.onPrekeyBundlePublish(
+        sock,
+        { v, chatId, participantId: pid, bundle },
+        ack,
+      );
+      return ack.mock.calls[0][0];
+    };
+
+    it("acks the creator's bundle and stores it as published until the chat ends", async () => {
+      const { chatId, creator, bundle, a } = await h.pairedChat();
+      expect(await publish(a, chatId, creator.deviceId, bundle)).toEqual({
+        ok: true,
       });
-      await h.gateway.onPrekeyBundleRequest(a, {
-        v: 1,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-      });
-      const r = a.events(ChatEvents.PrekeyBundleResponse).at(-1);
-      expect(r).toEqual({
-        v: 2,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-        found: true,
-        bundle: joiner.bundle,
-      });
-      expect(() =>
-        lib.verifyDeviceBundle(lib.parseBundle(r.bundle)),
-      ).not.toThrow();
-      // Repeated requests serve the same bundle: nothing is popped.
-      await h.gateway.onPrekeyBundleRequest(a, {
-        v: 1,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-      });
-      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toEqual(r);
-      expect(b.events(ChatEvents.PrekeyBundleRequest)).toEqual([]);
-      const ack = await h.hello(h.socket(), chatId, joiner);
-      expect(ack.ok).toBe(true);
-      expect(ack).not.toHaveProperty('otpCount');
+      expect((await stored(chatId, creator.deviceId))?.bundle).toEqual(bundle);
+      const key = (await h.keys()).find((k) => k.includes(':prekey:'))!;
+      const { chatEndsAt } = (await h.seats.getRecord(chatId))!;
+      expect(await h.redis.raw.pExpireTime(key)).toBe(chatEndsAt);
     });
 
-    it('no longer handles chat:one_time_prekeys_publish', () => {
+    it("refuses the joiner's bundle with FORBIDDEN: only the creator publishes", async () => {
+      const { chatId, joiner, b } = await h.pairedChat();
+      const own = open(chatId, joiner).bundle;
+      expect(await publish(b, chatId, joiner.deviceId, own)).toEqual({
+        ok: false,
+        code: 'FORBIDDEN',
+      });
+      expect(await stored(chatId, joiner.deviceId)).toBeNull();
+    });
+
+    it('accepts an identical bundle publish again as a no-op', async () => {
+      const { chatId, creator, bundle, a } = await h.pairedChat();
+      for (let i = 0; i < 2; i++)
+        expect(await publish(a, chatId, creator.deviceId, bundle)).toEqual({
+          ok: true,
+        });
+      expect((await stored(chatId, creator.deviceId))?.bundle).toEqual(bundle);
+    });
+
+    it('refuses a different second bundle publish: the first one wins until the chat ends', async () => {
+      const { chatId, creator, bundle, a } = await h.pairedChat();
+      expect(await publish(a, chatId, creator.deviceId, bundle)).toEqual({
+        ok: true,
+      });
+      // Same device, a new prekey: a valid bundle, but not the first one.
+      const rotated = open(chatId, creator).bundle;
+      expect(rotated.prekeyPk).not.toBe(bundle.prekeyPk);
+      expect(await publish(a, chatId, creator.deviceId, rotated)).toEqual({
+        ok: false,
+        code: 'BAD_PAYLOAD',
+      });
+      expect((await stored(chatId, creator.deviceId))?.bundle).toEqual(bundle);
+    });
+
+    it("refuses a bundle with another box key or device id than the seat's, a bad shape, or v2", async () => {
+      const { chatId, creator, bundle, a } = await h.pairedChat();
+      const rekeyed = member();
+      const swappedKey = open(chatId, {
+        ...rekeyed,
+        device: lib.generateIdentity(creator.deviceId),
+      }).bundle;
+      const otherDevice = open(chatId, rekeyed).bundle;
+      const { kemEk: _k, ...missing } = bundle;
+      for (const [b, v] of [
+        [swappedKey, 3],
+        [otherDevice, 3],
+        [missing, 3],
+        [{ ...bundle, extra: 1 }, 3],
+        [{ ...bundle, v: 2 }, 3],
+        [bundle, 2],
+      ] as const)
+        expect(await publish(a, chatId, creator.deviceId, b, v)).toEqual({
+          ok: false,
+          code: 'BAD_PAYLOAD',
+        });
+      expect(await stored(chatId, creator.deviceId)).toBeNull();
+    });
+
+    it("refuses a publish naming another participant than the socket's seat", async () => {
+      const { chatId, joiner, bundle, a } = await h.pairedChat();
+      expect(await publish(a, chatId, joiner.deviceId, bundle)).toEqual({
+        ok: false,
+        code: 'BAD_PAYLOAD',
+      });
+    });
+
+    it('no longer handles chat:one_time_prekeys_publish or bundle requests', () => {
       const proto = ChatGateway.prototype as unknown as object;
       const events = Object.getOwnPropertyNames(proto).map((k) => {
         const fn: unknown = Object.getOwnPropertyDescriptor(proto, k)?.value;
@@ -961,149 +1038,13 @@ describe('ChatGateway (real Redis)', () => {
           : undefined;
       });
       expect(events).toContain(ChatEvents.PrekeyBundlePublish);
-      expect(events).not.toContain('chat:one_time_prekeys_publish');
-      expect(Object.values(ChatEvents)).not.toContain(
+      for (const gone of [
         'chat:one_time_prekeys_publish',
-      );
-    });
-
-    it('pushes a bundle requested before it existed, once, when it lands (COR-1)', async () => {
-      const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      await h.gateway.onPrekeyBundleRequest(a, {
-        v: 1,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-      });
-      expect(b.events(ChatEvents.PrekeyBundleRequest)).toHaveLength(1);
-      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(1); // the not-found
-      const publish = {
-        v: 2 as const,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: joiner.bundle,
-      };
-      await h.gateway.onPrekeyBundlePublish(b, publish);
-      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toEqual({
-        v: 2,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-        found: true,
-        bundle: joiner.bundle,
-      });
-      await h.gateway.onPrekeyBundlePublish(b, publish);
-      expect(a.events(ChatEvents.PrekeyBundleResponse)).toHaveLength(2);
-    });
-
-    it('keeps a waiter until the chat ends (COR-1)', async () => {
-      const { chatId, creator, joiner, a, b } = await h.pairedChat();
-      await h.gateway.onPrekeyBundleRequest(a, {
-        v: 1,
-        chatId,
-        requesterParticipantId: creator.deviceId,
-        targetParticipantId: joiner.deviceId,
-      });
-      const waiter = (await h.keys()).find((k) => k.includes('prekey_waiter'))!;
-      const { chatEndsAt } = (await h.seats.getRecord(chatId))!;
-      const ttl = await h.redis.raw.pTTL(waiter);
-      expect(Math.abs(Date.now() + ttl - chatEndsAt)).toBeLessThan(5_000);
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: joiner.bundle,
-      });
-      expect(a.events(ChatEvents.PrekeyBundleResponse).at(-1)).toMatchObject({
-        found: true,
-        bundle: joiner.bundle,
-      });
-    });
-
-    it('rejects a bundle with a bad signature, for another device, with an OTP, or v1', async () => {
-      const { chatId, joiner, b } = await h.pairedChat();
-      const other = member().bundle;
-      const [otp] = lib.generateOneTimePrekeys(1, 1);
-      for (const [v, bundle] of [
-        [2, { ...joiner.bundle, spkPk: other.spkPk }],
-        [2, other],
-        [2, { ...joiner.bundle, otp: { otpId: 1, pk: otp.pk } }],
-        [1, joiner.bundle],
-      ] as const)
-        await h.gateway.onPrekeyBundlePublish(b, {
-          v,
-          chatId,
-          participantId: joiner.deviceId,
-          bundle,
-        });
-      expect(b.events(ChatEvents.Error)).toHaveLength(4);
-      expect(
-        await new PrekeyBundleRepo(h.redis, h.config).get(
-          chatId,
-          joiner.deviceId,
-        ),
-      ).toBeNull();
-    });
-
-    const stored = (chatId: string, pid: string) =>
-      new PrekeyBundleRepo(h.redis, h.config).get(chatId, pid);
-
-    it("refuses a bundle publish for the seat's device id with another box key", async () => {
-      const { chatId, joiner, b } = await h.pairedChat();
-      const other = lib.generateDeviceIdentity(joiner.deviceId);
-      const swapped = lib.buildDeviceBundle({
-        device: other,
-        spk: lib.generateSignedPrekey(other, 1),
-      });
-      await h.gateway.onPrekeyBundlePublish(b, {
-        v: 2,
-        chatId,
-        participantId: joiner.deviceId,
-        bundle: swapped,
-      });
-      expect(b.events(ChatEvents.Error)).toEqual([{ code: 'BAD_PAYLOAD' }]);
-      expect(await stored(chatId, joiner.deviceId)).toBeNull();
-    });
-
-    it('refuses a different second bundle publish: the first one wins until the chat ends', async () => {
-      const { chatId, joiner, b } = await h.pairedChat();
-      const publish = (bundle: unknown) =>
-        h.gateway.onPrekeyBundlePublish(b, {
-          v: 2,
-          chatId,
-          participantId: joiner.deviceId,
-          bundle,
-        });
-      await publish(joiner.bundle);
-      // Same device keys, a new signed prekey: a valid bundle, but not the first one.
-      const rotated = lib.buildDeviceBundle({
-        device: joiner.device,
-        spk: lib.generateSignedPrekey(joiner.device, 1),
-      });
-      expect(rotated.spkPk).not.toBe(joiner.bundle.spkPk);
-      await publish(rotated);
-      expect(b.events(ChatEvents.Error)).toEqual([{ code: 'BAD_PAYLOAD' }]);
-      expect((await stored(chatId, joiner.deviceId))?.bundle).toEqual(
-        joiner.bundle,
-      );
-      const key = (await h.keys()).find((k) => k.includes(':prekey:'))!;
-      const { chatEndsAt } = (await h.seats.getRecord(chatId))!;
-      expect(await h.redis.raw.pExpireTime(key)).toBe(chatEndsAt);
-    });
-
-    it('accepts an identical bundle publish again as a no-op', async () => {
-      const { chatId, joiner, b } = await h.pairedChat();
-      for (let i = 0; i < 2; i++)
-        await h.gateway.onPrekeyBundlePublish(b, {
-          v: 2,
-          chatId,
-          participantId: joiner.deviceId,
-          bundle: joiner.bundle,
-        });
-      expect(b.events(ChatEvents.Error)).toEqual([]);
-      expect((await stored(chatId, joiner.deviceId))?.bundle).toEqual(
-        joiner.bundle,
-      );
+        'chat:prekey_bundle_request',
+      ]) {
+        expect(events).not.toContain(gone);
+        expect(Object.values(ChatEvents)).not.toContain(gone);
+      }
     });
   });
 

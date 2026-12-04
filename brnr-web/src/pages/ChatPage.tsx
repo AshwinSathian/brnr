@@ -511,23 +511,29 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     [sendReport, showToast],
   );
 
+  // The link carries the invite, so it exists only once the server holds our bundle (SPEC §16.4).
+  const inviteLink = state.invite ? chatLink(chatId, state.chatTtl, state.invite) : null;
+
   const handleShare = useCallback(() => {
-    void shareLink(chatLink(chatId, state.chatTtl)).then((r) => {
+    if (!inviteLink) return;
+    void shareLink(inviteLink).then((r) => {
       if (r === "copied") showToast({ message: "Link copied", kind: "success" });
-      else if (r === "failed") {
-        // Neither Web Share nor the clipboard: select the code for a manual copy.
-        const el = document.querySelector("[data-code]") ?? document.querySelector(".chat-header-code");
-        if (el) window.getSelection()?.selectAllChildren(el);
-        showToast({ message: "Couldn't copy. The code is selected: copy it by hand.", kind: "error" });
-      }
+      else if (r === "failed") showToast({ message: "Couldn't share or copy the link. Show the QR code instead.", kind: "error" });
     });
-  }, [chatId, state.chatTtl, showToast]);
+  }, [inviteLink, showToast]);
 
   const handleCopyCode = useCallback(() => {
     void copyText(chatId).then((r) =>
       showToast(r === "copied" ? { message: "Code copied", kind: "success" } : { message: "Couldn't copy the code.", kind: "error" }),
     );
   }, [chatId, showToast]);
+
+  const handleCopyLink = useCallback(() => {
+    if (!inviteLink) return;
+    void copyText(inviteLink).then((r) =>
+      showToast(r === "copied" ? { message: "Link copied", kind: "success" } : { message: "Couldn't copy the link.", kind: "error" }),
+    );
+  }, [inviteLink, showToast]);
 
   const handleNotify = useCallback(() => {
     void askToNotify().then(setNotify);
@@ -676,8 +682,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             <CodeCard
               chatId={chatId}
               chatTtl={state.chatTtl}
+              link={inviteLink}
               onShare={handleShare}
-              onCopyCode={handleCopyCode}
+              onCopyLink={handleCopyLink}
               notify={notify}
               onNotify={handleNotify}
             />

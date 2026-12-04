@@ -6,12 +6,12 @@ import { Button } from "../components/ui/Button";
 import { RadioGroup } from "../components/ui/RadioGroup";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { usePreferences } from "../hooks/usePreferences";
-import { checkChatAvailability, createChat } from "../api/chats";
+import { createChat } from "../api/chats";
 import { apiErrorKind } from "../api/client";
-import { ensureSeat, getSeat, listSeats, type SeatRecord } from "../crypto/e2ee";
+import { getSeat, listSeats, type SeatRecord } from "../crypto/e2ee";
 import { openSeats } from "../lib/returnList";
 import { exitedAt, forgetStaleExit } from "../lib/quickExit";
-import { parseInvite } from "../lib/chatCode";
+import { chatLink, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
 import { Fuse } from "../components/chat/Fuse";
@@ -20,7 +20,7 @@ const BUSY = "BRNR is busy right now. Try again in a minute.";
 
 /**
  * One action (O5, UX-1): Start a chat, with its timer as a fuse of four choices under it (the
- * longer the timer, the longer the lit fuse) and one field for a code or a pasted link. Nothing here calls the API until a button is pressed (WQ-4).
+ * longer the timer, the longer the lit fuse) and one field for a pasted invite link. Nothing here calls the API until a button is pressed (WQ-4).
  */
 export function StartPage(): React.ReactElement {
   const navigate = useNavigate();
@@ -51,28 +51,30 @@ export function StartPage(): React.ReactElement {
     };
   }, []);
 
-  /** Normalise → (this browser's own seat: straight in) → availability → claim on /chat. */
+  /**
+   * This browser's own seat: straight in. Otherwise only a whole invite link joins (links only):
+   * a code without the invite can't found an encrypted chat, so it is refused before any claim,
+   * and the invite page checks the rest.
+   */
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
-    const invite = parseInvite(code.trim());
-    if (!invite) {
-      setCodeError("That isn't a BRNR code or link. Codes are 12 letters and numbers.");
+    const link = parseInvite(code.trim());
+    if (!link) {
+      setCodeError("That isn't a BRNR link. Paste the whole link you were sent.");
       return;
     }
-    const id = invite.code;
     setChecking(true);
     setCodeError("");
     try {
-      if (await getSeat(id)) return openChat(navigate, id);
-      const status = await checkChatAvailability(id);
-      if (status === "not_found") setCodeError("No chat with that code. Check it with whoever sent it.");
-      else if (status === "unavailable") setCodeError("That chat already has two people, or it has ended.");
-      else {
-        await ensureSeat(id);
-        openChat(navigate, id);
+      if (await getSeat(link.code)) return openChat(navigate, link.code);
+      if (!link.invite) {
+        setCodeError("That link is missing its key. Paste the whole link you were sent.");
+        return;
       }
-    } catch (err) {
-      setCodeError(apiErrorKind(err) === "busy" ? BUSY : "Couldn't check that code. Check your connection, then try again.");
+      const url = new URL(chatLink(link.code, link.ttl, link.invite));
+      void navigate(url.pathname + url.hash);
+    } catch {
+      setCodeError("Couldn't open that link here. This browser may not allow storage. Try again.");
     } finally {
       setChecking(false);
     }
@@ -160,21 +162,18 @@ export function StartPage(): React.ReactElement {
           )}
 
           <form className="start-join" onSubmit={(e) => void handleJoin(e)} noValidate>
-            <label htmlFor="join-code" className="section-label">Have a code or link?</label>
+            <label htmlFor="join-code" className="section-label">Have a link?</label>
             <div className="start-join-row">
               <input
                 id="join-code"
                 className="field mono"
                 value={code}
                 onChange={(e) => {
-                  // One case everywhere (UX-12): codes are lowercase. Mid-string edits wait for
-                  // blur, so the caret doesn't jump.
-                  const v = e.target.value;
-                  setCode(e.target.selectionStart === v.length ? v.toLowerCase() : v);
+                  // Never re-cased: the invite in a link's fragment is case-sensitive.
+                  setCode(e.target.value);
                   setCodeError("");
                 }}
-                onBlur={() => setCode((v) => v.toLowerCase())}
-                placeholder="xxxx xxxx xxxx"
+                placeholder="Paste the invite link"
                 autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"

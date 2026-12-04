@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToChat, goToStart, mockAuth, randomChatId, observe } from "./helpers";
+import { goToChat, goToStart, makeInvite, mockAuth, mockChatAvailability, randomChatId, observe } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
   test("/start always shows start page", async ({ page }) => {
@@ -36,31 +36,106 @@ test.describe("Routing & Deep Links", () => {
   // availability check, which claims nothing); the seat is claimed on /chat after the tap.
   const CHECK_ONLY = /\/v1\/(auth\/burner|chats\/availability)$/;
 
-  test("/c#<code> reads the fragment, drops it from the URL, and claims nothing before the tap", async ({ page }) => {
+  test("/c#<link> keeps the invite out of every request and claims nothing before the tap", async ({ page }) => {
     await goToStart(page);
-    const id = randomChatId();
+    const { code, bundle, link } = makeInvite();
+    await mockChatAvailability(page, "waiting", bundle);
     const urls: string[] = [];
+    const sockets: string[] = [];
     page.on("request", (r) => urls.push(r.url()));
-    await page.goto(`/c#${id.toUpperCase()}`);
+    page.on("websocket", (ws) => sockets.push(ws.url()));
+    const [, , commitment, psk] = link.split(".") as [string, string, string, string];
+    await page.goto(link.replace(code, code.toUpperCase()));
     await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
-    await expect(page).toHaveURL(/\/c$/);
-    expect(page.url()).not.toContain(id);
-    await expect(page.getByText(`${id.slice(0, 4)} ${id.slice(4, 8)} ${id.slice(8)}`)).toBeVisible();
+    await expect(page.getByText(`${code.slice(0, 4)} ${code.slice(4, 8)} ${code.slice(8)}`)).toBeVisible();
     await observe(page, 500);
     expect(urls.filter((u) => u.includes("/v1/") && !CHECK_ONLY.test(u))).toEqual([]);
-    expect(urls.some((u) => u.includes(id))).toBe(false);
+    expect(sockets).toEqual([]);
+    expect(urls.some((u) => u.includes(code) || u.includes(commitment) || u.includes(psk))).toBe(false);
 
     await page.getByRole("button", { name: "Join this chat" }).click();
     await expect(page).toHaveURL(/\/chat$/);
-    expect(page.url()).not.toContain(id);
+    expect(page.url()).not.toContain(code);
+    expect(page.url()).not.toContain(psk);
+    // The invite never goes into history state (SEC-7).
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(psk);
+  });
+
+  // Links only: a code alone can't found an encrypted chat, so the page refuses it and opens no socket.
+  for (const [what, path] of [
+    ["a bare code", () => `/c#${randomChatId()}`],
+    ["a code and timer", () => `/c#${randomChatId()}.4h`],
+    ["a cut invite", () => makeInvite().link.slice(0, -4)],
+  ] as const) {
+    test(`${what} is refused as missing its key, with no claim`, async ({ page }) => {
+      await goToStart(page);
+      const sockets: string[] = [];
+      const api: string[] = [];
+      page.on("websocket", (ws) => sockets.push(ws.url()));
+      page.on("request", (r) => r.url().includes("/v1/chats") && api.push(r.url()));
+      await page.goto(path());
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link is missing its key.");
+      await expect(page.getByText("Ask whoever sent it for the whole link.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+      await observe(page, 500);
+      expect(sockets).toEqual([]);
+      expect(api).toEqual([]);
+    });
+  }
+
+  test("a waiting chat with no bundle yet is not ready; Try again picks it up once published", async ({ page }) => {
+    await goToStart(page);
+    const { bundle, link } = makeInvite();
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not ready yet. Try again in a moment.");
+    await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+    await mockChatAvailability(page, "waiting", bundle);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
+  });
+
+  test("a slow check shows not ready, and its late answer still brings the Join button", async ({ page }) => {
+    await goToStart(page);
+    const { bundle, link } = makeInvite();
+    await page.route("**/v1/chats/availability", async (route) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "waiting", bundle }) });
+    });
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not ready yet. Try again in a moment.");
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible({ timeout: 5000 });
+  });
+
+  test("a rate-limited check says so instead of not ready", async ({ page }) => {
+    await goToStart(page);
+    const { link } = makeInvite();
+    await page.route("**/v1/chats/availability", (route) =>
+      route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code: "RATE_LIMITED" }) }),
+    );
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Too many tries. Wait a minute, then try again.");
+    await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+  });
+
+  test("a bundle that doesn't match the link's commitment is refused", async ({ page }) => {
+    await goToStart(page);
+    const { code, link } = makeInvite();
+    await mockChatAvailability(page, "waiting", makeInvite(code).bundle);
+    const sockets: string[] = [];
+    page.on("websocket", (ws) => sockets.push(ws.url()));
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link doesn't match this chat.");
+    await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+    expect(sockets).toEqual([]);
   });
 
   test("the invite page explains itself and shows the timer from the link, with no claim before the tap (UX-10)", async ({ page }) => {
     await goToStart(page);
-    const id = randomChatId();
+    const { code, bundle, link } = makeInvite(randomChatId(), "4h");
+    await mockChatAvailability(page, "waiting", bundle);
     const reqs: Array<{ url: string; type: string }> = [];
     page.on("request", (r) => reqs.push({ url: r.url(), type: r.resourceType() }));
-    await page.goto(`/c#${id}.4h`);
+    await page.goto(link);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Someone invited you to a burner chat");
     await expect(page.getByText("This link says: messages burn 4 hours after they're sent, or when the chat ends if that's sooner.")).toBeVisible();
     await expect(page.getByText("Only one person can join with this link.")).toBeVisible();
@@ -71,16 +146,18 @@ test.describe("Routing & Deep Links", () => {
     // The page load fetches the app's own files; the app only checks availability.
     const calls = reqs.filter((r) => (["fetch", "xhr", "websocket", "eventsource"].includes(r.type) || r.url.includes("/v1/")) && !CHECK_ONLY.test(r.url));
     expect(calls).toEqual([]);
-    expect(reqs.some((r) => r.url.includes(id))).toBe(false);
+    expect(reqs.some((r) => r.url.includes(code))).toBe(false);
     // An unknown timer in the fragment is not shown.
-    await page.goto(`/c#${id}.forever`);
+    await page.goto(link.replace(".4h.", ".forever."));
     await expect(page.getByText("Messages burn within 24 hours.")).toBeVisible();
   });
 
   test("each route has its own title, and focus moves to the new page's h1 (A11Y-7, WQ-14)", async ({ page }) => {
     await goToStart(page);
     await expect(page).toHaveTitle("BRNR: burner chats for two");
-    await page.goto(`/c#${randomChatId()}`);
+    const { bundle, link } = makeInvite();
+    await mockChatAvailability(page, "waiting", bundle);
+    await page.goto(link);
     await page.getByRole("link", { name: "How BRNR handles your data" }).click();
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(page).toHaveTitle("Privacy · BRNR");

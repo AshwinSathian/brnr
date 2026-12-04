@@ -7,7 +7,7 @@ import {
   registerDecorator,
   type ValidationOptions,
 } from "class-validator";
-import type { ReportDisclosureV1 } from "brnr-e2ee";
+import type { ReportDisclosure } from "brnr-e2ee";
 import { MAX_MESSAGE_BODY_LEN } from "../limits";
 import {
   REPORT_CATEGORIES,
@@ -18,11 +18,11 @@ import {
 } from "./constants";
 
 /**
- * One disclosed message (D14): the stored envelope's id, the MessageV2 the server relayed,
+ * One disclosed message (D14): the stored envelope's id, the MessageV3 the server relayed,
  * its message key and the plaintext. The server checks the message against what it stored
  * and the key against the ciphertext, so a reporter cannot invent what their contact said.
  */
-export type ReportDisclosureItem = ReportDisclosureV1["items"][number];
+export type ReportDisclosureItem = ReportDisclosure["items"][number];
 
 function isDisclosureItem(v: unknown): boolean {
   if (typeof v !== "object" || v === null) return false;

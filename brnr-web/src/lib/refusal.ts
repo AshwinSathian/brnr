@@ -7,8 +7,8 @@ export type Refusal =
   | Readonly<{ kind: "full" }>
   /** NOT_SEATED and SEAT_MISMATCH: the seat belongs to another browser. */
   | Readonly<{ kind: "not_seated" }>
-  /** D9: the contact's keys changed. */
-  | Readonly<{ kind: "identity" }>
+  /** The chat's one session can't be founded or continued on this device (SPEC §8). Nothing re-founds it. */
+  | Readonly<{ kind: "session_lost" }>
   /** Another tab holds this chat's seat lock. */
   | Readonly<{ kind: "other_tab" }>
   /** Another tab took the seat. */
@@ -37,8 +37,8 @@ export function refusalFor(r: HelloRefusal, selfId: string): Refusal | null {
 
 /**
  * Whether a refusal deletes this browser's data for the chat. Only a failed first claim
- * does: nothing was pinned yet. A rejoin keeps everything, so a server can't reset trust
- * (TOFU) by claiming a chat is gone; the startup sweep removes it after chatEndsAt.
+ * does: nothing was founded yet. A rejoin keeps everything until the startup sweep removes it
+ * after chatEndsAt.
  */
 export function refusalForgetsChat(refusal: Refusal, intent: HelloIntent): boolean {
   return intent === "claim" && (refusal.kind === "not_found" || refusal.kind === "full" || refusal.kind === "ended");

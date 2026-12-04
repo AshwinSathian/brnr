@@ -1,4 +1,5 @@
-import type { ParticipantId, PublishedDeviceBundle } from '@brnr/contracts';
+import type { ParticipantId } from '@brnr/contracts';
+import type { Bundle } from 'brnr-e2ee';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema';
@@ -9,7 +10,7 @@ import { e2ee } from './e2ee';
 export type UpsertResult = 'stored' | 'same' | 'conflict';
 
 type StoredPrekey = {
-  bundle: PublishedDeviceBundle;
+  bundle: Bundle;
   createdAtMs: number;
 };
 
@@ -19,10 +20,6 @@ function prekeyKey(
   participantId: string,
 ): string {
   return `${prefix}prekey:${chatId}:${participantId}`;
-}
-
-function waiterKey(prefix: string, chatId: string, target: string): string {
-  return `${prefix}prekey_waiter:${chatId}:${target}`;
 }
 
 @Injectable()
@@ -43,7 +40,7 @@ export class PrekeyBundleRepo {
   async upsert(
     chatId: string,
     participantId: ParticipantId,
-    bundle: PublishedDeviceBundle,
+    bundle: Bundle,
     untilMs: number,
   ): Promise<UpsertResult> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
@@ -62,34 +59,9 @@ export class PrekeyBundleRepo {
   async get(
     chatId: string,
     participantId: ParticipantId,
-  ): Promise<{ bundle: PublishedDeviceBundle; createdAtMs: number } | null> {
+  ): Promise<{ bundle: Bundle; createdAtMs: number } | null> {
     const key = prekeyKey(this.prefix(), chatId, participantId);
     return this.redis.getJson<StoredPrekey>(key);
-  }
-
-  /**
-   * Remembers that `requester` asked for `target`'s bundle before one existed, until the
-   * chat ends: the target may come back much later (COR-1).
-   */
-  async markWaiting(
-    chatId: string,
-    target: ParticipantId,
-    requester: ParticipantId,
-    untilMs: number,
-  ): Promise<void> {
-    await this.redis.raw.set(
-      waiterKey(this.prefix(), chatId, target),
-      requester,
-      { PXAT: untilMs },
-    );
-  }
-
-  /** Returns and clears the participant waiting for `target`'s bundle, if any. */
-  async takeWaiting(
-    chatId: string,
-    target: ParticipantId,
-  ): Promise<ParticipantId | null> {
-    return await this.redis.getDel(waiterKey(this.prefix(), chatId, target));
   }
 
   async delete(chatId: string, participantId: ParticipantId): Promise<void> {

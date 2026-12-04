@@ -5,6 +5,7 @@
  * (CQ-9).
  */
 import type { ChatParticipantPayload, ChatTtlOption, MessageEnvelope, ParticipantId, SyncPayload } from "@brnr/contracts";
+import type { InviteSecret } from "../lib/chatCode";
 import { isUnsent, mergeSync, type ChatMessage } from "../lib/messageMerge";
 import type { Refusal } from "../lib/refusal";
 import { discardQueue } from "../lib/sendQueue";
@@ -25,6 +26,11 @@ export type ChatState = Readonly<{
   selfId: ParticipantId | null;
   peer: Peer | null;
   peerSafetyGroups: string[] | null;
+  /**
+   * The creator's invite for the link's fragment, once the server holds its bundle (SPEC §16.4).
+   * Memory only: never history state, storage or the server.
+   */
+  invite: InviteSecret | null;
   reactions: Reactions;
   isPeerTyping: boolean;
   peerSeenMessageId: string | null;
@@ -64,6 +70,7 @@ export const initialState = (): ChatState => ({
   selfId: null,
   peer: null,
   peerSafetyGroups: null,
+  invite: null,
   reactions: new Map(),
   isPeerTyping: false,
   peerSeenMessageId: null,
@@ -117,9 +124,11 @@ export type Action =
   /** `emoji: null` removes the sender's reaction (a failed send rolling back). */
   | Readonly<{ t: "reaction"; target: string; sender: ParticipantId; emoji: string | null }>
   | Readonly<{ t: "safety"; groups: string[] | null }>
+  /** The creator's bundle is published: the link can show. */
+  | Readonly<{ t: "invite"; invite: InviteSecret }>
   /** Our unsent messages with these clientMessageIds go back to the queue. */
   | Readonly<{ t: "requeue"; cmids: ReadonlyArray<string> }>
-  /** The tab leaves the chat. `clear` drops every message (ended, wiped); identity discards the queue. */
+  /** The tab leaves the chat. `clear` drops every message (ended, wiped); a lost session discards the queue. */
   | Readonly<{ t: "end"; refusal: Refusal | null; clear?: boolean }>
   | Readonly<{ t: "outdated" }>
   /** `now`: the person just marked it (a line in the log), not a restore on load. */
@@ -262,6 +271,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
     }
     case "safety":
       return { ...s, peerSafetyGroups: a.groups, ...(a.groups ? {} : { verified: false }) };
+    case "invite":
+      return { ...s, invite: a.invite };
     case "verified":
       if (s.verified === a.on) return s;
       return { ...s, verified: a.on, ...(a.on && a.now ? { events: withEvent(s, "verified") } : {}) };
@@ -293,7 +304,7 @@ export function reduce(s: ChatState, a: Action): ChatState {
         status: "disconnected",
         isPeerTyping: false,
         refusal: a.refusal ?? s.refusal,
-        messages: a.clear ? [] : a.refusal?.kind === "identity" ? discardQueue(s.messages) : s.messages,
+        messages: a.clear ? [] : a.refusal?.kind === "session_lost" ? discardQueue(s.messages) : s.messages,
       };
     case "outdated":
       return { ...s, outdated: true, status: "disconnected" };

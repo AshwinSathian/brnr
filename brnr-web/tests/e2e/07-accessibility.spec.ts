@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { chatAction, goToStart, goToChat, observe } from "./helpers";
+import { chatAction, goToStart, goToChat, makeInvite, mockChatAvailability, observe } from "./helpers";
 
 test.describe("Accessibility & Responsiveness", () => {
   test("start page has no horizontal overflow", async ({ page }) => {
@@ -16,7 +16,7 @@ test.describe("Accessibility & Responsiveness", () => {
 
   test("the join field has a visible label", async ({ page }) => {
     await goToStart(page);
-    await expect(page.getByLabel("Have a code or link?")).toBeVisible();
+    await expect(page.getByLabel("Have a link?")).toBeVisible();
   });
 
   test("join button accessible by name", async ({ page }) => {
@@ -113,7 +113,10 @@ test.describe("axe sweep (TO-9, L5)", () => {
 
   test("invite page and Privacy", async ({ page }) => {
     await goToStart(page);
-    await page.goto("/c#0123456789ab.1h");
+    const { bundle, link } = makeInvite();
+    await mockChatAvailability(page, "waiting", bundle);
+    await page.goto(link);
+    await expect(page.getByRole("button", { name: "Join this chat" })).toBeVisible();
     expect(await scan(page)).toEqual([]);
     await page.goto("/privacy");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); // a lazy route
@@ -192,7 +195,9 @@ test.describe("accent allowlist (L7, Appendix A)", () => {
       await goToStart(page);
       // Polled: colours settle after the theme transition.
       await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Start a chat
-      await page.goto("/c#0123456789ab.1h");
+      const { bundle, link } = makeInvite();
+      await mockChatAvailability(page, "waiting", bundle);
+      await page.goto(link);
       await expect.poll(() => accentCount(page)).toHaveLength(2); // wordmark, Join this chat
       // Wide, so the rail and its fuse count too: the waiting room's code and Share link.
       await page.setViewportSize({ width: 1440, height: 900 });

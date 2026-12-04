@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { PREFS_KEY } from "./helpers";
+import { copyInviteLink, PREFS_KEY } from "./helpers";
 
 // Chaos and resilience on the local test stack (scripts/e2e-stack.sh). Opt-in: these restart
 // the test API and BRNR's Redis. The Redis restart (launchctl kickstart com.brnr.redis) is the
@@ -29,8 +29,7 @@ async function pair(browser: Browser, setup?: (p: Page) => Promise<void>): Promi
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 30_000 });
-  const code = ((await p1.locator(".chat-header-code").textContent()) ?? "").replace(/\s/g, "");
-  await p2.goto(`/c#${code}`);
+  await p2.goto(await copyInviteLink(p1));
   await p2.getByRole("button", { name: "Join this chat" }).click();
   await expect(status(p1)).toHaveText("Encrypted", { timeout: 30_000 });
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 30_000 });

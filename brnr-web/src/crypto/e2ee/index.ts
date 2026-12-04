@@ -2,50 +2,43 @@
  * Web adapter for brnr-e2ee. Maps chatId → conversationId and runs every encrypt and
  * decrypt through the shared flows in @brnr/contracts (withSession underneath).
  *
- * Identity is per chat (D3): each chat gets its own device identity, prekeys, sessions and
- * pin, in its own IndexedDB database `brnr-e2ee-v2:<dbId>`, so contacts can't link one
- * browser across chats. `dbId` is random and kept in the seat: a database name never shows the
- * code (ZSEC-2). A small `brnr-seats` database holds each chat's seat (D1): the seat
- * secret, when the chat ends, and whether the seat was claimed. Everything for a chat is
+ * Identity is per chat (D3): each chat gets its own device identity, prekey and session in its
+ * own IndexedDB database `brnr-chat:<dbId>`, so contacts can't link one browser across chats.
+ * `dbId` is random and kept in the seat: a database name never shows the code (ZSEC-2). A small
+ * `brnr-seats-3` database holds each chat's seat (D1): the seat secret, when the chat ends,
+ * whether the seat was claimed and whether this browser made the chat. Everything for a chat is
  * deleted when it ends, is left, or is swept after chatEndsAt.
  *
- * Trust: each chat pins one peer identity from a bundle that passed verifyDeviceBundle
- * (TOFU). A key change re-pins as blocked, and the chat ends for this browser (D9). The
- * pinned deviceBoxPk is the only expectedPeerBoxPk ever used (SPEC §19.4). Error codes stay
- * on this device (§19.10).
+ * Trust: the creator (responder) stores its prekey before the link exists and puts the invite
+ * (commitment, psk) only in the link's fragment. The joiner (initiator) keeps the invite in its
+ * chat database until it founds the one session, then deletes it (SPEC §16.3). The commitment
+ * authenticates the creator and psk the joiner; there is nothing to pin. Error codes stay on
+ * this device (§16.8).
  */
 import {
-  BUNDLE_MAX_AGE_MS,
-  brnrSafetyNumber,
-  currentSpk,
-  deleteConversationSession,
-  nextChatPin,
+  openConversation,
+  PREKEY_ID,
   receiveMessage,
   sendText,
+  sessionSafetyNumber,
+  sessionStatus,
   type ChatId,
-  type ChatPin,
-  type ParticipantId,
-  type PrekeyBundlePublishPayloadV2,
-  type PublishedDeviceBundle,
+  type E2eeDevice,
+  type Founding,
 } from "@brnr/contracts";
-import {
-  createE2ee,
-  isE2eeError,
-  type DeviceBundleV2,
-  type DeviceIdentityKeyPair,
-  type E2ee,
-  type MessageV2,
-} from "brnr-e2ee";
+import { createE2ee, isE2eeError, type Bundle, type DeviceIdentity, type E2ee, type Invite, type MessageV3 } from "brnr-e2ee";
 import type { Refusal } from "../../lib/refusal";
-import { DB_NAME, openE2eeDb, req, WebKeyStore } from "./store";
+import { DB_PREFIX, openE2eeDb, req, WebKeyStore } from "./store";
 
 const IDENTITY_KEY = "identity";
-const PIN_KEY = "pin";
+/** The joiner's invite and the creator's bundle, until the session is founded. */
+const PENDING_KEY = "pending";
+/** The person marked the safety numbers as matching (L4). */
+const VERIFIED_KEY = "verifiedAt";
 const LOCAL_KEY = "local";
 /** How long forgetChat waits for other tabs to let go of the chat's database (COR-5). */
 const FORGET_TIMEOUT_MS = 2_000;
-const PREKEY_LOCK = "~prekeys";
-const SEATS_DB = "brnr-seats";
+const SEATS_DB = "brnr-seats-3";
 const SEATS_STORE = "seats";
 /** Before the first hello answers, a chat is assumed to end a day from now. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -53,7 +46,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The Web Lock a tab holds while it has the chat open (B1). */
 export const seatLockName = (chatId: ChatId) => `brnr-seat:${chatId}`;
 
-export const chatDbName = (seat: Pick<SeatRecord, "dbId">) => `${DB_NAME}:${seat.dbId}`;
+export const chatDbName = (seat: Pick<SeatRecord, "dbId">) => `${DB_PREFIX}:${seat.dbId}`;
 
 /** This browser's seat in one chat (D1). */
 export type SeatRecord = Readonly<{
@@ -67,15 +60,15 @@ export type SeatRecord = Readonly<{
   createdAt: number;
   /** False until a hello claimed it: until then the hello asks to "claim", not "rejoin". */
   claimed: boolean;
-  /** D9: the contact's keys changed. The seat is spent; only the pin waits for the sweep. */
-  closed?: boolean;
+  /** Seat 1: this browser made the chat, holds its prekey and publishes its bundle (the responder). */
+  creator: boolean;
   /** serverNow − Date.now() at the last hello, so the sweep judges chatEndsAt on server time. */
   skewMs?: number;
   /** forgetChat started but couldn't finish (another tab held the database): the sweep retries. */
   forgotten?: boolean;
   /**
    * A rejoin was refused for good (ZCOR-1): the chat is over for this browser. The secret is
-   * gone and the screen is kept to show again; keys and pin stay (TOFU) until the sweep.
+   * gone and the screen is kept to show again; the keys stay until the sweep.
    */
   ended?: Refusal;
 }>;
@@ -83,13 +76,13 @@ export type SeatRecord = Readonly<{
 type Ctx = {
   e2ee: E2ee;
   store: WebKeyStore;
-  self: DeviceIdentityKeyPair;
+  self: DeviceIdentity;
 };
 
 const e2ee = createE2ee();
 const ctxs = new Map<ChatId, Promise<Ctx>>();
-/** Latest verified peer bundle per chat and when it arrived. */
-const bundles = new Map<ChatId, { bundle: DeviceBundleV2; at: number }>();
+/** The creator's bundle and invite, rebuilt from the stored prekey once per tab. */
+const invites = new Map<ChatId, Promise<CreatorInvite | null>>();
 
 // ── Seats database ───────────────────────────────────────────────────────────
 
@@ -156,10 +149,10 @@ function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
 // ── Per-chat identity ────────────────────────────────────────────────────────
 
 /** A fresh chat identity and seat secret, in memory only (Start, before the code exists). */
-export function newSeatMaterial(): { identity: DeviceIdentityKeyPair; secret: string } {
+export function newSeatMaterial(): { identity: DeviceIdentity; secret: string } {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return { identity: e2ee.generateDeviceIdentity(crypto.randomUUID()), secret };
+  return { identity: e2ee.generateIdentity(crypto.randomUUID()), secret };
 }
 
 /** SHA-256 hex of the secret, as POST /v1/chats takes it. */
@@ -168,12 +161,16 @@ export async function seatSecretHash(secret: string): Promise<string> {
   return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Stores a chat's identity and seat. The identity is written first: a seat never exists without one. */
+/**
+ * Stores a chat's identity and seat. The keys are written first: a seat never exists without
+ * them. The creator's prekey is made and stored here, before the link exists (SPEC §16.4); the
+ * joiner's `found` (the creator's bundle and the invite) is kept until it founds the session.
+ */
 export async function saveSeat(
   chatId: ChatId,
-  identity: DeviceIdentityKeyPair,
+  identity: DeviceIdentity,
   secret: string,
-  opts: { chatEndsAt: number; claimed: boolean },
+  opts: { chatEndsAt: number; claimed: boolean; creator: boolean; found?: Founding },
 ): Promise<SeatRecord> {
   const dbId = crypto.randomUUID();
   // ponytail: a crash between this write and the seat's leaves an unnamed key database behind;
@@ -181,28 +178,40 @@ export async function saveSeat(
   const store = new WebKeyStore(await openE2eeDb(chatDbName({ dbId })));
   try {
     await store.setValue(IDENTITY_KEY, identity);
+    if (opts.creator) {
+      const { prekey, bundle, invite } = openConversation(e2ee, identity, chatId);
+      await store.putPrekey(prekey);
+      invites.set(chatId, Promise.resolve({ bundle, invite }));
+    }
+    if (opts.found) await store.setValue(PENDING_KEY, opts.found);
   } finally {
     store.close();
   }
   const createdAt = Date.now();
   // Never trust a server end time past a day from now (D6).
   const chatEndsAt = Math.min(opts.chatEndsAt, createdAt + DAY_MS + 5 * 60_000);
-  const seat: SeatRecord = { chatId, dbId, secret, chatEndsAt, createdAt, claimed: opts.claimed };
+  const seat: SeatRecord = { chatId, dbId, secret, chatEndsAt, createdAt, claimed: opts.claimed, creator: opts.creator };
   await putSeat(seat);
   return seat;
 }
 
 /**
- * This browser's seat for `chatId`, made on first use (the JoinPage tap). Under a cross-tab
- * lock and re-read inside it, so two tabs can't mint two identities for one chat (D1).
+ * This browser's seat for `chatId`, made on first use (the JoinPage tap) with the invite the
+ * link carried. Under a cross-tab lock and re-read inside it, so two tabs can't mint two
+ * identities for one chat (D1).
  */
-export function ensureSeat(chatId: ChatId): Promise<SeatRecord> {
+export function ensureSeat(chatId: ChatId, found: Founding): Promise<SeatRecord> {
   return withLock(`brnr-seat-create:${chatId}`, async () => {
     const existing = await getSeat(chatId);
     if (existing) return existing;
     const { identity, secret } = newSeatMaterial();
-    return saveSeat(chatId, identity, secret, { chatEndsAt: Date.now() + DAY_MS, claimed: false });
+    return saveSeat(chatId, identity, secret, { chatEndsAt: Date.now() + DAY_MS, claimed: false, creator: false, found });
   });
+}
+
+/** True iff `bundle` is the one the invite's commitment names for this chat (SPEC §5.3). Never throws. */
+export function bundleMatchesInvite(chatId: ChatId, bundle: unknown, commitment: string): boolean {
+  return e2ee.verifyBundle({ conversationId: chatId, bundle, commitment });
 }
 
 /**
@@ -211,7 +220,7 @@ export function ensureSeat(chatId: ChatId): Promise<SeatRecord> {
  */
 export async function markSeatClaimed(chatId: ChatId, serverEndsAt: number, skewMs = 0): Promise<void> {
   await updateSeat(chatId, (seat) => {
-    if (seat.closed || seat.forgotten || seat.ended) return null;
+    if (seat.forgotten || seat.ended) return null;
     // The server can't make this browser keep a chat past a day, or sweep it early (D6).
     // Bounds are on server time, like chatEndsAt itself: createdAt is this clock's.
     const created = seat.createdAt + skewMs;
@@ -231,11 +240,11 @@ async function load(chatId: ChatId): Promise<Ctx> {
     create: false,
     onClose: () => {
       ctxs.delete(chatId);
-      bundles.delete(chatId);
+      invites.delete(chatId);
     },
   });
   const store = new WebKeyStore(db);
-  const self = await store.getValue<DeviceIdentityKeyPair>(IDENTITY_KEY);
+  const self = await store.getValue<DeviceIdentity>(IDENTITY_KEY);
   if (!self) {
     store.close();
     throw new Error("NO_CHAT_IDENTITY");
@@ -258,14 +267,15 @@ function ctx(chatId: ChatId): Promise<Ctx> {
 async function closeCtx(chatId: ChatId): Promise<void> {
   const p = ctxs.get(chatId);
   ctxs.delete(chatId);
-  bundles.delete(chatId);
+  invites.delete(chatId);
   if (p) (await p.catch(() => null))?.store.close();
 }
 
 /** Test hook: close every database and forget the module state. */
 export async function resetForTests(): Promise<void> {
   for (const id of [...ctxs.keys()]) await closeCtx(id);
-  bundles.clear();
+  invites.clear();
+  launchSwept = false;
   const db = seatsDb;
   seatsDb = null;
   if (db) (await db.catch(() => null))?.close();
@@ -274,6 +284,12 @@ export async function resetForTests(): Promise<void> {
 /** The chat-scoped device id; it is also this browser's participantId in the chat. */
 export async function getDeviceId(chatId: ChatId): Promise<string> {
   return (await ctx(chatId)).self.deviceId;
+}
+
+/** The device the hello names: the seat binds its box key (D1). */
+export async function helloDevice(chatId: ChatId): Promise<E2eeDevice> {
+  const { self } = await ctx(chatId);
+  return { deviceId: self.deviceId, boxPk: self.boxPk };
 }
 
 // ── Deleting a chat ──────────────────────────────────────────────────────────
@@ -303,8 +319,8 @@ function deleteDb(name: string): Promise<void> {
 }
 
 /**
- * Deletes everything this browser holds for the chat: identity, keys, sessions, pin, hidden
- * ids and seat. The seat goes last, and is marked `forgotten` first, so a delete that is
+ * Deletes everything this browser holds for the chat: identity, prekey, session, invite,
+ * hidden ids and seat. The seat goes last, and is marked `forgotten` first, so a delete that is
  * blocked or interrupted is finished by the next sweep (COR-5).
  */
 export async function forgetChat(chatId: ChatId): Promise<void> {
@@ -316,25 +332,8 @@ export async function forgetChat(chatId: ChatId): Promise<void> {
 }
 
 /**
- * D9: the contact's keys changed. Sessions and the seat secret go, so this browser can't
- * continue or rejoin; the pin stays until the sweep, as the record of what changed.
- */
-export async function closeSeat(chatId: ChatId): Promise<void> {
-  await updateSeat(chatId, (seat) => ({ ...seat, secret: "", closed: true }));
-  try {
-    const c = await ctx(chatId);
-    for (const { peer, conv } of await c.store.listSessions())
-      if (conv === chatId) await deleteConversationSession(c.e2ee, c.store, peer, conv);
-  } catch {
-    // no identity left: nothing to delete
-  }
-  bundles.delete(chatId);
-}
-
-/**
  * ZCOR-1: a rejoin was refused for good (ended, not found, not seated). The secret goes and the
- * Return list drops the chat; keys and pin stay until the sweep, so a server saying "ended"
- * can't reset trust (TOFU).
+ * Return list drops the chat; the keys stay until the sweep.
  */
 export async function endSeat(chatId: ChatId, refusal: Refusal): Promise<void> {
   await updateSeat(chatId, (seat) => (seat.ended || seat.forgotten ? null : { ...seat, secret: "", ended: refusal }));
@@ -347,11 +346,33 @@ async function heldSeats(): Promise<Set<string>> {
   return new Set(held.map((l) => l.name ?? ""));
 }
 
+let launchSwept = false;
+
+/**
+ * Deletes every `brnr-*` database that isn't a current name: state from an older protocol is
+ * deleted, not migrated (parseState refuses it). Once per launch.
+ */
+async function sweepOldDatabases(): Promise<void> {
+  if (typeof indexedDB.databases !== "function") return;
+  for (const { name } of await indexedDB.databases()) {
+    if (!name?.startsWith("brnr-") || name.startsWith(`${DB_PREFIX}:`) || name === SEATS_DB) continue;
+    await deleteDb(name).catch((err: unknown) => {
+      // Held open by an old tab: the next launch tries again.
+      if (!(err instanceof Error && err.message === "FORGET_BLOCKED")) throw err;
+    });
+  }
+}
+
 /**
  * Chats whose end has passed (on server time, from the last hello's skew), and forgets that
- * didn't finish, leave nothing behind (D17, N6, COR-8). Run at startup and on a timer.
+ * didn't finish, leave nothing behind (D17, N6, COR-8). The first run of a launch also deletes
+ * old databases. Run at startup and on a timer.
  */
 export async function sweepEndedChats(now = Date.now()): Promise<void> {
+  if (!launchSwept) {
+    launchSwept = true;
+    await sweepOldDatabases();
+  }
   const held = await heldSeats();
   for (const seat of await listSeats()) {
     // Server time decides, but this clock caps it: no chat outlives two local days (D6). A chat
@@ -385,97 +406,90 @@ export async function saveLocal(chatId: ChatId, view: LocalView): Promise<void> 
   await (await ctx(chatId)).store.setValue(LOCAL_KEY, { hidden: view.hidden.slice(-1000), burns: view.burns, deletes: view.deletes ?? [] });
 }
 
-// ── Prekeys ──────────────────────────────────────────────────────────────────
+// ── Keys and the one session ─────────────────────────────────────────────────
 
-/** The bundle to publish: the chat identity's one SPK, generated on first use. */
-export async function prekeyPublishPayload(chatId: ChatId, participantId: ParticipantId): Promise<PrekeyBundlePublishPayloadV2> {
-  return { v: 2, chatId, participantId, bundle: await helloBundle(chatId) };
-}
-
-/** The bundle for the hello. */
-export async function helloBundle(chatId: ChatId): Promise<PublishedDeviceBundle> {
-  const c = await ctx(chatId);
-  const spk = await c.store.withLock(`${PREKEY_LOCK}:${chatId}`, () => currentSpk(c.e2ee, c.self, c.store));
-  return c.e2ee.buildDeviceBundle({ device: c.self, spk });
-}
-
-// ── Peer bundles and pins ────────────────────────────────────────────────────
-
-export type PeerBundleObservation =
-  | Readonly<{ verified: false }>
-  | Readonly<{ verified: true; blocked: boolean }>;
+export type CreatorInvite = Readonly<{ bundle: Bundle; invite: Invite }>;
 
 /**
- * Verifies a fetched bundle (strict parse and both signatures) and pins its identity on
- * first sight. A later bundle with another device or other keys re-pins as blocked and ends
- * the old sessions. An unverified bundle is never pinned, cached or used.
+ * The creator's bundle (published) and invite (the link's fragment), rebuilt from the stored
+ * prekey and kept in memory for this tab. Null once the prekey is gone: it was consumed by the
+ * founding, and the link can't be rebuilt.
  */
-export async function observePeerBundle(
-  chatId: ChatId,
-  participantId: ParticipantId,
-  raw: unknown,
-): Promise<PeerBundleObservation> {
-  const c = await ctx(chatId);
-  let bundle: DeviceBundleV2;
-  try {
-    bundle = c.e2ee.parseBundle(raw);
-    c.e2ee.verifyDeviceBundle(bundle);
-  } catch (err) {
-    if (isE2eeError(err)) return { verified: false };
-    throw err;
+export function creatorInvite(chatId: ChatId): Promise<CreatorInvite | null> {
+  let p = invites.get(chatId);
+  if (!p) {
+    p = (async () => {
+      const c = await ctx(chatId);
+      const prekey = await c.store.getPrekey(PREKEY_ID);
+      if (!prekey) return null;
+      const bundle = c.e2ee.buildBundle({ device: c.self, prekey });
+      return { bundle, invite: c.e2ee.createInvite({ conversationId: chatId, bundle, prekey }) };
+    })().catch((err: unknown) => {
+      invites.delete(chatId);
+      throw err;
+    });
+    invites.set(chatId, p);
   }
-  const blocked = await c.store.withLock(`${PIN_KEY}:${chatId}`, async () => {
-    const existing = await readPin(c);
-    const { pin, keyChanged } = nextChatPin(existing, participantId, bundle);
-    if (keyChanged && existing) await deleteConversationSession(c.e2ee, c.store, existing.deviceId, chatId);
-    if (JSON.stringify(pin) !== JSON.stringify(existing)) await c.store.setValue(PIN_KEY, pin);
-    return pin.status === "blocked";
-  });
-  bundles.set(chatId, { bundle, at: Date.now() });
-  return { verified: true, blocked };
+  return p;
 }
 
-async function readPin(c: Ctx): Promise<ChatPin | null> {
-  return (await c.store.getValue<ChatPin>(PIN_KEY)) ?? null;
-}
+/**
+ * Where the chat's one session stands on this device:
+ * - `waiting`: none yet. The creator waits for the founding; the joiner holds the invite and can found.
+ * - `connecting`: the joiner founded, and hasn't heard back yet (SPEC §6.3 pending).
+ * - `ready`: founded and answered, or accepted.
+ * - `lost`: it can never be founded or continued here (SPEC §8): the state doesn't parse, the
+ *   joiner has neither session nor invite, or the creator has neither session nor prekey.
+ */
+export type KeyStatus = "waiting" | "connecting" | "ready" | "lost";
 
-/** The chat's pin, read from IndexedDB every time so every tab sees the same one. */
-export async function getPin(chatId: ChatId): Promise<ChatPin | null> {
-  return readPin(await ctx(chatId));
-}
-
-function takeBundle(chatId: ChatId): () => DeviceBundleV2 | null {
-  return () => {
-    const cached = bundles.get(chatId);
-    // A stale bundle is dropped; the caller fetches a fresh one instead.
-    if (!cached || Date.now() - cached.at > BUNDLE_MAX_AGE_MS) return null;
-    return cached.bundle;
-  };
+export async function keyStatus(chatId: ChatId): Promise<KeyStatus> {
+  const c = await ctx(chatId);
+  const status = await sessionStatus(c, chatId);
+  if (status === "lost") return "lost";
+  const pending = await c.store.getValue<Founding>(PENDING_KEY);
+  if (status === "ok") {
+    // A crash between founding and deleting the invite: delete it now (SPEC §16.3).
+    if (pending) await c.store.deleteValue(PENDING_KEY);
+    const cur = await c.store.getSession(chatId);
+    return cur && c.e2ee.inspectSession(c.e2ee.parseState(cur.serialized)).pending ? "connecting" : "ready";
+  }
+  if (pending) return "waiting";
+  return (await c.store.getPrekey(PREKEY_ID)) ? "waiting" : "lost";
 }
 
 // ── Messages ─────────────────────────────────────────────────────────────────
 
-/** Canonical JSON of the encrypted message, or null when there is no usable session yet. */
+/**
+ * Canonical JSON of the encrypted message, or null when it can't be encrypted: no session and
+ * no invite (the creator before the founding), or the invite doesn't match the bundle. The
+ * joiner's first call founds the session, then deletes the invite.
+ */
 export async function encryptOutgoing(chatId: ChatId, text: string): Promise<string | null> {
   const c = await ctx(chatId);
-  const pin = await readPin(c);
-  if (!pin || pin.status !== "ok") return null;
+  const pending = (await c.store.getValue<Founding>(PENDING_KEY)) ?? null;
+  let m: MessageV3 | null;
   try {
-    const m = await sendText(c, chatId, pin, text, takeBundle(chatId));
-    return m === null ? null : c.e2ee.canonicalJson(m);
+    m = await sendText(c, chatId, text, pending);
   } catch (err) {
     if (isE2eeError(err)) return null;
     throw err;
   }
+  if (m === null) return null;
+  if (pending) await c.store.deleteValue(PENDING_KEY);
+  return c.e2ee.canonicalJson(m);
 }
 
 export type DecryptOutcome =
-  /** `message` and `messageKey` let the user disclose it in a report (D14); memory only. */
-  | Readonly<{ kind: "text"; text: string; message: MessageV2; messageKey: Uint8Array }>
-  | Readonly<{ kind: "control" }>
-  /** Keep the message: no verified pin for its sender yet, or the pin is blocked. */
-  | Readonly<{ kind: "pending"; reason: "no-pin" | "blocked" }>
-  /** `code` is for local decisions and tests only; never send it to the server (SPEC §19.10). */
+  /**
+   * `message` and `messageKey` let the user disclose it in a report (D14); memory only.
+   * `accepted`: this message founded the session here (the creator answers with its connect).
+   */
+  | Readonly<{ kind: "text"; text: string; message: MessageV3; messageKey: Uint8Array; accepted: boolean }>
+  | Readonly<{ kind: "control"; accepted: boolean }>
+  /** The stored session doesn't parse: the chat can't continue here (SPEC §8). */
+  | Readonly<{ kind: "lost" }>
+  /** `code` is for local decisions and tests only; never send it to the server (SPEC §16.8). */
   | Readonly<{ kind: "failed"; code: string }>;
 
 /**
@@ -484,77 +498,65 @@ export type DecryptOutcome =
  */
 export async function decryptIncoming(chatId: ChatId, senderDeviceId: string, body: string): Promise<DecryptOutcome> {
   const c = await ctx(chatId);
-  let message: MessageV2;
+  let message: MessageV3;
   try {
     message = c.e2ee.parseMessage(body);
   } catch (err) {
     if (isE2eeError(err)) return { kind: "failed", code: err.code };
     throw err;
   }
-  const pin = await readPin(c);
-  if (!pin || pin.deviceId !== senderDeviceId) return { kind: "pending", reason: "no-pin" };
-  if (pin.status !== "ok") return { kind: "pending", reason: "blocked" };
-  const r = await receiveMessage(c, chatId, pin, message);
-  if (r.ok) return r.control ? { kind: "control" } : { kind: "text", text: r.text, message, messageKey: r.messageKey };
-  return { kind: "failed", code: r.code };
+  if ((await sessionStatus(c, chatId)) === "lost") return { kind: "lost" };
+  const r = await receiveMessage(c, chatId, senderDeviceId, message);
+  if (!r.ok) return { kind: "failed", code: r.code };
+  return r.control
+    ? { kind: "control", accepted: r.accepted }
+    : { kind: "text", text: r.text, message, messageKey: r.messageKey, accepted: r.accepted };
 }
 
 /** Builds report disclosures (D14) for messages this tab decrypted. */
 export function buildDisclosures(
-  items: ReadonlyArray<{ envelopeId: string; message: MessageV2; messageKey: Uint8Array; plaintext: string }>,
+  items: ReadonlyArray<{ envelopeId: string; message: MessageV3; messageKey: Uint8Array; plaintext: string }>,
 ) {
-  return e2ee.buildReportDisclosure(
-    items.map((i) => ({ ...i, plaintext: new TextEncoder().encode(i.plaintext) })),
-  ).items;
+  return e2ee.buildReportDisclosure(items.map((i) => ({ ...i, plaintext: new TextEncoder().encode(i.plaintext) }))).items;
 }
 
-// ── Safety numbers ───────────────────────────────────────────────────────────
+// ── Safety numbers (SPEC §11) ────────────────────────────────────────────────
 
-/** "They match. Mark verified." (L4): stamps the ok pin. A key change makes a new pin without it. */
-export async function markPinVerified(chatId: ChatId): Promise<boolean> {
+/** "They match. Mark verified." (L4). False while there is no session to compare. */
+export async function markVerified(chatId: ChatId): Promise<boolean> {
   const c = await ctx(chatId);
-  return c.store.withLock(`${PIN_KEY}:${chatId}`, async () => {
-    const pin = await readPin(c);
-    if (!pin || pin.status !== "ok") return false;
-    await c.store.setValue(PIN_KEY, { ...pin, verifiedAt: Date.now() });
-    return true;
-  });
+  if (!(await sessionSafetyNumber(c, chatId))) return false;
+  await c.store.setValue(VERIFIED_KEY, Date.now());
+  return true;
 }
 
-export async function pinVerified(chatId: ChatId): Promise<boolean> {
-  const pin = await getPin(chatId);
-  return pin?.status === "ok" && typeof pin.verifiedAt === "number";
+export async function isVerified(chatId: ChatId): Promise<boolean> {
+  return typeof (await (await ctx(chatId)).store.getValue<number>(VERIFIED_KEY)) === "number";
 }
 
 const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
 const QR_PREFIX = "brnr-sn:";
+/** 66 bytes of base64url: what a safety-number QR carries after its prefix. */
+const QR_BODY = /^[A-Za-z0-9_-]{88}$/;
 
 /**
  * The QR of our side of the safety number: the library's direction-bound payload (version,
  * local, remote), so scanning your own code never matches.
  */
 export async function safetyQr(chatId: ChatId): Promise<string | null> {
-  const c = await ctx(chatId);
-  const pin = await readPin(c);
-  return pin ? QR_PREFIX + b64u(brnrSafetyNumber(c.e2ee, c.self, pin).number.qrPayload) : null;
+  const n = await sessionSafetyNumber(await ctx(chatId), chatId);
+  return n ? QR_PREFIX + b64u(n.qrPayload) : null;
 }
 
 /** A scanned QR is the contact's code for this chat: their side of the same safety number. */
 export async function verifySafetyScan(chatId: ChatId, text: string): Promise<boolean> {
-  if (!text.startsWith(QR_PREFIX)) return false;
-  const c = await ctx(chatId);
-  const pin = await readPin(c);
-  if (!pin || pin.status !== "ok") return false;
-  try {
-    return c.e2ee.verifySafetyNumberPayload(brnrSafetyNumber(c.e2ee, c.self, pin).number, fromB64u(text.slice(QR_PREFIX.length)));
-  } catch {
-    return false;
-  }
+  const body = text.slice(QR_PREFIX.length);
+  if (!text.startsWith(QR_PREFIX) || !QR_BODY.test(body)) return false;
+  const n = await sessionSafetyNumber(await ctx(chatId), chatId);
+  return n !== null && e2ee.verifySafetyNumberPayload(n, fromB64u(body));
 }
 
 export async function peerSafetyGroups(chatId: ChatId): Promise<string[] | null> {
-  const c = await ctx(chatId);
-  const pin = await readPin(c);
-  return pin ? brnrSafetyNumber(c.e2ee, c.self, pin).groups : null;
+  return (await sessionSafetyNumber(await ctx(chatId), chatId))?.groups ?? null;
 }

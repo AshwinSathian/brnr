@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { PREFS_KEY, chatAction, observe, settle } from "./helpers";
+import { PREFS_KEY, chatAction, copyInviteLink, observe, settle } from "./helpers";
 
 // Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
 // dist-e2e on :4175 and the test API with JWT_ACCESS_TTL_SEC=60 and SESSION_GRACE_SEC=5.
@@ -56,7 +56,10 @@ test.afterEach(async () => {
 
 const codeOf = async (p: Page) => (await p.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
 
-/** Creator starts a chat (optionally with a timer), returns the page and the code. */
+/** Each created chat's invite link (`/c#<code>.<ttl>.<commitment>.<psk>`), by code. */
+const links = new Map<string, string>();
+
+/** Creator starts a chat (optionally with a timer), returns the page and the code; the link is in `links`. */
 async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
@@ -67,12 +70,14 @@ async function create(browser: Browser, ttl?: string): Promise<[Page, string]> {
   await expect(p1).toHaveURL(/\/chat$/);
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   await expect(p1.getByLabel("Message input")).toHaveAttribute("placeholder", "First message…");
-  return [p1, await codeOf(p1)];
+  const code = await codeOf(p1);
+  links.set(code, await copyInviteLink(p1));
+  return [p1, code];
 }
 
-/** Opens the share link and taps Join. */
+/** Opens the creator's whole share link and taps Join. */
 async function join(p: Page, code: string): Promise<void> {
-  await p.goto(`/c#${code}`);
+  await p.goto(links.get(code)!);
   await p.getByRole("button", { name: "Join this chat" }).click();
   await expect(p).toHaveURL(/\/chat$/);
 }
@@ -92,14 +97,22 @@ async function send(from: Page, to: Page, text: string) {
   await expect(to.getByText(text)).toBeVisible({ timeout: 10_000 });
 }
 
-/** D5: no code in any request URL, the whole test long, nor in any page URL after load. */
+/**
+ * D5: no code or invite in any request URL, the whole test long, nor in any page URL after load.
+ * An invite page that was never joined keeps its link in the fragment by design (a reload still
+ * works), and a fragment never leaves the browser; joining replaces it.
+ */
 function auditUrls(code: string) {
   for (const c of contexts) for (const p of c.pages()) seen.push(p.url());
-  expect(seen.filter((u) => u.includes(code))).toEqual([]);
+  const psk = links.get(code)?.split(".")[3];
+  // Request URLs were recorded without their fragment, so only an open invite page has `/c#`.
+  const leaks = seen.filter((u) => !u.includes("/c#") && (u.includes(code) || (psk && u.includes(psk))));
+  expect(leaks).toEqual([]);
 }
 
 test.beforeEach(() => {
   seen.length = 0;
+  links.clear();
 });
 
 test("create, join, message both ways; the contact closes the tab and comes back", async ({ browser }) => {
@@ -118,7 +131,7 @@ test("create, join, message both ways; the contact closes the tab and comes back
   const ctx2 = p2.context();
   await p2.close();
   const p2b = await ctx2.newPage();
-  await p2b.goto(`/c#${code}`);
+  await p2b.goto(links.get(code)!);
   await expect(p2b).toHaveURL(/\/chat$/);
   await expect(status(p2b)).toHaveText("Encrypted", { timeout: 15_000 });
   await send(p2b, p1, "back again");
@@ -155,7 +168,8 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   await expect(card.getByText("The first person to join with this link gets the seat.", { exact: false })).toBeVisible();
   await card.getByRole("button", { name: "Share link" }).click();
   await expect(p1.getByText("Link copied")).toBeVisible();
-  if (browserName === "chromium") expect(await p1.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(p1.url()).origin}/c#${code}.24h`);
+  expect(links.get(code)).toMatch(new RegExp(`^/c#${code}\\.24h\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$`));
+  if (browserName === "chromium") expect(await p1.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(p1.url()).origin}${links.get(code)}`);
   await card.getByRole("button", { name: "Tell me when they join" }).click();
   await expect(card.getByText("We'll tell you when they join.", { exact: false })).toBeVisible();
   // Nothing on an idle chat page loops forever.
@@ -308,9 +322,9 @@ test("keyboard only: start, join, send, open the message actions with Shift+F10,
   await expect(p1.getByRole("button", { name: "Start a chat" })).toBeFocused();
   await p1.keyboard.press("Enter");
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
-  const code = await codeOf(p1);
+  const link = await copyInviteLink(p1);
   const p2 = await openPage(browser);
-  await p2.goto(`/c#${code}`);
+  await p2.goto(link);
   await p2.getByRole("button", { name: "Join this chat" }).focus();
   await p2.keyboard.press("Enter");
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
@@ -475,7 +489,7 @@ test("return list: Start lists the open chat without its code, from local data o
   await expect(p2.getByRole("button", { name: "Start a chat" })).toBeVisible();
   await expect(list).toHaveCount(0);
   await expect
-    .poll(() => p2.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith("brnr-e2ee-v2:")).length))
+    .poll(() => p2.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith("brnr-chat:")).length))
     .toBe(0);
   auditUrls(code);
 });
@@ -498,7 +512,7 @@ test("after a quick exit, the tab is blank and Start offers no way back to the c
 test("the same chat in two tabs shows one composer, and the second can take over", async ({ browser }) => {
   const [p1, p2, code] = await startPair(browser);
   const tab2 = await p1.context().newPage();
-  await tab2.goto(`/c#${code}`);
+  await tab2.goto(links.get(code)!);
   await expect(tab2.getByText("This chat is open in another tab.")).toBeVisible({ timeout: 10_000 });
   const composers = async () =>
     (await p1.getByLabel("Message input").count()) + (await tab2.getByLabel("Message input").count());
@@ -521,32 +535,41 @@ test("a third person gets a refusal with no composer", async ({ browser }) => {
   const [, , code] = await startPair(browser);
   const p3 = await openPage(browser);
   // The invite says so before any Join button (live #22).
-  await p3.goto(`/c#${code}`);
+  await p3.goto(links.get(code)!);
   await expect(p3.getByRole("heading", { name: "This chat already has two people, or it has ended." })).toBeVisible({ timeout: 10_000 });
   await expect(p3.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   await expect(p3.getByLabel("Message input")).toHaveCount(0);
   auditUrls(code);
 });
 
-test("a typo code finds nothing, and opening a link without tapping takes no seat", async ({ browser }) => {
+test("a typo'd link finds nothing, a bare code is refused, and opening a link without tapping takes no seat", async ({ browser }) => {
   const [, code] = await create(browser);
+  const link = links.get(code)!;
   const typo = code.slice(0, 11) + (code[11] === "0" ? "1" : "0");
 
   const p2 = await openPage(browser);
   await p2.goto("/");
-  await p2.getByLabel("Have a code or link?").fill(typo);
+  await p2.getByLabel("Have a link?").fill(link.replace(code, typo));
   await p2.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(p2.getByText("No chat with that code. Check it with whoever sent it.")).toBeVisible();
+  await expect(p2.getByText("No chat with that code.")).toBeVisible();
+  await expect(p2.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
+
+  // Links only: the code alone opens nothing and claims nothing.
+  await p2.goto("/");
+  await p2.getByLabel("Have a link?").fill(code);
+  await p2.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(p2.locator("#join-error")).toHaveText("That link is missing its key. Paste the whole link you were sent.");
 
   // Someone opens the link but never taps Join.
   const lurker = await openPage(browser);
-  await lurker.goto(`/c#${code}`);
+  await lurker.goto(link);
   await expect(lurker.getByRole("button", { name: "Join this chat" })).toBeVisible();
   await observe(lurker, 1_000);
 
-  // The seat is still free: the real contact joins from the code field.
-  await p2.getByLabel("Have a code or link?").fill(code);
+  // The seat is still free: the real contact pastes the whole link.
+  await p2.getByLabel("Have a link?").fill(`${new URL(p2.url()).origin}${link}`);
   await p2.getByRole("button", { name: "Join", exact: true }).click();
+  await p2.getByRole("button", { name: "Join this chat" }).click();
   await expect(p2).toHaveURL(/\/chat$/);
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 15_000 });
   auditUrls(code);
@@ -598,7 +621,7 @@ test("a session chat ends after its grace period with nobody there (D7, SESSION_
   await p2.close();
   await new Promise((r) => setTimeout(r, 8_000));
   const back = await ctx1.newPage();
-  await back.goto(`/c#${code}`);
+  await back.goto(links.get(code)!);
   await expect(back.getByRole("heading", { name: "This chat burned." })).toBeVisible({ timeout: 15_000 });
   await expect(back.getByText("You were both away for 10 minutes.")).toBeVisible();
   auditUrls(code);
@@ -711,7 +734,7 @@ test("Leave is one confirm, ends on You left with the way to Start, and the seat
   await expect(p2).toHaveURL(/\/$/);
   await expect(status(p1)).toHaveText("They left this chat", { timeout: 10_000 });
   // The invite checks first, so the dead link says so before any Join button.
-  await p2.goto(`/c#${code}`);
+  await p2.goto(links.get(code)!);
   await expect(p2.getByRole("heading", { name: /This chat already has two people|This chat burned/ })).toBeVisible({ timeout: 10_000 });
   await expect(p2.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   await expect(p2.getByLabel("Message input")).toHaveCount(0);
@@ -777,4 +800,41 @@ test("a chat survives token expiry, going offline and a reload (#1)", async ({ b
   await expect(status(p1)).toHaveText("Encrypted", { timeout: 10_000 });
   await send(p1, p2, "after reload");
   auditUrls(code);
+});
+
+test("create to link: Start gives a usable invite link within 1500 ms on a 4x-throttled phone", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile-chrome", "a phone budget: mobile-chrome only");
+  await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.8.0.${ipSeq++ & 255}` });
+  await page.addInitScript((key: string) => {
+    localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));
+  }, PREFS_KEY);
+  await page.goto("/");
+  const start = page.getByRole("button", { name: "Start a chat" });
+  await expect(start).toBeVisible();
+  await settle(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  // Timed in the page: from the tap's click event to the frame the link's buttons appear in.
+  await page.evaluate(() => {
+    const w = window as unknown as { __linkMs: Promise<number> };
+    w.__linkMs = new Promise((resolve) => {
+      let t0 = 0;
+      addEventListener("click", () => (t0 ||= performance.now()), { capture: true });
+      new MutationObserver((_m, o) => {
+        if (!t0 || ![...document.querySelectorAll("button")].some((b) => b.textContent === "Copy link")) return;
+        o.disconnect();
+        resolve(performance.now() - t0);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+  });
+  await start.click();
+  const card = page.getByRole("region", { name: "Your code" });
+  await expect(card.getByRole("button", { name: "Copy link" })).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByRole("button", { name: "Share link" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Show QR code" })).toBeVisible();
+  const ms = await page.evaluate(() => (window as unknown as { __linkMs: Promise<number> }).__linkMs);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  testInfo.annotations.push({ type: "create-to-link-ms", description: ms.toFixed(0) });
+  console.log(`create to link: ${ms.toFixed(0)} ms (CPU 4x)`);
+  expect(ms).toBeLessThanOrEqual(1500);
 });

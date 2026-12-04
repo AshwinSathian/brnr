@@ -1,10 +1,7 @@
-import {
-  MAX_E2EE_BODY_BYTES,
-  type PublishedDeviceBundle,
-} from '@brnr/contracts';
-import { createE2ee, isE2eeError } from 'brnr-e2ee';
+import { MAX_E2EE_BODY_BYTES } from '@brnr/contracts';
+import { createE2ee, isE2eeError, type Bundle } from 'brnr-e2ee';
 
-/** The server's brnr-e2ee instance: bundle checks and canonical message checks only. */
+/** The server's brnr-e2ee instance: bundle shape checks and canonical message checks only. */
 export const e2ee = createE2ee();
 
 function e2eeFailure<T>(fn: () => T): T | null {
@@ -17,31 +14,35 @@ function e2eeFailure<T>(fn: () => T): T | null {
 }
 
 /**
- * A published device bundle: strict parse, key checks and both signatures (SPEC §5.4), no
- * OTP attached, and bound to the authenticated device. Null on any failure.
+ * A published bundle: strict parse and key checks (SPEC §5.2), bound to the seat's device and
+ * box key. The server can't vouch for it beyond that; only the invite's commitment does. Null on
+ * any failure.
  */
-export function verifiedPublishedBundle(
+export function parsedBundle(
   raw: unknown,
-  deviceId: string,
-): PublishedDeviceBundle | null {
+  seat: { participantId: string; boxPk: string },
+): Bundle | null {
   return e2eeFailure(() => {
     const b = e2ee.parseBundle(raw);
-    e2ee.verifyDeviceBundle(b);
-    if (b.otp !== undefined || b.deviceId !== deviceId) return null;
-    return b;
+    return b.deviceId === seat.participantId && b.boxPk === seat.boxPk
+      ? b
+      : null;
   });
 }
 
 /**
- * An E2EE message body is accepted only as the canonical JSON of a valid MessageV2 within
- * MAX_WIRE_BYTES (SPEC §14, §19.9), whose associated data names this chat and the sending
- * device. The server never decrypts anything.
+ * An E2EE message body is accepted only as the canonical JSON of a valid MessageV3 within
+ * MAX_WIRE_BYTES (SPEC §12, §16.9), whose associated data names this chat, the sending device
+ * and the other seat's device. With no other seat there is no recipient, and nothing is
+ * accepted. The server never decrypts anything.
  */
 export function isAcceptableE2eeBody(
   body: string,
   chatId: string,
   senderDeviceId: string,
+  recipientDeviceId: string | null,
 ): boolean {
+  if (recipientDeviceId === null) return false;
   if (Buffer.byteLength(body, 'utf8') > MAX_E2EE_BODY_BYTES) return false;
   return (
     e2eeFailure(() => {
@@ -49,7 +50,8 @@ export function isAcceptableE2eeBody(
       return (
         e2ee.canonicalJson(m) === body &&
         m.ad.conversationId === chatId &&
-        m.ad.senderDeviceId === senderDeviceId
+        m.ad.senderDeviceId === senderDeviceId &&
+        m.ad.recipientDeviceId === recipientDeviceId
       );
     }) === true
   );

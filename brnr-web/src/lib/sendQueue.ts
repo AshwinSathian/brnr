@@ -12,13 +12,6 @@ export function queueRefusal(
   return messages.filter((m) => m.queued).length >= QUEUE_CAP ? "full" : null;
 }
 
-/**
- * The queue goes only to the chat's pin (the first identity ever pinned: D9 ends the chat
- * on any change), and only while it is ok.
- */
-export function canFlush(pin: { status: "ok" | "blocked" } | null): boolean {
-  return pin?.status === "ok";
-}
 
 /** Sends one at a time, each waiting for its ack; stops at the first failure. */
 export async function flushSerially<T>(

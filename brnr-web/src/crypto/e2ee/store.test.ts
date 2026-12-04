@@ -1,19 +1,11 @@
-// The web KeyStore against the shared BRNR flows: crash injection (ported from the library's
-// test/store.ts crash points), the pinned-key check, a failed decrypt and the delete path.
+// The web KeyStore against the shared BRNR flows: crash injection at the store's seams, the
+// atomic session write with its prekey deletion, a failed decrypt, and an unreadable state.
 import "fake-indexeddb/auto";
-import {
-  deleteConversationSession,
-  receiveMessage,
-  currentSpk,
-  sendText,
-  type BrnrE2ee,
-  type PinnedPeer,
-} from "@brnr/contracts";
-import { createE2ee, withSession, type DeviceBundleV2, type MessageV2 } from "brnr-e2ee";
+import { openConversation, receiveMessage, sendText, sessionStatus, type BrnrE2ee, type Founding } from "@brnr/contracts";
+import { createE2ee, withSession, type MessageV3 } from "brnr-e2ee";
 import { describe, expect, it } from "vitest";
 import { openE2eeDb, WebKeyStore } from "./store";
 
-/** Crash points mirroring the library's reference store (test/store.ts). */
 type CrashPoint = "put:before" | "put:mid-tx" | "put:after";
 
 class Crash extends Error {
@@ -35,185 +27,112 @@ class CrashingStore extends WebKeyStore {
 const CONV = "a1b2c3d4e5f6";
 let dbSeq = 0;
 
-function clock(start = Date.parse("2026-10-22T10:00:00.000Z")) {
-  return {
-    t: start,
-    now() {
-      return new Date(this.t);
-    },
-    advance(ms: number) {
-      this.t += ms;
-    },
-  };
-}
+type Dev = BrnrE2ee & { store: CrashingStore };
 
-type Dev = BrnrE2ee & { store: CrashingStore; pin: PinnedPeer; bundle(): Promise<DeviceBundleV2> };
-
-async function device(name: string, c = clock()): Promise<Dev> {
-  const e2ee = createE2ee({ now: () => c.now() });
+async function device(name: string): Promise<Dev> {
+  const e2ee = createE2ee();
   const store = new CrashingStore(await openE2eeDb(`test-${name}-${++dbSeq}`));
-  const self = e2ee.generateDeviceIdentity(`${name}-dev`);
-  return {
-    e2ee,
-    store,
-    self,
-    pin: { deviceId: self.deviceId, signPk: self.signPk, boxPk: self.boxPk, status: "ok" },
-    async bundle() {
-      // What the server serves: the published bundle, no OTP.
-      return e2ee.buildDeviceBundle({ device: self, spk: await currentSpk(e2ee, self, store) });
-    },
-  };
+  return { e2ee, store, self: e2ee.generateIdentity(`${name}-dev`) };
 }
 
-const send = (from: Dev, to: Dev, text: string, bundle: DeviceBundleV2 | null = null) =>
-  sendText(from, CONV, to.pin, text, () => bundle);
-const recv = (at: Dev, from: Dev, m: MessageV2) => receiveMessage(at, CONV, from.pin, m);
-const stateOf = async (d: Dev, peer: Dev) => {
-  const raw = (await d.store.getSession(peer.self.deviceId, CONV))?.serialized;
-  return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-};
-const noop = (d: Dev, peer: Dev) =>
-  withSession(d.e2ee, d.store, peer.self.deviceId, CONV, () => Promise.resolve({ state: null, tracker: null, result: 0 }));
+/** A creator with its prekey stored, and a joiner holding the invite (SPEC §5). */
+async function pair(): Promise<{ creator: Dev; joiner: Dev; found: Founding }> {
+  const [creator, joiner] = [await device("creator"), await device("joiner")];
+  const { prekey, bundle, invite } = openConversation(creator.e2ee, creator.self, CONV);
+  await creator.store.putPrekey(prekey);
+  return { creator, joiner, found: { bundle, ...invite } };
+}
 
-describe("web KeyStore: first contact (SPEC §8.3, §8.5)", () => {
-  it("accepts a 3-DH handshake, persists it and records the replay digest", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    const bundle = await b.bundle();
-    const m = (await send(a, b, "hello", bundle))!;
-    expect(m.handshake!.otpId).toBeUndefined();
-    expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "hello", control: false });
-    expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
-    await noop(b, a);
-    expect((await stateOf(b, a))!["pendingOtpDeletes"]).toEqual([]);
-    expect((await recv(a, b, (await send(b, a, "reply"))!)).ok).toBe(true);
+const send = (from: Dev, text: string, found: Founding | null = null) => sendText(from, CONV, text, found);
+const recv = (at: Dev, from: Dev, m: MessageV3) => receiveMessage(at, CONV, from.self.deviceId, m);
+const noop = (d: Dev) => withSession(d.e2ee, d.store, CONV, () => Promise.resolve({ state: null, result: 0 }));
+
+describe("web KeyStore: founding (SPEC §6, §10)", () => {
+  it("the creator accepts, persists the session and deletes its prekey; replies decrypt", async () => {
+    const { creator, joiner, found } = await pair();
+    const m = (await send(joiner, "hello", found))!;
+    expect(m.handshake).toBeDefined();
+    expect(await recv(creator, joiner, m)).toMatchObject({ ok: true, text: "hello", control: false, accepted: true });
+    expect(await creator.store.getPrekey(1)).toBeUndefined();
+    expect(await recv(joiner, creator, (await send(creator, "reply"))!)).toMatchObject({ ok: true, text: "reply", accepted: false });
+  });
+
+  it("with no session and no founding, sendText returns null and stores nothing", async () => {
+    const { creator } = await pair();
+    expect(await send(creator, "too early")).toBeNull();
+    expect(await creator.store.getSession(CONV)).toBeNull();
   });
 });
 
-describe("web KeyStore crash injection (library test/store.ts crash points)", () => {
+describe("web KeyStore crash injection", () => {
   const points: CrashPoint[] = ["put:before", "put:mid-tx", "put:after"];
   for (const point of points)
-    it(`crash at ${point}: nothing deleted early, and the next call repairs`, async () => {
-      const [a, b] = [await device("alice"), await device("bob")];
-      const m = (await send(a, b, "founding", await b.bundle()))!;
-      const digest = b.e2ee.handshakeDigest(m.handshake!);
-      b.store.crashAt = point;
-      const first = await recv(b, a, m).then(
+    it(`crash at ${point}: the session and its prekey deletion land together, and the next call repairs`, async () => {
+      const { creator, joiner, found } = await pair();
+      const m = (await send(joiner, "founding", found))!;
+      creator.store.crashAt = point;
+      const first = await recv(creator, joiner, m).then(
         (r) => r,
         (e: unknown) => e,
       );
-      const persisted = (await stateOf(b, a)) !== null;
-      // One transaction: never a session without its records, never records without the session.
-      expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(persisted);
+      const persisted = (await creator.store.getSession(CONV)) !== null;
+      const prekeyKept = (await creator.store.getPrekey(1)) !== undefined;
+      // One transaction: never a session with its prekey still there, never a prekey gone with no session.
+      expect(prekeyKept).toBe(!persisted);
+      if (point === "put:after") expect(persisted).toBe(true);
+      else expect(persisted).toBe(false);
       if (first instanceof Crash) {
-        if (!persisted) expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "founding" });
+        if (!persisted) expect(await recv(creator, joiner, m)).toMatchObject({ ok: true, text: "founding", accepted: true });
       } else expect(first).toMatchObject({ ok: true, text: "founding" });
-      await noop(b, a);
-      expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, digest)).toBe(true);
-      const st = (await stateOf(b, a))!;
-      expect(st["pendingOtpDeletes"]).toEqual([]);
-      expect(st["pendingReplayRecords"]).toEqual([]);
-      expect(await recv(b, a, (await send(a, b, "after"))!)).toMatchObject({ ok: true, text: "after" });
+      await noop(creator);
+      expect(await creator.store.getPrekey(1)).toBeUndefined();
+      expect(await recv(creator, joiner, (await send(joiner, "after"))!)).toMatchObject({ ok: true, text: "after" });
     });
 
-  it("a version mismatch aborts the whole transaction", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    await recv(b, a, (await send(a, b, "x", await b.bundle()))!);
-    const before = await b.store.getSession(a.self.deviceId, CONV);
-    await expect(
-      b.store.putSession(a.self.deviceId, CONV, "{}", 999, { acceptedHandshakes: [{ spkId: 1, hsDigest: "x" }] }),
-    ).rejects.toThrow("version mismatch");
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toEqual(before);
-    expect(await b.store.hasAcceptedHandshake(1, "x")).toBe(false);
+  it("an encrypt result is never returned when its state didn't commit", async () => {
+    const { joiner, found } = await pair();
+    joiner.store.crashAt = "put:mid-tx";
+    await expect(send(joiner, "x", found)).rejects.toBeInstanceOf(Crash);
+    expect(await joiner.store.getSession(CONV)).toBeNull();
   });
 
-  it("ignores a replay record for an SPK it doesn't hold", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    const m = (await send(a, b, "x", await b.bundle()))!;
-    await recv(b, a, m);
-    const digest = b.e2ee.handshakeDigest(m.handshake!);
-    await b.store.putSession(a.self.deviceId, CONV, null, (await b.store.getSession(a.self.deviceId, CONV))!.version, {
-      acceptedHandshakes: [{ spkId: 999, hsDigest: digest }],
-    });
-    expect(await b.store.hasAcceptedHandshake(999, digest)).toBe(false);
+  it("a version mismatch aborts the whole transaction, prekey deletion included", async () => {
+    const { creator } = await pair();
+    await expect(creator.store.putSession(CONV, "{}", 7, { deletePrekeyIds: [1] })).rejects.toThrow("version mismatch");
+    expect(await creator.store.getSession(CONV)).toBeNull();
+    expect(await creator.store.getPrekey(1)).toBeDefined();
+  });
+
+  it("deleteSession checks the version", async () => {
+    const { creator } = await pair();
+    const v = await creator.store.putSession(CONV, "{}", null);
+    await expect(creator.store.deleteSession(CONV, v + 1)).rejects.toThrow("version mismatch");
+    expect(await creator.store.getSession(CONV)).not.toBeNull();
+    await creator.store.deleteSession(CONV, v);
+    expect(await creator.store.getSession(CONV)).toBeNull();
   });
 });
 
-describe("pinned peer key (SPEC §19.4, F-4)", () => {
-  it("a handshake whose initiatorBoxPk differs from the pin fails with E2EE_IDENTITY_MISMATCH and changes nothing", async () => {
-    const [a, b, mallory] = [await device("alice"), await device("bob"), await device("mallory")];
-    // Mallory initiates with Bob's real bundle but claims to be Alice's device.
-    const fake = mallory.e2ee.generateDeviceIdentity(a.self.deviceId);
-    const forger: Dev = { ...mallory, self: fake };
-    const m = (await send(forger, b, "i am alice", await b.bundle()))!;
-    expect(m.handshake!.initiatorBoxPk).not.toBe(a.pin.boxPk);
-    expect(await recv(b, a, m)).toEqual({ ok: false, code: "E2EE_IDENTITY_MISMATCH" });
-    expect(await stateOf(b, a)).toBeNull();
-  });
-
-  it("a blocked pin neither sends nor accepts", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    const blocked: PinnedPeer = { ...b.pin, status: "blocked" };
-    expect(await sendText(a, CONV, blocked, "x", () => null)).toBeNull();
-    const m = (await send(a, b, "x", await b.bundle()))!;
-    expect(await receiveMessage(b, CONV, { ...a.pin, status: "blocked" }, m)).toMatchObject({
-      ok: false,
-      code: "PEER_BLOCKED",
-    });
-  });
-
-  it("refuses to initiate from a bundle that does not match the pin", async () => {
-    const [a, b, c] = [await device("alice"), await device("bob"), await device("carol")];
-    expect(await send(a, b, "x", await c.bundle())).toBeNull();
-    expect(await stateOf(a, b)).toBeNull();
-  });
-});
-
-describe("a failed decrypt", () => {
+describe("a failed decrypt (SPEC §8)", () => {
   it("drops only that message: the stored session is untouched and the next message decrypts", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    await recv(b, a, (await send(a, b, "1", await b.bundle()))!);
-    await recv(a, b, (await send(b, a, "2"))!);
-    const before = await b.store.getSession(a.self.deviceId, CONV);
-    const m = (await send(a, b, "3"))!;
+    const { creator, joiner, found } = await pair();
+    await recv(creator, joiner, (await send(joiner, "1", found))!);
+    await recv(joiner, creator, (await send(creator, "2"))!);
+    const before = await creator.store.getSession(CONV);
+    const m = (await send(joiner, "3"))!;
     const tampered = { ...m, ciphertext: (m.ciphertext.startsWith("A") ? "B" : "A") + m.ciphertext.slice(1) };
-    expect(await recv(b, a, tampered)).toEqual({ ok: false, code: "E2EE_DECRYPT_FAILED" });
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toEqual(before);
-    expect(await recv(b, a, (await send(a, b, "4"))!)).toMatchObject({ ok: true, text: "4" });
+    expect(await recv(creator, joiner, tampered)).toEqual({ ok: false, code: "E2EE_DECRYPT_FAILED" });
+    expect(await creator.store.getSession(CONV)).toEqual(before);
+    expect(await recv(creator, joiner, (await send(joiner, "4"))!)).toMatchObject({ ok: true, text: "4" });
+  });
+
+  it("an unreadable stored state is reported, not deleted, and nothing re-founds", async () => {
+    const { creator, joiner, found } = await pair();
+    await creator.store.putSession(CONV, '{"v":2}', null);
+    expect(await sessionStatus(creator, CONV)).toBe("lost");
+    const m = (await send(joiner, "x", found))!;
+    expect(await recv(creator, joiner, m)).toEqual({ ok: false, code: "E2EE_INVALID_STATE" });
+    expect((await creator.store.getSession(CONV))?.serialized).toBe('{"v":2}');
+    expect(await creator.store.getPrekey(1)).toBeDefined();
   });
 });
-
-describe("delete path (SPEC §8.5, §19.6, §19.11, §19.13)", () => {
-  it("flushes pending replay records, then removes session and tracker", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    const m = (await send(a, b, "x", await b.bundle()))!;
-    await recv(b, a, m);
-    const st = (await stateOf(b, a))!;
-    // The list stays in the stored state as a backup until the next write.
-    expect(st["pendingReplayRecords"]).toHaveLength(1);
-    const calls: unknown[] = [];
-    const put = b.store.putSession.bind(b.store);
-    b.store.putSession = (...args) => {
-      calls.push(args[4]);
-      return put(...args);
-    };
-    await deleteConversationSession(b.e2ee, b.store, a.self.deviceId, CONV);
-    expect(calls).toEqual([
-      {
-        deleteOtpIds: [],
-        acceptedHandshakes: [{ spkId: m.handshake!.spkId, hsDigest: b.e2ee.handshakeDigest(m.handshake!) }],
-      },
-    ]);
-    expect(await b.store.hasAcceptedHandshake(m.handshake!.spkId, b.e2ee.handshakeDigest(m.handshake!))).toBe(true);
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toBeNull();
-  });
-
-  it("an unreadable stored state is deleted instead of wedging the conversation", async () => {
-    const [a, b] = [await device("alice"), await device("bob")];
-    await b.store.putSession(a.self.deviceId, CONV, '{"sessionId":"v1"}', null, { tracker: "{}" });
-    const m = (await send(a, b, "x", await b.bundle()))!;
-    expect(await recv(b, a, m)).toMatchObject({ ok: false, code: "UNREADABLE_STATE" });
-    expect(await b.store.getSession(a.self.deviceId, CONV)).toBeNull();
-    expect(await recv(b, a, m)).toMatchObject({ ok: true, text: "x" });
-  });
-});
-

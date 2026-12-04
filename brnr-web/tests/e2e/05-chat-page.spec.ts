@@ -66,7 +66,7 @@ test.describe("Chat Page", () => {
     const seats = await page.evaluate(
       () =>
         new Promise<number>((resolve) => {
-          const r = indexedDB.open("brnr-seats");
+          const r = indexedDB.open("brnr-seats-3");
           r.onsuccess = () => {
             const q = r.result.transaction("seats").objectStore("seats").count();
             q.onsuccess = () => resolve(q.result);

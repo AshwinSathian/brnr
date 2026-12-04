@@ -1,4 +1,5 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
+import { createE2ee, type Bundle } from "brnr-e2ee";
 
 export const PREFS_KEY = "brnr.web.prefs";
 
@@ -74,16 +75,29 @@ export async function mockAuth(page: Page): Promise<void> {
   });
 }
 
-/** Mock the availability check (POST, code in the body). */
+/**
+ * A creator's real bundle and invite for `code` (brnr-e2ee), and the link a joiner opens:
+ * `/c#<code>.<ttl>.<commitment>.<psk>`. The bundle is what availability returns while waiting.
+ */
+export function makeInvite(code = randomChatId(), ttl = "1h"): { code: string; bundle: Bundle; link: string } {
+  const e2ee = createE2ee();
+  const prekey = e2ee.generatePrekey({ conversationId: code, prekeyId: 1 });
+  const bundle = e2ee.buildBundle({ device: e2ee.generateIdentity(crypto.randomUUID()), prekey });
+  const { commitment, psk } = e2ee.createInvite({ conversationId: code, bundle, prekey });
+  return { code, bundle, link: `/c#${code}.${ttl}.${commitment}.${psk}` };
+}
+
+/** Mock the availability check (POST, code in the body). A waiting chat returns `bundle`, if given. */
 export async function mockChatAvailability(
   page: Page,
   status: "not_found" | "waiting" | "unavailable" = "waiting",
+  bundle?: Bundle,
 ): Promise<void> {
   await page.route("**/v1/chats/availability", async (route: Route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(bundle ? { status, bundle } : { status }),
     });
   });
 }
@@ -128,6 +142,23 @@ export async function goToChat(page: Page): Promise<string> {
   await page.waitForURL("**/chat");
   await page.waitForSelector('[aria-label="Message input"]', { timeout: 12_000 });
   return code;
+}
+
+/**
+ * A creator's whole invite link on a real socket, read the way a person gets it: Copy link on
+ * the waiting card (shown once the server holds the bundle), then the clipboard. Chromium only
+ * (the clipboard permissions). The toast is dismissed by keyboard so it can't stack with a
+ * later one or leave the toasts hovered. Returns the path: `/c#<code>.<ttl>.<commitment>.<psk>`.
+ */
+export async function copyInviteLink(p: Page): Promise<string> {
+  await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await p.getByRole("region", { name: "Your code" }).getByRole("button", { name: "Copy link" }).press("Enter");
+  const toast = p.locator(".toast", { hasText: "Link copied" });
+  await expect(toast).toBeVisible({ timeout: 15_000 });
+  const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+  await toast.getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(toast).toHaveCount(0);
+  return url.pathname + url.hash;
 }
 
 /** Reset only localStorage prefs (onboarding becomes false again). */

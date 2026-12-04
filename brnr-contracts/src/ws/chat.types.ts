@@ -1,4 +1,4 @@
-import type { DeviceBundleV2 } from "brnr-e2ee";
+import type { Bundle } from "brnr-e2ee";
 import type { ChatTtlOption } from "../limits";
 import type { ChatId } from "../chat-id";
 
@@ -86,9 +86,9 @@ export type DeleteEnvelope = Readonly<{
 export type HelloIntent = "claim" | "rejoin";
 
 /**
- * The participant and device are the chat-scoped identity in `e2eeDeviceBundle`
- * (participantId = bundle.deviceId, D3). The seat secret is this browser's proof of its
- * seat (D1); the server stores only its SHA-256.
+ * The participant is the chat-scoped device in `e2eeDevice` (participantId = deviceId, D3),
+ * and the seat binds its box key. The seat secret is this browser's proof of its seat (D1);
+ * the server stores only its SHA-256.
  */
 export type ClientHelloPayload = Readonly<{
   accessToken: string;
@@ -96,7 +96,7 @@ export type ClientHelloPayload = Readonly<{
   intent: HelloIntent;
   /** 32 random bytes, base64url. */
   seatSecret: string;
-  e2eeDeviceBundle: PublishedDeviceBundle;
+  e2eeDevice: E2eeDevice;
   /** E2EE protocol spoken by this client; the server refuses any other value. */
   e2eeProtocol: typeof E2EE_PROTOCOL;
 }>;
@@ -233,13 +233,6 @@ export type DeleteMessageAck = Readonly<{
   ok: true;
 }>;
 
-export type PrekeyBundleRequestPayload = Readonly<{
-  v: 1;
-  chatId: ChatId;
-  requesterParticipantId: ParticipantId;
-  targetParticipantId: ParticipantId;
-}>;
-
 export type TypingPayload = Readonly<{
   chatId: ChatId;
   participantId: ParticipantId;
@@ -312,27 +305,21 @@ export function parseBrnrReactionBody(plaintext: string): BrnrReactionPayload | 
   return null;
 }
 
-// ── E2EE protocol v2 (brnr-e2ee, plan §8.7) ─────────────────────────────────
+// ── E2EE protocol 3 (brnr-e2ee 2.0) ─────────────────────────────────────────
 
-/** Sent in ClientHello. The server refuses a hello without it (single cutover). */
-export const E2EE_PROTOCOL = 2 as const;
+/** Sent in ClientHello. The server refuses any other value with CLIENT_OUTDATED (single cutover). */
+export const E2EE_PROTOCOL = 3 as const;
 
-/** A device bundle as published: signed fields only, never an OTP. */
-export type PublishedDeviceBundle = Omit<DeviceBundleV2, "otp">;
+/** The chat-scoped device's public half: its id (the participantId) and the box key the seat binds. */
+export type E2eeDevice = Readonly<{ deviceId: ParticipantId; boxPk: string }>;
 
-export type PrekeyBundlePublishPayloadV2 = Readonly<{
-  v: 2;
+/**
+ * The creator's bundle (SPEC §5.2). Only the creator's seat may publish; the first publish wins
+ * until the chat ends, and an identical republish is acked ok. Acked with OkAck.
+ */
+export type PrekeyBundlePublishPayload = Readonly<{
+  v: 3;
   chatId: ChatId;
   participantId: ParticipantId;
-  bundle: PublishedDeviceBundle;
-}>;
-
-/** The target's bundle as published; there is no OTP pool, so handshakes are 3-DH. */
-export type PrekeyBundleResponsePayloadV2 = Readonly<{
-  v: 2;
-  chatId: ChatId;
-  requesterParticipantId: ParticipantId;
-  targetParticipantId: ParticipantId;
-  found: boolean;
-  bundle?: PublishedDeviceBundle;
+  bundle: Bundle;
 }>;

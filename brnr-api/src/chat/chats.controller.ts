@@ -69,9 +69,9 @@ export class ChatsController {
   @ApiOperation({
     summary: 'Check whether a chat can be joined',
     description:
-      '`not_found`, `waiting` (one seat taken) or `unavailable` (full, ended or wiped).',
+      "`not_found`, `waiting` (one seat taken) or `unavailable` (full, ended or wiped). While waiting, the creator's published bundle comes too.",
   })
-  @ApiResponse({ status: 200, description: '{ status }' })
+  @ApiResponse({ status: 200, description: '{ status, bundle? }' })
   @ApiResponse({
     status: 429,
     description: '30 a minute, or 20 not_found answers an hour, per IP.',
@@ -83,7 +83,7 @@ export class ChatsController {
     @Req() req: Request,
     @Body() dto: ChatAvailabilityRequestDto,
   ): Promise<ChatAvailabilityResponseDto> {
-    return { status: await this.chats.availability(dto.code, ipOf(req)) };
+    return this.chats.availability(dto.code, ipOf(req));
   }
 
   @ApiOperation({

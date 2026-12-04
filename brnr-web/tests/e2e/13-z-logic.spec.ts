@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { PREFS_KEY, chatAction, observe } from "./helpers";
+import { PREFS_KEY, chatAction, copyInviteLink, observe } from "./helpers";
 
 // Re-audit 2026-11-07 logic fixes (ZCOR-1, ZCOR-2, ZSEC-2, ZUX-6), with real sockets against the
 // local test stack (dist-e2e on :4175, the test API). Never against production.
@@ -26,16 +26,21 @@ test.afterEach(async () => {
 
 const codeOf = async (p: Page) => (await p.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
 
+/** Each created chat's whole invite link, by code. */
+const links = new Map<string, string>();
+
 async function create(browser: Browser): Promise<[Page, string]> {
   const p1 = await openPage(browser);
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
-  return [p1, await codeOf(p1)];
+  const code = await codeOf(p1);
+  links.set(code, await copyInviteLink(p1));
+  return [p1, code];
 }
 
 async function join(p: Page, code: string): Promise<void> {
-  await p.goto(`/c#${code}`);
+  await p.goto(links.get(code)!);
   await p.getByRole("button", { name: "Join this chat" }).click();
   await expect(p).toHaveURL(/\/chat$/);
 }
@@ -58,10 +63,10 @@ test("ZUX-6, ZSEC-2: quick exit lands on a blank page; the invite link from hist
   expect(await p2.title()).toBe("");
 
   // The link the browser's history kept: the invite page, not the live chat.
-  await p2.goto(`/c#${code}`);
+  await p2.goto(links.get(code)!);
   await expect(p2.getByRole("button", { name: "Join this chat" })).toBeVisible();
   await observe(p2, 1_000);
-  await expect(p2).toHaveURL(/\/c$/);
+  await expect(p2).not.toHaveURL(/\/chat$/);
   await expect(p2.getByLabel("Message input")).toHaveCount(0);
   expect(await p2.evaluate(async (c) => (await indexedDB.databases()).filter((d) => d.name?.includes(c)).length, code)).toBe(0);
 
@@ -97,7 +102,7 @@ test("ZCOR-2: Use it here takes the other tab's queued messages along, and the c
   await expect(p1.getByText("Sends when they join", { exact: true })).toHaveCount(2);
 
   const tab2 = await p1.context().newPage();
-  await tab2.goto(`/c#${code}`);
+  await tab2.goto(links.get(code)!);
   await tab2.getByRole("button", { name: "Use it here" }).click({ timeout: 10_000 });
   await expect(p1.getByText("Moved to another tab.")).toBeVisible({ timeout: 10_000 });
   await expect(tab2.getByText("Sends when they join", { exact: true })).toHaveCount(2, { timeout: 15_000 });

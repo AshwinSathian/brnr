@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { bodyRgb, chatAction, goToChat, goToStart, PREFS_KEY, settle } from "./helpers";
+import { bodyRgb, chatAction, copyInviteLink, goToChat, goToStart, makeInvite, mockChatAvailability, PREFS_KEY, settle } from "./helpers";
 
 // UX overhaul (docs/plans/web-ux-overhaul/PLAN.md). Tags pick a slice's checks: @foundation,
 // @log, @bubble, @burn, @header, @rail, @start, @overlay. Mocked tests run anywhere; the
@@ -93,9 +93,9 @@ async function pair(browser: Browser, opts: BrowserContextOptions = {}): Promise
   await p1.goto("/");
   await p1.getByRole("button", { name: "Start a chat" }).click();
   await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
-  const code = (await p1.locator("[data-code]").first().textContent())!.replace(/\s/g, "");
+  const link = await copyInviteLink(p1);
   const p2 = await openPage(browser, opts);
-  await p2.goto(`/c#${code}`);
+  await p2.goto(link);
   await p2.getByRole("button", { name: "Join this chat" }).click();
   for (const p of [p1, p2]) await expect(p.locator(".chat-page")).toHaveAttribute("data-phase", "paired", { timeout: 15_000 });
   return [p1, p2];
@@ -535,6 +535,7 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
       await p1.goto("/");
       await p1.getByRole("button", { name: "Start a chat" }).click();
       await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
+      await expect(p1.getByRole("button", { name: "Share link" })).toBeVisible(); // the link's row is in
       const code = (await p1.locator("[data-code]").first().textContent())!.trim();
       // Drawn once: the header's copy is for screen readers (a 1px box).
       const drawn = await p1.getByText(code, { exact: true }).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 2).length);
@@ -555,17 +556,17 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
       await p1.goto("/");
       await p1.getByRole("button", { name: "Start a chat" }).click();
       await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
-      const code = (await p1.locator("[data-code]").first().textContent())!.replace(/\s/g, "");
+      const link = await copyInviteLink(p1);
       const p2 = await openPage(browser);
-      await p2.goto(`/c#${code}`);
+      await p2.goto(link);
       await expect(p2.getByRole("button", { name: "Join this chat" })).toBeVisible();
       await p2.goto("/");
-      await p2.goto(`/c#${code}`);
+      await p2.goto(link);
       await p2.getByRole("button", { name: "Join this chat" }).click();
       await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "paired", { timeout: 15_000 });
 
       const p3 = await openPage(browser);
-      await p3.goto(`/c#${code}`);
+      await p3.goto(link);
       await expect(p3.getByRole("heading", { name: "This chat already has two people, or it has ended." })).toBeVisible();
       await expect(p3.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
       await expect(p3.getByRole("button", { name: "Start a new chat" })).toBeVisible();
@@ -675,7 +676,9 @@ test.describe("@overlay overlays and transitions", () => {
         }) as typeof document.startViewTransition;
     });
     await goToStart(page);
-    await page.goto("/c#abcd2345efgh");
+    const { bundle, link } = makeInvite("abcd2345efgh");
+    await mockChatAvailability(page, "waiting", bundle);
+    await page.goto(link);
     await page.getByRole("button", { name: "Join this chat" }).click();
     await expect(page).toHaveURL(/\/chat$/);
     await expect.poll(() => page.evaluate(() => (window as unknown as { __groups: string[] }).__groups)).toContain("::view-transition-group(chat-code)");
@@ -742,8 +745,9 @@ test.describe("@followup @deferred loupe #8, #10, #11", () => {
       await p1.goto("/");
       await p1.getByRole("button", { name: "Start a chat" }).click();
       await expect(p1.locator(".chat-page")).toHaveAttribute("data-phase", "waiting", { timeout: 15_000 });
-      await settle(p1);
       const card = p1.locator(".code-card");
+      await expect(card.getByRole("button", { name: "Copy link" })).toBeVisible(); // the link's row is in
+      await settle(p1);
       await p1.screenshot({ path: "test-results/followup-320x700-waiting.png" });
       expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(card.getByText(/first person to join/)).toBeInViewport({ ratio: 1 });
@@ -794,9 +798,9 @@ test.describe("@followup @deferred loupe #8, #10, #11", () => {
       const rail = p1.getByRole("complementary", { name: "Chat details" });
       await expect(rail.getByText("Not connected yet")).toBeVisible();
       await expect(rail.getByRole("button", { name: "Safety number" })).toHaveCount(0);
-      const code = (await p1.locator("[data-code]").first().textContent())!.replace(/\s/g, "");
+      const link = await copyInviteLink(p1);
       const p2 = await openPage(browser, { viewport: { width: 1024, height: 800 } });
-      await p2.goto(`/c#${code}`);
+      await p2.goto(link);
       await p2.getByRole("button", { name: "Join this chat" }).click();
       await expect(rail.getByRole("button", { name: "Safety number" })).toBeVisible({ timeout: 15_000 });
       await expect(p2.getByRole("button", { name: /^Safety number: / })).toBeVisible({ timeout: 15_000 });
