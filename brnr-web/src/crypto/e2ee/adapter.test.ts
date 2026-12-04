@@ -3,7 +3,8 @@
 import "fake-indexeddb/auto";
 import { CONTROL_CONNECT, type Founding } from "@brnr/contracts";
 import { createE2ee, E2eeError, type Bundle, type DeviceIdentity, type Invite, type SessionState } from "brnr-e2ee";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebKeyStore } from "./store";
 import {
   buildDisclosures,
   chatDbName,
@@ -166,6 +167,38 @@ describe("the adapter as creator (responder)", () => {
     expect(lib.inspectSession(joiner.state!).pending).toBeNull();
     expect(joiner.recv((await encryptOutgoing(CHAT, "hi"))!, link.bundle.deviceId)).toBe("hi");
     expect(await decryptIncoming(CHAT, joiner.self.deviceId, joiner.send("hey"))).toMatchObject({ kind: "text", text: "hey", accepted: false });
+  });
+
+  it("a key check that straddles the accept never reads the chat as lost (reconnect: sync accepts while boot checks keys)", async () => {
+    await createdHere();
+    const link = (await creatorInvite(CHAT))!;
+    const joiner = joinerPeer();
+    joiner.found(link.bundle, link.invite);
+    const founding = joiner.send(CONTROL_CONNECT);
+    // A slow tab: the check reads "no session", then the accept stores one and consumes the
+    // prekey, then the check reads on. Its view must still be one moment, not two.
+    // Let the accept commit right after keyStatus's first store read, whichever read that is.
+    let accept: Promise<unknown> | null = null;
+    const straddle = <K extends "getSession" | "snapshot">(name: K) => {
+      const real = WebKeyStore.prototype[name] as (...a: unknown[]) => Promise<unknown>;
+      return vi.spyOn(WebKeyStore.prototype, name).mockImplementation(async function (this: WebKeyStore, ...a: unknown[]) {
+        const r = await real.apply(this, a);
+        if (accept) return r; // the accept's own reads pass straight through
+        accept = decryptIncoming(CHAT, joiner.self.deviceId, founding);
+        await accept;
+        return r;
+      } as never);
+    };
+    const spies = [straddle("getSession"), straddle("snapshot")];
+    let status: string;
+    try {
+      status = await keyStatus(CHAT);
+      await (accept as Promise<unknown> | null);
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+    expect(status).not.toBe("lost");
+    expect(await keyStatus(CHAT)).toBe("ready");
   });
 
   it("a wrong psk is dropped: the prekey stays, no state is stored, and a valid founding is still accepted", async () => {

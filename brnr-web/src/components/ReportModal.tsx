@@ -49,7 +49,8 @@ export function ReportModal({
   singleMessage = false,
   returnFocus,
 }: Props): React.ReactElement {
-  const [category, setCategory] = useState<ReportCategory>("SPAM");
+  // None until they choose: a preselected category would be our guess sent as theirs.
+  const [category, setCategory] = useState<ReportCategory | null>(null);
   const [note, setNote] = useState("");
   const [previewMessages, setPreviewMessages] = useState<ReportPreviewItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -62,7 +63,7 @@ export function ReportModal({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setCategory("SPAM");
+      setCategory(null);
       setNote("");
       setError(null);
       setSubmitting(false);
@@ -71,7 +72,7 @@ export function ReportModal({
   }
 
   async function handleConfirm() {
-    if (previewMessages.length === 0) return;
+    if (previewMessages.length === 0 || !category) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -107,6 +108,8 @@ export function ReportModal({
           value={category}
           onChange={setCategory}
           options={REPORT_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))}
+          // Send stays off until they choose; this says why, and Send points at it.
+          after={!category && previewMessages.length > 0 ? <p id="report-category-hint" className="helper">Choose a category to send the report.</p> : undefined}
         />
 
         <div>
@@ -155,7 +158,8 @@ export function ReportModal({
         <div className="dialog-actions">
           <Button
             block
-            disabled={previewMessages.length === 0}
+            disabled={previewMessages.length === 0 || !category}
+            aria-describedby={!category && previewMessages.length > 0 ? "report-category-hint" : undefined}
             loading={submitting}
             onClick={() => void handleConfirm()}
           >

@@ -1,6 +1,6 @@
 # BRNR voice
 
-BRNR is a burner chat: two people, one code, messages that burn out within a day. The copy
+BRNR is a burner chat: two people, one link, messages that burn out within a day. The copy
 should sound like a friend who is good with locks, not a bank and not a meme account.
 
 ## How it sounds
@@ -15,7 +15,7 @@ should sound like a friend who is good with locks, not a bank and not a meme acc
 - **Calm when something is wrong.** Say what happened, then what the person can do. No blame,
   no "Oops!", no stacked exclamation marks (one per screen at most).
 - **Buttons start with a verb** and stay at one to three words: "Start a chat", "Try again",
-  "Copy code".
+  "Copy link".
 
 ## Where jokes stop
 
@@ -36,7 +36,8 @@ after the facts; a pun is not.
 
 | Use | Avoid |
 | --- | --- |
-| chat, code, message | conversation room, session token |
+| chat, link, message | conversation room, session token |
+| link (what they send and open to join) | code (it can't join on its own; it only checks the link) |
 | gone, burned, expired | deleted permanently, purged |
 | safety number | fingerprint, hash |
 | they / them (the other person) | your contact, user, peer, participant |

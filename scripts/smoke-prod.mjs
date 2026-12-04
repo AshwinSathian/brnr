@@ -31,7 +31,7 @@ try {
   step("create");
 
   // Protocol 3 joins only by the creator's whole link: the fragment carries the invite.
-  await p1.getByRole("region", { name: "Your code" }).getByRole("button", { name: "Copy link" }).click({ timeout: 20_000 });
+  await p1.getByRole("region", { name: "Send this link to one person" }).getByRole("button", { name: "Copy link" }).click({ timeout: 20_000 });
   link = await p1.evaluate(() => navigator.clipboard.readText());
   if (!new URL(link).hash.startsWith(`#${code}.`)) throw new Error("the copied link isn't this chat's invite");
   step("link");

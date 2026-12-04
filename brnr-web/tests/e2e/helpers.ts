@@ -152,7 +152,7 @@ export async function goToChat(page: Page): Promise<string> {
  */
 export async function copyInviteLink(p: Page): Promise<string> {
   await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await p.getByRole("region", { name: "Your code" }).getByRole("button", { name: "Copy link" }).press("Enter");
+  await p.getByRole("region", { name: "Send this link to one person" }).getByRole("button", { name: "Copy link" }).press("Enter");
   const toast = p.locator(".toast", { hasText: "Link copied" });
   await expect(toast).toBeVisible({ timeout: 15_000 });
   const url = new URL(await p.evaluate(() => navigator.clipboard.readText()));

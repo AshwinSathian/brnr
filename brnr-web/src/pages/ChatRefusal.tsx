@@ -21,7 +21,7 @@ const ENDED_LINE: Record<ChatEndReason, string> = {
 function copyFor(r: Refusal): Copy {
   switch (r.kind) {
     case "not_found":
-      return { icon: <SearchX size={40} />, title: "No chat with that code.", body: "Check it with whoever sent it." };
+      return { icon: <SearchX size={40} />, title: "This chat doesn't exist.", body: "It may have ended. Ask whoever sent the link for a new one." };
     case "gone":
       return { icon: <SearchX size={40} />, title: "This chat is gone.", body: "It ended, or BRNR restarted and lost it." };
     case "full":
@@ -44,13 +44,13 @@ function copyFor(r: Refusal): Copy {
       if (r.reason === "wiped" && r.by)
         return {
           icon: <Flame size={40} />,
-          title: r.by === "you" ? "You wiped this chat" : "They wiped this chat",
+          title: r.by === "you" ? "You wiped this chat." : "They wiped this chat.",
           body: ENDED_LINE.wiped,
         };
       if (r.reason === "frozen" && r.by)
         return {
           icon: <Ban size={40} />,
-          title: r.by === "you" ? "You blocked this chat" : "They blocked this chat",
+          title: r.by === "you" ? "You blocked this chat." : "They blocked this chat.",
           body: ENDED_LINE.frozen,
         };
       return { icon: r.reason === "left" ? <LogOut size={40} /> : <Flame size={40} />, title: "This chat burned.", body: ENDED_LINE[r.reason] };

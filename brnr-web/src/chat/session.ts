@@ -72,7 +72,12 @@ const WIPE_TIMEOUT_MS = 8_000;
 const TYPING_STOP_DEBOUNCE_MS = 1500;
 /** After a CLIENT_OUTDATED reload, don't reload again for this long (no loops). */
 const OUTDATED_RELOAD_GAP_MS = 60_000;
-/** With the contact here this long and no session, both sides say they couldn't connect. */
+/**
+ * With the contact here this long and no session, both sides say they couldn't connect.
+ * Not shorter: a creator who switches apps to send the link stays "here" for up to 45 s
+ * (socket.io pingInterval 25 s + pingTimeout 20 s) with a frozen tab. A real handshake took
+ * 0.2 s unthrottled, 2.8 s on fast 3G and 6.8 s on slow 3G (measured 2026-12-04).
+ */
 const CONNECT_GIVE_UP_MS = 60_000;
 /** A remount's lock request can race the release of the run before it. */
 const LOCK_RETRY_MS = 100;

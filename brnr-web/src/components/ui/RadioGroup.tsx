@@ -4,7 +4,8 @@ type Option<T extends string> = { value: T; label: string; icon?: React.ReactNod
 
 type Props<T extends string> = {
   legend: string;
-  value: T;
+  /** null: nothing chosen yet. */
+  value: T | null;
   options: ReadonlyArray<Option<T>>;
   onChange: (value: T) => void;
   /** Visually hide the legend when a visible heading already names the group. */

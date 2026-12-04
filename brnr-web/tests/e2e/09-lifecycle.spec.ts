@@ -157,7 +157,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
     await p1.getByLabel("Message input").fill(t);
     await p1.getByRole("button", { name: "Send message" }).click();
   }
-  const card = p1.getByRole("region", { name: "Your code" });
+  const card = p1.getByRole("region", { name: "Send this link to one person" });
   await expect(card).toBeVisible();
   await expect(card.locator("[data-code]")).toHaveText(groups);
   expect(await card.locator("[data-code]").evaluate((el) => getComputedStyle(el).userSelect)).not.toBe("none");
@@ -165,7 +165,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
   await expect(card.getByRole("img", { name: "QR code of the invite link" })).toBeHidden();
   await card.getByRole("button", { name: "Show QR code" }).click();
   await expect(card.getByRole("img", { name: "QR code of the invite link" })).toBeVisible();
-  await expect(card.getByText("The first person to join with this link gets the seat.", { exact: false })).toBeVisible();
+  await expect(card.getByText("Whoever opens it first gets the seat.", { exact: false })).toBeVisible();
   await card.getByRole("button", { name: "Share link" }).click();
   await expect(p1.getByText("Link copied")).toBeVisible();
   expect(links.get(code)).toMatch(new RegExp(`^/c#${code}\\.24h\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$`));
@@ -212,7 +212,7 @@ test("the waiting room pins the code card, then the joined row lands on both sid
 
 test("the code card stays through a reconnect and never hides the composer on a short screen (L3)", async ({ browser }) => {
   const [p1, code] = await create(browser);
-  const card = p1.getByRole("region", { name: "Your code" });
+  const card = p1.getByRole("region", { name: "Send this link to one person" });
   await p1.context().setOffline(true);
   await expect(status(p1)).not.toHaveText("Waiting for them to join", { timeout: 30_000 });
   await expect(card).toBeVisible();
@@ -551,14 +551,14 @@ test("a typo'd link finds nothing, a bare code is refused, and opening a link wi
   await p2.goto("/");
   await p2.getByLabel("Have a link?").fill(link.replace(code, typo));
   await p2.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(p2.getByText("No chat with that code.")).toBeVisible();
+  await expect(p2.getByText("This chat doesn't exist.")).toBeVisible();
   await expect(p2.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
 
   // Links only: the code alone opens nothing and claims nothing.
   await p2.goto("/");
   await p2.getByLabel("Have a link?").fill(code);
   await p2.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(p2.locator("#join-error")).toHaveText("That link is missing its key. Paste the whole link you were sent.");
+  await expect(p2.locator("#join-error")).toHaveText("A code on its own can't join. Ask them to send the whole link.");
 
   // Someone opens the link but never taps Join.
   const lurker = await openPage(browser);
@@ -828,7 +828,7 @@ test("create to link: Start gives a usable invite link within 1500 ms on a 4x-th
     });
   });
   await start.click();
-  const card = page.getByRole("region", { name: "Your code" });
+  const card = page.getByRole("region", { name: "Send this link to one person" });
   await expect(card.getByRole("button", { name: "Copy link" })).toBeVisible({ timeout: 15_000 });
   await expect(card.getByRole("button", { name: "Share link" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Show QR code" })).toBeVisible();

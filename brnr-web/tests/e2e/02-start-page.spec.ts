@@ -95,16 +95,27 @@ test.describe("Start Page", () => {
     page.on("request", (r) => urls.push(r.url()));
     await page.getByLabel("Have a link?").fill("aabbccddeeff");
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.locator("#join-error")).toHaveText("That link is missing its key. Paste the whole link you were sent.");
+    await expect(page.locator("#join-error")).toHaveText("A code on its own can't join. Ask them to send the whole link.");
     await expect(page).toHaveURL(/\/start$/);
     expect(urls.filter((u) => u.includes("/v1/chats"))).toEqual([]);
+  });
+
+  test("a link without its key says so; the field takes URLs in the body face", async ({ page }) => {
+    const field = page.getByLabel("Have a link?");
+    // type=text, not url: the browser would block a bare code with its own tooltip first.
+    await expect(field).toHaveAttribute("type", "text");
+    await expect(field).toHaveAttribute("inputmode", "url");
+    expect(await field.evaluate((el) => getComputedStyle(el).fontFamily)).not.toMatch(/mono/i);
+    await field.fill("https://brnr.ashwinsathian.com/c#aabbccddeeff.24h");
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(page.locator("#join-error")).toHaveText("That link is missing its key. Paste the whole link you were sent.");
   });
 
   test("a link with no chat says no chat has it", async ({ page }) => {
     await mockChatAvailability(page, "not_found");
     await page.getByLabel("Have a link?").fill(makeInvite().link);
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.getByText("No chat with that code.")).toBeVisible();
+    await expect(page.getByText("This chat doesn't exist.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Join this chat" })).toHaveCount(0);
   });
 

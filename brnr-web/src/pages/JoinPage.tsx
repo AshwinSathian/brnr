@@ -76,7 +76,7 @@ type Check = "checking" | "ready" | "not_ready" | "no_bundle" | "busy" | "mismat
 
 const NO_JOIN: Partial<Record<Check, [string, string]>> = {
   unavailable: ["This chat already has two people, or it has ended.", "Ask whoever sent the link to start a new chat with you."],
-  not_found: ["No chat with that code.", "Check it with whoever sent it."],
+  not_found: ["This chat doesn't exist.", "It may have ended. Ask whoever sent the link for a new one."],
   mismatch: ["This link is damaged.", "Ask whoever sent it to copy the whole link again."],
 };
 

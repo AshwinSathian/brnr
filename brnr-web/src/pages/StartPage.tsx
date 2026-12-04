@@ -68,7 +68,12 @@ export function StartPage(): React.ReactElement {
     try {
       if (await getSeat(link.code)) return openChat(navigate, link.code);
       if (!link.invite) {
-        setCodeError("That link is missing its key. Paste the whole link you were sent.");
+        // No "#": they typed or pasted the code alone, likely read out from the other screen.
+        setCodeError(
+          code.includes("#")
+            ? "That link is missing its key. Paste the whole link you were sent."
+            : "A code on its own can't join. Ask them to send the whole link.",
+        );
         return;
       }
       const url = new URL(chatLink(link.code, link.ttl, link.invite));
@@ -166,7 +171,10 @@ export function StartPage(): React.ReactElement {
             <div className="start-join-row">
               <input
                 id="join-code"
-                className="field mono"
+                className="field"
+                type="text"
+                // Not type=url: the browser would refuse a bare code with its own tooltip first.
+                inputMode="url"
                 value={code}
                 onChange={(e) => {
                   // Never re-cased: the invite in a link's fragment is case-sensitive.

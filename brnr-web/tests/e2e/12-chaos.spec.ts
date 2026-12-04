@@ -83,7 +83,7 @@ test("BRNR's Redis restarts: the chat is gone, and both sides say so instead of 
   // Each side reconnects, its rejoin is refused (the chat no longer exists), and it shows a
   // final screen with no composer.
   for (const p of [p1, p2]) {
-    await expect(p.getByRole("heading", { name: /This chat is gone|No chat with that code|ended/ })).toBeVisible({ timeout: 90_000 });
+    await expect(p.getByRole("heading", { name: /This chat is gone|This chat doesn't exist|ended/ })).toBeVisible({ timeout: 90_000 });
     await expect(p.getByLabel("Message input")).toHaveCount(0);
   }
   // A new chat works straight away.

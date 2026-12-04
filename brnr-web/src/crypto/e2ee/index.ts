@@ -445,17 +445,20 @@ export type KeyStatus = "waiting" | "connecting" | "ready" | "lost";
 
 export async function keyStatus(chatId: ChatId): Promise<KeyStatus> {
   const c = await ctx(chatId);
-  const status = await sessionStatus(c, chatId);
-  if (status === "lost") return "lost";
-  const pending = await c.store.getValue<Founding>(PENDING_KEY);
-  if (status === "ok") {
+  const { session, prekey, value: pending } = await c.store.snapshot<Founding>(chatId, PREKEY_ID, PENDING_KEY);
+  if (session) {
+    let pendingAnswer: boolean;
+    try {
+      pendingAnswer = c.e2ee.inspectSession(c.e2ee.parseState(session.serialized)).pending !== null;
+    } catch (err) {
+      if (isE2eeError(err)) return "lost";
+      throw err;
+    }
     // A crash between founding and deleting the invite: delete it now (SPEC §16 item 3).
     if (pending) await c.store.deleteValue(PENDING_KEY);
-    const cur = await c.store.getSession(chatId);
-    return cur && c.e2ee.inspectSession(c.e2ee.parseState(cur.serialized)).pending ? "connecting" : "ready";
+    return pendingAnswer ? "connecting" : "ready";
   }
-  if (pending) return "waiting";
-  return (await c.store.getPrekey(PREKEY_ID)) ? "waiting" : "lost";
+  return pending || prekey ? "waiting" : "lost";
 }
 
 // ── Messages ─────────────────────────────────────────────────────────────────

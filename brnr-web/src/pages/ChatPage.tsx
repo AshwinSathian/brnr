@@ -302,6 +302,13 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
   const [state, session, takeOver] = useChatSession(chatId);
+  // The composer turns off when the chat can't connect; if the field had focus, the banner that
+  // says why takes it, so a keyboard user isn't dropped onto <body>.
+  const stuckBanner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (state.stuck && (!at || at === document.body || at.classList.contains("composer-input"))) stuckBanner.current?.focus();
+  }, [state.stuck]);
   const {
     sendMessage,
     retryMessage,
@@ -575,6 +582,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
   );
   const renderList = rest;
   const openSafety = useCallback(() => setSafetyOpen(true), []);
+  // As the header's shield decides it: keys to compare, with someone still here.
+  const canCompare = isEncrypted(state) && headerPhase !== "contactLeft";
   // The joined row and the events, each right after the message that was last when it
   // happened. The same elements while they don't change, so the memoised list holds (ZCQ-2).
   const inserts = useMemo(() => {
@@ -584,10 +593,10 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
       return i < 0 ? 0 : i + 1;
     };
     const out: LogInsert[] = [];
-    if (state.joined) out.push({ key: "joined", index: at(state.joined.after), node: <JoinedRow joined={state.joined} chatId={chatId} onCompare={openSafety} /> });
+    if (state.joined) out.push({ key: "joined", index: at(state.joined.after), node: <JoinedRow joined={state.joined} chatId={chatId} canCompare={canCompare} onCompare={openSafety} /> });
     for (const e of state.events) out.push({ key: `event-${e.kind}-${e.at}`, index: at(e.after), node: <LogEventRow event={e} /> });
     return out;
-  }, [renderList, state.joined, state.events, chatId, openSafety]);
+  }, [renderList, state.joined, state.events, chatId, canCompare, openSafety]);
   // On 1 h and 4 h chats, messages burn long before the chat ends: the header says when the
   // next one goes (ZUX-3). On 24 h and session chats, the chat's end is what decides.
   const timed = state.chatTtl === "1h" || state.chatTtl === "4h";
@@ -645,7 +654,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
     <>
       <title>{tabTitle(phase, unread)}</title>
       <meta name="robots" content="noindex" />
-      <div className="chat-page" data-phase={phase}>
+      {/* data-stuck cools the fuse, as when they leave: this chat can't connect. */}
+      <div className="chat-page" data-phase={phase} data-stuck={state.stuck || undefined}>
         {/* Centered chat column: fills the viewport, only messages scroll */}
         {/* Inert while the ended chat burns: nothing on it can be used any more. */}
         <main className="chat-column" inert={(!!state.refusal && !shownRefusal) || undefined}>
@@ -658,7 +668,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             stuck={state.stuck}
             onBack={handleBack}
             onShare={handleShare}
-            canShare={!state.peer}
+            canShare={!state.peer && !!inviteLink}
             onCopyLink={copyLink}
             onPanicWipe={openWipe}
             onLeave={() => setConfirm("leave")}
@@ -681,18 +691,21 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
           {/* They're here and the session never formed (a damaged link): said, not ended. */}
           <div role="status">
             {state.stuck && (
-              <div className="banner">
-                <KeyRound size={16} className="banner-icon" aria-hidden="true" />
+              <div className="banner banner-start" ref={stuckBanner} tabIndex={-1}>
+                {/* The icon rides the text's first line, so it never sits alone on a phone. */}
+                <p className="banner-line">
+                  <KeyRound size={16} className="banner-icon" aria-hidden="true" />
+                  <span>
+                    {session.creator
+                      ? "They joined, but the chat couldn't connect. Start a new chat and send them the new link."
+                      : "Couldn't connect to them. Ask them to start a new chat and send you a new link."}
+                  </span>
+                </p>
                 {/* Only the creator can make the new link both need, so only its notice has the button. */}
-                {session.creator ? (
-                  <>
-                    <span>They joined, but the chat couldn't connect. Start a new chat and send them the new link.</span>
-                    <Button variant="secondary" onClick={() => void navigate("/", { replace: true })}>
-                      Start a new chat
-                    </Button>
-                  </>
-                ) : (
-                  <span>Couldn't connect to them. Ask them to start a new chat and send you a new link.</span>
+                {session.creator && (
+                  <Button variant="secondary" onClick={() => void navigate("/", { replace: true })}>
+                    Start a new chat
+                  </Button>
                 )}
               </div>
             )}
@@ -726,7 +739,7 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
               <MessageList
                 messages={rest}
                 selfId={myDeviceId}
-                hiddenCount={hiddenCount}
+                hiddenCount={state.stuck ? 0 : hiddenCount}
                 peerSeenMessageId={state.peerSeenMessageId}
                 showReadReceipts={prefs.showReadReceipts}
                 waiting={waiting}
@@ -815,9 +828,9 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
             }}
             onTypingStart={typingStart}
             onTypingStop={typingStop}
-            disabled={state.peer?.state === "left" || !!state.refusal}
+            disabled={state.peer?.state === "left" || !!state.refusal || state.stuck}
             viewOnceDisabled={!state.peer || state.peer.state !== "active"}
-            placeholder={waiting && state.messages.length === 0 ? "First message…" : undefined}
+            placeholder={state.stuck ? "This chat can't connect" : waiting && state.messages.length === 0 ? "First message…" : undefined}
           />
           )}
         </main>

@@ -545,7 +545,7 @@ test.describe("@start start, waiting, invite, ended, privacy", () => {
       expect(await log.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(p1.getByRole("button", { name: "Share link" })).toBeInViewport();
       // The card owns sharing while it shows; the header's share icon steps aside.
-      await expect(p1.getByRole("button", { name: "Share chat" })).toBeHidden();
+      await expect(p1.locator(".chat-header").getByRole("button", { name: "Share link" })).toBeHidden();
       // The timer chip still reads whole beside "Waiting for them to join" (loupe #2).
       const chip = p1.locator(".chip-btn");
       expect(await chip.evaluate((el) => [...el.querySelectorAll<HTMLElement>(".chip-wide, .chip-narrow")].filter((s) => s.offsetWidth > 1).every((s) => s.scrollWidth <= s.clientWidth))).toBe(true);
@@ -750,7 +750,7 @@ test.describe("@followup @deferred loupe #8, #10, #11", () => {
       await settle(p1);
       await p1.screenshot({ path: "test-results/followup-320x700-waiting.png" });
       expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-      await expect(card.getByText(/first person to join/)).toBeInViewport({ ratio: 1 });
+      await expect(card.getByText(/^They'll see the code/)).toBeInViewport({ ratio: 1 });
       await expect(p1.getByLabel("Message input")).toBeInViewport({ ratio: 1 });
       // With the QR open too.
       await card.getByRole("button", { name: "Show QR code" }).click();

@@ -93,10 +93,10 @@ test.describe("Chat Page", () => {
     expect(page.url()).not.toContain(chatId);
   });
 
-  test("Share chat button accessible", async ({ page }) => {
-    await expect(
-      page.locator('[aria-label="Share chat"]')
-    ).toBeVisible({ timeout: 5000 });
+  // The link waits for the server to hold the chat's keys, which a mocked chat never does.
+  test("no Share in the header until there is a link to share", async ({ page }) => {
+    await expect(page.locator(".chat-header")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Share/ })).toHaveCount(0);
   });
 
   test("More options button accessible below the rail's width", async ({ page }) => {

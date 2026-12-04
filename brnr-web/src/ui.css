@@ -161,6 +161,9 @@
   flex-shrink: 0;
 }
 .banner-icon { flex-shrink: 0; }
+.banner-start { justify-content: flex-start; text-align: start; }
+.banner-line { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.banner-line .banner-icon { margin-block-start: 2px; }
 
 /* ── Dialog (native <dialog>.showModal()) ──────────────────────────────────── */
 .dialog {
@@ -193,7 +196,7 @@
   gap: var(--sp-3);
   margin-block-end: var(--sp-4);
 }
-.dialog-title { font-family: var(--font-display); font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+.dialog-title, .code-card-title { font-family: var(--font-display); font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
 .dialog-body { display: flex; flex-direction: column; gap: var(--sp-4); }
 .dialog-actions { display: flex; flex-direction: column; gap: var(--sp-3); margin-block-start: var(--sp-2); }
 .dialog[open] .dialog-sheet { animation: rise var(--dur-enter) var(--ease-out) both; }
@@ -687,10 +690,12 @@
 .start-ttl { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); text-align: center; }
 .start-join { display: flex; flex-direction: column; gap: var(--sp-2); margin-block-start: var(--sp-4); }
 .start-join-row { display: flex; gap: var(--sp-2); }
-.start-join-row .field { flex: 1; min-inline-size: 0; letter-spacing: 0.04em; }
+.start-join-row .field { flex: 1; min-inline-size: 0; }
 .start-server summary { cursor: pointer; inline-size: fit-content; margin-inline: auto; min-block-size: 1.5rem; }
 .start-server ul { margin-block-start: var(--sp-2); padding-inline-start: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); }
-.invite-facts { list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); max-inline-size: 24rem; }
+/* Read as a list, so it starts flush like one; the title and Join stay centred. */
+.invite-facts { list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); inline-size: 100%; max-inline-size: 20rem; text-align: start; }
+@media (width < 40rem) { .invite > .btn { align-self: stretch; } }
 .start-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .start-row > .btn { flex: 1 1 8rem; }
 
@@ -850,16 +855,13 @@
   overflow-y: auto;
   flex-shrink: 0;
 }
-.code-card-code {
-  font-size: clamp(1.25rem, 6.5vw, var(--text-xl));
-  line-height: var(--leading-xl);
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  user-select: text;
-}
+/* The code is there to check the link: ink, at reading size, never the card's headline. */
+.code-card-code { font-size: var(--text-base); letter-spacing: 0.04em; color: var(--text-primary); user-select: text; white-space: nowrap; }
 .code-card .start-row { inline-size: 100%; max-inline-size: 22rem; }
 .code-card-warn { display: flex; align-items: flex-start; gap: var(--sp-2); text-align: start; max-inline-size: 26rem; }
 .code-card-warn svg { flex-shrink: 0; margin-block-start: 2px; }
+/* The notifications answer's slot, empty until asked, takes no gap. */
+.code-card > div:empty { display: none; }
 .qr-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .qr-wrap[data-open="false"] { display: none; }
 .qr { inline-size: 10rem; block-size: 10rem; border-radius: var(--r-md); forced-color-adjust: none; }
@@ -873,7 +875,6 @@
   margin-block: var(--sp-4);
   padding: var(--sp-3) var(--sp-4);
   text-align: center;
-  border-block: 1px solid var(--border);
 }
 .joined-code { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .joined-code s { text-decoration-thickness: 2px; }
@@ -1176,6 +1177,8 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 .burn-glyph[data-step="1"] .burn-ring-fill { stroke-dasharray: 3 4; }
 .burn-glyph[data-step="2"] .burn-ring-fill { stroke-dasharray: 2 4; }
 .burn-glyph[data-step="3"] .burn-ring-fill { stroke-dasharray: 1 4; }
+/* Fresh, the ring is a solid pie: a hollow circle beside the ticks reads as "sending". */
+.burn-glyph[data-step="0"] .burn-ring-fill { fill: currentColor; }
 .burn-glyph[data-step="3"] { color: var(--accent); }
 
 /* ── S3: bubble content and state ──────────────────────────────────────────── */
@@ -1366,9 +1369,10 @@ html[data-discreet][data-away] :is(#root, dialog, :popover-open) { filter: blur(
 }
 
 /* ── Follow-ups: the chat cools ───────────────────────────────────────────── */
-/* They left: the fuse cools to ash, over the same time as the ended screen's flame. */
-.chat-page[data-phase="contactLeft"] .fuse { --fuse-ember: var(--text-muted); }
-.chat-page[data-phase="contactLeft"] .fuse-tip { box-shadow: 0 0 0 0 var(--fuse-ember); }
+/* They left, or the chat can't connect: the fuse cools to ash, over the same time as the
+   ended screen's flame. */
+.chat-page:is([data-phase="contactLeft"], [data-stuck]) .fuse { --fuse-ember: var(--text-muted); }
+.chat-page:is([data-phase="contactLeft"], [data-stuck]) .fuse-tip { box-shadow: 0 0 0 0 var(--fuse-ember); }
 /* The ended screens show the chat's code struck through. With motion, the strike draws across
    and, for a chat that burned, the code cools from ember with the flame. */
 .ended-code { font-size: var(--text-lg); letter-spacing: 0.08em; color: var(--text-muted); }

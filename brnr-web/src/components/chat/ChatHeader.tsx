@@ -43,7 +43,7 @@ type Props = {
   stuck: boolean;
   onBack: () => void;
   onShare: () => void;
-  /** The other seat is still free: once it's taken, the link only says "already has two people" (ZUX-7). */
+  /** The other seat is still free and the link exists: once it's taken, the link only says "already has two people" (ZUX-7). */
   canShare: boolean;
   /** Copies the invite link; null when there's none to share (the creator's, before they join). */
   onCopyLink: (() => void) | null;
@@ -181,7 +181,7 @@ export function ChatHeader({
         )}
 
         {canShare && (
-          <button type="button" className="icon-btn chat-header-share" onClick={onShare} aria-label="Share chat">
+          <button type="button" className="icon-btn chat-header-share" onClick={onShare} aria-label="Share link">
             <Share2 size={18} aria-hidden="true" />
           </button>
         )}

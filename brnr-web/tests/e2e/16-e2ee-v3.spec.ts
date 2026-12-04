@@ -64,10 +64,12 @@ test.afterEach(async () => {
 });
 
 const codeOf = async (p: Page) => (await p.locator(".chat-header-code").textContent())!.replace(/\s/g, "");
+/** The waiting card, named by its heading: it asks for the link, not the code. */
+const card = (p: Page) => p.getByRole("region", { name: "Send this link to one person" });
 
 /** The creator's link, read the way a person gets it: Copy link on the waiting card. */
 async function copyLink(p: Page): Promise<string> {
-  await p.getByRole("region", { name: "Your code" }).getByRole("button", { name: "Copy link" }).click();
+  await card(p).getByRole("button", { name: "Copy link" }).click();
   await expect(p.locator(".toast", { hasText: "Link copied" })).toBeVisible({ timeout: 15_000 });
   const url = new URL((await p.evaluate(() => (window as unknown as { __copied?: string }).__copied))!);
   return url.pathname + url.hash;
@@ -81,6 +83,8 @@ async function create(browser: Browser): Promise<{ p1: Page; code: string; link:
   await expect(p1).toHaveURL(/\/chat$/);
   await expect(status(p1)).toHaveText("Waiting for them to join", { timeout: 15_000 });
   const code = await codeOf(p1);
+  // The code is the card's last line, there to check the right link arrived.
+  await expect(card(p1).getByText(/^They'll see the code/)).toHaveText(`They'll see the code ${code.match(/.{4}/g)!.join(" ")}.`);
   const link = await copyLink(p1);
   const [, , commitment, psk] = link.split(".");
   expect(link).toMatch(new RegExp(`^/c#${code}\\.24h\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$`));
@@ -148,6 +152,10 @@ test("full flow: create, join by link, both ways, reload both, safety numbers ma
   await p2.getByText("after the reload, creator").click({ button: "right" });
   await p2.getByRole("menuitem", { name: "Report" }).click();
   const dialog = p2.getByRole("dialog", { name: "Report this message" });
+  // No category is chosen for them: Send waits for one.
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Send report" })).toBeDisabled();
+  await dialog.getByRole("radio", { name: "Spam" }).check();
   await dialog.getByRole("button", { name: "Send report" }).click();
   await expect(p2.getByText("Report sent. Thanks for flagging it.")).toBeVisible({ timeout: 10_000 });
 });
@@ -188,18 +196,28 @@ test("wrong psk: claims the seat but never connects; neither side ends, and both
   await join(p2, link.replace(`.${psk}`, `.${otherKey()}`));
   const present = Date.now();
   for (const p of [p1, p2]) await expect(status(p)).toHaveText("Joined, connecting…", { timeout: 15_000 });
+  // No keys yet: the joined row has nothing to compare.
+  for (const p of [p1, p2]) await expect(p.getByRole("button", { name: "Compare safety numbers" })).toHaveCount(0);
   await expect(p1.getByText(CREATOR_STUCK)).toHaveCount(0);
   await expect(p2.getByText(JOINER_STUCK)).toHaveCount(0);
+  // The joiner is in the field when it turns off: focus moves to the banner that says why.
+  await p2.getByLabel("Message input").focus();
 
   await expect(p1.getByText(CREATOR_STUCK)).toBeVisible({ timeout: 90_000 });
   await expect(p2.getByText(JOINER_STUCK)).toBeVisible({ timeout: 30_000 });
+  await expect(p2.locator(".banner").filter({ hasText: JOINER_STUCK })).toBeFocused();
   expect(Date.now() - present).toBeGreaterThan(55_000);
   await expect(p1.getByRole("status").filter({ hasText: CREATOR_STUCK }).getByRole("button", { name: "Start a new chat" })).toBeVisible();
   await expect(p2.getByRole("status").filter({ hasText: JOINER_STUCK }).getByRole("button")).toHaveCount(0);
   // Not an end: both are still in the chat, with no session-lost screen and nothing to compare.
+  // Nothing sent here could ever arrive, so the composer says so and takes nothing.
   for (const p of [p1, p2]) {
     await expect(status(p)).toHaveText("Couldn't connect");
-    await expect(p.getByLabel("Message input")).toBeEnabled();
+    await expect(p.getByLabel("Message input")).toBeDisabled();
+    await expect(p.getByLabel("Message input")).toHaveAttribute("placeholder", "This chat can't connect");
+    await expect(p.getByRole("button", { name: "Compare safety numbers" })).toHaveCount(0);
+    await expect(p.getByText(/can't be shown in this tab/)).toHaveCount(0);
+    await expect(p.locator(".chat-page")).toHaveAttribute("data-stuck");
     await expect(p.getByRole("heading", { name: "This chat can't continue here." })).toHaveCount(0);
     await expect(p.getByRole("button", { name: "Safety number: not verified" })).toHaveCount(0);
   }

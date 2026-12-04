@@ -48,12 +48,12 @@ forced colours get a 2px `Highlight` outline because nothing else would show the
 
 ### Accent allowlist
 Ember (`--accent`) appears only on: the wordmark; one primary action per view; the enabled send
-button; sent bubbles at steps 0–2; the live code in a waiting code card; the chat's fuse; the
+button; sent bubbles at steps 0–2; the chat's fuse; the
 toggle-on track and `accent-color`; the pressed View once toggle; the armed composer field.
 `07-accessibility` counts accent-painted elements per view (at 1440, so the rail counts): at
 most two, sent bubbles aside. Where ember would spend a third, the second thing goes ink: Start's
 timer fuse (wordmark, Start a chat), the rail's resting fuse (the header's is the live one), the
-header fuse while waiting (code, Share link; it lights when they join), and Send while View once
+header fuse while waiting (Share link and the send button; it lights when they join), and Send while View once
 is armed (the field carries the warning). A burned chat's code on its ended screen cools from
 ink, not ember (the wordmark, the flame and Start a new chat are already there).
 
@@ -61,16 +61,17 @@ ink, not ember (the wordmark, the flame and Start a new chat are already there).
 - **Bubbles** move ember to ash as they age: with f = time left ÷ lifetime, f > .5 is step 0,
   ≤ .5 step 1, ≤ .25 step 2, ≤ .1 step 3 (`--bubble-mine` … `--bubble-mine-3`). The last bubble
   of each run carries the burn glyph: a ring of four quarters that empties clockwise, one per
-  step, so the state never depends on colour. Its words are screen-reader text until step 3.
+  step, so the state never depends on colour. At step 0 it is a solid pie, not a hollow ring,
+  which beside the ticks would read as "sending". Its words are screen-reader text until step 3.
 - **The fuse** is the chat's life as a line: along the header's foot on every width (ember once
   they join), at rest in ink in the rail, and on Start, lit as far as the chosen timer. It never animates while idle; it moves
   only when the 60 s tick changes what's left. Its ember is a registered colour
   (`@property --fuse-ember`), so it warms from ink when they join and cools to ash over
-  `--dur-cool` when they leave, tip glow and all. Firefox before 128 lacks `@property` and
+  `--dur-cool` when they leave or the chat can't connect (`data-stuck`), tip glow and all. Firefox before 128 lacks `@property` and
   switches without the fade.
 - **Ended:** the ended and left screens show the chat's code struck through. With motion the
   strike draws across and a burned chat's code cools as its flame does; reduced motion and
-  forced colours show a plain line-through. The log's "Used" line strikes the code the same way.
+  forced colours show a plain line-through. The log's "Link used" line strikes the code the same way.
 - **Burning:** a message that leaves (expiry, view once, delete for both) burns to char in
   `--dur-burn` (700 ms): three mask layers (solid, a char noise, a rising line) with an ember
   band, on an aria-hidden, text-free shape of the bubble, so no plaintext lingers. Reduced

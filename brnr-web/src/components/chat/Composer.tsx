@@ -34,7 +34,9 @@ export function Composer({
   viewOnceDisabled = false,
 }: Props): React.ReactElement {
   const [text, setText] = useState("");
-  const [burnMode, setBurnMode] = useState(false);
+  const [armed, setBurnMode] = useState(false);
+  // A composer that turns off (they left, the chat can't connect) drops View once with it.
+  const burnMode = armed && !disabled;
   const [focused, setFocused] = useState(false);
   const [whyNoViewOnce, setWhyNoViewOnce] = useState(false);
   // The contact left or isn't here yet: a view-once choice can't stand. Once they're here,
@@ -128,6 +130,8 @@ export function Composer({
           aria-pressed={burnMode}
           // Focusable while unavailable, with its reason (A11Y-15).
           aria-disabled={viewOnceDisabled || undefined}
+          // The whole composer is off (they left, or the chat can't connect): this goes with it.
+          disabled={disabled}
           aria-describedby={viewOnceDisabled ? reasonId : undefined}
         >
           <Flame size={18} aria-hidden="true" />

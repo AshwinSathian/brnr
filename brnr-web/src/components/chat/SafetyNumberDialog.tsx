@@ -69,7 +69,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
             <div className="start-row">
               <Button
                 ref={copyRef}
-                variant="secondary"
+                variant="text"
                 icon={<Copy size={16} />}
                 onClick={() =>
                   void copyText(groups.join(" ")).then((r) =>
@@ -80,7 +80,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
                 Copy
               </Button>
               <Button
-                variant={canScan() ? "secondary" : "primary"}
+                variant="secondary"
                 icon={<QrIcon size={16} />}
                 aria-expanded={qr !== null}
                 onClick={() => {
@@ -93,6 +93,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
               </Button>
               {canScan() && (
                 <Button
+                  variant="secondary"
                   icon={<ScanLine size={16} />}
                   aria-expanded={scanning}
                   onClick={() => {
@@ -111,7 +112,7 @@ export function SafetyNumberDialog({ open, onClose, groups, verified, onMarkVeri
                 Verified by you
               </p>
             ) : (
-              <Button block variant="secondary" icon={<ShieldCheck size={16} />} onClick={() => void mark()}>
+              <Button block icon={<ShieldCheck size={16} />} onClick={() => void mark()}>
                 They match. Mark verified.
               </Button>
             )}

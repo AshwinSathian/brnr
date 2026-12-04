@@ -126,7 +126,7 @@ test.describe("real sockets", () => {
 
   test("after pairing the header has no Share; the burn glyph is a timer, once per run, and its words say the day (ZUX-4, ZUX-7, ZA11Y-4)", async ({ browser }) => {
     const [p1, p2] = await startPair(browser); // 24 hours: every message burns tomorrow
-    await expect(p1.getByRole("button", { name: "Share chat" })).toHaveCount(0);
+    await expect(p1.getByRole("button", { name: "Share link" })).toHaveCount(0);
     await send(p1, p2, "one");
     await send(p1, p2, "two");
     // Two messages in one run: one glyph, on the last.

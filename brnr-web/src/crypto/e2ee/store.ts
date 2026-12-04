@@ -118,6 +118,21 @@ export class WebKeyStore implements KeyStore {
     await committed;
   }
 
+  /**
+   * The session, one prekey and one kv value, read in one transaction. Separate reads can
+   * straddle an accept's commit: the session read before it, the prekey after it deleted the
+   * prekey, which looks like a chat that can never connect.
+   */
+  async snapshot<T>(conv: string, prekeyId: number, key: string): Promise<{ session: StoredSession | null; prekey: Prekey | undefined; value: T | undefined }> {
+    const tx = this.tx([S.sessions, S.prekeys, S.kv]);
+    const [row, prekey, value] = await Promise.all([
+      req(tx.objectStore(S.sessions).get(conv)) as Promise<StoredSession | undefined>,
+      req(tx.objectStore(S.prekeys).get(prekeyId)) as Promise<Prekey | undefined>,
+      req(tx.objectStore(S.kv).get(key)) as Promise<T | undefined>,
+    ]);
+    return { session: row ? { serialized: row.serialized, version: row.version } : null, prekey, value };
+  }
+
   async getPrekey(prekeyId: number): Promise<Prekey | undefined> {
     return (await req(this.tx([S.prekeys]).objectStore(S.prekeys).get(prekeyId))) as Prekey | undefined;
   }

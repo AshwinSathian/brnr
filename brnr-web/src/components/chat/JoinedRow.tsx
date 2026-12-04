@@ -11,14 +11,20 @@ export function joinedText(j: NonNullable<ChatState["joined"]>): string {
   return `They're here.${sent}`;
 }
 
-/** The log row for the joined moment (L3), replacing the toast (UX-24). The used code is struck. */
+/**
+ * The log row for the joined moment (L3), replacing the toast (UX-24). The used code is struck.
+ * Compare safety numbers shows only when the header's shield does: while connecting, or when
+ * the chat can't connect, there is nothing to compare.
+ */
 export function JoinedRow({
   joined,
   chatId,
+  canCompare,
   onCompare,
 }: {
   joined: NonNullable<ChatState["joined"]>;
   chatId: string;
+  canCompare: boolean;
   onCompare: () => void;
 }): React.ReactElement {
   return (
@@ -26,13 +32,15 @@ export function JoinedRow({
       {joined.by === "contact" && (
         <p className="helper joined-code">
           <s className="mono" translate="no">{formatChatCode(chatId)}</s>
-          <span>Used. No one else can join.</span>
+          <span>Link used. No one else can join.</span>
         </p>
       )}
       <p className="body-text">{joinedText(joined)}</p>
-      <Button variant="secondary" icon={<Shield size={16} />} onClick={onCompare}>
-        Compare safety numbers
-      </Button>
+      {canCompare && (
+        <Button variant="secondary" icon={<Shield size={16} />} onClick={onCompare}>
+          Compare safety numbers
+        </Button>
+      )}
     </li>
   );
 }

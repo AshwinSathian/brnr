@@ -21,15 +21,17 @@ type Props = {
 
 /**
  * The waiting room's card (L3, Appendix C): pinned above the log until the other seat fills.
- * The QR sits behind a button at every width: one that shows by default can be read from
- * across a room or out of a screen share, and whoever opens it first gets the seat.
+ * It leads with the link, because only the link can join; the code comes last, so whoever
+ * gets the link can check it's the right one. The QR sits behind a button at every width: one
+ * that shows by default can be read from across a room or out of a screen share, and whoever
+ * opens it first gets the seat.
  */
 export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, onNotify }: Props): React.ReactElement {
   const [qrOpen, setQrOpen] = useState(false);
   const qrId = useId();
   // The opt-in button goes once answered: focus moves to the answer, not to <body>.
   const answer = useRef<HTMLParagraphElement>(null);
-  const asked = useRef(false);
+  const [asked, setAsked] = useState(false);
   // A link that takes this long is held up by the connection (the server must ack the bundle).
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -38,14 +40,11 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
     return () => clearTimeout(t);
   }, [link]);
   useEffect(() => {
-    if (asked.current && notify !== "off") answer.current?.focus();
-  }, [notify]);
+    if (asked && notify !== "off") answer.current?.focus();
+  }, [asked, notify]);
   return (
     <section className="card code-card" aria-labelledby={`${qrId}-t`}>
-      <h2 id={`${qrId}-t`} className="section-label">Your code</h2>
-      <p className="mono code-card-code" translate="no" data-code>
-        {formatChatCode(chatId)}
-      </p>
+      <h2 id={`${qrId}-t`} className="code-card-title">Send this link to one person</h2>
       {/* Mounted throughout, so the link's arrival is announced. */}
       <p className={link ? "sr-only" : "helper"} role="status">
         {link ? "Link ready." : slow ? "Still preparing your link. Check your connection." : "Preparing your link…"}
@@ -75,14 +74,14 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
       {chatTtl === "session" && <p className="helper">Keep this tab open until they join.</p>}
       <p className="helper code-card-warn">
         <TriangleAlert size={16} aria-hidden="true" />
-        <span>The first person to join with this link gets the seat. Send it to one person.</span>
+        <span>Whoever opens it first gets the seat. The code on its own won't let them in.</span>
       </p>
       {notify === "off" && (
         <Button
           variant="text"
           icon={<Bell size={16} />}
           onClick={() => {
-            asked.current = true;
+            setAsked(true);
             onNotify();
           }}
         >
@@ -96,10 +95,18 @@ export function CodeCard({ chatId, chatTtl, link, onShare, onCopyLink, notify, o
             We'll tell you when they join. This works while this tab stays open; phones may pause it.
           </p>
         )}
-        {notify === "blocked" && (
+        {/* Only as the answer to asking here: a browser that blocked BRNR long ago isn't news. */}
+        {notify === "blocked" && asked && (
           <p ref={answer} tabIndex={-1} className="helper">Notifications are off for BRNR in this browser.</p>
         )}
       </div>
+      <p className="helper">
+        They'll see the code{" "}
+        <code className="mono code-card-code" translate="no" data-code>
+          {formatChatCode(chatId)}
+        </code>
+        .
+      </p>
     </section>
   );
 }

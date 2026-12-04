@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "npm run verify && npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C2",
+      "slice": "S1",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts tests/e2e/09-lifecycle.spec.ts --project=chromium",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    },
+    {
+      "id": "C3",
+      "slice": "S1",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=webkit --repeat-each=3",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false
+    }
+  ]
+}
