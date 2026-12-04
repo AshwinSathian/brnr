@@ -150,31 +150,45 @@ test.describe("requests", () => {
   });
 });
 
-test.describe("design rules", () => {
+test.describe("design rules @design", () => {
+  // Ember is resolved in both schemes, since a charcoal band sets color-scheme: dark inside a
+  // light page; background images count too. --bubble-mine (the hero drawing's sent bubble, on
+  // design-system.md's allowlist and outside the two-count) is counted, not exempted: at most
+  // one, and only on the home page.
   test("ember paints at most two things a view (the wordmark and Start a chat)", async ({ page }) => {
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const path of ALL) {
         await page.goto(path);
-        const painted = await page.evaluate(() => {
-          const probe = document.createElement("i");
-          probe.style.color = "var(--accent)";
-          document.body.append(probe);
-          const accent = getComputedStyle(probe).color;
-          probe.remove();
-          // An element counts when it paints ember itself: its background, a visible border, or
-          // text colour it doesn't inherit from an ember parent.
-          return [...document.querySelectorAll("body *")]
-            .filter((el) => {
-              if (!el.getClientRects().length) return false;
-              const s = getComputedStyle(el);
-              const border = parseFloat(s.borderTopWidth) > 0 && s.borderTopColor === accent;
-              const text = s.color === accent && getComputedStyle(el.parentElement).color !== accent;
-              return s.backgroundColor === accent || border || text;
-            })
-            .map((el) => el.tagName + (el.className ? `.${el.className}` : ""));
+        const { ember, bubbles } = await page.evaluate(() => {
+          const resolve = (scheme, value) => {
+            const probe = document.createElement("i");
+            probe.style.colorScheme = scheme;
+            probe.style.color = value;
+            document.body.append(probe);
+            const c = getComputedStyle(probe).color;
+            probe.remove();
+            return c;
+          };
+          const accents = new Set(["light", "dark"].map((s) => resolve(s, "var(--accent)")));
+          const bubble = new Set(["light", "dark"].map((s) => resolve(s, "var(--bubble-mine)")));
+          const name = (el) => el.tagName + (el.className ? `.${el.className}` : "");
+          const shown = [...document.querySelectorAll("body *")].filter((el) => el.getClientRects().length);
+          // An element counts when it paints ember itself: its background (colour or image), a
+          // visible border, or text colour it doesn't inherit from an ember parent.
+          const isEmber = (el) => {
+            const s = getComputedStyle(el);
+            const border = parseFloat(s.borderTopWidth) > 0 && accents.has(s.borderTopColor);
+            const text = accents.has(s.color) && !accents.has(getComputedStyle(el.parentElement).color);
+            return accents.has(s.backgroundColor) || [...accents].some((a) => s.backgroundImage.includes(a)) || border || text;
+          };
+          return {
+            ember: shown.filter(isEmber).map(name),
+            bubbles: shown.filter((el) => !isEmber(el) && bubble.has(getComputedStyle(el).backgroundColor)).map(name),
+          };
         });
-        expect(painted.length, `${scheme} ${path}: ${painted.join(", ")}`).toBeLessThanOrEqual(2);
+        expect(ember.length, `${scheme} ${path}: ${ember.join(", ")}`).toBeLessThanOrEqual(2);
+        expect(bubbles.length, `${scheme} ${path} sent bubbles: ${bubbles.join(", ")}`).toBeLessThanOrEqual(path === "/" ? 1 : 0);
       }
     }
   });
@@ -202,6 +216,61 @@ test.describe("design rules", () => {
       );
       expect(small, path).toEqual([]);
     }
+  });
+});
+
+test.describe("charcoal bands and display scale @s1", () => {
+  test("every page opens and closes on the charcoal band, in both schemes", async ({ page }) => {
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const path of ALL) {
+        await page.goto(path);
+        const r = await page.evaluate(() => {
+          const probe = document.createElement("i");
+          probe.style.cssText = "color-scheme: dark; background: var(--bg)";
+          document.body.append(probe);
+          const charcoal = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          const bg = (el) => getComputedStyle(el).backgroundColor;
+          const h1 = document.querySelector("main h1");
+          // The nearest ancestor that paints a ground.
+          let ground = h1;
+          while (ground && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement;
+          return { charcoal, head: bg(document.querySelector(".site-head")), h1: bg(ground), foot: bg(document.querySelector(".site-foot")) };
+        });
+        expect(r.head, `${scheme} ${path} header`).toBe(r.charcoal);
+        expect(r.h1, `${scheme} ${path} h1 ground`).toBe(r.charcoal);
+        expect(r.foot, `${scheme} ${path} footer`).toBe(r.charcoal);
+      }
+    }
+    // The phone's browser chrome matches the band in both schemes.
+    await page.goto("/");
+    const colours = await page.locator('meta[name="theme-color"]').evaluateAll((ms) => ms.map((m) => m.content));
+    expect(colours).toEqual(["#0e0c0a"]);
+  });
+
+  test("the home headline is sized to its column", async ({ page }) => {
+    for (const [width, min] of [[390, 48], [1440, 90]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const h1 = page.locator("main h1");
+      const size = await h1.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      expect(size, `h1 at ${width}`).toBeGreaterThanOrEqual(min);
+      // It still fits: no line wider than its column.
+      expect(await h1.evaluate((el) => el.scrollWidth <= el.clientWidth), `h1 fits at ${width}`).toBe(true);
+      // The action stays above the fold.
+      const cta = await page.locator(".cta").first().boundingBox();
+      expect(cta.y + cta.height, `Start a chat above the fold at ${width}`).toBeLessThanOrEqual(900);
+    }
+  });
+
+  test("Start a chat shows its hover state on focus: an underline, no ring", async ({ page }) => {
+    await page.goto("/");
+    const cta = page.locator(".cta").first();
+    const look = () => cta.evaluate((el) => ({ line: getComputedStyle(el).textDecorationLine, outline: getComputedStyle(el).outlineStyle }));
+    expect((await look()).line).toBe("none");
+    await cta.focus();
+    expect(await look()).toEqual({ line: "underline", outline: "none" });
   });
 });
 

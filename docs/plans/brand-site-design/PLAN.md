@@ -1,7 +1,7 @@
 # Brand site: Ash & Ember as material
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
-Now: S1. Next: S2.
+Now: S2. Next: S3.
 
 ## Outcome
 brnr.ashwinsathian.com opens and closes at the app's volume: charcoal bands, display type sized to its column, and a hero drawing that shows a message burning. The proof (what the server sees, the key after `#`) is the page's second anchor, and the page ends with a way to start a chat. Facts, privacy posture, accessibility and budgets stay where SPEC.md puts them. REVIEW.md has the findings this answers.
@@ -38,13 +38,13 @@ Done when:
 
 ## Slices
 
-### S1: Charcoal bands and display scale [doing]
+### S1: Charcoal bands and display scale [done]
 Goal: every page's header and title sit on a charcoal band in both schemes; the home h1 is sized to its column (at least 90 px at 1440, 48 px at 390); theme-color is charcoal in both schemes; Start a chat shows a visible focus and hover change; the ember probe sees both schemes.
 Touch: `brnr-site/src/site.css`, `brnr-site/build.mjs`, `brnr-site/src/pages/index.html`, `brnr-site/src/pages/security.html`, `brnr-site/src/pages/privacy.html`, `brnr-site/src/pages/404.html`, `brnr-site/tests/site.spec.mjs`, `docs/plans/brand-site/SPEC.md`, `docs/plans/brand-site-design/`
 Checks: C5
 - Risk: text in the band misses AA in light mode because a token doesn't follow `color-scheme`. Detect: axe at both schemes, which C5 runs (each slice check runs its own tests plus the `@design` and `@a11y` ones). Fallback: set the token inside the band from its dark value in `site.css`.
 
-### S2: The hero drawing burns [todo]
+### S2: The hero drawing burns [doing]
 Goal: the hero shows a sample chat (header with status, timer and ink fuse; three messages; a composer) where the view-once message burns once to "Opened · burned"; reduced motion shows that end state at load with no running animation; every animation in the drawing runs once; the fuse test stays as it is; no layout shift.
 Touch: `brnr-site/src/site.css`, `brnr-site/src/pages/index.html`, `brnr-site/tests/site.spec.mjs`, `docs/plans/brand-site/SPEC.md`, `docs/plans/brand-site-design/`
 Checks: C6, C9
@@ -70,3 +70,5 @@ Checks: C1, C2, C3, C4
 - 2026-12-05: Plan started at acac9ca, from the loupe review in REVIEW.md and landscape research (chattermeter.com, signal.org, simplex.chat, mullvad.net, proton.me/pass, ente.com).
 - 2026-12-05: Plan review (jig-reviewer, plan mode): fix first, 5 Important, 2 Nit, all applied. The ember test counts the bubble instead of exempting it and reads background-image; slice checks run the design-rules and axe tests; Start a chat's focus is an underline, not a ring; every SPEC rule that moves is a Decision; the fuse test is kept and the burn gets its own; the burn has no noise image; display sizes follow the root font size.
 - 2026-12-05: Approved by the owner through the request ("plan, make all changes … without limits"). No one-way door; approved without a further gate.
+- 2026-12-05 03:26: jig verify S1: C5 pass
+- 2026-12-05: S1 done. The header, each page's title block and the footer are `.band` (charcoal, `color-scheme: dark`) in both schemes; the home h1 is `clamp(2.75rem, 0.5rem + 12cqi, 8rem)` (96 px at 1440, 48 at 390) and --page grew from 72rem to 80rem so the h1 column clears 90 px; theme-color is one charcoal meta; Start a chat underlines on hover and focus; the resting demo card lost its shadow (REVIEW.md 7). The ember test now resolves both schemes and background images, and counts sent bubbles (at most one, home only). SPEC.md's design list records the band.

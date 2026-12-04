@@ -43,8 +43,14 @@
   --font-sans: "Figtree Variable", "Figtree Fallback", system-ui, sans-serif;
   --measure: 36rem;
   --gutter: clamp(1.25rem, 0.5rem + 3.5vw, 3rem);
-  --page: 72rem;
+  --page: 80rem;
 }
+
+/* The charcoal band: Ash & Ember's ground. Every page opens on it (header and title) and closes
+   on it (footer), in both schemes. It sets color-scheme, so each light-dark() token resolves to
+   its dark value inside, and the token block stays the one source. Colour is inherited as a
+   computed value, so the band sets its own. */
+.band { color-scheme: dark; background: var(--bg); color: var(--text-primary); }
 
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
@@ -136,7 +142,7 @@ p, li, dd, td { overflow-wrap: break-word; }
 /* ── Buttons ────────────────────────────────────────────────────────────── */
 .cta {
   display: inline-flex; align-items: center; justify-content: center;
-  min-block-size: 3.25rem;
+  min-block-size: 3.5rem;
   padding-inline: var(--sp-8);
   border-radius: var(--r-full);
   background: var(--accent);
@@ -146,14 +152,19 @@ p, li, dd, td { overflow-wrap: break-word; }
   text-decoration: none;
   transition: background-color var(--dur-micro) var(--ease-out), scale var(--dur-press) var(--ease-out);
 }
-.cta:focus-visible { background: var(--accent-hover); border-radius: var(--r-full); }
-@media (hover: hover) { .cta:hover { background: var(--accent-hover); border-radius: var(--r-full); } }
+/* Hover and focus are the same: a darker fill and the label underlined (no rings,
+   design-system.md), since the fill alone moves too little on charcoal. */
+.cta:focus-visible { background: var(--accent-hover); text-decoration: underline 2px; text-underline-offset: 0.2em; }
+@media (hover: hover) { .cta:hover { background: var(--accent-hover); text-decoration: underline 2px; text-underline-offset: 0.2em; } }
 .cta:active { scale: var(--press-scale); }
 @media (forced-colors: active) { .cta { border: 2px solid ButtonText; } }
 
 /* ── Type ───────────────────────────────────────────────────────────────── */
 h1, h2, h3 { font-family: var(--font-display); font-weight: 700; text-wrap: balance; }
 h1 { font-size: clamp(2.5rem, 1.55rem + 4.2vw, 4.75rem); line-height: 1.02; letter-spacing: -0.035em; }
+/* Display lines are sized to their column (cqi), with a rem part so they follow the reader's
+   font size: about 12% of the column holds the longest line of the home h1 ("that burns out"). */
+.hero h1 { font-size: clamp(2.75rem, calc(0.5rem + 12cqi), 8rem); line-height: 0.94; letter-spacing: -0.04em; max-inline-size: 11ch; }
 h2 { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: -0.025em; }
 h3 { font-family: var(--font-sans); font-size: var(--text-base); line-height: var(--leading-base); letter-spacing: 0; font-weight: 600; }
 p, li, dd, td, summary { text-wrap: pretty; }
@@ -164,11 +175,12 @@ code { font: inherit; font-weight: 600; }
 strong { font-weight: 600; }
 
 /* ── Hero ───────────────────────────────────────────────────────────────── */
-.hero { padding-block: var(--sp-10) var(--sp-16); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); align-items: center; }
-.hero-text { display: flex; flex-direction: column; gap: var(--sp-6); align-items: flex-start; max-inline-size: var(--measure); }
+.hero-grid { padding-block: var(--sp-8) var(--sp-16); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); align-items: center; }
+.hero-text { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-6); align-items: flex-start; }
+.hero .lede { max-inline-size: 30rem; }
 .hero-act { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding-block-start: var(--sp-2); }
 @media (min-width: 60rem) {
-  .hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); padding-block: var(--sp-16) 6rem; gap: var(--sp-16); }
+  .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); padding-block: var(--sp-12) 6rem; gap: var(--sp-16); }
 }
 
 /* The product, drawn: the waiting card with the chat's fuse along the header's foot. */
@@ -178,7 +190,6 @@ strong { font-weight: 600; }
   border-radius: var(--r-2xl);
   background: var(--bg);
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
 }
 .demo-bar {
   position: relative;
@@ -320,18 +331,21 @@ h1, h2 { overflow-wrap: break-word; }
 }
 
 /* ── Doc pages (/security, /privacy) ────────────────────────────────────── */
-.doc-head { padding-block: var(--sp-10) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-4); max-inline-size: 44rem; }
-.doc-head h1 { font-size: clamp(2.25rem, 1.6rem + 3vw, 3.75rem); }
-.doc-sections .section:first-child { border-block-start-color: var(--text-primary); }
+.doc-band > .wrap { container-type: inline-size; }
+.doc-head { padding-block: var(--sp-10) var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); max-inline-size: 48rem; }
+.doc-head h1 { font-size: clamp(2.5rem, calc(0.5rem + 7cqi), 5.5rem); line-height: 0.98; letter-spacing: -0.04em; }
+.doc-sections .section:first-child { border-block-start: 0; }
 .card { background: var(--panel); border-radius: var(--r-xl); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-2) var(--sp-6); }
 dl.facts dt { color: var(--text-muted); }
 @media (max-width: 30rem) { dl.facts { grid-template-columns: 1fr; gap: 0; } dl.facts dd { margin-block-end: var(--sp-3); } }
 
+main:has(.notfound) { display: flex; flex-direction: column; }
+.notfound-band { flex: 1; }
 .notfound { padding-block: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-5); align-items: flex-start; }
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
-.site-foot { border-block-start: 1px solid var(--border); margin-block-start: var(--sp-8); }
+.site-foot { margin-block-start: var(--sp-16); }
 .site-foot .wrap { padding-block: var(--sp-6) var(--sp-8); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-4); }
 .site-foot ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); }
 .site-foot a { display: inline-flex; align-items: center; min-block-size: var(--hit); min-inline-size: var(--hit); padding-inline: var(--sp-1); margin-inline: calc(-1 * var(--sp-1)); }

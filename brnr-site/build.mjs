@@ -66,13 +66,13 @@ const mailtoReport = `mailto:${contact}?subject=%5BBRNR%20Security%5D`;
 
 const nav = (path) => {
   const link = (href, text) => `<li><a href="${href}"${href === path ? ' aria-current="page"' : ""}>${text}</a></li>`;
-  return `<header class="site-head"><div class="wrap">
+  return `<header class="site-head band"><div class="wrap">
 <a class="wordmark" href="/" translate="no"${path === "/" ? ' aria-current="page"' : ""}>BRNR</a>
 <nav class="site-nav" aria-label="Site"><ul>${link("/security", "Security")}${link("/privacy", "Privacy")}<li><a class="nav-start" href="${CHAT}/">Start a chat</a></li></ul></nav>
 </div></header>`;
 };
 
-const footer = `<footer class="site-foot"><div class="wrap">
+const footer = `<footer class="site-foot band"><div class="wrap">
 <nav aria-label="Footer"><ul><li><a href="/privacy">Privacy</a></li><li><a href="/security">Security</a></li><li><a href="${mailtoReport}">Report a vulnerability</a></li></ul></nav>
 <p class="meta">Made by Ashwin Sathian, ${year}.</p>
 </div></footer>`;
@@ -125,8 +125,8 @@ function render(file) {
     `<meta name="description" content="${esc(meta.description)}">`,
     path ? `<link rel="canonical" href="${url}">` : `<meta name="robots" content="noindex">`,
     `<meta name="color-scheme" content="light dark">`,
-    `<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfbfa">`,
-    `<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0c0a">`,
+    // Every page opens on the charcoal band, so the browser chrome is charcoal in both schemes.
+    `<meta name="theme-color" content="#0e0c0a">`,
     ...(path
       ? [
           `<meta property="og:type" content="website">`,

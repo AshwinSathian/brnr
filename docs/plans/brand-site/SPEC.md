@@ -126,6 +126,11 @@ Start's timer fuse is in the app. Nothing else is ember.
 
 The page should look edited, not assembled. Specifically:
 
+- Every page opens on a charcoal band (the header and the page's title) and closes on one (the
+  footer), in both schemes: the band sets `color-scheme: dark`, so the tokens resolve to their
+  dark values inside it. `theme-color` is the band's charcoal. Display lines are sized to their
+  column (container query units plus a rem part). (Added 2026-12-05, brand-site-design S1.)
+
 - Left-aligned, one column of measure (about 36rem for text) with the product drawing in the
   right-hand space on wide screens. Not a centred hero over a card grid.
 - Type does the work: one large display line, generous space, `text-wrap: balance` on headings and
