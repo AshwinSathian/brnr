@@ -11,7 +11,7 @@
 //   - Cache-Control is what serve.json sets for that file (no-cache where it sets none), so the
 //     zone's Browser Cache TTL isn't rewriting it (the old host shows that rewrite today)
 //   - X-Robots-Tag: noindex
-//   - Content-Type matches the old host's
+//   - Content-Type's media type matches the old host's
 // Exit 1 on any miss. Prints paths and header names, never bodies.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -32,6 +32,11 @@ const files = (dist) =>
     .filter((d) => d.isFile())
     .map((d) => relative(dist, join(d.parentPath, d.name)))
     .filter((f) => f !== "_headers" && f !== "index.html");
+
+// The media type alone: Workers send `text/javascript` and no charset where serve sends
+// `application/javascript; charset=utf-8`. Scripts, workers and JSON are read as UTF-8 either way,
+// and index.html declares its charset.
+const mime = (h) => (h.get("content-type") ?? "").split(";")[0].trim().replace(/^application\/javascript$/, "text/javascript");
 
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 
@@ -74,7 +79,7 @@ export async function checkHosts({ oldBase, newBase, dist, conf }) {
     const cache = got.new.get("cache-control");
     if (cache !== (want["cache-control"] ?? "no-cache")) fails.push(`new ${path}: cache-control ${JSON.stringify(cache)}, serve.json says ${JSON.stringify(want["cache-control"] ?? "(none: no-cache)")}`);
     if (got.new.get("x-robots-tag") !== "noindex") fails.push(`new ${path}: x-robots-tag ${JSON.stringify(got.new.get("x-robots-tag"))}`);
-    if (got.old && got.old.get("content-type") !== got.new.get("content-type")) fails.push(`new ${path}: content-type ${got.new.get("content-type")}, old ${got.old.get("content-type")}`);
+    if (got.old && mime(got.old) !== mime(got.new)) fails.push(`new ${path}: content-type ${got.new.get("content-type")}, old ${got.old.get("content-type")}`);
     if (got.old && want["cache-control"] && got.old.get("cache-control") !== want["cache-control"]) zoneRewrites++;
   }
   return { build, paths: targets.length, fails, zoneRewrites };
