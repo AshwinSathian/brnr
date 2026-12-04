@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "property",
+      "cmd": "npm -w brnr-web exec -- vitest run src/lib/chatCode.test.ts",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/lib/chatCode.test.ts"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S2",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-api test -- 'chat/(chat.gateway|dto).spec'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C3",
+      "slice": "S2",
+      "kind": "regression",
+      "cmd": "npm -w brnr-web exec -- vitest run src/crypto/e2ee",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": []
+    },
+    {
+      "id": "C4",
+      "slice": "S3",
+      "kind": "regression",
+      "cmd": "npm -w brnr-web exec -- vitest run src/chat/session.test.ts src/crypto/e2ee/adapter.test.ts",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": []
+    },
+    {
+      "id": "C5",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-api test -- 'chat/(prekey-bundle.repo|seats.repo).spec'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-api/src/chat/prekey-bundle.repo.spec.ts"
+      ]
+    },
+    {
+      "id": "C6",
+      "slice": "S4",
+      "kind": "security",
+      "cmd": "npm -w brnr-api test -- 'chat/chat.gateway.spec' -t 'bundle publish'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C7",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm ls brnr-e2ee -w brnr-web -w brnr-api -w @brnr/contracts",
+      "expect": {
+        "exit": 0,
+        "stdout": "^(?![\\s\\S]*1\\.1\\.0)[\\s\\S]*brnr-e2ee@2\\.0\\.0"
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": []
+    },
+    {
+      "id": "C8",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-web exec -- vitest run src/crypto/e2ee/store.test.ts",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/crypto/e2ee/store.test.ts"
+      ]
+    },
+    {
+      "id": "C9",
+      "slice": "S5",
+      "kind": "security",
+      "cmd": "npm -w brnr-api test -- 'chat/e2ee.spec'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-api/src/chat/e2ee.spec.ts"
+      ]
+    },
+    {
+      "id": "C10",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-web exec -- vitest run src/crypto/e2ee/adapter.test.ts src/chat/session.test.ts",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/crypto/e2ee/adapter.test.ts"
+      ]
+    },
+    {
+      "id": "C11",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-api test -- 'chat/chats.controller.spec' -t report",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C12",
+      "slice": "S5",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/09-lifecycle.spec.ts --project=chromium",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C13",
+      "slice": "S5",
+      "kind": "perf",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/09-lifecycle.spec.ts --project=mobile-chrome -g 'create to link'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C14",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=chromium -g 'full flow'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
+    },
+    {
+      "id": "C15",
+      "slice": "S6",
+      "kind": "security",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=chromium -g 'missing psk'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
+    },
+    {
+      "id": "C16",
+      "slice": "S6",
+      "kind": "security",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=chromium -g 'wrong (psk|commitment)'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
+    },
+    {
+      "id": "C17",
+      "slice": "S6",
+      "kind": "security",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=chromium -g 'no invite leak'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-web/tests/e2e/16-e2ee-v3.spec.ts"
+      ]
+    },
+    {
+      "id": "C18",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "E2E_LOCAL_STACK=1 npm -w brnr-web exec -- playwright test tests/e2e/16-e2ee-v3.spec.ts --project=webkit -g 'full flow'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C19",
+      "slice": "S7",
+      "kind": "regression",
+      "cmd": "bash scripts/e2ee-1x-guard.sh",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "scripts/e2ee-1x-guard.sh"
+      ]
+    },
+    {
+      "id": "C20",
+      "slice": "S7",
+      "kind": "regression",
+      "cmd": "npm run verify && npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C21",
+      "slice": "S5",
+      "kind": "regression",
+      "cmd": "npm run verify && npm run check:all",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600,
+      "fast": false,
+      "protects": []
+    },
+    {
+      "id": "C22",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "npm -w brnr-web exec -- vitest run src/crypto/e2ee/adapter.test.ts -t 'launch sweep deletes old databases only'",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "brnr-web/src/crypto/e2ee/adapter.test.ts"
+      ]
+    }
+  ]
+}
