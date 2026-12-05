@@ -91,7 +91,7 @@
       "id": "C6",
       "slice": "S3",
       "kind": "security",
-      "cmd": "node --test brnr-worker/test/s3-security.test.mjs",
+      "cmd": "node --test --test-timeout=120000 brnr-worker/test/s3-security.test.mjs",
       "expect": {
         "exit": 0
       },
@@ -105,7 +105,7 @@
       "id": "C7",
       "slice": "S3",
       "kind": "perf",
-      "cmd": "node --test brnr-worker/test/s3-budget.test.mjs",
+      "cmd": "node --test --test-timeout=240000 brnr-worker/test/s3-budget.test.mjs",
       "expect": {
         "exit": 0
       },

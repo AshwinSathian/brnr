@@ -55,7 +55,9 @@ for (const file of sourceFiles(src)) {
 
 const configPath = join(root, "wrangler.jsonc");
 const configText = readFileSync(configPath, "utf8");
-if (/TEST_HOOKS/.test(configText)) fail(configPath, 0, "TEST_HOOKS must not appear in the production config");
+// Test-only vars (TEST_HOOKS, TEST_LIMITS, TEST_METRICS) come only from `wrangler dev --var`.
+for (const [name] of configText.matchAll(/\bTEST_[A-Z_]+/g))
+  fail(configPath, 0, `${name} must not appear in the production config`);
 let config;
 try {
   config = JSON.parse(stripComments(configText).replace(/,(\s*[}\]])/g, "$1"));

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,12 +36,15 @@ function freePort() {
  * Starts brnr-worker under `wrangler dev --local` with a fresh persist directory. `stop()` ends
  * the process (SQLite checkpoints on shutdown) and leaves the directory for inspection;
  * `cleanup()` removes it. `vars` are passed as `--var`, so test-only settings such as
- * TEST_HOOKS never enter wrangler.jsonc.
+ * TEST_HOOKS never enter wrangler.jsonc. By default the per-IP and per-socket limits are off
+ * (TEST_LIMITS "off", honoured only with TEST_HOOKS), so suites can send in bulk from one
+ * address; C6 passes TEST_LIMITS "on" to test them.
  */
 export async function startWorker({ vars = {} } = {}) {
   const [port, inspector] = [await freePort(), await freePort()];
   const persistDir = mkdtempSync(join(tmpdir(), "brnr-worker-test-"));
-  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
+  const all = { TEST_HOOKS: "1", TEST_LIMITS: "off", ...vars };
+  const varArgs = Object.entries(all).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
   const child = spawn(
     "npx",
     ["-y", WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector),
@@ -376,4 +379,65 @@ export function search(dir, needles) {
         if (text.includes(value)) hits.push(`${name} as ${form} in ${relative(dir, file)}`);
   }
   return hits;
+}
+
+/**
+ * A WebSocket client over raw TCP that, as any non-browser client may, never answers a close
+ * frame (S3 review: a room must stop serving a socket it closed). `frames` holds the text frames
+ * received, `closeCode` the room's close code once one arrives.
+ */
+export function rawSocket(worker, ref, ip) {
+  const { hostname, port } = new URL(worker.base);
+  const frames = [];
+  let closeCode = null;
+  let s;
+  const opened = new Promise((resolve, reject) => {
+    s = connect(Number(port), hostname, () => {
+      s.write(
+        `GET /v1/rooms/${ref}/ws HTTP/1.1\r\nHost: ${hostname}:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\nOrigin: ${ORIGIN}\r\n` +
+          `cf-connecting-ip: ${ip}\r\n\r\n`,
+      );
+    });
+    let buf = Buffer.alloc(0);
+    let up = false;
+    s.on("data", (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!up) {
+        const i = buf.indexOf("\r\n\r\n");
+        if (i < 0) return;
+        up = true;
+        resolve(Number(buf.toString("latin1").split(" ")[1]));
+        buf = buf.subarray(i + 4);
+      }
+      while (buf.length >= 2) {
+        const op = buf[0] & 15;
+        let len = buf[1] & 127;
+        let off = 2;
+        if (len === 126) [len, off] = [buf.readUInt16BE(2), 4];
+        else if (len === 127) [len, off] = [Number(buf.readBigUInt64BE(2)), 10];
+        if (buf.length < off + len) break;
+        const payload = buf.subarray(off, off + len);
+        if (op === 8) closeCode = payload.readUInt16BE(0);
+        else if (op === 1) frames.push(payload.toString("utf8"));
+        buf = buf.subarray(off + len);
+      }
+    });
+    s.on("error", reject);
+  });
+  const sendText = (text) => {
+    const data = Buffer.from(text, "utf8");
+    const mask = randomBytes(4);
+    let head;
+    if (data.length < 126) head = Buffer.from([0x81, 0x80 | data.length]);
+    else if (data.length < 65536) {
+      head = Buffer.alloc(4);
+      head[0] = 0x81;
+      head[1] = 0x80 | 126;
+      head.writeUInt16BE(data.length, 2);
+    } else throw new Error("too big");
+    const masked = Buffer.from(data.map((b, i) => b ^ mask[i % 4]));
+    s.write(Buffer.concat([head, mask, masked]));
+  };
+  return { opened, frames, sendText, get closeCode() { return closeCode; }, destroy: () => s.destroy() };
 }

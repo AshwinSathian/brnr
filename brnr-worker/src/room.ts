@@ -63,18 +63,39 @@ const MAX_MESSAGES = 500;
 const MAX_STORED_BYTES = 2 * 1024 * 1024;
 /** Reads hide expired rows at once, so the sweep that frees their space runs at most hourly. */
 const SWEEP_EVERY_MS = 3_600_000;
+/** Sockets a room holds at once (Costs decision): two seats and room for reconnects. */
+const MAX_SOCKETS = 8;
+/** A socket that hasn't said hello in this long gives up its slot to a new one. */
+const HELLO_GRACE_MS = 10_000;
+/** Per-socket frames a minute, by kind (Costs decision). Counted in the attachment, on the room's clock. */
+const PER_MINUTE = { send: 30, typing: 12, seen: 60, ping: 2, other: 10 } as const;
+type Kind = keyof typeof PER_MINUTE;
+const WINDOW_MS = 60_000;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
-/** What a socket carries through hibernation. Never the chat code. */
-type Attachment = { f: number; seat?: SeatLetter; pid?: string };
-type Seated = Required<Attachment>;
+/**
+ * What a socket carries through hibernation. Never the chat code. `f` counts its frames, `at` is
+ * when it was accepted, `w` starts its current minute and `n` counts that minute's frames by kind,
+ * and `x` marks a socket the room has closed.
+ */
+type Attachment = {
+  f: number;
+  at: number;
+  seat?: SeatLetter;
+  pid?: string;
+  w?: number;
+  n?: Partial<Record<Kind, number>>;
+  /** Set when the room closes the socket: its later frames are billed and charged, never served. */
+  x?: 1;
+};
+type Seated = Attachment & { seat: SeatLetter; pid: string };
 
 type Frame = { id?: number; ev: string; data?: unknown };
 
-/** TEST_HOOKS comes only from `wrangler dev --var`; wrangler.jsonc never sets it (scripts/guards.mjs). */
-type RoomEnv = Env & { TEST_HOOKS?: string };
+/** TEST_HOOKS and TEST_LIMITS come only from `wrangler dev --var`; wrangler.jsonc never sets them (scripts/guards.mjs). */
+type RoomEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string; TEST_METRICS?: string };
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -88,15 +109,58 @@ async function sha256Hex(text: string): Promise<string> {
 const iso = (ms: number) => new Date(ms).toISOString();
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID_REGEX.test(v);
 
+/** A frame's kind for the per-socket limits: null is a ping, undefined a frame that didn't parse. */
+function kindOf(frame: Frame | null | undefined): Kind {
+  if (frame === null) return "ping";
+  if (frame === undefined) return "other";
+  if (frame.ev === ChatEvents.SendMessage) return "send";
+  if (frame.ev === ChatEvents.TypingStart || frame.ev === ChatEvents.TypingStop) return "typing";
+  if (frame.ev === ChatEvents.MessageSeen) return "seen";
+  return "other";
+}
+
+/** `{id?, ev, data}`, or undefined when the text isn't one. */
+function parseFrame(message: string): Frame | undefined {
+  try {
+    const parsed: unknown = JSON.parse(message);
+    if (!isObject(parsed) || typeof parsed.ev !== "string") return undefined;
+    if (parsed.id !== undefined && (!Number.isSafeInteger(parsed.id) || (parsed.id as number) < 0)) return undefined;
+    return parsed as Frame;
+  } catch {
+    return undefined;
+  }
+}
+
 export class ChatRoom extends DurableObject<RoomEnv> {
   private readonly store: Store;
   /** TEST_HOOKS only: how far the room's clock runs ahead of real time. Always 0 in production. */
   private clock = 0;
+  private readonly testing: boolean;
+  /** TEST_HOOKS with TEST_METRICS "on" (C7 only): every invocation writes its count, which slows the room. */
+  private readonly metered: boolean;
 
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
     this.store = new Store(ctx.storage);
-    if (env.TEST_HOOKS === "1") ctx.blockConcurrencyWhile(async () => void (this.clock = await this.store.testClock()));
+    this.testing = env.TEST_HOOKS === "1";
+    this.metered = this.testing && env.TEST_METRICS === "on";
+    if (this.testing)
+      ctx.blockConcurrencyWhile(async () => {
+        this.clock = await this.store.testClock();
+        if (!this.metered) return;
+        await this.store.loadMetrics();
+        await this.store.countInvocation("boots");
+      });
+  }
+
+  /** TEST_METRICS only (C7): counts each invocation Cloudflare bills, and the rows it wrote. */
+  private async meter<T>(kind: "fetch" | "ws" | "alarm", work: () => Promise<T>): Promise<T> {
+    if (!this.metered) return work();
+    try {
+      return await work();
+    } finally {
+      await this.store.countInvocation(kind);
+    }
   }
 
   private now(): number {
@@ -116,8 +180,13 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   // ── Requests from the Worker ──────────────────────────────────────────────
 
   async fetch(request: Request): Promise<Response> {
-    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.upgrade();
     const path = new URL(request.url).pathname;
+    // The test hook's own requests aren't counted.
+    return path === "/__test" ? this.serve(request, path) : this.meter("fetch", () => this.serve(request, path));
+  }
+
+  private async serve(request: Request, path: string): Promise<Response> {
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.upgrade();
     const body: unknown = await request.json().catch(() => null);
     if (!isObject(body) || !(await this.codeOf(body.code))) return new Response(null, { status: 400 });
     if (path === "/create") return this.create(body);
@@ -185,16 +254,43 @@ export class ChatRoom extends DurableObject<RoomEnv> {
 
   /**
    * Every upgrade is accepted, so the browser sees the room's close code. A missing chat gets
-   * CHAT_NOT_FOUND and 4404, an ended one CHAT_ENDED and 4410; the client stops reconnecting.
+   * CHAT_NOT_FOUND and 4404, an ended one CHAT_ENDED and 4410; the client stops reconnecting. A
+   * full room gets BUSY and 1008.
    */
   private async upgrade(): Promise<Response> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ f: 0 } satisfies Attachment);
+    const now = this.now();
+    server.serializeAttachment({ f: 0, at: now } satisfies Attachment);
     const chat = await this.current(server);
     if (chat?.state !== "open") this.turnAway(server, chat);
     else if (!this.admit(1)) this.overBudget(server);
+    else if (!this.makeRoom(server, now)) {
+      this.sendError(server, "BUSY");
+      this.shut(server, RoomCloseCode.Policy, "BUSY");
+    }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * Room for `ws`: fewer than MAX_SOCKETS others, or the oldest one that has had HELLO_GRACE_MS to
+   * say hello and hasn't is closed for it. False when every other socket is seated or still new.
+   */
+  private makeRoom(ws: WebSocket, now: number): boolean {
+    const others = this.ctx.getWebSockets().filter((s) => s !== ws && this.live(s));
+    if (others.length < MAX_SOCKETS) return true;
+    const oldest = this.silent(now, ws).sort((x, y) => this.attachment(x).at - this.attachment(y).at)[0];
+    if (!oldest) return false;
+    this.shut(oldest, RoomCloseCode.Policy, "NO_HELLO");
+    return true;
+  }
+
+  /** Open sockets, but `except`, that were accepted HELLO_GRACE_MS ago or more and have no seat. */
+  private silent(now: number, except?: WebSocket): WebSocket[] {
+    return this.ctx.getWebSockets().filter((s) => {
+      const a = this.attachment(s);
+      return s !== except && this.live(s) && a.seat === undefined && a.at <= now - HELLO_GRACE_MS;
+    });
   }
 
   // ── Time: settle, end, alarm ──────────────────────────────────────────────
@@ -236,11 +332,11 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     const pid = by ? this.participantIds()[by] : undefined;
     const info: ChatEndedPayload = { reason, ...(pid ? { by: pid } : {}) };
     for (const s of this.ctx.getWebSockets()) {
-      if (s === keep || s.readyState !== WebSocket.OPEN) continue;
+      if (s === keep || !this.live(s)) continue;
       if (this.attachment(s).seat) this.sendEvent(s, ChatEvents.Ended, info);
       else this.sendEvent(s, ChatEvents.Error, { code: "CHAT_ENDED", ...info });
       this.detach(s);
-      s.close(RoomCloseCode.Ended, "CHAT_ENDED");
+      this.shut(s, RoomCloseCode.Ended, "CHAT_ENDED");
     }
     await this.scheduleAlarm();
     return true;
@@ -276,11 +372,16 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     if ((await this.store.getAlarm()) !== real) await this.store.setAlarm(real);
   }
 
-  /**
-   * An open chat pays a unit, settles, sweeps expired rows and sets the next alarm. An ended one
-   * only waits for its purge, which deletes everything, the alarm included.
-   */
   async alarm(): Promise<void> {
+    return this.meter("alarm", () => this.onAlarm());
+  }
+
+  /**
+   * An open chat pays a unit, settles, sweeps expired rows, closes sockets that never said hello
+   * and sets the next alarm. An ended one only waits for its purge, which deletes everything, the
+   * alarm included.
+   */
+  private async onAlarm(): Promise<void> {
     const chat = this.store.chat();
     if (!chat) return;
     const now = this.now();
@@ -290,15 +391,20 @@ export class ChatRoom extends DurableObject<RoomEnv> {
       if (settled.state === "open") {
         const expiry = this.store.nextExpiry();
         if (expiry !== null && expiry <= now) this.store.sweep(now);
+        for (const s of this.silent(now)) this.shut(s, RoomCloseCode.Policy, "NO_HELLO");
         return this.scheduleAlarm();
       }
     }
-    if (now >= chat.ends_at + TOMBSTONE_MS) return this.store.purge();
+    if (now >= chat.ends_at + TOMBSTONE_MS) return this.store.purge(this.metered);
     return this.scheduleAlarm();
   }
 
-  /** TEST_HOOKS only. `clock` moves the room's clock, `alarm` runs the alarm now, `state` reports both. */
+  /**
+   * TEST_HOOKS only. `clock` moves the room's clock, `alarm` runs the alarm now (counted as one),
+   * `state` reports both, and `metrics` reports what the room has cost (C7).
+   */
   private async testHook(body: Record<string, unknown>): Promise<Response> {
+    if (body.op === "metrics") return Response.json({ ...this.store.metrics(), databaseSize: this.store.databaseSize() });
     if (body.op === "clock" && Number.isSafeInteger(body.offsetMs)) {
       this.clock = body.offsetMs as number;
       await this.store.setTestClock(this.clock);
@@ -311,6 +417,10 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   // ── Socket frames ─────────────────────────────────────────────────────────
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    return this.meter("ws", () => this.onMessage(ws, message));
+  }
+
+  private async onMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     // Charged before the frame is looked at, so every frame Cloudflare bills is counted, even one
     // that is refused, and an eviction can only overcount (Costs decision).
     const att = this.attachment(ws);
@@ -324,20 +434,31 @@ export class ChatRoom extends DurableObject<RoomEnv> {
         if (!(await this.pay(1))) return;
       } else if (!this.admit(1)) return this.overBudget(ws);
     }
-    if (typeof message !== "string") return ws.close(RoomCloseCode.Policy, "text frames only");
-    if (message.length > MAX_FRAME_CHARS) return ws.close(1009, "frame too large");
+    // A client may ignore the room's close and keep writing: its frames are billed, so they were
+    // charged above, but a socket the room closed is never served again (S3 review).
+    if (!this.live(ws)) return;
+    if (typeof message !== "string") return this.cut(ws, RoomCloseCode.Policy, "text frames only");
+    if (message.length > MAX_FRAME_CHARS) return this.cut(ws, 1009, "frame too large");
 
-    if (message === PING_FRAME) return ws.send(PONG_FRAME);
-    let frame: Frame;
-    try {
-      const parsed: unknown = JSON.parse(message);
-      if (!isObject(parsed) || typeof parsed.ev !== "string") throw new Error("not a frame");
-      if (parsed.id !== undefined && (!Number.isSafeInteger(parsed.id) || (parsed.id as number) < 0))
-        throw new Error("bad id");
-      frame = parsed as Frame;
-    } catch {
-      return this.sendError(ws, "BAD_PAYLOAD");
+    // null is a ping, undefined a frame that doesn't parse.
+    const frame = message === PING_FRAME ? null : parseFrame(message);
+    // A socket says hello first: any other frame is refused and closes it (Costs decision).
+    if (!att.seat && frame?.ev !== ChatEvents.ClientHello) {
+      if (frame) this.refuse(ws, frame, "NOT_READY");
+      else this.sendError(ws, "NOT_READY");
+      return this.shut(ws, RoomCloseCode.Policy, "NOT_READY");
     }
+    const verdict = this.limit(ws, kindOf(frame));
+    if (verdict !== "ok") {
+      if (frame) this.refuse(ws, frame, "RATE_LIMITED");
+      else this.sendError(ws, "RATE_LIMITED");
+      // Frames that reach the room are billed even when refused, so a socket that keeps going is
+      // cut off; its reconnects meet the per-IP limit and the outsider pool (Costs decision).
+      if (verdict === "close") await this.cut(ws, RoomCloseCode.Policy, "RATE_LIMITED");
+      return;
+    }
+    if (frame === null) return ws.send(PONG_FRAME);
+    if (frame === undefined) return this.sendError(ws, "BAD_PAYLOAD");
 
     if (frame.ev === ChatEvents.ClientHello) return this.hello(ws, frame);
     const seat = this.attachment(ws);
@@ -447,7 +568,9 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     }
 
     const wasOnline = this.socketsOf(letter, ws).length > 0;
-    // Read again: frames that arrived during the awaits above have counted themselves since.
+    // Read again: frames that arrived during the awaits above have counted themselves since, and
+    // the room may have closed this socket meanwhile (evicted it, or ended the chat).
+    if (!this.live(ws)) return;
     const att = this.attachment(ws);
     att.seat = letter;
     att.pid = pid;
@@ -458,7 +581,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     for (const old of this.socketsOf(letter, ws)) {
       this.sendEvent(old, ChatEvents.SeatMoved, {});
       this.detach(old);
-      old.close(RoomCloseCode.SeatMoved, "SEAT_MOVED");
+      this.shut(old, RoomCloseCode.SeatMoved, "SEAT_MOVED");
     }
 
     const roster = this.roster();
@@ -594,7 +717,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     }
     for (const s of this.socketsOf(att.seat)) {
       this.detach(s);
-      s.close(1000, "LEFT");
+      this.shut(s, 1000, "LEFT");
     }
     this.broadcast(undefined, ChatEvents.ParticipantLeft, { participantId: att.pid });
     await this.noteAbsence();
@@ -705,30 +828,77 @@ export class ChatRoom extends DurableObject<RoomEnv> {
    * caller already has. The client stops reconnecting on either code.
    */
   private turnAway(ws: WebSocket, chat: ChatRow | null, tell = true): void {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!this.live(ws)) return;
     if (!chat) {
       if (tell) this.sendError(ws, "CHAT_NOT_FOUND");
-      return ws.close(RoomCloseCode.NotFound, "CHAT_NOT_FOUND");
+      return this.shut(ws, RoomCloseCode.NotFound, "CHAT_NOT_FOUND");
     }
     if (tell) this.sendEvent(ws, ChatEvents.Error, { code: "CHAT_ENDED", ...this.endInfo(chat) });
-    ws.close(RoomCloseCode.Ended, "CHAT_ENDED");
+    this.shut(ws, RoomCloseCode.Ended, "CHAT_ENDED");
   }
 
   /** The outsider pool is spent: this seat-less socket is refused and closed; the chat goes on. */
   private overBudget(ws: WebSocket): void {
     this.sendError(ws, "RATE_LIMITED");
-    ws.close(RoomCloseCode.Policy, "RATE_LIMITED");
+    this.shut(ws, RoomCloseCode.Policy, "RATE_LIMITED");
   }
 
   private attachment(ws: WebSocket): Attachment {
     const a = ws.deserializeAttachment() as Attachment | null;
-    return a && typeof a.f === "number" ? a : { f: 0 };
+    return a && typeof a.f === "number" ? a : { f: 0, at: 0 };
+  }
+
+  /**
+   * Counts a frame against its socket's limit for this minute: "refuse" once past it, "close" past
+   * twice it. The counts live in the attachment, so they hold through hibernation.
+   */
+  private limit(ws: WebSocket, kind: Kind): "ok" | "refuse" | "close" {
+    if (this.testing && this.env.TEST_LIMITS === "off") return "ok";
+    const a = this.attachment(ws);
+    const now = this.now();
+    if (a.w === undefined || now - a.w >= WINDOW_MS) {
+      a.w = now;
+      a.n = {};
+    }
+    const n = (a.n![kind] ?? 0) + 1;
+    a.n![kind] = n;
+    ws.serializeAttachment(a);
+    return n <= PER_MINUTE[kind] ? "ok" : n <= 2 * PER_MINUTE[kind] ? "refuse" : "close";
+  }
+
+  /** Open, and not closed by the room. A socket stays OPEN here until its client answers the close. */
+  private live(ws: WebSocket): boolean {
+    return ws.readyState === WebSocket.OPEN && !this.attachment(ws).x;
+  }
+
+  /**
+   * Closes a socket and marks it, so its later frames are never served, even if the client ignores
+   * the close. Its seat is forgotten too: callers that close a seat's socket say so themselves.
+   */
+  private shut(ws: WebSocket, code: number, reason: string): void {
+    if (!this.live(ws)) return;
+    const { seat: _seat, pid: _pid, ...rest } = this.attachment(ws);
+    ws.serializeAttachment({ ...rest, x: 1 } satisfies Attachment);
+    ws.close(code, reason);
+  }
+
+  /**
+   * shut() for a socket that broke a rule and may be seated: when it was its seat's last live
+   * socket, the other seat hears it go offline now, and a session chat's grace starts, without
+   * waiting for a client that may never answer the close.
+   */
+  private async cut(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const { seat, pid } = this.attachment(ws);
+    this.shut(ws, code, reason);
+    if (!seat || !pid || this.socketsOf(seat).length > 0) return;
+    this.broadcast(undefined, ChatEvents.Presence, { participantId: pid, online: false });
+    await this.noteAbsence();
   }
 
   /** Forgets a socket's seat before closing it, so its close is not a presence change. */
   private detach(ws: WebSocket): void {
-    const a = this.attachment(ws);
-    ws.serializeAttachment({ f: a.f } satisfies Attachment);
+    const { seat: _seat, pid: _pid, ...rest } = this.attachment(ws);
+    ws.serializeAttachment(rest satisfies Attachment);
   }
 
   /** Open, seated sockets of one seat, other than `except`. */
@@ -740,7 +910,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   private seated(except?: WebSocket): WebSocket[] {
     return this.ctx
       .getWebSockets()
-      .filter((s) => s !== except && s.readyState === WebSocket.OPEN && this.attachment(s).seat !== undefined);
+      .filter((s) => s !== except && this.live(s) && this.attachment(s).seat !== undefined);
   }
 
   /** To every seated socket but `except`. */
@@ -750,7 +920,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
 
   /** A socket closed mid-handler (the chat ended under it) is skipped, not thrown at. */
   private sendEvent(ws: WebSocket, ev: string, data: unknown): void {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ev, data }));
+    if (this.live(ws)) ws.send(JSON.stringify({ ev, data }));
   }
 
   private sendError(ws: WebSocket, code: ChatErrorCode): void {
@@ -758,7 +928,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   }
 
   private ack(ws: WebSocket, frame: Frame, data: unknown): void {
-    if (frame.id === undefined || ws.readyState !== WebSocket.OPEN) return;
+    if (frame.id === undefined || !this.live(ws)) return;
     ws.send(JSON.stringify({ id: frame.id, ev: ACK_EVENT, data }));
   }
 

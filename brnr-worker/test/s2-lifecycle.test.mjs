@@ -485,9 +485,11 @@ describe("caps", () => {
 describe("refusals keep today's codes", () => {
   test("frames before a hello are NOT_READY, and set_nickname is refused (nicknames are E2EE now)", async () => {
     const chat = await full();
-    const bare = c.socket(chat.ref);
+    // From S3, a frame before the hello also closes its socket, so each gets a fresh one.
     for (const ev of [ChatEvents.DeleteMessage, ChatEvents.MessageBurn, ChatEvents.Leave, ChatEvents.PanicWipe]) {
+      const bare = c.socket(chat.ref);
       assert.deepEqual(await bare.request(ev, { chatId: chat.code, messageId: randomUUID() }), { ok: false, code: "NOT_READY" }, ev);
+      assert.equal((await bare.closed).code, 1008, ev);
     }
     assert.deepEqual(
       await chat.sock.request(ChatEvents.SetNickname, { chatId: chat.code, participantId: chat.creator.deviceId, nickname: "x" }),

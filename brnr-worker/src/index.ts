@@ -18,12 +18,16 @@ import {
 import { ipKey, missingIp, withoutIp } from "./limits";
 
 export { ChatRoom } from "./room";
+export { Quota } from "./quota";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
 const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block"]);
 /** REST bodies are small; anything bigger is refused before it is parsed. */
 const MAX_BODY_BYTES = 16 * 1024;
+
+/** Test-only vars come from `wrangler dev --var`; scripts/guards.mjs keeps both out of wrangler.jsonc. */
+type WorkerEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string };
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const notFound = () => new Response(null, { status: 404 });
@@ -82,6 +86,9 @@ function roomPost(stub: DurableObjectStub, path: string, body: unknown): Promise
   });
 }
 
+/** The Quota object, which counts new chats a UTC day. */
+const quota = (env: Env) => env.QUOTA.get(env.QUOTA.idFromName("global"));
+
 async function createChat(request: Request, env: Env): Promise<Response> {
   const b = await readBody(request);
   if (
@@ -95,6 +102,8 @@ async function createChat(request: Request, env: Env): Promise<Response> {
     !SEAT_SECRET_HASH_REGEX.test(b.seatSecretHash)
   )
     return json({ error: "bad request" }, 400);
+  // Past the day's cap, no new chat until the next UTC day; open chats keep working.
+  if (!(await quota(env).take(Number(env.DAILY_CHAT_CAP)))) return json({ code: "BUSY" }, 503);
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = newChatCode();
     const r = await roomPost(await roomFor(env, code), "/create", {
@@ -127,12 +136,14 @@ async function block(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * TEST_HOOKS only (`wrangler dev --var TEST_HOOKS:1`; scripts/guards.mjs keeps it out of
- * wrangler.jsonc): moves a room's clock, runs its alarm, or reports both.
+ * TEST_HOOKS only: /__test/room moves a room's clock, runs its alarm, or reports its state and
+ * metrics; /__test/quota moves Quota's clock or reports its days.
  */
-async function testHook(request: Request, env: Env): Promise<Response> {
+async function testHook(request: Request, env: Env, path: string): Promise<Response> {
   const b = await readBody(request);
-  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
+  if (!b || typeof b.op !== "string") return json({ error: "bad request" }, 400);
+  if (path === "/__test/quota") return json(await quota(env).test(b.op, b.offsetMs as number | undefined));
+  if (typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
   return roomPost(await roomFor(env, b.code), "/__test", b);
 }
 
@@ -145,7 +156,7 @@ async function socket(request: Request, env: Env, ref: string): Promise<Response
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/v1/health" && request.method === "GET") return json({ status: "ok" });
@@ -154,11 +165,14 @@ export default {
 
     const sock = ROOM_SOCKET.exec(path);
     const rest = request.method === "POST" && REST_PATHS.has(path);
-    if (request.method === "POST" && path === "/__test/room" && (env as Env & { TEST_HOOKS?: string }).TEST_HOOKS === "1")
-      return testHook(request, env);
+    if (request.method === "POST" && (path === "/__test/room" || path === "/__test/quota") && env.TEST_HOOKS === "1")
+      return testHook(request, env, path);
     if (!sock && !rest) return notFound();
-    // Every request that reaches a room needs the client's address for its rate limit.
-    if (ipKey(request) === null) return missingIp();
+    // Every request that reaches a Durable Object counts toward its IP's 10 a minute (Auth decision).
+    const key = ipKey(request);
+    if (key === null) return missingIp();
+    const limitsOff = env.TEST_HOOKS === "1" && env.TEST_LIMITS === "off";
+    if (!limitsOff && !(await env.RL_ROOM.limit({ key })).success) return json({ code: "RATE_LIMITED" }, 429);
     if (sock) return socket(request, env, sock[1] ?? "");
     if (path === "/v1/chats") return createChat(request, env);
     if (path === "/v1/chats/block") return block(request, env);
