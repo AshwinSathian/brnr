@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Web gates, run by `npm run check:all` and CI. Builds brnr-web into a temp dir (never dist)
-// against an API that isn't there (127.0.0.1:9), then:
+// Web gates, run by `npm run check:all` and CI. Builds brnr-web into a temp dir (never dist), then:
 //   1. bundle budget (scripts/bundle-budget.mjs),
 //   2. serves the build as production does: `wrangler dev` with brnr-web/wrangler.jsonc's asset
-//      settings and the build's _headers (connect-src pointed at that API), on a free port,
+//      settings and the build's _headers (connect-src pointed at 127.0.0.1:9, where no API is), on a free port,
 //   3. checks every path's body and headers against the build and its _headers
 //      (scripts/web-live.mjs, the same check run live after a deploy),
 //   4. Lighthouse (mobile) on / and /start: perf ≥ 95, a11y 100, best practices ≥ 95,
@@ -36,7 +35,7 @@ try {
     cwd: web,
     stdio: "pipe",
     // NODE_ENV=production: CI runs with NODE_ENV=test, which changes the build; measure what ships.
-    env: { ...process.env, NODE_ENV: "production", VITE_API_BASE_URL: NO_API, VITE_WS_BASE_URL: NO_API },
+    env: { ...process.env, NODE_ENV: "production" },
   });
 
   const m = measure(out);

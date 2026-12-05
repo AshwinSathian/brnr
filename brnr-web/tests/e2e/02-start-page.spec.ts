@@ -130,7 +130,9 @@ test.describe("Start Page", () => {
   test("What our server sees, in a disclosure", async ({ page }) => {
     await page.getByText("What our server sees").click();
     await expect(page.getByText("Your messages, encrypted.", { exact: false })).toBeVisible();
-    await expect(page.getByText("Your nickname, if you set one.")).toBeVisible();
+    await expect(page.getByText("Messages you report, sealed so only our reviewer can open them.")).toBeVisible();
+    // Nicknames travel inside the encrypted messages now (cf-backend S5), so the server never sees one.
+    await expect(page.getByText(/nickname/i)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
   });
 });

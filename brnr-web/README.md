@@ -8,7 +8,7 @@ mobile stays on 1.1.0 until its own migration, and the API refuses its hellos un
 
 - **Create or join a burner chat** by entering a 12-character chat code — random or
   user-chosen
-- **Real-time encrypted messaging** over Socket.IO
+- **Real-time encrypted messaging** over a WebSocket to the chat's room in `brnr-worker`
 - **End-to-end encryption** via a hybrid PQXDH handshake (X25519 and ML-KEM-1024) feeding a
   Double Ratchet ([`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 2.0, from npm with
   provenance) — the server cannot read your messages. The invite that authenticates both sides
@@ -33,7 +33,7 @@ Privacy guardrails:
 
 - **Node.js** 24.19.0 (see the root `.nvmrc`)
 - **npm** (workspace-aware)
-- A running [BRNR API](../brnr-api/README.md) instance
+- A running `brnr-worker` (see API configuration)
 
 ---
 
@@ -53,27 +53,21 @@ npm install
 npm -w brnr-web run dev
 ```
 
-Vite dev server on `http://localhost:5173`, proxying `/v1` and Socket.IO traffic to
-`http://localhost:3000` (see `vite.config.ts`) — so a locally running `brnr-api` is
-reachable without any extra config.
+Vite dev server on `http://localhost:5173`, proxying `/v1` and `/__brnr` to `brnr-worker` on
+`http://localhost:8792` (see `vite.config.ts`).
 
 ---
 
 ## API configuration
 
-Copy the example env file and point it at your API instance:
+The app needs no API settings: it calls `/v1` and opens its room socket on its own origin.
+
+In dev, Vite proxies `/v1` (including the socket) and `/__brnr` to `brnr-worker` on
+`localhost:8792`. Start the Worker with the dev server's origin allowed:
 
 ```bash
-cp .env.example .env
+npm -w brnr-worker run dev -- --var ALLOWED_ORIGINS:http://localhost:5173
 ```
-
-```bash
-VITE_API_BASE_URL=https://brnr-api.ashwinsathian.com
-VITE_WS_BASE_URL=https://brnr-api.ashwinsathian.com
-```
-
-In dev mode these are unused for `/v1` and Socket.IO traffic (the Vite proxy handles
-it); they matter for production builds where there's no dev-server proxy.
 
 ---
 
@@ -102,20 +96,19 @@ excluded from vitest's collection glob.
 
 ## Deployment
 
-Deployed as static assets to Cloudflare Pages (`wrangler.toml`):
+Deployed as the `brnr-web` Worker's static assets (`wrangler.jsonc`, headers in
+`public/_headers`):
 
 ```bash
-npm -w brnr-web run build
-wrangler pages deploy dist --project-name=brnr-web
+npm -w brnr-web run deploy     # build, then wrangler deploy
 ```
 
-`VITE_API_BASE_URL` / `VITE_WS_BASE_URL` are set via the Cloudflare Pages environment
-variable dashboard for production builds.
+MAINTENANCE.md has the release order.
 
 ---
 
 ## Links
 
 - [`../README.md`](../README.md) — architecture, protocol overview
-- [`../brnr-api/README.md`](../brnr-api/README.md) — REST/WebSocket reference
+- [`../brnr-worker/src/`](../brnr-worker/src/) — the API and the room (REST and WebSocket)
 - [`../SECURITY.md`](../SECURITY.md) — threat model, responsible disclosure

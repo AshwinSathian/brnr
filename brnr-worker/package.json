@@ -11,7 +11,7 @@
     "check": "npm run guards && npm run typecheck",
     "test": "node --test --test-timeout=300000 test/s1-chat.test.mjs test/leak.test.mjs test/s2-lifecycle.test.mjs test/s2-property.test.mjs test/s2-leak.test.mjs test/s3-security.test.mjs test/s3-budget.test.mjs test/s4-reports.test.mjs",
     "mutate": "node test/mutate.mjs",
-    "dev": "npx -y wrangler@4.171.0 dev --local"
+    "dev": "npx -y wrangler@4.171.0 dev --local --port 8792"
   },
   "dependencies": {
     "@brnr/contracts": "1.0.0",
