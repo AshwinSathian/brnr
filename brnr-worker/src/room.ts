@@ -144,13 +144,14 @@ export class ChatRoom extends DurableObject<Env> {
   // ── Socket frames ─────────────────────────────────────────────────────────
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== "string") return ws.close(RoomCloseCode.Policy, "text frames only");
-    if (message.length > MAX_FRAME_CHARS) return ws.close(1009, "frame too large");
+    // Charged before the frame is looked at, so every frame Cloudflare bills is counted, even one
+    // that is refused, and an eviction can only overcount (Costs decision).
     const att = this.attachment(ws);
-    // Charged before the frame is handled, so an eviction can only overcount (Costs decision).
     att.f += 1;
     if ((att.f - 1) % FRAMES_PER_UNIT === 0 && this.store.hasSchema()) this.store.charge(1);
     ws.serializeAttachment(att);
+    if (typeof message !== "string") return ws.close(RoomCloseCode.Policy, "text frames only");
+    if (message.length > MAX_FRAME_CHARS) return ws.close(1009, "frame too large");
 
     if (message === PING_FRAME) return ws.send(PONG_FRAME);
     let frame: Frame;
@@ -164,7 +165,7 @@ export class ChatRoom extends DurableObject<Env> {
       return this.sendError(ws, "BAD_PAYLOAD");
     }
 
-    if (frame.ev === ChatEvents.ClientHello) return this.hello(ws, att, frame);
+    if (frame.ev === ChatEvents.ClientHello) return this.hello(ws, frame);
     if (!att.seat || !att.pid) return this.refuse(ws, frame, "NOT_READY");
     switch (frame.ev) {
       case ChatEvents.SendMessage:
@@ -189,9 +190,9 @@ export class ChatRoom extends DurableObject<Env> {
    * Acked with ClientHelloAck. Order: protocol, payload, code, chat, seat; nothing is written
    * before the seat check passes. Refusals keep the socket.
    */
-  private async hello(ws: WebSocket, att: Attachment, frame: Frame): Promise<void> {
+  private async hello(ws: WebSocket, frame: Frame): Promise<void> {
     const reply = (r: ClientHelloAck) => this.ack(ws, frame, r);
-    if (att.seat) return reply({ ok: false, code: "BAD_PAYLOAD" });
+    if (this.attachment(ws).seat) return reply({ ok: false, code: "BAD_PAYLOAD" });
     const d = frame.data;
     if (!isObject(d) || d.e2eeProtocol !== E2EE_PROTOCOL) return reply({ ok: false, code: "CLIENT_OUTDATED" });
     const dev = d.e2eeDevice;
@@ -233,6 +234,8 @@ export class ChatRoom extends DurableObject<Env> {
     }
 
     const wasOnline = this.socketsOf(letter, ws).length > 0;
+    // Read again: frames that arrived during the awaits above have counted themselves since.
+    const att = this.attachment(ws);
     att.seat = letter;
     att.pid = pid;
     ws.serializeAttachment(att);

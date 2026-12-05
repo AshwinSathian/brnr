@@ -14,7 +14,7 @@ import {
   roomRef,
   type CreateChatResponseDto,
 } from "@brnr/contracts";
-import { ipKey, missingIp } from "./limits";
+import { ipKey, missingIp, withoutIp } from "./limits";
 
 export { ChatRoom } from "./room";
 
@@ -121,7 +121,7 @@ async function socket(request: Request, env: Env, ref: string): Promise<Response
     return new Response(null, { status: 426 });
   if (!ROOM_REF_REGEX.test(ref)) return notFound();
   if (!allowedOrigins(env).includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
-  return env.ROOM.get(env.ROOM.idFromName(ref)).fetch(request);
+  return env.ROOM.get(env.ROOM.idFromName(ref)).fetch(withoutIp(request));
 }
 
 export default {

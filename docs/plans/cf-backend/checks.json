@@ -46,6 +46,20 @@
       ]
     },
     {
+      "id": "C21",
+      "slice": "S2",
+      "kind": "security",
+      "cmd": "node --test brnr-worker/test/s2-leak.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "brnr-worker/test/s2-leak.test.mjs"
+      ]
+    },
+    {
       "id": "C4",
       "slice": "S2",
       "kind": "acceptance",

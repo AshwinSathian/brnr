@@ -25,6 +25,13 @@ function ipv6Prefix48(ip: string): string {
     .join(":");
 }
 
+/** The request without the client's IP, for handing to a room, which must never see it. */
+export function withoutIp(request: Request): Request {
+  const headers = new Headers(request.headers);
+  headers.delete("cf-connecting-ip");
+  return new Request(request, { headers });
+}
+
 /** Refused before any room is touched: never fall back to a shared key (Auth decision). */
 export function missingIp(): Response {
   return Response.json({ error: "no client address" }, { status: 503 });

@@ -77,6 +77,7 @@ CREATE TABLE bundle (
 );
 CREATE TABLE message (
   id TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL,
   client_id TEXT,
   sender TEXT NOT NULL,
   body TEXT NOT NULL,
@@ -187,7 +188,9 @@ export class Store {
 
   putMessage(m: MessageRow): void {
     this.sql.exec(
-      "INSERT INTO message (id, client_id, sender, body, created_at, expires_at, burn) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      // seq keeps the order messages were stored in; ids are random and createdAt repeats within
+      // a millisecond. MAX scans at most the chat's 500 rows, and writes nothing extra.
+      "INSERT INTO message (id, seq, client_id, sender, body, created_at, expires_at, burn) VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message), ?, ?, ?, ?, ?, ?)",
       m.id,
       m.client_id,
       m.sender,
@@ -198,11 +201,11 @@ export class Store {
     );
   }
 
-  /** Live messages, oldest first. Expired rows are hidden even before the sweep deletes them. */
+  /** Live messages, in the order they were stored. Expired rows are hidden even before the sweep deletes them. */
   liveMessages(now: number): MessageRow[] {
     return this.sql
       .exec<MessageRow>(
-        "SELECT id, client_id, sender, body, created_at, expires_at, burn FROM message WHERE expires_at > ? ORDER BY created_at, id",
+        "SELECT id, client_id, sender, body, created_at, expires_at, burn FROM message WHERE expires_at > ? ORDER BY seq",
         now,
       )
       .toArray();

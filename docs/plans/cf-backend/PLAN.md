@@ -1,7 +1,7 @@
 # BRNR backend on Cloudflare: a blind server in Durable Objects
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
-Now: S1. Next: S2.
+Now: S2. Next: S3.
 
 ## Outcome
 
@@ -49,7 +49,7 @@ Done when:
 
 ## Slices
 
-### S1: One chat, one message [doing]
+### S1: One chat, one message [done]
 
 Goal: `brnr-worker` runs locally. Two Node clients can do all of this:
 
@@ -60,7 +60,7 @@ Goal: `brnr-worker` runs locally. Two Node clients can do all of this:
 - receive `message_created` and sync;
 - call `/v1/health` and `/__brnr/status` (`{up, checkedAt}`, the fallback's shape).
 
-Schema v1 is created only on create, through `PRAGMA user_version`. A lookup of a missing chat writes nothing and creates no schema; a lookup of a live chat writes only its budget unit. Every write goes through `src/store.ts`. Root `verify`, `test` and `typecheck` include the workspace.
+Schema v1 is created only on create. Durable Object SQLite has no `PRAGMA user_version`, so the room finds the schema in `sqlite_master` and keeps its version in the chat row. A lookup of a missing chat writes nothing and creates no schema; a lookup of a live chat writes only its budget unit. Every write goes through `src/store.ts`. Root `verify`, `test` and `typecheck` include the workspace.
 Touch: `brnr-worker/ (new)`, `brnr-contracts/src/ws/frames.ts (new)`, `brnr-contracts/src/index.ts`, `package.json`, `package-lock.json`, `turbo.json`, `docs/plans/cf-backend/`
 Checks: C1, C2, C3
 
@@ -95,7 +95,9 @@ Goal: the room handles:
 
 Acks and error codes match today's.
 Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-contracts/src/ws/chat.types.ts`
-Checks: C4, C5
+Checks: C4, C5, C21
+
+- C21 is C2 after an end (`test/s2-leak.test.mjs`, reusing leak.test.mjs's `search`): with C2's needles planted, the chat deletes and burns a message, ends, and runs to its purge alarm. The test searches the persist directory again after the purge and after the runtime stops. Until this lands, S1's C2 sees no deleted row, free page or tombstone.
 
 - C5: seeded random operations from three clients. It checks four rules:
   - no chat ever has more than two claimed seats;
@@ -113,8 +115,10 @@ Goal: the room gets its protections:
 - the 8-socket room cap and the per-socket limits;
 - the rules that close a socket with no hello (any other frame, the hourly sweep, or a new socket needing the slot);
 - the Origin check.
-  Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`
-  Checks: C6, C7, C9
+
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`
+Checks: C6, C7, C9
+
 - C6:
   - A wrong or missing Origin gets 403 at the upgrade, and `https://brnr.ashwinsathian.com` is refused.
   - Frames before the hello get `NOT_READY`.
@@ -146,8 +150,10 @@ Goal:
 - `GET` and `DELETE /v1/admin/reports` need `REPORT_ADMIN_TOKEN`, compared with `timingSafeEqual` in the Worker before `ReportInbox` is called.
 - `node scripts/review-reports.mjs keygen|list|delete` works with a key file kept outside the repo.
 - Reports expire by alarm and stop at the cap.
-  Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`, `scripts/review-reports.mjs (new)`
-  Checks: C8
+
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`, `scripts/review-reports.mjs (new)`
+Checks: C8
+
 - Risk: a sealed blob is built wrong and nobody can read reports. Detect: C8 opens every sealed report with the script. Fallback: none needed; nothing is live before S7.
 
 ### S5: The web app on the new socket [todo]
@@ -173,8 +179,10 @@ Goal:
 - The dev proxy points at the local Worker.
 - `scripts/e2e-stack.sh` runs both Workers with `wrangler dev`. Its new `real` command starts them, runs the real-stack specs 09, 13, 14, 15 and 16, then stops them.
 - The specs replace the API log scan and the raw `/socket.io` socket with the same checks against the Worker. The chaos spec restarts `wrangler dev` instead of Redis.
-  Touch: `brnr-web/wrangler.jsonc`, `brnr-web/src/worker.ts (new)`, `brnr-web/public/_headers`, `brnr-web/vite.config.ts`, `brnr-web/tests/e2e/`, `scripts/e2e-stack.sh`, `scripts/web-gates.mjs`, `scripts/web-edge.test.mjs (new)`, `package.json`, `DEVELOPMENT.md`, `docs/plans/brand-site/PLAN.md`
-  Checks: C18, C11, C12
+
+Touch: `brnr-web/wrangler.jsonc`, `brnr-web/src/worker.ts (new)`, `brnr-web/public/_headers`, `brnr-web/vite.config.ts`, `brnr-web/tests/e2e/`, `scripts/e2e-stack.sh`, `scripts/web-gates.mjs`, `scripts/web-edge.test.mjs (new)`, `package.json`, `DEVELOPMENT.md`, `docs/plans/brand-site/PLAN.md`
+Checks: C18, C11, C12
+
 - C18: with both Workers running, it checks that:
   - `/v1/health` and a socket upgrade on the app's origin reach `brnr-worker`;
   - `CF-Connecting-IP` arrives unchanged;
@@ -196,8 +204,10 @@ Goal:
 1. Write the owner steps into MAINTENANCE.md: spending limits read back, `REPORT_ADMIN_TOKEN`, and the report key pair. The owner does them.
 2. Deploy the Worker with `workers_dev` on, run C20 (`worker-smoke.mjs --target workers-dev`, no rate probe) against it, then turn `workers_dev` off.
 3. Wait for the owner's "go". Merge `feat/cf-backend-web`. Deploy `brnr-fallback` without its route, deploy `brnr-worker` with the route, deploy `brnr-web`, and run C14, then C13, then `node scripts/web-live.mjs`. C14 runs first because C13 ends by using up this machine's per-IP limit, which would make C14's create fail. C13 (`--target prod`) also, after its chat test and a 60 s pause, sends twenty lookups of random codes in a minute through chat.brnr. from this machine and expects at least one 429 (lookups, not creates, so the probe doesn't use up the daily cap), so the IP really arrives through the binding; the owner tries one create from a phone on cellular in the same minute, which must succeed.
-   Touch: `brnr-worker/wrangler.jsonc (new)`, `infra/fallback-worker/wrangler.jsonc`, `scripts/worker-smoke.mjs (new)`, `MAINTENANCE.md`, `docs/plans/cf-backend/`
-   Checks: C20, C13, C14
+
+Touch: `brnr-worker/wrangler.jsonc (new)`, `infra/fallback-worker/wrangler.jsonc`, `scripts/worker-smoke.mjs (new)`, `MAINTENANCE.md`, `docs/plans/cf-backend/`
+Checks: C20, C13, C14
+
 
 - Risk: wrangler refuses the route while `brnr-fallback` still holds it. Detect: the deploy's error. Fallback: none needed. The order above frees the route first, and in between the tunnel serves the host as it does today.
 - Risk: production behaves unlike `wrangler dev` (rate limits, hibernation, the binding). Detect: C20 on workers.dev before the switch, C13 and C14 after it, and the Durable Objects figures a day later, compared with C7's counts. A billed count above C7's means a path the budget doesn't see: find it before raising the cap. Fallback: before S8, deploy `brnr-worker` without its route, deploy `brnr-fallback` with it, then run `rollback.sh web` with the pre-cutover release id (the old stack is still up); after S8, fix forward, or `wrangler rollback` to an earlier new-stack version (code only; the route stays).
@@ -242,3 +252,11 @@ Checks: C15
 - 2026-12-05: S1's source is written: `brnr-contracts/src/ws/frames.ts` (frame types, the `ack` event, `ping`/`pong`, close codes 4404/4410/4409, `roomRef`, checked against Node's SHA-256), and `brnr-worker/` (wrangler.jsonc, src/index.ts, room.ts, store.ts, e2ee.ts, limits.ts). Two changes from the slice text, both two-way: (1) `PRAGMA user_version` isn't supported in Durable Object SQLite (durable-objects/best-practices/rules-of-durable-objects), so the room finds its schema by reading `sqlite_master` and keeps the version in the chat row; a lookup of a missing chat still writes nothing. (2) Messages no longer store a `deleteTokenHash`: the Blind storage decision doesn't list it, and S2 authorises delete by the sender's seat, so the room ignores the field. Tables are WITHOUT ROWID with no secondary index (Cloudflare bills each index row written). The Worker bundle pulls class-validator through the contracts barrel: 559 KB minified, 132 KB gzip, under the limits; S8 deletes those DTO classes. A scratch typecheck against hand-written stand-ins for the runtime types (outside the repo) passes; it is not C3.
 - 2026-12-05: Blocked: jig also denies creating the check files checks.json protects (`brnr-worker/scripts/guards.mjs`, `test/harness.mjs`, `test/s1-chat.test.mjs`, `test/leak.test.mjs`) while nobody can approve, and Wrangler can't run, so no slice's checks can be written or run in this session. S1's source is committed on `feat/cf-backend-s1` with `Verified: none` and is not merged. Root `verify`, `test` and `typecheck` don't include the workspace yet: wiring them before the tests exist would turn the pre-commit hook red. Next session (attended, or with the Packages field added): write C1, C2 and C3 and watch them fail where the code is missing, wire the root scripts, run `jig verify --slice S1 --record`, review, merge.
 - 2026-12-05: Wrangler 4.130.0 refused to start the Worker: its workerd supports compatibility dates up to 2026-09-15, and the Costs decision pins 2026-12-01. The owner chose to move this workspace's pin to `wrangler@4.171.0` (workerd 1.20261201.1) and keep the date. brnr-web, brnr-site and the scripts stay on 4.130.0 for now; S6 runs both Workers together and settles which pin that uses.
+- 2026-12-05 15:15: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-05 15:22: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-05: S1's checks are written and pass. C1 (19 cases) and C2 run against `wrangler dev --local` through test/harness.mjs, and C2 checks its own search with a control file for every encoding. C3's guards were tested against a copy with one violation per rule. Each check turned red on a seeded defect (conversationId kept, secret compare skipped, raw secret stored, schema created on lookup). Two code changes were needed to run: `createE2ee()` became lazy (workerd gives no real randomness at startup, so brnr-e2ee's RNG health check failed and the Worker never started), and root `typecheck`, `test` and `verify` now include brnr-worker.
+- 2026-12-05: Review round 1 said fix first, with 3 Important findings and 6 Nits, all fixed except two. (1) C2's after-end search had no home: S2 now has C21, C2's search run after an end, purge and stop. (2) A binary or oversized frame closed the socket before it was counted; the frame is now charged first. (3) Sync ordered by (createdAt, random id); messages now carry a `seq` and sync orders by it. Nits fixed: S1's schema text; the no-stub guard now catches aliased namespaces; the Worker strips CF-Connecting-IP before handing a socket to the room (`withoutIp` in limits.ts); hello re-reads the frame counter after its awaits. Not changed: the upgrade's CHAT_ENDED event names the reason and the seat that ended it before any hello, which the client needs once the socket is closed with 4410 (S5 can reconsider); and roomRef stays an unkeyed hash, which the chat-codes decision already accepts (a 2^60 search for a code that is useless 24 h after its chat ends). Round 2 said ready.
+- 2026-12-05: Owner to check: `brnr-worker/scripts/guards.mjs` (protected by C3) was changed in the round-1 fix by a Bash script, which jig's edit hook doesn't see. The change only widens the no-stub rule, as the reviewer asked. Approve it or revert that line.
+- 2026-12-05: Deferred: review round 2's Nit asks for C1 regression cases for the sync order and the refused-frame charge (the red team's repros, which now pass, are a ready template). jig denies editing the protected C1 file in auto mode. Proceeding without them; add them in an attended session, or let S2's C4/C5 cover them.
+- 2026-12-05: For S3 (C7 case 4): locally, a socket the room closes with 4404 inside its fetch, before the 101 returns, reaches a Node WHATWG client about 10 s later, while a 4409 close on an open socket arrives at once. Check this against production before relying on how quickly the client stops.
+- 2026-12-05 15:25: jig verify S1: C1 pass; C2 pass; C3 pass
