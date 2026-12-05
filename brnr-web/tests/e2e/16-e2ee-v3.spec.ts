@@ -257,12 +257,12 @@ test("no invite leak: the psk and commitment never reach a request, frame, conso
   expect(seen.filter((s) => s.where.startsWith("ws")).length).toBeGreaterThan(10);
   expect(leaks([psk, commitment])).toEqual([]);
 
-  // The detector itself: a psk planted in a request body and in a WebSocket frame (to the test
-  // API's socket, port 3200 in e2e-stack.sh) is caught by the same check.
+  // The detector itself: a psk planted in a request body and in a room socket frame (on the
+  // test stack's API, port 3200 in e2e-stack.sh) is caught by the same check.
   await p2.evaluate((planted) => {
     void fetch("/robots.txt", { method: "POST", body: planted }).catch(() => undefined);
-    const ws = new WebSocket("ws://127.0.0.1:3200/socket.io/?EIO=4&transport=websocket");
-    ws.onopen = () => ws.send(`42["planted","${planted}"]`);
+    const ws = new WebSocket(`ws://127.0.0.1:3200/v1/rooms/${"A".repeat(43)}/ws`);
+    ws.onopen = () => ws.send(JSON.stringify({ ev: "planted", data: planted }));
   }, psk);
   await expect.poll(() => leaks([psk]).sort()).toEqual(["request", "ws sent"]);
 });
@@ -336,9 +336,9 @@ test("session lost: the creator's keys gone, Start a new chat forgets the chat h
   await p1.getByRole("button", { name: "Start a new chat" }).click();
   await expect(p1).toHaveURL(/\/$/);
   await expect.poll(() => p1.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name!.startsWith("brnr-chat:")).length)).toBe(0);
-  // Nothing is sent automatically: after the reload, only the socket's own packets and the
-  // hello (engine.io "2"/"3" pings; socket.io "40" connect, "41" disconnect, "42…" events).
+  // Nothing is sent automatically: after the reload, only the socket's own ping and the hello
+  // (JSON frames on the room socket, cf-backend plan).
   const frames = seen.slice(sent).filter((s) => s.where === "ws sent").map((s) => s.text);
-  expect(frames.filter((f) => !/^(\d|4[01].*)$/.test(f) && !f.includes('"chat:client_hello"'))).toEqual([]);
+  expect(frames.filter((f) => f !== "ping" && !f.includes('"chat:client_hello"'))).toEqual([]);
   expect(frames.filter((f) => f.includes('"chat:client_hello"'))).toHaveLength(1);
 });

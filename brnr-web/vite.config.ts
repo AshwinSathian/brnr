@@ -36,7 +36,7 @@ export default defineConfig({
         globIgnores: ["icons/**", "apple-touch-icon.png", "screenshots/**", "og-image.png"],
         // SPA routing: serve index.html for all navigations the SW intercepts
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/v1/, /^\/socket\.io/],
+        navigateFallbackDenylist: [/^\/v1/],
         // Focuses the tab when someone clicks the join notification (O6).
         importScripts: ["/sw-notify.js"],
         // Clean old caches on activate
@@ -66,7 +66,6 @@ export default defineConfig({
             { name: "router", test: /[\\/]node_modules[\\/](react-router|react-router-dom)[\\/]/ },
             { name: "icons", test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
             { name: "crypto", test: /[\\/]node_modules[\\/](brnr-e2ee|@noble|zod)[\\/]/ },
-            { name: "socketio", test: /[\\/]node_modules[\\/](socket\.io-client|engine\.io-client|socket\.io-parser|engine\.io-parser)[\\/]/ },
           ],
         },
       },
@@ -74,16 +73,15 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // brnr-worker's `npm run dev` (wrangler dev, default port 8787): the REST calls, the room
+    // socket and the status check. Its Origin check wants this origin in ALLOWED_ORIGINS.
     proxy: {
-      "/v1": {
-        target: "http://127.0.0.1:3000",
-        changeOrigin: true,
-        ws: true,
-      },
+      "/v1": { target: "http://localhost:8787", changeOrigin: true, ws: true },
+      "/__brnr": { target: "http://localhost:8787", changeOrigin: true },
     },
   },
   // Preview is the local test stack (DEVELOPMENT.md): loopback only, and no
-  // inherited dev proxy, which would forward to the production API on :3000.
+  // inherited dev proxy to a local worker.
   preview: {
     port: 4175,
     host: "127.0.0.1",

@@ -2,8 +2,8 @@
  * One chat tab's connection and E2EE pipeline (O4, CQ-2). Plain fields and methods instead of
  * refs and callbacks; React reads it through subscribe/getSnapshot (useChatSession).
  *
- * Owns: the socket (typed event maps, CQ-14), hello/ack, the serial decrypt queue, the
- * outbox (send, flush, retry under D8), the seat's Web Lock, and the expiry timers.
+ * Owns: the room socket (socket.ts), hello/ack, the serial decrypt queue, the outbox (send,
+ * flush, retry under D8), the seat's Web Lock, and the expiry timers.
  */
 import {
   ChatEvents,
@@ -17,20 +17,18 @@ import {
   type ChatEndedPayload,
   type ChatId,
   type ClientHelloAck,
-  type ClientToServerEvents,
   type HelloOk,
+  type HelloRefusal,
   type MessageEnvelope,
   type ParticipantId,
   type ReportCategory,
   type ReportDisclosureItem,
   type ReportResponseDto,
   type SendMessagePayload,
-  type ServerToClientEvents,
+  RoomCloseCode,
 } from "@brnr/contracts";
 import type { MessageV3 } from "brnr-e2ee";
-import { io, type Socket } from "socket.io-client";
 import { submitReport as submitReportApi } from "../api/chats";
-import { expireToken, tokenForDevice } from "../api/client";
 import {
   buildDisclosures,
   creatorInvite,
@@ -52,6 +50,7 @@ import {
   seatLockName,
   endSeat,
   type KeyStatus,
+  type Nicknames,
   type SeatRecord,
 } from "../crypto/e2ee";
 import { isUnsent, type ChatMessage } from "../lib/messageMerge";
@@ -60,38 +59,45 @@ import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
 import { flushSerially, queueRefusal } from "../lib/sendQueue";
 import { updateAndReload } from "../lib/swUpdate";
 import { VIEW_ONCE_MS } from "../lib/viewOnce";
+import { RoomSocket } from "./socket";
 import { connectClockRuns, initialState, reduce, type Action, type ChatState } from "./state";
 
 /** Decrypts that hit a storage error, and an unacked bundle publish, are retried on this interval. */
 const RETRY_INTERVAL_MS = 60_000;
-/** Delay before reconnecting after the server dropped us or a token couldn't be fetched. */
+/** Delay before trying again after a hello failed or couldn't be sent. */
 const RETRY_AFTER_DROP_MS = 5_000;
 const HELLO_TIMEOUT_MS = 10_000;
 const SEND_TIMEOUT_MS = 10_000;
 const WIPE_TIMEOUT_MS = 8_000;
 const TYPING_STOP_DEBOUNCE_MS = 1500;
+/** One read receipt every 2 s at most (30 a minute): the room allows 60 and closes a socket past 120. */
+const SEEN_EVERY_MS = 2_000;
+/**
+ * Pending burns and deletes sent after a hello and per retry tick. The room's "other" limit
+ * (hello, bundle, delete, burn) is 10 a minute, and it closes a socket on the 21st.
+ */
+const SETTLE_BATCH = 6;
 /** After a CLIENT_OUTDATED reload, don't reload again for this long (no loops). */
 const OUTDATED_RELOAD_GAP_MS = 60_000;
 /**
  * With the contact here this long and no session, both sides say they couldn't connect.
- * Not shorter: a creator who switches apps to send the link stays "here" for up to 45 s
- * (socket.io pingInterval 25 s + pingTimeout 20 s) with a frozen tab. A real handshake took
+ * Not shorter: a creator who switches apps to send the link stays "here" with a frozen tab until
+ * the browser notices its socket is gone, which can take most of a minute. A real handshake took
  * 0.2 s unthrottled, 2.8 s on fast 3G and 6.8 s on slow 3G (measured 2026-12-04).
  */
 const CONNECT_GIVE_UP_MS = 60_000;
 /** A remount's lock request can race the release of the run before it. */
 const LOCK_RETRY_MS = 100;
 
-const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? import.meta.env.VITE_API_BASE_URL ?? "";
+/** A hidden control carrying this seat's nickname for the chat; "" clears it. */
+export const nicknameControl = (nickname: string): string => JSON.stringify({ _brnrControl: "nickname", nickname });
 
-type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
-
-/**
- * socket.timeout(ms) for emitWithAck. That rejects on a timeout and resolves with the ack, so the
- * plain event types fit; socket.io's own typing reads the timeout error as the ack and gives any.
- */
-function withTimeout(socket: ChatSocket, ms: number): ChatSocket {
-  return socket.timeout(ms);
+/** The nickname a control carries, sanitized, or null when it is another control. */
+function nicknameOf(control: string | undefined): string | null {
+  if (!control) return null;
+  const c = JSON.parse(control) as { _brnrControl?: unknown; nickname?: unknown };
+  if (c._brnrControl !== "nickname" || typeof c.nickname !== "string") return null;
+  return sanitizeNickname(c.nickname).slice(0, NICKNAME_MAX_LEN);
 }
 
 /** One-off happenings for the page to show (CQ-9). */
@@ -162,7 +168,7 @@ export class ChatSession {
 
   /** Bumped by every start and dispose: async work from an older run checks it and stops. */
   private gen = 0;
-  private socket: ChatSocket | null = null;
+  private socket: RoomSocket | null = null;
   /** A hello was acked ok on the current socket: only then may anything else be emitted. */
   private ready = false;
   /** Refused, ended or moved: nothing reconnects. */
@@ -226,6 +232,14 @@ export class ChatSession {
   private helloNotice: Notice["kind"] | null = null;
   /** Between this chat's tabs: "Use it here" hands the unsent messages over (ZCOR-2). In memory only. */
   private channel: BroadcastChannel | null = null;
+  /** Read receipts mean "seen through": the last one sent, the newest waiting, and its timer. */
+  private seenSent: string | null = null;
+  private seenPending: string | null = null;
+  private seenTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A hello sent a batch of burns and deletes since the last retry tick, so that tick skips its own. */
+  private helloSettled = false;
+  /** Both nicknames, as last set or received; kept in the chat's database. */
+  private nicknames: Nicknames = {};
 
   constructor(readonly chatId: ChatId) {}
 
@@ -289,7 +303,7 @@ export class ChatSession {
       if (gen === this.gen) this.bootFailed(err);
     });
 
-    // Socket.IO backs off up to 30 s; coming back online or to the tab retries now.
+    // The socket backs off up to 30 s; coming back online or to the tab retries now.
     const wake = () => {
       if (gen !== this.gen || this.stopped || !this.socket || this.socket.connected) return;
       if (document.visibilityState === "hidden") return;
@@ -306,6 +320,9 @@ export class ChatSession {
     const retryTimer = setInterval(() => {
       if (!this.ready) return;
       this.retryPending();
+      // Not on the first tick after a hello's batch, which the room counts against the same limit.
+      if (this.helloSettled) this.helloSettled = false;
+      else this.settlePending();
       // One failed check (IndexedDB) can't leave the keys stuck short of ready.
       if (this.keys !== "ready") void this.refreshKeys().catch(() => undefined);
       if (this.seat?.creator && !this.state.invite && !this.state.joined) void this.publishBundle().catch(() => undefined);
@@ -331,10 +348,10 @@ export class ChatSession {
     this.releaseLock?.();
     this.releaseLock = null;
     for (const c of this.cleanups.splice(0)) c();
-    for (const t of [this.expiryTimer, this.endTimer, this.typingTimer, this.reviveTimer, this.connectTimer]) if (t) clearTimeout(t);
+    for (const t of [this.expiryTimer, this.endTimer, this.typingTimer, this.reviveTimer, this.connectTimer, this.seenTimer]) if (t) clearTimeout(t);
     for (const t of this.viewOnceTimers.values()) clearTimeout(t);
     this.viewOnceTimers.clear();
-    this.expiryTimer = this.endTimer = this.typingTimer = this.reviveTimer = this.connectTimer = null;
+    this.expiryTimer = this.endTimer = this.typingTimer = this.reviveTimer = this.connectTimer = this.seenTimer = null;
   }
 
   private reset(): void {
@@ -359,6 +376,9 @@ export class ChatSession {
     this.connectSent = false;
     this.flushingControls = false;
     this.helloNotice = null;
+    this.nicknames = {};
+    this.seenSent = this.seenPending = null;
+    this.helloSettled = false;
     this.flushing = false;
     this.flushAgain = false;
     this.typing = false;
@@ -486,11 +506,12 @@ export class ChatSession {
     this.hidden = new Set(local.hidden);
     this.burns = new Set(local.burns);
     this.deletes = new Set(local.deletes ?? []);
+    this.nicknames = { ...local.nicknames };
     this.dispatch({ t: "self", selfId });
     this.connect(gen);
   }
 
-  /** The server dropped us, or a token or hello failed: try again later, not at once. */
+  /** A hello failed or couldn't go: try again later, not at once. */
   private revive(gen: number): void {
     if (this.reviveTimer) clearTimeout(this.reviveTimer);
     this.reviveTimer = setTimeout(() => {
@@ -500,25 +521,19 @@ export class ChatSession {
   }
 
   private connect(gen: number): void {
-    const socket: ChatSocket = io(`${WS_BASE}/chat`, {
-      path: "/socket.io",
-      transports: ["websocket"],
-      reconnection: true,
-      // Never give up: a phone can be offline for minutes (#1, P-A7).
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 30_000,
-    });
+    // It never gives up on its own: a phone can be offline for minutes (#1, P-A7). Only the room's
+    // 4404 or 4410 ends it.
+    const socket = new RoomSocket(this.chatId);
     this.socket = socket;
     const selfId = this.selfId!;
 
     /** Before the hello ack, room events wait so its sync can't undo them. */
     const afterAck = (apply: () => void) => (this.ready ? apply() : void this.early.push(apply));
 
-    // Every (re)connect sends its own hello with a token that is valid now (#1).
+    // Every (re)connect sends its own hello, the room's first frame (#1).
     socket.on("connect", () => {
       this.early = [];
-      void this.hello(gen, socket.id, {});
+      void this.hello(gen, socket.id);
     });
 
     socket.on(ChatEvents.MessageCreated, (envelope) => afterAck(() => void this.processEnvelope(envelope)));
@@ -543,6 +558,10 @@ export class ChatSession {
     socket.on(ChatEvents.Presence, (p) =>
       afterAck(() => {
         this.dispatch({ t: "presence", participantId: p.participantId, online: p.online });
+        // Their sync holds our nickname while it lives; once it expired, it goes again.
+        const { sentExpiresAt } = this.nicknames;
+        if (p.online && p.participantId !== selfId && !(sentExpiresAt && this.serverNow() < Date.parse(sentExpiresAt)))
+          this.resendNicknameUnlessQueued();
       }),
     );
 
@@ -556,55 +575,72 @@ export class ChatSession {
     });
 
     socket.on(ChatEvents.SeatMoved, () => this.stop({ kind: "moved" }));
-    socket.on(ChatEvents.NicknameUpdated, (p) => this.dispatch({ t: "nickname", participantId: p.participantId, nickname: p.nickname }));
     socket.on(ChatEvents.TypingStart, () => this.dispatch({ t: "typing", on: true }));
     socket.on(ChatEvents.TypingStop, () => this.dispatch({ t: "typing", on: false }));
     socket.on(ChatEvents.MessageSeen, (p) => this.dispatch({ t: "seen", messageId: p.messageId }));
     socket.on(ChatEvents.Error, (p) => {
       if (p?.code === "RATE_LIMITED") this.notice({ kind: "rate_limited" });
+      // Before closing a socket on a missing or ended chat (4404, 4410), the room says which.
+      if (p?.code === "CHAT_NOT_FOUND" || p?.code === "CHAT_ENDED") void this.refuse({ ok: false, ...p } as HelloRefusal);
     });
-    socket.on("disconnect", () => {
+    socket.on("disconnect", (code) => {
       this.ready = false;
-      if (!this.stopped) this.dispatch({ t: "status", status: "disconnected" });
+      if (this.stopped) return;
+      this.dispatch({ t: "status", status: "disconnected" });
+      // Final: socket.ts doesn't reconnect after these, so neither does the session.
+      if (code === RoomCloseCode.NotFound) void this.refuse({ ok: false, code: "CHAT_NOT_FOUND" });
+      if (code === RoomCloseCode.Ended) void this.refuse({ ok: false, code: "CHAT_ENDED" });
     });
     socket.on("connect_error", () => {
       if (!this.stopped) this.dispatch({ t: "status", status: "error" });
     });
+    socket.connect();
   }
 
-  private async hello(gen: number, connectionId: string | undefined, retried: { auth?: boolean; device?: boolean }): Promise<void> {
+  /**
+   * A final refusal (the hello's, or the room's before it closes with 4404 or 4410) ends the chat
+   * here. False when `r` is one to retry.
+   */
+  private async refuse(r: HelloRefusal): Promise<boolean> {
+    const intent = this.seat?.claimed ? "rejoin" : "claim";
+    const found = refusalFor(r, this.selfId ?? "");
+    // This browser was in the chat: "no chat with that code" would read as a typo.
+    const refusal: Refusal | null = found?.kind === "not_found" && intent === "rejoin" ? { kind: "gone" } : found;
+    if (!refusal) return false;
+    if (this.stopped) return true;
+    this.stop(refusal);
+    if (refusalForgetsChat(refusal, intent)) await this.forgetLocal();
+    // A rejoin keeps its keys until the sweep, but the chat leaves the Return list (ZCOR-1).
+    else if (intent === "rejoin") await endSeat(this.chatId, refusal).catch(() => undefined);
+    return true;
+  }
+
+  private async hello(gen: number, connectionId: string | undefined): Promise<void> {
     const socket = this.socket;
     const seat = this.seat;
     const selfId = this.selfId;
     if (!socket || !seat || !selfId || !this.alive(gen)) return;
     const { chatId } = this;
     const intent = seat.claimed ? "rejoin" : "claim";
-    let token: string;
     let device: Awaited<ReturnType<typeof helloDevice>>;
     try {
-      token = await tokenForDevice(selfId, { reregister: retried.device });
       device = await helloDevice(chatId);
     } catch (err) {
       if (!this.alive(gen)) return;
       // The chat's keys went after boot (another tab's sweep or forget): it can never connect (ZCOR-7).
       if (err instanceof Error && err.message === "NO_CHAT_IDENTITY") return this.bootFailed(err);
       if (socket.id !== connectionId) return;
-      // Can't get a token (offline, API down). A client-side disconnect stops Socket.IO's
-      // own retries, so schedule one.
+      // Can't read the device (IndexedDB). A client-side disconnect stops the socket's own
+      // retries, so schedule one.
       socket.disconnect();
       this.dispatch({ t: "status", status: "error" });
       return this.revive(gen);
     }
     if (!this.alive(gen)) return;
     if (!socket.connected || socket.id !== connectionId) return this.revive(gen);
-    const ack: ClientHelloAck | null = await withTimeout(socket, HELLO_TIMEOUT_MS).emitWithAck(ChatEvents.ClientHello, {
-      accessToken: token,
-      chatId,
-      intent,
-      seatSecret: seat.secret,
-      e2eeProtocol: E2EE_PROTOCOL,
-      e2eeDevice: device,
-    }).catch(() => null);
+    const ack: ClientHelloAck | null = await socket
+      .request(ChatEvents.ClientHello, { chatId, intent, seatSecret: seat.secret, e2eeProtocol: E2EE_PROTOCOL, e2eeDevice: device }, HELLO_TIMEOUT_MS)
+      .catch(() => null);
     if (!this.alive(gen)) return;
     // Dropped by the server mid-hello: socket.id is gone, so retry later rather than stall.
     if (socket.id !== connectionId) {
@@ -616,27 +652,12 @@ export class ChatSession {
       return this.revive(gen);
     }
     if (!ack.ok) {
-      if (ack.code === "UNAUTHENTICATED" && !retried.auth) {
-        expireToken(token);
-        return this.hello(gen, connectionId, { ...retried, auth: true });
-      }
-      if (ack.code === "DEVICE_NOT_REGISTERED" && !retried.device)
-        return this.hello(gen, connectionId, { ...retried, device: true });
       if (ack.code === "CLIENT_OUTDATED") {
         this.stop(null);
         this.dispatch({ t: "outdated" });
         return reloadIntoNewVersion();
       }
-      const found = refusalFor(ack, selfId);
-      // This browser was in the chat: "no chat with that code" would read as a typo.
-      const refusal: Refusal | null = found?.kind === "not_found" && intent === "rejoin" ? { kind: "gone" } : found;
-      if (refusal) {
-        this.stop(refusal);
-        if (refusalForgetsChat(refusal, intent)) await this.forgetLocal();
-        // A rejoin keeps its keys until the sweep, but the chat leaves the Return list (ZCOR-1).
-        else if (intent === "rejoin") await endSeat(chatId, refusal).catch(() => undefined);
-        return;
-      }
+      if (await this.refuse(ack)) return;
       // Once per failure streak: the retry loop must not stack a toast every 5 s.
       const kind = ack.code === "RATE_LIMITED" ? "rate_limited" : "unreachable";
       if (this.helloNotice !== kind) this.notice({ kind });
@@ -702,6 +723,9 @@ export class ChatSession {
       sync: { ids: ack.sync.ids.filter((id) => !this.burns.has(id) || this.viewOnceTimers.has(id)), messages: visible },
       plaintextOf: (e) => this.plaintext.get(cacheKey(e))?.text ?? null,
     });
+    // Nicknames aren't in the roster any more: they come from the chat's database and from controls.
+    if (this.nicknames.mine !== undefined) this.dispatch({ t: "nickname", participantId: selfId, nickname: this.nicknames.mine });
+    if (peer && this.nicknames.peer !== undefined) this.dispatch({ t: "nickname", participantId: peer.participantId, nickname: this.nicknames.peer });
     this.scheduleEnd(ack.chatEndsAt);
     // What didn't land goes again; the server stores a resend once (COR-7). View once never
     // waits in the queue (D8): it becomes Not sent, with Retry.
@@ -726,8 +750,12 @@ export class ChatSession {
     // pending (SPEC §8 consumer rule). Both are at-least-once; duplicates are hidden controls.
     const owesConnect = this.seat!.creator ? this.keys === "ready" : this.keys === "waiting" || this.keys === "connecting";
     if (!this.connectSent && owesConnect) this.queueControl(CONTROL_CONNECT);
-    for (const id of this.burns) if (!this.viewOnceTimers.has(id)) void this.sendBurn(id);
-    for (const id of this.deletes) void this.sendDelete(id);
+    // The contact reads our nickname from their own sync; it goes again only once it expired there.
+    const { sent } = this.nicknames;
+    if (!(sent && ack.sync.ids.includes(sent))) this.resendNicknameUnlessQueued();
+    this.settlePending();
+    this.helloSettled = true;
+    if (!this.seenTimer) this.flushSeen();
     await this.flushControls();
     await this.flushQueue();
   }
@@ -768,8 +796,8 @@ export class ChatSession {
     if (!socket?.connected || !this.ready || !self) return;
     const link = await creatorInvite(this.chatId);
     if (!link || socket !== this.socket) return;
-    const ack = await withTimeout(socket, SEND_TIMEOUT_MS)
-      .emitWithAck(ChatEvents.PrekeyBundlePublish, { v: 3, chatId: this.chatId, participantId: self, bundle: link.bundle })
+    const ack = await socket
+      .request(ChatEvents.PrekeyBundlePublish, { v: 3, chatId: this.chatId, participantId: self, bundle: link.bundle }, SEND_TIMEOUT_MS)
       .catch(() => null);
     if (ack?.ok && socket === this.socket) this.dispatch({ t: "invite", invite: link.invite });
   }
@@ -824,6 +852,19 @@ export class ChatSession {
     if (!this.controls.some((c) => c.text === text)) this.controls.push({ cmid: crypto.randomUUID(), text });
   }
 
+  private resendNicknameUnlessQueued(): void {
+    if (!this.controls.some((c) => nicknameOf(c.text) !== null)) this.resendNickname();
+  }
+
+  /** Our nickname goes (again); a newer one replaces any still queued. */
+  private resendNickname(): void {
+    const mine = this.nicknames.mine;
+    if (mine === undefined) return;
+    this.controls = this.controls.filter((c) => nicknameOf(c.text) === null);
+    this.queueControl(nicknameControl(mine));
+    if (this.ready) void this.flushControls().catch(() => undefined);
+  }
+
   /**
    * The founding reached us (creator): answer with our connect at once (SPEC §8 consumer rule),
    * then send what was queued while waiting.
@@ -846,8 +887,14 @@ export class ChatSession {
       let sent = false;
       for (let c = this.controls[0]; c; c = this.controls[0]) {
         const body = await encryptOutgoing(this.chatId, c.text);
-        if (body === null || !(await this.sendHidden(body, c.cmid))) break;
+        const stored = body === null ? null : await this.sendHidden(body, c.cmid);
+        if (stored === null) break;
         if (this.controls[0] === c) this.controls = this.controls.slice(1);
+        if (nicknameOf(c.text) !== null) {
+          this.nicknames.sent = stored.messageId;
+          this.nicknames.sentExpiresAt = stored.expiresAt;
+          this.persistLocal();
+        }
         if (c.text === CONTROL_CONNECT) this.connectSent = true;
         sent = true;
       }
@@ -873,7 +920,8 @@ export class ChatSession {
   private persistLocal(): void {
     // Before boot loaded the stored ids (a restart), writing would erase them.
     if (this.selfId === null) return;
-    void saveLocal(this.chatId, { hidden: [...this.hidden], burns: [...this.burns], deletes: [...this.deletes] }).catch(() => undefined);
+    const nicknames = Object.keys(this.nicknames).length ? { nicknames: { ...this.nicknames } } : {};
+    void saveLocal(this.chatId, { hidden: [...this.hidden], burns: [...this.burns], deletes: [...this.deletes], ...nicknames }).catch(() => undefined);
   }
 
   /** What the UI shows for an envelope, or null for nothing (control messages). */
@@ -895,7 +943,15 @@ export class ChatSession {
     // The first message from them makes the session ready here: the creator accepted it, or it
     // answered the joiner's founding.
     if (outcome.kind !== "failed" && this.keys !== "ready") void this.refreshKeys().catch(() => undefined);
-    if (outcome.kind === "control") return null;
+    if (outcome.kind === "control") {
+      const nickname = nicknameOf(outcome.text);
+      if (nickname !== null) {
+        this.nicknames.peer = nickname;
+        this.dispatch({ t: "nickname", participantId: envelope.senderDeviceId, nickname });
+        this.persistLocal();
+      }
+      return null;
+    }
     if (outcome.kind === "text") {
       this.pendingDecrypt.delete(envelope.messageId);
       // Cleared or deleted while this decrypt ran (D11): no plaintext comes back into memory.
@@ -942,6 +998,13 @@ export class ChatSession {
     return next;
   }
 
+  /** Burns and deletes the server hasn't acked: the next few go, the rest at the next tick. */
+  private settlePending(): void {
+    const burns = [...this.burns].filter((id) => !this.viewOnceTimers.has(id)).map((id) => () => this.sendBurn(id));
+    const deletes = [...this.deletes].map((id) => () => this.sendDelete(id));
+    for (const send of [...burns, ...deletes].slice(0, SETTLE_BATCH)) void send();
+  }
+
   private retryPending(): void {
     const waiting = [...this.pendingDecrypt.values()];
     this.pendingDecrypt.clear();
@@ -950,21 +1013,18 @@ export class ChatSession {
 
   // ── Outgoing ───────────────────────────────────────────────────────────────
 
-  /** Sends a body nobody sees (control message, reaction). True once the server stored it. */
-  private async sendHidden(body: string, cmid: string = crypto.randomUUID()): Promise<boolean> {
+  /** Sends a body nobody sees (control message, reaction). Its id and expiry once stored, else null. */
+  private async sendHidden(body: string, cmid: string = crypto.randomUUID()): Promise<{ messageId: string; expiresAt: string } | null> {
     const socket = this.socket;
-    if (!socket?.connected || !this.ready) return false;
+    if (!socket?.connected || !this.ready) return null;
     // Hidden before it's sent, so a resync after a lost ack still never shows it (COR-10).
     this.hide(cmid);
-    const ack = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.SendMessage, {
-      chatId: this.chatId,
-      clientMessageId: cmid,
-      bodyType: MessageBodyType.E2EE,
-      body,
-    }).catch(() => null);
-    if (!ack?.ok) return false;
+    const ack = await socket
+      .request(ChatEvents.SendMessage, { chatId: this.chatId, clientMessageId: cmid, bodyType: MessageBodyType.E2EE, body }, SEND_TIMEOUT_MS)
+      .catch(() => null);
+    if (!ack?.ok) return null;
     this.hide(ack.messageId);
-    return true;
+    return { messageId: ack.messageId, expiresAt: ack.expiresAt };
   }
 
   /**
@@ -1010,16 +1070,16 @@ export class ChatSession {
       body,
       ...(msg.burnAfterReading ? { burnAfterReading: true } : {}),
     };
-    const ack = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.SendMessage, payload).catch(() => null);
+    const ack = await socket.request(ChatEvents.SendMessage, payload, SEND_TIMEOUT_MS).catch(() => null);
     if (gen !== this.gen) return false;
     if (ack === null) {
       // No ack: stored or not, we can't tell. It stays "sending"; a fresh hello's sync shows
-      // whether it landed, and a resend is stored once (COR-7).
-      if (socket.connected && !this.stopped) socket.disconnect().connect();
+      // whether it landed, and a resend is stored once (COR-7). A close already brings one.
+      if (socket.connected && socket.id === connectionId && !this.stopped) socket.disconnect().connect();
       return false;
     }
     if (!ack.ok) {
-      // Sent before this connection's hello (an emit Socket.IO buffered): it stays Sending and
+      // The room took it as not ready (no hello on this connection yet): it stays Sending and
       // the hello's sync settles it (ZCOR-8). On a ready socket, rehello so that happens.
       if (ack.code === "NOT_READY") {
         if (this.ready && socket === this.socket && socket.connected) socket.disconnect().connect();
@@ -1156,7 +1216,7 @@ export class ChatSession {
     this.dispatch({ t: "reaction", target: targetMessageId, sender: selfId, emoji });
     void (async () => {
       const body = await encryptOutgoing(this.chatId, JSON.stringify({ _brnrReaction: { emoji, targetMessageId } })).catch(() => null);
-      const ok = body !== null && (await this.sendHidden(body));
+      const ok = body !== null && (await this.sendHidden(body)) !== null;
       if (!ok && this.state.reactions.get(targetMessageId)?.get(selfId) === emoji)
         this.dispatch({ t: "reaction", target: targetMessageId, sender: selfId, emoji: prev });
     })();
@@ -1212,7 +1272,7 @@ export class ChatSession {
   private async sendDelete(messageId: string): Promise<void> {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return;
-    const r = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId }).catch(() => null);
+    const r = await socket.request(ChatEvents.DeleteMessage, { chatId: this.chatId, messageId }, SEND_TIMEOUT_MS).catch(() => null);
     // Done, or refused for good (not ours, already gone). Busy or not ready: again after the next hello.
     const settled = r && (r.ok || !["RATE_LIMITED", "NOT_READY", "INTERNAL"].includes(r.code));
     if (settled && this.deletes.delete(messageId)) this.persistLocal();
@@ -1270,7 +1330,7 @@ export class ChatSession {
     const ok = await new Promise<boolean>((resolve) => {
       onEnded = (p) => resolve(p.reason === "wiped");
       socket.once(ChatEvents.Ended, onEnded);
-      withTimeout(socket, WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.PanicWipe, { chatId: this.chatId }).then(
+      socket.request(ChatEvents.PanicWipe, { chatId: this.chatId }, WIPE_TIMEOUT_MS).then(
         (r) => resolve(r.ok),
         () => resolve(false),
       );
@@ -1293,7 +1353,7 @@ export class ChatSession {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return false;
     await this.flushHeld(); // a delete in its Undo window lands before the seat goes
-    const r = await withTimeout(socket, WIPE_TIMEOUT_MS).emitWithAck(ChatEvents.Leave, { chatId: this.chatId }).catch(() => null);
+    const r = await socket.request(ChatEvents.Leave, { chatId: this.chatId }, WIPE_TIMEOUT_MS).catch(() => null);
     if (!r?.ok) return false;
     this.stop(null, { clear: true });
     await this.forgetLocal();
@@ -1369,16 +1429,35 @@ export class ChatSession {
   };
 
   /** False when it couldn't go (not connected): the caller tries again later. */
+  /**
+   * A receipt covers every message before it, so only a newer id goes, and at most one every 2 s:
+   * the newest seen meanwhile waits and goes alone (S5 review F2a).
+   */
   sendReadReceipt = (messageId: string): boolean => {
     if (!this.ready || !this.socket) return false;
-    this.socket.emit(ChatEvents.MessageSeen, { chatId: this.chatId, messageId, seenAt: new Date().toISOString() });
+    const at = (id: string) => this.state.messages.findIndex((m) => m.messageId === id);
+    const last = this.seenPending ?? this.seenSent;
+    if (last !== null && at(messageId) <= at(last)) return true;
+    this.seenPending = messageId;
+    if (!this.seenTimer) this.flushSeen();
     return true;
   };
+
+  /** Sends the waiting receipt; one that can't go now waits for the next hello. */
+  private flushSeen(): void {
+    this.seenTimer = null;
+    const messageId = this.seenPending;
+    if (messageId === null || !this.ready || !this.socket) return;
+    this.seenPending = null;
+    this.socket.emit(ChatEvents.MessageSeen, { chatId: this.chatId, messageId, seenAt: new Date().toISOString() });
+    this.seenSent = messageId;
+    this.seenTimer = setTimeout(() => this.flushSeen(), SEEN_EVERY_MS);
+  }
 
   private async sendBurn(messageId: string): Promise<void> {
     const socket = this.socket;
     if (!socket?.connected || !this.ready) return;
-    const r = await withTimeout(socket, SEND_TIMEOUT_MS).emitWithAck(ChatEvents.MessageBurn, { chatId: this.chatId, messageId }).catch(() => null);
+    const r = await socket.request(ChatEvents.MessageBurn, { chatId: this.chatId, messageId }, SEND_TIMEOUT_MS).catch(() => null);
     if (r?.ok && this.burns.delete(messageId)) {
       this.hidden.add(messageId);
       this.persistLocal();
@@ -1430,12 +1509,17 @@ export class ChatSession {
     void this.sendBurn(messageId);
   };
 
-  /** Chat-scoped nickname, kept by the server with the seat; "" clears it. */
+  /**
+   * Chat-scoped nickname; "" clears it. It goes to the contact as a hidden E2EE control, now and
+   * whenever they come online, and is kept in the chat's database, never on the server.
+   */
   setNickname = (nickname: string): void => {
     const self = this.selfId;
     if (!self) return;
     const trimmed = sanitizeNickname(nickname).slice(0, NICKNAME_MAX_LEN);
     this.dispatch({ t: "nickname", participantId: self, nickname: trimmed });
-    if (this.ready) this.socket?.emit(ChatEvents.SetNickname, { chatId: this.chatId, participantId: self, nickname: trimmed });
+    this.nicknames.mine = trimmed;
+    this.persistLocal();
+    this.resendNickname();
   };
 }
