@@ -68,7 +68,8 @@ before(async () => {
   keygen(OTHER_KEY);
   [worker, production] = await Promise.all([
     startWorker({ vars: { REPORT_PUBLIC_KEY: publicKey, REPORT_ADMIN_TOKEN: TOKEN } }),
-    startWorker({ vars: { TEST_HOOKS: "" } }),
+    // The key cleared on purpose: wrangler.jsonc now carries the real one.
+    startWorker({ vars: { TEST_HOOKS: "", REPORT_PUBLIC_KEY: "" } }),
   ]);
 });
 
