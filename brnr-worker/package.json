@@ -5,12 +5,12 @@
   "type": "module",
   "description": "BRNR's backend: one Worker and one Durable Object per chat (docs/plans/cf-backend).",
   "scripts": {
-    "types": "npx -y wrangler@4.130.0 types",
+    "types": "npx -y wrangler@4.171.0 types",
     "typecheck": "npm run types && tsc --noEmit",
     "guards": "node scripts/guards.mjs",
     "check": "npm run guards && npm run typecheck",
     "test": "node --test test/s1-chat.test.mjs test/leak.test.mjs",
-    "dev": "npx -y wrangler@4.130.0 dev --local"
+    "dev": "npx -y wrangler@4.171.0 dev --local"
   },
   "dependencies": {
     "@brnr/contracts": "1.0.0",
