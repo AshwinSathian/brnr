@@ -4,7 +4,9 @@
  * only its roomRef; the code goes in the hello frame. A frame with an `id` is answered by
  * `{id, ev: "ack", data}`. It sends a text `ping` every 60 s so idle sockets stay open, and
  * reconnects with a backoff from 1 to 30 s, except after close codes 4404 (no such chat) and 4410
- * (the chat ended), which are final.
+ * (the chat ended), which are final. When the browser goes offline it drops the connection at
+ * once, as Socket.IO's engine did (a dead socket can stay OPEN long after the network went), and
+ * when it comes back online it reconnects without waiting out the backoff.
  *
  * Nothing is buffered: an emit while closed is dropped and a request is refused, so the room's
  * first frame on every connection is the session's hello.
@@ -113,6 +115,9 @@ export class RoomSocket {
   connect(): this {
     if (this.active) return this;
     this.active = true;
+    // Absent only outside a browser (the unit tests' Node).
+    globalThis.addEventListener?.("offline", this.offline);
+    globalThis.addEventListener?.("online", this.online);
     void this.open();
     return this;
   }
@@ -120,7 +125,7 @@ export class RoomSocket {
   /** Closes and stops reconnecting. */
   disconnect(): this {
     if (!this.active) return this;
-    this.active = false;
+    this.stop();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     const ws = this.ws;
@@ -170,10 +175,38 @@ export class RoomSocket {
     ws.onclose = (e: CloseEvent) => {
       if (ws !== this.ws) return;
       this.drop(e.code);
-      if (e.code === RoomCloseCode.NotFound || e.code === RoomCloseCode.Ended) this.active = false;
-      if (this.active) this.retryTimer = setTimeout(() => void this.open(), retryDelay(this.tries++));
+      if (e.code === RoomCloseCode.NotFound || e.code === RoomCloseCode.Ended) this.stop();
+      if (this.active) this.retry();
     };
   }
+
+  private retry(): void {
+    this.retryTimer = setTimeout(() => void this.open(), retryDelay(this.tries++));
+  }
+
+  /** No more reconnecting. */
+  private stop(): void {
+    this.active = false;
+    globalThis.removeEventListener?.("offline", this.offline);
+    globalThis.removeEventListener?.("online", this.online);
+  }
+
+  /** The network went: the connection is dead even if no close has arrived. */
+  private readonly offline = (): void => {
+    const ws = this.ws;
+    if (!ws) return;
+    this.drop(1006);
+    ws.close();
+    this.retry();
+  };
+
+  /** The network is back: try now rather than at the end of the backoff. */
+  private readonly online = (): void => {
+    if (this.ws) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.tries = 0;
+    void this.open();
+  };
 
   private receive(text: string): void {
     if (text === PONG_FRAME) return;

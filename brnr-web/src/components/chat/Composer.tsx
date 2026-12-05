@@ -146,7 +146,9 @@ export function Composer({
             onChange={handleChange}
             onKeyDown={handleKeyDown}
             onFocus={() => setFocused(true)}
-            onBlur={() => { setFocused(false); onTypingStop?.(); }}
+            // No typing stop here: tapping Send blurs the field first, and the stop would go ahead
+            // of the message that already says it. The session's 1.5 s pause sends it otherwise.
+            onBlur={() => setFocused(false)}
             disabled={disabled}
             placeholder={burnMode ? "View once message…" : placeholder}
             rows={1}

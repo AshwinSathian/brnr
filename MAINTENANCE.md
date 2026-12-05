@@ -56,10 +56,10 @@ machine serves no web pages.
   The web rollback switches `dist`, uploads that release to the Worker and runs web-live.mjs. It refuses a release built before `_headers` existed (every release
   before 2026-12-05), which would put chat.brnr. on the edge with no CSP or HSTS. For one of
   those, or with this machine down, roll the Worker back on its own:
-  `cd brnr-web && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the live one;
-  `npx -y wrangler@4.130.0 versions list` there lists them).
+  `cd brnr-web && npx -y wrangler@4.171.0 rollback -m "<why>"` (the version before the live one;
+  `npx -y wrangler@4.171.0 versions list` there lists them).
 - `scripts/web-gates.mjs` (in `check:all`) serves a fresh build through `wrangler dev` and runs
-  the same web-live.mjs check on it; `scripts/e2e-stack.sh` serves the e2e build the same way.
+  the same web-live.mjs check on it; `scripts/e2e-stack.sh` serves the e2e build the same way, with brnr-worker behind its binding.
 - Each API release carries its own copy of `brnr-contracts` and of `brnr-e2ee` with its
   dependencies (`releases/<id>/node_modules/`), so rolling back the API rolls contracts and the
   crypto library back too, and a later `npm run build:contracts` or `npm install` never changes

@@ -109,42 +109,27 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 
 ### Local test stack
 
-The test API uses db 15 of BRNR's Redis (127.0.0.1:6380; production is db 0), on its own port, with its own key prefix and its own secrets. Port 3100 is taken by another app on this machine; use 3200.
-
-`scripts/e2e-stack.sh` builds and runs it (outputs go to `dist-e2e`, never `dist`; logs, pids and the
-throwaway secrets live in `brnr-api/.e2e/`, mode 700 and gitignored):
+The real-stack specs run against chat.brnr.'s two Workers as production runs them: one `wrangler dev` (wrangler@4.171.0, the pin brnr-web and brnr-worker share) on 127.0.0.1:4175 serves brnr-web's e2e build (`dist-e2e`, never `dist`) with its `_headers` and its script, and brnr-worker runs behind the script's service binding (docs/plans/cf-backend, Worker-to-Worker). The app calls its own origin, so the CSP's `connect-src` is `'self'`. brnr-worker runs its production config, per-IP limits included, except `ALLOWED_ORIGINS` (the stack's origin), `SESSION_GRACE_SEC=5` and `DAILY_CHAT_CAP=100000`. Its storage, logs and generated configs live in `brnr-web/.e2e/` (mode 700, gitignored).
 
 ```bash
-bash scripts/e2e-stack.sh start       # contracts, API and web into dist-e2e; API on :3200, web on :4175
-bash scripts/e2e-stack.sh stop        # stop both
-bash scripts/e2e-stack.sh api-stop    # stop the API only (the chaos specs use these two)
-bash scripts/e2e-stack.sh api-start   # start it again with the same secrets, no rebuild
+bash scripts/e2e-stack.sh start     # build dist-e2e, start with empty storage
+bash scripts/e2e-stack.sh stop
+bash scripts/e2e-stack.sh restart   # stop and start, same storage, no rebuild (the chaos spec)
+bash scripts/e2e-stack.sh reset     # stop, empty the storage, start: every chat is lost
+bash scripts/e2e-stack.sh real      # start, run 09, 13, 14, 15 and 16 on chromium, stop (C11)
+node --test scripts/web-edge.test.mjs   # C18: the binding, the IP, assets and the CSP on this stack
 ```
 
-The test API runs with `JWT_ACCESS_TTL_SEC=60`, `SESSION_GRACE_SEC=5`, `REDIS_KEY_PREFIX=brnr-e2e:`
-and CORS for :4175 only. Its secrets are kept across `api-stop`/`api-start`, so issued tokens stay
-valid across a restart, as they do in production.
+The per-IP limit (10 room requests a minute) keys on `CF-Connecting-IP`, which reaches brnr-worker through the binding unchanged. `wrangler dev` fills in 127.0.0.1 only when a request has none, so the real-stack specs give each browser context its own address. `16-e2ee-v3` searches `brnr-web/.e2e/persist`, the Durable Objects' SQLite files, for the invite's psk and the messages' plaintext (C2's search).
 
-Then run Playwright from `brnr-web`. The mocked specs still open sockets to the test API, and all
-test traffic shares one IP's hello/connect budget, so wait a minute before the real-socket specs:
+The chaos suite is opt-in. It restarts the stack (`restart`), then wipes its storage (`reset`):
 
 ```bash
-cd brnr-web
-E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test --project=chromium
-sleep 60
-E2E_LOCAL_STACK=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test \
-  tests/e2e/09-lifecycle.spec.ts tests/e2e/13-z-logic.spec.ts tests/e2e/14-z-ui.spec.ts --project=chromium
+bash scripts/e2e-stack.sh start
+cd brnr-web && E2E_LOCAL_STACK=1 E2E_CHAOS=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/12-chaos.spec.ts --project=chromium
 ```
 
-The chaos suite is opt-in. It restarts the test API (`e2e-stack.sh api-stop`/`api-start`) and BRNR's
-Redis (`launchctl kickstart -k gui/$(id -u)/com.brnr.redis`). That Redis is the shared 6380
-instance and keeps nothing, so **it drops every production chat too**:
-
-```bash
-E2E_LOCAL_STACK=1 E2E_CHAOS=1 npx playwright test tests/e2e/12-chaos.spec.ts --project=chromium
-```
-
-The test API listens on 127.0.0.1 and treats every request as coming from one IP, so its rate limits are shared by all your test browsers (5 new burners a minute). `09-lifecycle`, `13-z-logic`, `14-z-ui` and `12-chaos` give each browser context its own `CF-Connecting-IP` (a Playwright route adds it; the API trusts it from loopback, as it trusts cloudflared), so they don't exhaust that budget; the mocked specs still share one IP. `npm run gates:web` runs the mocked suite against its own temporary build and needs no stack. The jest Lua and REST specs run on db 15 of the same instance under a throwaway `brnr-jest:<random>:` prefix (`REDIS_TEST_URL` overrides the URL; any db but 15 is refused). Both connect as the `brnr-test` Redis user, which can only touch `brnr-jest:*` and `brnr-e2e:*` keys. Clean the test stack's keys with `export REDISCLI_AUTH=$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf); redis-cli -p 6380 --user brnr-test -n 15 --scan --pattern 'brnr-e2e:*' | xargs redis-cli -p 6380 --user brnr-test -n 15 del`.
+For day-to-day work, `npm -w brnr-web run dev` proxies `/v1` (sockets included) and `/__brnr` to brnr-worker on :8792: start it with `npm -w brnr-worker run dev -- --var ALLOWED_ORIGINS:http://localhost:5173`. `npm run gates:web` runs the mocked suite against its own temporary build and needs no stack.
 
 ### Production on this machine
 

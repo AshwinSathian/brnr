@@ -1,97 +1,99 @@
 #!/bin/bash
-# The local e2e stack (DEVELOPMENT.md "Live dist"): the test API on 127.0.0.1:3200 (Redis db 15,
-# user brnr-test, prefix brnr-e2e:) and the web build against it on 127.0.0.1:4175. Never prod.
+# The local e2e stack (DEVELOPMENT.md, "Local test stack"), served the way chat.brnr. serves it:
+# one `wrangler dev` on 127.0.0.1:4175 runs brnr-web (the build in dist-e2e, its _headers and its
+# script) with brnr-worker behind the service binding. brnr-worker runs its production config
+# except ALLOWED_ORIGINS (this origin), SESSION_GRACE_SEC=5 and DAILY_CHAT_CAP=100000; no test
+# hooks, so its per-IP limits are on. Never prod.
 #
-#   bash scripts/e2e-stack.sh start       build both into dist-e2e, start both
-#   bash scripts/e2e-stack.sh stop        stop both
-#   bash scripts/e2e-stack.sh api-stop    stop the API only (chaos tests)
-#   bash scripts/e2e-stack.sh api-start   start the API again, same secrets, no rebuild
+#   bash scripts/e2e-stack.sh start     build dist-e2e, start with an empty persist directory
+#   bash scripts/e2e-stack.sh stop      stop it
+#   bash scripts/e2e-stack.sh restart   stop and start again, same storage, no rebuild (12-chaos)
+#   bash scripts/e2e-stack.sh reset     stop, empty the storage, start (12-chaos: every chat lost)
+#   bash scripts/e2e-stack.sh real      start, run the real-stack specs (C11), stop
 #
-# The API's throwaway secrets live in brnr-api/.e2e/secrets.env (mode 600, gitignored) so a
-# restart keeps issued tokens valid, as a production restart does.
+# State lives in brnr-web/.e2e/ (mode 700, gitignored): persist/ (the Durable Objects' SQLite
+# files, which 16-e2ee-v3 searches for leaks), the generated configs, the pid and the log.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STATE="$ROOT/brnr-api/.e2e"
-API_PORT=3200
-WEB_PORT=4175
+STATE="$ROOT/brnr-web/.e2e"
+PORT=4175
+ORIGINS="http://127.0.0.1:$PORT,http://localhost:$PORT"
+WRANGLER=wrangler@4.171.0
+SPECS=(09-lifecycle 13-z-logic 14-z-ui 15-overhaul 16-e2ee-v3)
 mkdir -p "$STATE"
 chmod 700 "$STATE"
 
-health() { curl -sf "http://127.0.0.1:$API_PORT/v1/health" >/dev/null 2>&1; }
-
-secrets() {
-  if [ ! -f "$STATE/secrets.env" ]; then
-    (umask 077
-     R() { node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"; }
-     printf 'JWT_ACCESS_SECRET=%s\nJWT_REFRESH_SECRET=%s\nREPORT_BUNDLE_ENCRYPTION_KEY=%s\n' "$(R)" "$(R)" "$(R)" > "$STATE/secrets.env")
+stop() {
+  if [ -f "$STATE/stack.pid" ]; then
+    kill "$(cat "$STATE/stack.pid")" 2>/dev/null || true
+    rm -f "$STATE/stack.pid"
   fi
-}
-
-stop_pid() {
-  local f="$STATE/$1.pid"
-  if [ -f "$f" ]; then
-    kill "$(cat "$f")" 2>/dev/null || true
-    rm -f "$f"
-  fi
-  # A stack started by hand: stop only our own processes on the port.
-  for pid in $(lsof -ti "tcp:$2" -sTCP:LISTEN 2>/dev/null || true); do
-    if ps -o command= -p "$pid" | grep -qE "dist-e2e|web-wrangler"; then kill "$pid" 2>/dev/null || true; fi
-  done
   # wrangler dev runs under npx with workerd below it: stop the whole set.
-  [ "$1" = web ] && { pkill -f "$STATE/web-wrangler.json" 2>/dev/null || true; }
-  for _ in $(seq 50); do lsof -ti "tcp:$2" -sTCP:LISTEN >/dev/null 2>&1 || return 0; sleep 0.1; done
-}
-
-api_start() {
-  secrets
-  cd "$ROOT/brnr-api"
-  # shellcheck disable=SC1091
-  set -a; . "$STATE/secrets.env"; set +a
-  PORT=$API_PORT \
-  REDIS_URL="redis://brnr-test:$(awk '$2=="brnr-test"{print substr($4,2)}' ~/.brnr/redis/auth.conf)@127.0.0.1:6380/15" \
-  REDIS_KEY_PREFIX=brnr-e2e: JWT_ACCESS_TTL_SEC=60 SESSION_GRACE_SEC=5 NODE_ENV=development \
-  ALLOWED_ORIGIN="http://127.0.0.1:$WEB_PORT,http://localhost:$WEB_PORT" \
-  ALLOWED_WS_ORIGIN="http://127.0.0.1:$WEB_PORT,http://localhost:$WEB_PORT" \
-  nohup node dist-e2e/main.js >> "$STATE/api.log" 2>&1 &
-  echo $! > "$STATE/api.pid"
-  for _ in $(seq 100); do health && return 0; sleep 0.2; done
-  echo "test API did not come up; see $STATE/api.log" >&2
+  pkill -f "$STATE/web.json" 2>/dev/null || true
+  for _ in $(seq 100); do lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1 || return 0; sleep 0.1; done
+  echo "port $PORT is still taken" >&2
   return 1
 }
 
-web_start() {
-  # Served as production serves it: `wrangler dev` with brnr-web/wrangler.jsonc's asset settings
-  # (minus its domain) and the build's _headers, connect-src pointed at the test API.
-  sed -i '' "s#connect-src [^;]*#connect-src 'self' http://127.0.0.1:$API_PORT ws://127.0.0.1:$API_PORT#" "$ROOT/brnr-web/dist-e2e/_headers"
+configs() {
+  # Both configs as wrangler.jsonc has them, with absolute paths; `--var` reaches only the first
+  # Worker, so brnr-worker's overrides are written into its copy.
   node -e '
-    const [src, dir, out] = process.argv.slice(1);
-    const w = JSON.parse(require("fs").readFileSync(src, "utf8").replace(/^\s*\/\/.*$/gm, ""));
-    delete w.routes;
-    w.assets.directory = dir;
-    require("fs").writeFileSync(out, JSON.stringify(w));
-  ' "$ROOT/brnr-web/wrangler.jsonc" "$ROOT/brnr-web/dist-e2e" "$STATE/web-wrangler.json"
-  local inspector
-  inspector=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+    const fs = require("fs");
+    const [root, state, origins] = process.argv.slice(1);
+    const read = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
+    const web = read(`${root}/brnr-web/wrangler.jsonc`);
+    delete web.routes;
+    if (web.main) web.main = `${root}/brnr-web/${web.main}`;
+    web.assets.directory = `${root}/brnr-web/dist-e2e`;
+    fs.writeFileSync(`${state}/web.json`, JSON.stringify(web));
+    const api = read(`${root}/brnr-worker/wrangler.jsonc`);
+    api.main = `${root}/brnr-worker/${api.main}`;
+    Object.assign(api.vars, { ALLOWED_ORIGINS: origins, SESSION_GRACE_SEC: "5", DAILY_CHAT_CAP: "100000" });
+    fs.writeFileSync(`${state}/worker.json`, JSON.stringify(api));
+  ' "$ROOT" "$STATE" "$ORIGINS"
+}
+
+run() {
+  configs
   cd "$ROOT"
-  WRANGLER_SEND_METRICS=false nohup npx -y wrangler@4.130.0 dev --config "$STATE/web-wrangler.json" \
-    --port "$WEB_PORT" --ip 127.0.0.1 --inspector-port "$inspector" --log-level warn >> "$STATE/web.log" 2>&1 &
-  echo $! > "$STATE/web.pid"
-  for _ in $(seq 600); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null && return 0; sleep 0.1; done
-  echo "web did not come up; see $STATE/web.log" >&2
+  WRANGLER_SEND_METRICS=false nohup npx -y "$WRANGLER" dev --local -c "$STATE/web.json" -c "$STATE/worker.json" \
+    --persist-to "$STATE/persist" --port "$PORT" --ip 127.0.0.1 --inspector-port 0 \
+    --show-interactive-dev-session=false --log-level warn >> "$STATE/stack.log" 2>&1 &
+  echo $! > "$STATE/stack.pid"
+  for _ in $(seq 1200); do curl -sf "http://127.0.0.1:$PORT/" >/dev/null && return 0; sleep 0.1; done
+  echo "the stack did not come up; see $STATE/stack.log" >&2
   return 1
 }
 
 build() {
   cd "$ROOT"
   npm run build:contracts >/dev/null
-  (cd brnr-api && rm -rf dist-e2e && npx tsc -p tsconfig.build.json --outDir dist-e2e --tsBuildInfoFile dist-e2e/.tsbuildinfo)
-  (cd brnr-web && VITE_API_BASE_URL="http://127.0.0.1:$API_PORT" VITE_WS_BASE_URL="http://127.0.0.1:$API_PORT" npx vite build --outDir dist-e2e --emptyOutDir >/dev/null)
+  (cd brnr-web && npx vite build --outDir dist-e2e --emptyOutDir >/dev/null)
+}
+
+start() {
+  stop
+  rm -rf "$STATE/persist"
+  build
+  run
+  echo "e2e stack up: http://127.0.0.1:$PORT"
+}
+
+real() {
+  # Two workers split the five files (each has its own client IP range, so per-IP limits don't
+  # mix) to stay under C11's 600 s; one worker took 9.9 min.
+  trap stop EXIT
+  start
+  cd "$ROOT/brnr-web"
+  E2E_LOCAL_STACK=1 E2E_BASE_URL="http://127.0.0.1:$PORT" npx playwright test "${SPECS[@]/#/tests/e2e/}" --project=chromium --reporter=line --workers=2
 }
 
 case "${1:-}" in
-  start) stop_pid api $API_PORT; stop_pid web $WEB_PORT; build; api_start; web_start; echo "e2e stack up: web :$WEB_PORT, API :$API_PORT" ;;
-  stop) stop_pid api $API_PORT; stop_pid web $WEB_PORT ;;
-  api-stop) stop_pid api $API_PORT ;;
-  api-start) api_start ;;
-  *) echo "usage: e2e-stack.sh start|stop|api-stop|api-start" >&2; exit 2 ;;
+  start) start ;;
+  stop) stop ;;
+  restart) stop; run ;;
+  reset) stop; rm -rf "$STATE/persist"; run ;;
+  real) real ;;
+  *) echo "usage: e2e-stack.sh start|stop|restart|reset|real" >&2; exit 2 ;;
 esac

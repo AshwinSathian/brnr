@@ -2,7 +2,7 @@ import { test, expect, type Browser, type BrowserContext, type Page } from "@pla
 import { PREFS_KEY, chatAction, copyInviteLink, observe } from "./helpers";
 
 // Re-audit 2026-11-07 logic fixes (ZCOR-1, ZCOR-2, ZSEC-2, ZUX-6), with real sockets against the
-// local test stack (dist-e2e on :4175, the test API). Never against production.
+// local test stack (dist-e2e on :4175 with brnr-worker behind it). Never against production.
 test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
 
 const status = (p: Page) => p.locator(".chat-header-phase");

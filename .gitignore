@@ -72,3 +72,4 @@ brnr-web/playwright-report/
 
 # local e2e stack state (throwaway secrets, pids, logs)
 brnr-api/.e2e/
+brnr-web/.e2e/

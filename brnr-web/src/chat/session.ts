@@ -70,6 +70,11 @@ const HELLO_TIMEOUT_MS = 10_000;
 const SEND_TIMEOUT_MS = 10_000;
 const WIPE_TIMEOUT_MS = 8_000;
 const TYPING_STOP_DEBOUNCE_MS = 1500;
+/**
+ * Typing frames in any 60 s. The room allows 12 a socket a minute and closes the socket past 24
+ * (cf-backend plan, Costs); two spare cover its minute not lining up with ours.
+ */
+const TYPING_PER_MINUTE = 10;
 /** One read receipt every 2 s at most (30 a minute): the room allows 60 and closes a socket past 120. */
 const SEEN_EVERY_MS = 2_000;
 /**
@@ -196,6 +201,10 @@ export class ChatSession {
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private typing = false;
   private typingTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When each typing frame of the last minute went. */
+  private typingSent: number[] = [];
+  /** A start reached the room and neither its stop nor a message has followed: they see us typing. */
+  private typingOpen = false;
 
   /** Decrypted text and its disclosure material, in memory only, keyed sender|messageId. */
   private plaintext = new Map<string, Cached>();
@@ -536,7 +545,13 @@ export class ChatSession {
       void this.hello(gen, socket.id);
     });
 
-    socket.on(ChatEvents.MessageCreated, (envelope) => afterAck(() => void this.processEnvelope(envelope)));
+    socket.on(ChatEvents.MessageCreated, (envelope) =>
+      afterAck(() => {
+        // Their message ends their typing: a sender sends no stop with it (typingSend).
+        if (envelope.senderDeviceId !== this.selfId) this.dispatch({ t: "typing", on: false });
+        void this.processEnvelope(envelope);
+      }),
+    );
 
     socket.on(ChatEvents.MessageDeleted, ({ messageId }) =>
       afterAck(() => {
@@ -690,6 +705,8 @@ export class ChatSession {
 
     // Ready only now: room events until here waited in `early` (P-A5 race).
     this.ready = true;
+    // A stop lost while we were away: the room may not have told them we went.
+    this.closeTyping();
     this.helloNotice = null;
     const peer = ack.roster.find((p) => p.participantId !== selfId) ?? null;
     // Our sends that were in flight on the old socket: the sync says whether they landed.
@@ -1104,6 +1121,8 @@ export class ChatSession {
     }
     if (!this.hidden.has(ack.messageId) && !this.hidden.has(cmid)) this.plaintext.set(`${msg.senderDeviceId}|${ack.messageId}`, { text: msg.plaintext });
     patch({ messageId: ack.messageId, createdAt: ack.createdAt, expiresAt: ack.expiresAt, pending: false, queued: false, sendFailed: false });
+    // Stored, so it reaches them and ends our typing there (their MessageCreated handler).
+    if (!this.typing) this.typingOpen = false;
     return true;
   }
 
@@ -1151,10 +1170,12 @@ export class ChatSession {
     const cmid = crypto.randomUUID();
     const createdAt = new Date(Date.now() + this.skew).toISOString();
     const viewOnce = Boolean(opts?.burnAfterReading);
+    const typed = this.typingEndsWithSend();
     void (async () => {
       const keysOk = await this.canSend().catch(() => false);
       if (gen !== this.gen) return;
       const sendNow = this.ready && keysOk && !this.state.messages.some((m) => m.queued);
+      if (typed && !sendNow && this.ready) this.typingFrame(ChatEvents.TypingStop, selfId);
       const refused = sendNow ? null : this.queueRefusal(this.state.messages, viewOnce);
       this.dispatch({
         t: "add",
@@ -1177,7 +1198,10 @@ export class ChatSession {
         },
       });
       if (sendNow) {
-        if (!(await this.sendOne(cmid))) await this.flushQueue();
+        if (!(await this.sendOne(cmid))) {
+          this.closeTyping();
+          await this.flushQueue();
+        }
       } else if (!refused) await this.flushQueue();
     })().catch(() => undefined);
   };
@@ -1409,20 +1433,55 @@ export class ChatSession {
     });
   };
 
+  /** Room for this many more typing frames this minute. */
+  private typingRoom(): number {
+    const since = Date.now() - 60_000;
+    this.typingSent = this.typingSent.filter((t) => t > since);
+    return TYPING_PER_MINUTE - this.typingSent.length;
+  }
+
+  private typingFrame(ev: typeof ChatEvents.TypingStart | typeof ChatEvents.TypingStop, participantId: ParticipantId): void {
+    this.typingSent.push(Date.now());
+    this.typingOpen = ev === ChatEvents.TypingStart;
+    this.socket?.emit(ev, { chatId: this.chatId, participantId });
+  }
+
+  /**
+   * They may still see us typing though we stopped: the message that would have said so wasn't
+   * stored, or the stop was dropped while we were away. Sends that stop now.
+   */
+  private closeTyping(): void {
+    if (this.typingOpen && !this.typing && this.ready && this.selfId) this.typingFrame(ChatEvents.TypingStop, this.selfId);
+  }
+
   typingStop = (): void => {
     if (!this.typing) return;
     this.typing = false;
     if (this.typingTimer) clearTimeout(this.typingTimer);
     this.typingTimer = null;
-    if (this.selfId && this.ready) this.socket?.emit(ChatEvents.TypingStop, { chatId: this.chatId, participantId: this.selfId });
+    if (this.selfId && this.ready) this.typingFrame(ChatEvents.TypingStop, this.selfId);
   };
+
+  /**
+   * A message ends our typing for them (they clear it when it lands), so it takes no stop frame.
+   * True when typing was on, so a message that can't go now sends its stop after all.
+   */
+  private typingEndsWithSend(): boolean {
+    if (!this.typing) return false;
+    this.typing = false;
+    if (this.typingTimer) clearTimeout(this.typingTimer);
+    this.typingTimer = null;
+    return true;
+  }
 
   typingStart = (): void => {
     const self = this.selfId;
     if (!self || !this.ready) return;
     if (!this.typing) {
+      // A start goes only with room for its stop, so they never see typing that never ends.
+      if (this.typingRoom() < 2) return;
       this.typing = true;
-      this.socket?.emit(ChatEvents.TypingStart, { chatId: this.chatId, participantId: self });
+      this.typingFrame(ChatEvents.TypingStart, self);
     }
     if (this.typingTimer) clearTimeout(this.typingTimer);
     this.typingTimer = setTimeout(this.typingStop, TYPING_STOP_DEBOUNCE_MS);

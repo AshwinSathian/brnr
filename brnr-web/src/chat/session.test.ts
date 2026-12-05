@@ -1753,3 +1753,80 @@ describe("on the room socket (cf-backend S5)", () => {
     expect(st().myNickname).toBe("Ash");
   });
 });
+
+describe("typing within the room's limit (C11, S6)", () => {
+  it("a sent message takes no stop; at most 10 typing frames a minute, each start with its stop; theirs ends at their message", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const starts = () => sock.sent(ChatEvents.TypingStart).length;
+    const stops = () => sock.sent(ChatEvents.TypingStop).length;
+    // Typing, then send: the message tells them we stopped (the Composer's stop comes after).
+    s.typingStart();
+    s.sendMessage("hi");
+    s.typingStop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect([starts(), stops()]).toEqual([1, 0]);
+    // Twelve bursts in a minute: 9 more frames fit the 10, as 4 whole start-and-stop pairs.
+    for (let i = 0; i < 12; i++) {
+      s.typingStart();
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+    expect([starts(), stops()]).toEqual([5, 4]);
+    // A minute after those, there is room again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    s.typingStart();
+    expect(starts()).toBe(6);
+    // Their message ends their typing here.
+    sock.fire(ChatEvents.TypingStart, {});
+    expect(st().isPeerTyping).toBe(true);
+    sock.fire(ChatEvents.MessageCreated, env("x"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().isPeerTyping).toBe(false);
+  });
+
+  it("a message the room refuses sends the stop it would have carried (S6 review)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    respond = server({ [ChatEvents.SendMessage]: () => ({ ok: false, code: "RATE_LIMITED" }) });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    s.sendMessage("refused");
+    s.typingStop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+  });
+
+  it("a stop dropped while away goes after the next hello (S6 review)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    sock.disconnect(1006);
+    s.typingStop();
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(0);
+    sock.connect();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+    // Once: the next hello has nothing left to close.
+    sock.disconnect(1006);
+    sock.connect();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+  });
+
+  it("a message that can't go now still sends the stop", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    e2.keyStatus.mockResolvedValue("waiting");
+    s.sendMessage("queued");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+  });
+});

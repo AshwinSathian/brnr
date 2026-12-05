@@ -81,8 +81,8 @@ export default defineConfig({
       "/__brnr": { target: "http://localhost:8792", changeOrigin: true },
     },
   },
-  // Preview is the local test stack (DEVELOPMENT.md): loopback only, and no
-  // inherited dev proxy to a local worker.
+  // Preview: loopback only, and no inherited dev proxy to a local worker. The e2e stack is not
+  // preview: scripts/e2e-stack.sh serves dist-e2e through wrangler, with brnr-worker behind it.
   preview: {
     port: 4175,
     host: "127.0.0.1",

@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // Web gates, run by `npm run check:all` and CI. Builds brnr-web into a temp dir (never dist), then:
 //   1. bundle budget (scripts/bundle-budget.mjs),
-//   2. serves the build as production does: `wrangler dev` with brnr-web/wrangler.jsonc's asset
-//      settings and the build's _headers (connect-src pointed at 127.0.0.1:9, where no API is), on a free port,
-//   3. checks every path's body and headers against the build and its _headers
+//   2. fails if the build's _headers allow any connect-src but 'self', or the built JS names the
+//      old API host (`brnr-api.`): the app calls its own origin,
+//   3. serves the build as production does: `wrangler dev` with brnr-web/wrangler.jsonc (its
+//      script, with no brnr-worker behind the binding) and the build's _headers, on a free port,
+//   4. checks every path's body and headers against the build and its _headers
 //      (scripts/web-live.mjs, the same check run live after a deploy),
-//   4. Lighthouse (mobile) on / and /start: perf ≥ 95, a11y 100, best practices ≥ 95,
-//   5. the mocked Playwright suite (incl. the axe sweep) against it.
-// The real-socket specs (09-*) need the local test stack and run separately (DEVELOPMENT.md).
+//   5. Lighthouse (mobile) on / and /start: perf ≥ 95, a11y 100, best practices ≥ 95,
+//   6. the mocked Playwright suite (incl. the axe sweep) against it.
+// The real-stack specs run separately: `bash scripts/e2e-stack.sh real` (C11, DEVELOPMENT.md).
 // Usage: node scripts/web-gates.mjs [--no-e2e]   Exit 1 on any miss.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { measure, MAIN_MAX, PRECACHE_MAX } from "./bundle-budget.mjs";
@@ -20,8 +22,8 @@ import { checkHosts } from "./web-live.mjs";
 export const LH_MIN = { performance: 95, accessibility: 100, "best-practices": 95 };
 const LIGHTHOUSE = "lighthouse@13.6.0";
 const ROUTES = ["/", "/start"];
-const NO_API = "http://127.0.0.1:9";
-const toNoApi = (text) => text.replace(/connect-src [^;\n]*/, `connect-src 'self' ${NO_API} ws://127.0.0.1:9`);
+// brnr-web's deploy pin (brnr-web/package.json), which runs its script as production does.
+const WRANGLER = "wrangler@4.171.0";
 
 const root = resolve(import.meta.dirname, "..");
 const web = join(root, "brnr-web");
@@ -47,15 +49,19 @@ try {
   const preloads = (readFileSync(join(out, "index.html"), "utf8").match(/rel="preload"[^>]*as="font"/g) ?? []).length;
   if (preloads !== 2) fails.push(`font preloads ${preloads}, expected 2 (display and body)`);
 
-  const headers = toNoApi(readFileSync(join(out, "_headers"), "utf8"));
-  if (!headers.includes(NO_API)) throw new Error("_headers has no connect-src to rewrite");
-  writeFileSync(join(out, "_headers"), headers);
-  // The Worker's own config, minus its domain, pointed at this build.
+  // The app calls its own origin only (cf-backend, Worker-to-Worker): the build's _headers say so.
+  const connect = readFileSync(join(out, "_headers"), "utf8").match(/connect-src [^;\n]*/g) ?? [];
+  if (connect.length !== 1 || connect[0] !== "connect-src 'self'") fails.push(`_headers connect-src is ${JSON.stringify(connect)}, not 'self' alone`);
+  const named = readdirSync(out, { recursive: true }).filter((f) => /\.m?js$/.test(f) && readFileSync(join(out, f), "utf8").includes("brnr-api."));
+  if (named.length) fails.push(`built JS names brnr-api.: ${named.join(", ")}`);
+
+  // The Worker's own config, minus its domain, pointed at this build and its script.
   const worker = JSON.parse(readFileSync(join(web, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
   delete worker.routes;
   worker.assets.directory = "./dist";
+  worker.main = join(web, worker.main);
   writeFileSync(join(tmp, "wrangler.json"), JSON.stringify(worker));
-  server = await serveSite(tmp);
+  server = await serveSite(tmp, undefined, WRANGLER);
   const { base } = server;
 
   const live = await checkHosts({ base, dist: out });

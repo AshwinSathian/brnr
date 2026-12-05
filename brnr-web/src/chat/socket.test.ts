@@ -304,3 +304,58 @@ describe("ping", () => {
     expect(ws.sent).toEqual(["ping", "ping"]);
   });
 });
+
+describe("network", () => {
+  it("going offline drops the connection at once; back online, the next try goes without the backoff (C11, S6)", async () => {
+    const net = new EventTarget();
+    vi.stubGlobal("addEventListener", net.addEventListener.bind(net));
+    vi.stubGlobal("removeEventListener", net.removeEventListener.bind(net));
+    try {
+      make().connect();
+      await sockets(1);
+      last().open();
+      // A dead socket can stay open long after the network went: offline closes it now.
+      net.dispatchEvent(new Event("offline"));
+      expect(log).toEqual(["connect c1", "disconnect 1006"]);
+      expect(FakeWebSocket.all[0]!.closedWith).not.toBeNull();
+      expect(s).toMatchObject({ connected: false, active: true });
+      // Still offline, a try fails and the backoff grows as usual: the next would wait 2 s.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await sockets(2);
+      last().serverClose(1006);
+      // Online: the next try goes now.
+      net.dispatchEvent(new Event("online"));
+      await sockets(3);
+      last().open();
+      expect(log.at(-1)).toBe("connect c2");
+      // Online while connected changes nothing; after disconnect() neither event acts.
+      net.dispatchEvent(new Event("online"));
+      s.disconnect();
+      net.dispatchEvent(new Event("offline"));
+      net.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeWebSocket.all).toHaveLength(3);
+    } finally {
+      vi.stubGlobal("addEventListener", undefined);
+      vi.stubGlobal("removeEventListener", undefined);
+    }
+  });
+
+  it("a chat that ended stops listening to the network too (C11, S6)", async () => {
+    const net = new EventTarget();
+    vi.stubGlobal("addEventListener", net.addEventListener.bind(net));
+    vi.stubGlobal("removeEventListener", net.removeEventListener.bind(net));
+    try {
+      make().connect();
+      await sockets(1);
+      last().open();
+      last().serverClose(RoomCloseCode.Ended);
+      net.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeWebSocket.all).toHaveLength(1);
+    } finally {
+      vi.stubGlobal("addEventListener", undefined);
+      vi.stubGlobal("removeEventListener", undefined);
+    }
+  });
+});
