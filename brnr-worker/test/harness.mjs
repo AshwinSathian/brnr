@@ -2,11 +2,11 @@
 // with `wrangler dev --local`, talks to it the way a client does, and reads what it persisted.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createE2ee } from "brnr-e2ee";
@@ -35,15 +35,17 @@ function freePort() {
 /**
  * Starts brnr-worker under `wrangler dev --local` with a fresh persist directory. `stop()` ends
  * the process (SQLite checkpoints on shutdown) and leaves the directory for inspection;
- * `cleanup()` removes it.
+ * `cleanup()` removes it. `vars` are passed as `--var`, so test-only settings such as
+ * TEST_HOOKS never enter wrangler.jsonc.
  */
-export async function startWorker() {
+export async function startWorker({ vars = {} } = {}) {
   const [port, inspector] = [await freePort(), await freePort()];
   const persistDir = mkdtempSync(join(tmpdir(), "brnr-worker-test-"));
+  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
   const child = spawn(
     "npx",
     ["-y", WRANGLER, "dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector),
-      "--persist-to", persistDir, "--show-interactive-dev-session=false", "--log-level", "warn"],
+      "--persist-to", persistDir, "--show-interactive-dev-session=false", "--log-level", "warn", ...varArgs],
     { cwd: WORKSPACE, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
@@ -208,15 +210,19 @@ export function createChat(c, device, chatTtl = "24h") {
   });
 }
 
-export function hello(sock, code, device, intent = "claim", over = {}) {
-  return sock.request(ChatEvents.ClientHello, {
-    chatId: code,
-    intent,
-    seatSecret: device.seatSecret,
-    e2eeDevice: { deviceId: device.deviceId, boxPk: device.identity.boxPk },
-    e2eeProtocol: E2EE_PROTOCOL,
-    ...over,
-  });
+export function hello(sock, code, device, intent = "claim", over = {}, ms = 5000) {
+  return sock.request(
+    ChatEvents.ClientHello,
+    {
+      chatId: code,
+      intent,
+      seatSecret: device.seatSecret,
+      e2eeDevice: { deviceId: device.deviceId, boxPk: device.identity.boxPk },
+      e2eeProtocol: E2EE_PROTOCOL,
+      ...over,
+    },
+    ms,
+  );
 }
 
 /** The creator's prekey, bundle and invite for one chat (brnr-e2ee README, quick start). */
@@ -258,6 +264,43 @@ export function decrypt(code, self, from, wire) {
   return new TextDecoder().decode(r.plaintext);
 }
 
+/** A chat as the web app opens one: created, its creator seated on a socket, the bundle published. */
+export async function openChat(c, chatTtl = "24h") {
+  const creator = newDevice();
+  const created = await createChat(c, creator, chatTtl);
+  if (created.status !== 201) throw new Error(`create: ${created.status}`);
+  const { code, chatEndsAt } = created.body;
+  const ref = await roomRef(code);
+  const { bundle, invite } = founding(code, creator);
+  const sock = c.socket(ref);
+  const ack = await hello(sock, code, creator);
+  if (!ack.ok) throw new Error(`creator hello: ${JSON.stringify(ack)}`);
+  const published = await sock.request(ChatEvents.PrekeyBundlePublish, { v: 3, chatId: code, participantId: creator.deviceId, bundle });
+  if (!published.ok) throw new Error(`bundle: ${JSON.stringify(published)}`);
+  return { code, ref, chatEndsAt, creator, bundle, invite, sock };
+}
+
+/** Seats a joiner on `chat` (claim) and waits until the creator heard of it. */
+export async function joinChat(c, chat) {
+  const joiner = newDevice();
+  const jsock = c.socket(chat.ref);
+  const ack = await hello(jsock, chat.code, joiner, "claim");
+  if (!ack.ok) throw new Error(`joiner hello: ${JSON.stringify(ack)}`);
+  await chat.sock.next(ChatEvents.ParticipantJoined);
+  return Object.assign(chat, { joiner, jsock });
+}
+
+/** Sends `text` from `from` on `sock` as a real MessageV3, and returns the ack. */
+export function send(chat, sock, from, to, text, extra = {}) {
+  return sock.request(ChatEvents.SendMessage, {
+    chatId: chat.code,
+    bodyType: "e2ee",
+    body: encrypt(chat.code, from, to, text, chat),
+    clientMessageId: randomUUID(),
+    ...extra,
+  });
+}
+
 /** Every persisted file under a directory, recursively. */
 export function filesUnder(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -269,13 +312,16 @@ export function filesUnder(dir) {
 /**
  * The rows of one room's own tables, read straight from its SQLite file. Miniflare's
  * `__miniflare_do_name` table names the room; it and the runtime's `_cf_` tables are left out.
- * Null when the room has no file.
+ * Null when the room has no file, or was purged.
  */
 export function roomTables(worker, ref) {
   const dir = join(worker.persistDir, "v3", "do", "brnr-worker-ChatRoom");
   for (const name of readdirSync(dir).filter((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite")) {
     const db = new DatabaseSync(join(dir, name), { readOnly: true });
     try {
+      // A purged room's deleteAll() drops this table too; its file then names no room.
+      const hasName = db.prepare("SELECT 1 FROM sqlite_master WHERE name = '__miniflare_do_name'").all().length > 0;
+      if (!hasName) continue;
       const named = db.prepare("SELECT name FROM __miniflare_do_name").all();
       if (named[0]?.name !== ref) continue;
       const tables = db
@@ -288,4 +334,46 @@ export function roomTables(worker, ref) {
     }
   }
   return null;
+}
+
+/**
+ * A room's test hook (only when the Worker runs with TEST_HOOKS=1, which wrangler.jsonc never sets).
+ * Ops: `clock` {offsetMs} moves the room's clock; `alarm` runs its alarm handler now, as if due;
+ * `state` returns {alarmAt, now} in the room's clock. The code rides in the body, like every route.
+ */
+export async function roomHook(worker, code, op, data = {}) {
+  const r = await fetch(`${worker.base}/__test/room`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.250" },
+    body: JSON.stringify({ code, op, ...data }),
+  });
+  if (!r.ok) throw new Error(`room hook ${op}: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+
+/** The forms a needle could be stored in. Base64 is cut to the characters that depend only on the needle. */
+export function encodings(needle) {
+  const bytes = Buffer.from(needle, "utf8");
+  const forms = { utf8: bytes.toString("latin1"), hex: bytes.toString("hex"), hexUpper: bytes.toString("hex").toUpperCase() };
+  for (const k of [0, 1, 2]) {
+    const s = Buffer.concat([Buffer.alloc(k, 0xff), bytes]).toString("base64");
+    const start = [0, 2, 3][k];
+    const end = Math.floor((k + bytes.length) / 3) * 4;
+    const core = s.slice(start, end);
+    forms[`base64@${k}`] = core;
+    forms[`base64url@${k}`] = core.replace(/\+/g, "-").replace(/\//g, "_");
+  }
+  return forms;
+}
+
+/** Every (needle, form, file) found under `dir`. Files are compared as latin1, byte for byte. */
+export function search(dir, needles) {
+  const hits = [];
+  for (const file of filesUnder(dir)) {
+    const text = readFileSync(file).toString("latin1");
+    for (const [name, needle] of Object.entries(needles))
+      for (const [form, value] of Object.entries(encodings(needle)))
+        if (text.includes(value)) hits.push(`${name} as ${form} in ${relative(dir, file)}`);
+  }
+  return hits;
 }

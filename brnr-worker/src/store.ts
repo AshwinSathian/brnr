@@ -20,7 +20,9 @@ export type ChatRow = {
   created_at: number;
   ends_at: number;
   units: number;
+  outsider_units: number;
   absent_since: number | null;
+  swept_at: number;
   end_reason: string | null;
   ended_by: SeatLetter | null;
   ended_at: number | null;
@@ -57,7 +59,9 @@ CREATE TABLE chat (
   created_at INTEGER NOT NULL,
   ends_at INTEGER NOT NULL,
   units INTEGER NOT NULL,
+  outsider_units INTEGER NOT NULL,
   absent_since INTEGER,
+  swept_at INTEGER NOT NULL,
   end_reason TEXT,
   ended_by TEXT,
   ended_at INTEGER
@@ -87,6 +91,12 @@ CREATE TABLE message (
 ) WITHOUT ROWID;
 `;
 
+/** Whether a statement changed a row. The cursor is drained first: its count is "so far". */
+function written(cursor: SqlStorageCursor<Record<string, SqlStorageValue>>): boolean {
+  cursor.toArray();
+  return cursor.rowsWritten > 0;
+}
+
 /**
  * One room's storage. `PRAGMA user_version` isn't available in Durable Object SQLite, so the
  * schema is found by reading `sqlite_master` (a read, never a write) and its version sits in the
@@ -106,7 +116,7 @@ export class Store {
   chat(): ChatRow | null {
     if (!this.hasSchema()) return null;
     return (this.sql.exec<ChatRow>(
-      "SELECT state, ttl_option, ttl_sec, created_at, ends_at, units, absent_since, end_reason, ended_by, ended_at FROM chat",
+      "SELECT state, ttl_option, ttl_sec, created_at, ends_at, units, outsider_units, absent_since, swept_at, end_reason, ended_by, ended_at FROM chat",
     ).toArray()[0] ?? null);
   }
 
@@ -117,6 +127,7 @@ export class Store {
     now: number;
     endsAt: number;
     units: number;
+    absentSince: number | null;
     participantId: string;
     boxPk: string;
     secretHash: string;
@@ -125,12 +136,14 @@ export class Store {
     this.storage.transactionSync(() => {
       this.sql.exec(SCHEMA_V1);
       this.sql.exec(
-        "INSERT INTO chat (k, schema, state, ttl_option, ttl_sec, created_at, ends_at, units) VALUES (1, 1, 'open', ?, ?, ?, ?, ?)",
+        "INSERT INTO chat (k, schema, state, ttl_option, ttl_sec, created_at, ends_at, units, outsider_units, absent_since, swept_at) VALUES (1, 1, 'open', ?, ?, ?, ?, ?, 0, ?, ?)",
         input.ttlOption,
         input.ttlSec,
         input.now,
         input.endsAt,
         input.units,
+        input.absentSince,
+        input.now,
       );
       this.sql.exec(
         "INSERT INTO seat (letter, participant_id, box_pk, secret_hash, state, claimed_at, creator) VALUES ('a', ?, ?, ?, 'active', ?, 1)",
@@ -143,9 +156,61 @@ export class Store {
     return true;
   }
 
-  /** Adds `n` units to the chat's invocation budget. Called before the work it pays for. */
-  charge(n: number): void {
-    this.sql.exec("UPDATE chat SET units = units + ?", n);
+  /**
+   * Adds `n` units only if the total stays at or under `cap`, in one statement, and says whether it
+   * did. Called before the work it pays for, so a refusal leaves the count where it was.
+   */
+  spend(n: number, cap: number): boolean {
+    return written(this.sql.exec("UPDATE chat SET units = units + ? WHERE units + ? <= ?", n, n, cap));
+  }
+
+  /**
+   * Work from someone not seated (a lookup, an upgrade, a block before its secret is checked, a
+   * frame before a hello) also draws on its own pool, `poolCap` units, so outsiders can't use up
+   * the chat's budget. False, with nothing written, when either total would pass its cap.
+   */
+  spendOutsider(n: number, poolCap: number, cap: number): boolean {
+    return written(
+      this.sql.exec(
+        "UPDATE chat SET units = units + ?, outsider_units = outsider_units + ? WHERE outsider_units + ? <= ? AND units + ? <= ?",
+        n,
+        n,
+        n,
+        poolCap,
+        n,
+        cap,
+      ),
+    );
+  }
+
+  /** Session grace: when the last socket left, or null while someone is here. Writes only on change. */
+  setAbsentSince(at: number | null): void {
+    if (at === null) this.sql.exec("UPDATE chat SET absent_since = NULL WHERE absent_since IS NOT NULL");
+    else this.sql.exec("UPDATE chat SET absent_since = ? WHERE absent_since IS NULL", at);
+  }
+
+  /**
+   * Ends the chat and keeps only the tombstone: the chat row (reason, seat letter, times) and the
+   * seats' random ids, which name who ended it. Messages and the bundle go, and each seat's secret
+   * hash is cleared, so no seat can act again.
+   */
+  end(reason: string, by: SeatLetter | null, now: number): boolean {
+    let ended = false;
+    this.storage.transactionSync(() => {
+      ended = written(
+        this.sql.exec(
+          "UPDATE chat SET state = 'ended', end_reason = ?, ended_by = ?, ended_at = ?, absent_since = NULL WHERE state = 'open'",
+          reason,
+          by,
+          now,
+        ),
+      );
+      if (!ended) return;
+      this.sql.exec("DELETE FROM message");
+      this.sql.exec("DELETE FROM bundle");
+      this.sql.exec("UPDATE seat SET secret_hash = ''");
+    });
+    return ended;
   }
 
   seats(): SeatRow[] {
@@ -163,6 +228,11 @@ export class Store {
       secretHash,
       now,
     );
+  }
+
+  /** A seat that leaves is gone for good (D2): it still counts toward two, but its secret is cleared. */
+  leaveSeat(letter: SeatLetter): void {
+    this.sql.exec("UPDATE seat SET state = 'left', secret_hash = '' WHERE letter = ?", letter);
   }
 
   bundle(): string | null {
@@ -199,6 +269,75 @@ export class Store {
       m.expires_at,
       m.burn,
     );
+  }
+
+  /** One live message, or null. */
+  message(id: string, now: number): MessageRow | null {
+    return (
+      this.sql
+        .exec<MessageRow>(
+          "SELECT id, client_id, sender, body, created_at, expires_at, burn FROM message WHERE id = ? AND expires_at > ?",
+          id,
+          now,
+        )
+        .toArray()[0] ?? null
+    );
+  }
+
+  deleteMessage(id: string): void {
+    this.sql.exec("DELETE FROM message WHERE id = ?", id);
+  }
+
+  /** Live messages and their stored bytes, for the 500-message and 2 MiB caps. */
+  liveTotals(now: number): { count: number; bytes: number } {
+    const row = this.sql
+      .exec<{ count: number; bytes: number | null }>(
+        "SELECT COUNT(*) AS count, SUM(LENGTH(CAST(body AS BLOB))) AS bytes FROM message WHERE expires_at > ?",
+        now,
+      )
+      .one();
+    return { count: row.count, bytes: row.bytes ?? 0 };
+  }
+
+  /** The earliest expiry that comes before the chat's end, or null: only those need a sweep. */
+  nextExpiry(): number | null {
+    return (
+      this.sql
+        .exec<{ at: number | null }>("SELECT MIN(expires_at) AS at FROM message WHERE expires_at < (SELECT ends_at FROM chat)")
+        .one().at ?? null
+    );
+  }
+
+  /** Deletes expired rows and records the sweep. Reads already hide them, so this only frees space. */
+  sweep(now: number): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM message WHERE expires_at <= ?", now);
+      this.sql.exec("UPDATE chat SET swept_at = ?", now);
+    });
+  }
+
+  /** The room's single alarm, in real time. */
+  getAlarm(): Promise<number | null> {
+    return this.storage.getAlarm();
+  }
+
+  setAlarm(at: number): Promise<void> {
+    return this.storage.setAlarm(at);
+  }
+
+  /** Removes everything this room ever stored: the final purge. */
+  async purge(): Promise<void> {
+    await this.storage.deleteAlarm();
+    await this.storage.deleteAll();
+  }
+
+  /** TEST_HOOKS only: the room's clock offset, kept so it outlives an eviction. */
+  async testClock(): Promise<number> {
+    return (await this.storage.get<number>("test-clock")) ?? 0;
+  }
+
+  setTestClock(offset: number): Promise<void> {
+    return this.storage.put("test-clock", offset);
   }
 
   /** Live messages, in the order they were stored. Expired rows are hidden even before the sweep deletes them. */

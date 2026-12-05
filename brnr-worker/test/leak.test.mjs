@@ -3,38 +3,23 @@
 // pages alike) for each needle as UTF-8, hex, and base64/base64url at all three byte offsets.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { ChatEvents, client, createChat, encrypt, filesUnder, founding, hello, newDevice, roomRef, startWorker } from "./harness.mjs";
-
-/** The forms a needle could be stored in. Base64 is cut to the characters that depend only on the needle. */
-export function encodings(needle) {
-  const bytes = Buffer.from(needle, "utf8");
-  const forms = { utf8: bytes.toString("latin1"), hex: bytes.toString("hex"), hexUpper: bytes.toString("hex").toUpperCase() };
-  for (const k of [0, 1, 2]) {
-    const s = Buffer.concat([Buffer.alloc(k, 0xff), bytes]).toString("base64");
-    const start = [0, 2, 3][k];
-    const end = Math.floor((k + bytes.length) / 3) * 4;
-    const core = s.slice(start, end);
-    forms[`base64@${k}`] = core;
-    forms[`base64url@${k}`] = core.replace(/\+/g, "-").replace(/\//g, "_");
-  }
-  return forms;
-}
-
-/** Every (needle, form, file) found under `dir`. Files are compared as latin1, byte for byte. */
-export function search(dir, needles) {
-  const hits = [];
-  for (const file of filesUnder(dir)) {
-    const text = readFileSync(file).toString("latin1");
-    for (const [name, needle] of Object.entries(needles))
-      for (const [form, value] of Object.entries(encodings(needle)))
-        if (text.includes(value)) hits.push(`${name} as ${form} in ${relative(dir, file)}`);
-  }
-  return hits;
-}
+import {
+  ChatEvents,
+  client,
+  createChat,
+  encodings,
+  encrypt,
+  founding,
+  hello,
+  newDevice,
+  roomRef,
+  search,
+  startWorker,
+} from "./harness.mjs";
 
 const tag = () => randomBytes(6).toString("hex");
 let worker;

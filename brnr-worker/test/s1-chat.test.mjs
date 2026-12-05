@@ -125,7 +125,10 @@ describe("create and availability", () => {
     await c.post("/v1/chats/availability", { code: chat.code });
     const afterLookup = roomTables(worker, chat.ref);
     assert.equal(afterLookup.chat[0].units, before.chat[0].units + 1);
+    // A lookup isn't from a seat, so it also counts in the outsider pool (S2 review).
+    assert.equal(afterLookup.chat[0].outsider_units, before.chat[0].outsider_units + 1);
     afterLookup.chat[0].units = before.chat[0].units;
+    afterLookup.chat[0].outsider_units = before.chat[0].outsider_units;
     assert.deepEqual(afterLookup, before);
   });
 });

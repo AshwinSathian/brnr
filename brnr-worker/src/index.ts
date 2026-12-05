@@ -11,6 +11,7 @@ import {
   CHAT_TTL_OPTIONS,
   ROOM_REF_REGEX,
   SEAT_SECRET_HASH_REGEX,
+  SEAT_SECRET_REGEX,
   roomRef,
   type CreateChatResponseDto,
 } from "@brnr/contracts";
@@ -20,6 +21,7 @@ export { ChatRoom } from "./room";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
+const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block"]);
 /** REST bodies are small; anything bigger is refused before it is parsed. */
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -116,6 +118,24 @@ async function availability(request: Request, env: Env): Promise<Response> {
   return roomPost(await roomFor(env, b.code), "/lookup", { code: b.code });
 }
 
+/** The seat whose secret this is ends the chat for both seats ("frozen"). The room checks the secret. */
+async function block(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code) || typeof b.seatSecret !== "string" || !SEAT_SECRET_REGEX.test(b.seatSecret))
+    return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/block", { code: b.code, seatSecret: b.seatSecret });
+}
+
+/**
+ * TEST_HOOKS only (`wrangler dev --var TEST_HOOKS:1`; scripts/guards.mjs keeps it out of
+ * wrangler.jsonc): moves a room's clock, runs its alarm, or reports both.
+ */
+async function testHook(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/__test", b);
+}
+
 async function socket(request: Request, env: Env, ref: string): Promise<Response> {
   if (request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket")
     return new Response(null, { status: 426 });
@@ -133,12 +153,15 @@ export default {
       return json({ up: true, checkedAt: new Date().toISOString() });
 
     const sock = ROOM_SOCKET.exec(path);
-    const rest = request.method === "POST" && (path === "/v1/chats" || path === "/v1/chats/availability");
+    const rest = request.method === "POST" && REST_PATHS.has(path);
+    if (request.method === "POST" && path === "/__test/room" && (env as Env & { TEST_HOOKS?: string }).TEST_HOOKS === "1")
+      return testHook(request, env);
     if (!sock && !rest) return notFound();
     // Every request that reaches a room needs the client's address for its rate limit.
     if (ipKey(request) === null) return missingIp();
     if (sock) return socket(request, env, sock[1] ?? "");
     if (path === "/v1/chats") return createChat(request, env);
+    if (path === "/v1/chats/block") return block(request, env);
     return availability(request, env);
   },
 } satisfies ExportedHandler<Env>;
