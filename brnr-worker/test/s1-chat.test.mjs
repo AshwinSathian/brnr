@@ -263,6 +263,31 @@ describe("send", () => {
   });
 });
 
+describe("review round 1 regressions", () => {
+  test("sync returns messages in the order they were stored, even within one millisecond", async () => {
+    const chat = await fullChat();
+    const bodies = Array.from({ length: 30 }, (_, i) => encrypt(chat.code, chat.joiner, chat.creator, `m${i}`, chat));
+    const acks = await Promise.all(
+      bodies.map((body) => chat.jsock.request(ChatEvents.SendMessage, { chatId: chat.code, bodyType: "e2ee", body, clientMessageId: randomUUID() })),
+    );
+    assert.ok(acks.every((a) => a.ok));
+    const sync = (await hello(c.socket(chat.ref), chat.code, chat.creator, "rejoin")).sync;
+    assert.deepEqual(sync.messages.map((m) => m.body), bodies);
+  });
+
+  test("a refused first frame (binary, oversized) still charges its unit", async () => {
+    const chat = await openChat();
+    for (const frame of [new Uint8Array([1, 2, 3]), "x".repeat(60_000)]) {
+      const sock = c.socket(chat.ref);
+      await sock.open;
+      const before = roomTables(worker, chat.ref).chat[0].units;
+      await sock.raw(frame);
+      await sock.closed;
+      assert.equal(roomTables(worker, chat.ref).chat[0].units, before + 1, typeof frame);
+    }
+  });
+});
+
 describe("URLs", () => {
   test("no request line the clients sent contains a chat code", () => {
     assert.ok(codes.length > 5 && requestLines.length > 10);

@@ -261,3 +261,5 @@ Checks: C15
 - 2026-12-05: For S3 (C7 case 4): locally, a socket the room closes with 4404 inside its fetch, before the 101 returns, reaches a Node WHATWG client about 10 s later, while a 4409 close on an open socket arrives at once. Check this against production before relying on how quickly the client stops.
 - 2026-12-05 15:25: jig verify S1: C1 pass; C2 pass; C3 pass
 - 2026-12-05: Owner approved the Bash edit to `brnr-worker/scripts/guards.mjs` (the wider no-stub rule) and asked for the two C1 regression cases (sync order within one millisecond; a refused binary or oversized first frame still charges its unit). jig's hook still refuses edits to protected test files in auto mode, so the cases wait for a session outside auto mode. The same rule blocks creating S2's protected check files (C4, C5, C21).
+- 2026-12-05 15:37: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-05: The two C1 regression cases are in, written attended: sync order within one millisecond, and a refused first frame still charging its unit. Each fails when its fix is reverted.
