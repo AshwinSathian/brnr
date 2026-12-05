@@ -10,6 +10,11 @@
   // and bills duration; the room makes none, and the guards keep it that way.
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
+  "preview_urls": false,
+  // The Worker is brnr-api.'s origin: a Custom Domain makes and owns the DNS record (the tunnel's
+  // CNAME was deleted at the cutover, 2026-12-06). The app itself reaches this Worker over
+  // chat.brnr.'s service binding; this host serves health and the report admin API.
+  "routes": [{ "pattern": "brnr-api.ashwinsathian.com", "custom_domain": true }],
   // Off: request logs would hold IPs and paths. Debug with `wrangler tail`, which keeps nothing.
   "observability": { "enabled": false },
   "vars": {

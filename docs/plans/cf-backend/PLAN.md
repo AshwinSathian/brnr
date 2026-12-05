@@ -205,7 +205,7 @@ Checks: C18, C11, C12
   - no psk or plaintext reaches the server (C2's scan, run on the stack's persist directory).
 - Risk: a WebSocket doesn't pass through the service binding. Detect: C18. Fallback: the app connects to `wss://brnr-api.ashwinsathian.com` directly, `connect-src` keeps that host, and the change is logged.
 
-### S7: Ship it on the same host [todo]
+### S7: Ship it on the same host [doing]
 
 Goal:
 
@@ -350,3 +350,7 @@ Checks: C15
 - 2026-12-06 04:48: jig verify S6: C11 pass; C12 pass; C18 pass. checks changed since the last record: C11 (timeout_s)
 - 2026-12-06: S6 done: chat.brnr.'s Worker serves /v1/* and /__brnr/status from brnr-worker over the service binding, sockets included; C18, C11 (88 pass, 1 phone-only skip) and C12 pass, 12-chaos 5/5. Not shown here: the IP and the binding in production (S7's probe). Next: S7, owner steps first (spending limits).
 - 2026-12-06 05:07: jig verify S6: C11 pass; C12 pass; C18 pass. checks changed since the last record: C11 (timeout_s)
+- 2026-12-06: S7 started at 719d9a1. Owner: spending limits for Workers and Durable Objects set to block at $1 each, then "go". The report key pair was set in e7ecd6c; `REPORT_ADMIN_TOKEN` is not set yet (admin answers 401 until it is). MAINTENANCE.md has the steps.
+- 2026-12-06: `scripts/worker-smoke.mjs` written and tried against a local brnr-worker (`--base`) before any deploy. Two findings on the way: the joiner must speak first (its session starts from the creator's bundle), and Cloudflare refuses any client request that carries `CF-Connecting-IP` (403, "error code: 1000"), which the harness always sends; the script removes it from every request it makes. That also changes the probe: it sends no header, and a 429 shows the edge's address crossed the binding, since brnr-worker answers 503 to a request without one.
+- 2026-12-06: brnr-worker deployed with `workers_dev` on (version 2f9ccc89): C20 PASS. S3-review flood, against that deploy: a raw client created a chat, opened its socket and said nothing; the room closed it 1008 at 120 s; the client ignored the close and sent 20 `ping` frames a second for 120 s (2,400, all written); one text frame came back in all; the edge dropped the TCP connection 120 s after the close. The Durable Objects request count for 23:48-23:52 UTC is the owner's to read.
+- 2026-12-06: Decision (owner removed brnr-api.'s DNS record before the cutover, which the route plan assumed): brnr-worker takes `brnr-api.ashwinsathian.com` as a Custom Domain, which makes its own record, instead of a route on the old CNAME. Reviewed against the alternative (recreate a proxied placeholder record and keep the route): the Custom Domain is Cloudflare's recommended form when the Worker is the origin, leaves no record to drift, and needs no zone edit outside wrangler. `preview_urls` is off. brnr-fallback was redeployed with no route (bbb22f0f), then brnr-worker with the domain (96e5e83c); `/v1/health` on brnr-api. answers 200 and workers.dev 404.

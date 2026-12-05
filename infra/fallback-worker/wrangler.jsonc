@@ -8,9 +8,8 @@
   "compatibility_date": "2026-09-15",
   "workers_dev": false,
   // brnr. is the brand site's Worker (docs/plans/brand-site); this one guards the API only.
-  "routes": [
-    { "pattern": "brnr-api.ashwinsathian.com/*", "zone_name": "ashwinsathian.com" }
-  ],
+  // No route since the cutover (2026-12-06): brnr-worker owns brnr-api. as a Custom Domain.
+  "routes": [],
   // The account's daily request count lives in Booklet's fallback Worker: both Workers share
   // the free plan's 100,000 requests a day, so they share one counter.
   "durable_objects": {
