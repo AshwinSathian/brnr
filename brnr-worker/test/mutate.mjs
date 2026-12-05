@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// C9 (docs/plans/cf-backend/PLAN.md, S3): each mutation below breaks one rule the plan depends on.
+// C9 (docs/plans/cf-backend/PLAN.md, S3 and S4): each mutation below breaks one rule the plan depends on.
 // It is applied to a fresh copy of brnr-worker, and the check that guards the rule must then fail.
 // The same checks are first run on an unmutated copy and must pass, so a failure means the
 // mutation was caught, not that the copy is broken. Exits 1 naming every mutation that survived.
@@ -97,6 +97,89 @@ const MUTATIONS = [
       ["src/room.ts", "(evicted it, or ended the chat).\n    if (!this.live(ws)) return;\n", "(evicted it, or ended the chat).\n"],
     ],
     check: ["s3-security.test.mjs", "a ninth socket refused with BUSY"],
+  },
+  // S4: sealed reports (C8).
+  {
+    name: "store a report unsealed",
+    edits: [["src/index.ts", "const sealed = await seal(\n", "const sealed = ((_key: string, text: string) => text)(\n"]],
+    check: ["s4-reports.test.mjs", "nothing the report holds is stored in the clear"],
+  },
+  {
+    name: "seal a report to a key other than the reviewer's",
+    edits: [
+      [
+        "src/seal.ts",
+        "const reviewerRaw = fromB64u(publicKey);",
+        'const reviewerRaw = new Uint8Array((await crypto.subtle.exportKey("raw", ((await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"])) as CryptoKeyPair).publicKey)) as ArrayBuffer);',
+      ],
+    ],
+    check: ["s4-reports.test.mjs", "a verified report is sealed, stored, and opened by the script"],
+  },
+  {
+    name: "skip the admin token compare",
+    edits: [["src/index.ts", "if (!(await isAdmin(request, env))) return new Response(null, { status: 401 });", ""]],
+    check: ["s4-reports.test.mjs", "a missing, wrong or wrong-length token is 401"],
+  },
+  {
+    name: "a report skips the seat-secret check",
+    edits: [
+      [
+        "src/room.ts",
+        '    const seat = this.store.seats().find((s) => s.state === "active" && s.secret_hash === hash);\n    if (!seat) {\n      this.admit(1);\n      return forbidden();\n    }\n    if (!this.store.takeReport(',
+        '    const seat = this.store.seats().find((s) => s.state === "active");\n    if (!seat) {\n      this.admit(1);\n      return forbidden();\n    }\n    if (!this.store.takeReport(',
+      ],
+    ],
+    check: ["s4-reports.test.mjs", "a wrong seat secret, a missing chat and an ended chat get 403"],
+  },
+  {
+    name: "a report doesn't charge the chat",
+    edits: [["src/room.ts", "if (!(await this.pay(REPORT_UNITS))) return forbidden();", ""]],
+    check: ["s4-reports.test.mjs", "a verified report is sealed, stored, and opened by the script"],
+  },
+  {
+    name: "accept any disclosed plaintext",
+    edits: [["src/e2ee.ts", "e2ee.verifyReportDisclosureItem({", "true || e2ee.verifyReportDisclosureItem({"]],
+    check: ["s4-reports.test.mjs", "items are judged"],
+  },
+  {
+    name: "skip the match against the stored message",
+    edits: [["src/e2ee.ts", "e2ee.canonicalJson(message) === restoredBody(stored, code) &&", ""]],
+    check: ["s4-reports.test.mjs", "a disclosed message altered from what was stored is not verified"],
+  },
+  {
+    name: "list expired reports",
+    edits: [["src/store.ts", "WHERE expires_day >= ? AND id > ?", "WHERE ? IS NOT NULL AND id > ?"]],
+    check: ["s4-reports.test.mjs", "reports expire by alarm"],
+  },
+  {
+    name: "the inbox alarm deletes nothing",
+    edits: [["src/reports.ts", "    this.store.expire(dayOf(this.now()));\n", ""]],
+    check: ["s4-reports.test.mjs", "reports expire by alarm"],
+  },
+  {
+    name: "no cap on the inbox",
+    edits: [["src/reports.ts", "export const REPORT_CAP = 500;", "export const REPORT_CAP = 1e9;"]],
+    check: ["s4-reports.test.mjs", "the inbox stops at 500 reports"],
+  },
+  {
+    name: "no limit on reports a seat files",
+    edits: [["src/room.ts", "if (!this.store.takeReport(seat.letter, REPORTS_PER_SEAT))", "if (false)"]],
+    check: ["s4-reports.test.mjs", "a seat files at most 3 reports"],
+  },
+  {
+    name: "an unset admin token lets anyone in",
+    edits: [["src/index.ts", " && expected.length >= 32", ""]],
+    check: ["s4-reports.test.mjs", "with no admin token configured, every admin request is 401"],
+  },
+  {
+    name: "a full last page claims another follows",
+    edits: [["src/reports.ts", "return rows.length > PAGE ?", "return rows.length >= PAGE ?"]],
+    check: ["s4-reports.test.mjs", "the script pages through 200 reports"],
+  },
+  {
+    name: "no 64 KiB cap on a sealed report",
+    edits: [["src/index.ts", 'if (sealed.length > MAX_SEALED_CHARS) return json({ code: "TOO_LARGE" }, 413);', ""]],
+    check: ["s4-reports.test.mjs", "would pass 64 KiB is refused with 413"],
   },
 ];
 

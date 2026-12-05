@@ -16,7 +16,11 @@
     "ALLOWED_ORIGINS": "https://chat.brnr.ashwinsathian.com",
     "SESSION_GRACE_SEC": "600",
     // New chats a UTC day may start, across all users (Auth decision). Raise it once real use needs it.
-    "DAILY_CHAT_CAP": "40"
+    "DAILY_CHAT_CAP": "40",
+    // The reviewer's X25519 public key, from `node scripts/review-reports.mjs keygen` (Reports
+    // decision). Empty until the owner sets it; until then reports are refused with 503. The admin
+    // token is a secret: `wrangler secret put REPORT_ADMIN_TOKEN`, never a var.
+    "REPORT_PUBLIC_KEY": ""
   },
   // Every request that reaches a Durable Object, per IP (IPv6 per /48): 10 a minute, counted on
   // Cloudflare's side so nothing is stored. Namespaces 5102-5105 are kept for later limits.
@@ -24,11 +28,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "ROOM", "class_name": "ChatRoom" },
-      { "name": "QUOTA", "class_name": "Quota" }
+      { "name": "QUOTA", "class_name": "Quota" },
+      { "name": "REPORTS", "class_name": "ReportInbox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ChatRoom"] },
-    { "tag": "v2", "new_sqlite_classes": ["Quota"] }
+    { "tag": "v2", "new_sqlite_classes": ["Quota"] },
+    { "tag": "v3", "new_sqlite_classes": ["ReportInbox"] }
   ]
 }

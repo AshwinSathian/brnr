@@ -34,7 +34,7 @@ import {
   type SendMessageAck,
   type SyncPayload,
 } from "@brnr/contracts";
-import { acceptableBody, canonical, restoredBody, seatBundle, strippedBody } from "./e2ee";
+import { acceptableBody, canonical, restoredBody, seatBundle, strippedBody, verifiedDisclosure } from "./e2ee";
 import { Store, type ChatRow, type MessageRow, type SeatLetter, type SeatRow } from "./store";
 
 /** Every chat ends 24 h after it was created, whatever its message timer (D6). */
@@ -49,6 +49,13 @@ export const MAX_FRAME_CHARS = 48 * 1024;
 const FRAMES_PER_UNIT = 20;
 /** Units a create costs: the room and, from S3, `Quota`. */
 export const CREATE_UNITS = 2;
+/** A report bills the room and ReportInbox (Costs decision). */
+export const REPORT_UNITS = 2;
+/**
+ * Reports one seat may file. Without it one seat could spend its chat's budget on ~195 reports and
+ * fill ReportInbox's 500 for 30 days; per seat, so one seat can't use up the other's.
+ */
+export const REPORTS_PER_SEAT = 3;
 /** The chat's budget is 400 units; the last 3 are kept for the end and the purge (Costs decision). */
 export const UNIT_CAP = 397;
 /**
@@ -192,6 +199,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     if (path === "/create") return this.create(body);
     if (path === "/lookup") return this.lookup();
     if (path === "/block") return this.block(body);
+    if (path === "/report") return this.report(body);
     if (path === "/__test" && this.env.TEST_HOOKS === "1") return this.testHook(body);
     return new Response(null, { status: 404 });
   }
@@ -250,6 +258,35 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     }
     if (!(await this.pay(1)) || !(await this.end("frozen", seat.letter))) return forbidden();
     return Response.json({ ok: true }, { status: 201 });
+  }
+
+  /**
+   * POST /v1/chats/reports: the room judges each item and hands the verdicts back to the Worker,
+   * which seals and stores them; the room calls nothing and writes only its units. Who may report,
+   * and the 403 for everyone else, are as for block. An item is verified only when the room still
+   * holds it, the other seat sent it, and the disclosure matches what was stored (D14).
+   */
+  private async report(body: Record<string, unknown>): Promise<Response> {
+    const forbidden = () => Response.json({ code: "FORBIDDEN" }, { status: 403 });
+    if ((await this.current())?.state !== "open" || !Array.isArray(body.items)) return forbidden();
+    const code = String(body.code);
+    const hash = await sha256Hex(String(body.seatSecret));
+    const seat = this.store.seats().find((s) => s.state === "active" && s.secret_hash === hash);
+    if (!seat) {
+      this.admit(1);
+      return forbidden();
+    }
+    if (!this.store.takeReport(seat.letter, REPORTS_PER_SEAT)) return Response.json({ code: "RATE_LIMITED" }, { status: 429 });
+    if (!(await this.pay(REPORT_UNITS))) return forbidden();
+    const now = this.now();
+    const items = (body.items as unknown[]).filter(isObject).map((item) => {
+      const base = { envelopeId: String(item.envelopeId), plaintext: String(item.plaintext) };
+      const row = this.store.message(base.envelopeId, now);
+      if (!row) return { ...base, verified: false, senderSeat: "unknown" as const };
+      const senderSeat = row.sender === seat.letter ? ("self" as const) : ("other" as const);
+      return { ...base, verified: senderSeat === "other" && verifiedDisclosure(row.body, code, item), senderSeat };
+    });
+    return Response.json({ items });
   }
 
   /**

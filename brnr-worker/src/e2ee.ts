@@ -74,3 +74,26 @@ export function seatBundle(raw: unknown, participantId: string, boxPk: string): 
 export function canonical(value: unknown): string {
   return lib().canonicalJson(value);
 }
+
+/**
+ * A report item is verified only when the disclosed MessageV3 is exactly what was stored for this
+ * chat (its canonical JSON equals the stored body with this chat's code put back) and its message
+ * key opens it to the disclosed plaintext (D14, as today). Anything malformed is simply unverified.
+ */
+export function verifiedDisclosure(stored: string, code: string, item: Record<string, unknown>): boolean {
+  return (
+    orNull(() => {
+      const e2ee = lib();
+      const message = e2ee.parseMessage(item.message);
+      return (
+        e2ee.canonicalJson(message) === restoredBody(stored, code) &&
+        e2ee.verifyReportDisclosureItem({
+          envelopeId: String(item.envelopeId),
+          message,
+          messageKey: String(item.messageKey),
+          plaintext: String(item.plaintext),
+        })
+      );
+    }) === true
+  );
+}

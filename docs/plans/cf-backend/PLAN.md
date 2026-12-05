@@ -1,7 +1,7 @@
 # BRNR backend on Cloudflare: a blind server in Durable Objects
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-05
-Now: S4. Next: S5.
+Now: S5. Next: S6.
 
 ## Outcome
 
@@ -150,7 +150,7 @@ Checks: C6, C7, C9
   - the budget is charged after use instead of before.
 - Risk: something keeps a room awake, so duration bills around the clock. Detect: C3's guards; in S7, the dashboard's Durable Objects duration a day after cutover. Fallback: bisect the room's handlers with `wrangler tail`.
 
-### S4: Sealed reports [todo]
+### S4: Sealed reports [done]
 
 Goal:
 
@@ -159,7 +159,7 @@ Goal:
 - `node scripts/review-reports.mjs keygen|list|delete` works with a key file kept outside the repo.
 - Reports expire by alarm and stop at the cap.
 
-Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`, `scripts/review-reports.mjs (new)`
+Touch: `brnr-worker/src/ (new)`, `brnr-worker/test/ (new)`, `brnr-worker/wrangler.jsonc (new)`, `scripts/review-reports.mjs (new)`, `brnr-worker/package.json`
 Checks: C8
 
 - Risk: a sealed blob is built wrong and nobody can read reports. Detect: C8 opens every sealed report with the script. Fallback: none needed; nothing is live before S7.
@@ -307,3 +307,16 @@ Checks: C15
 - 2026-12-06: S3 done. Each chat's cost now has its protections on both sides: the Worker's per-IP limit and the daily cap stop work before it reaches a room, and the room caps its sockets, closes sockets that never say hello or keep breaking their limits, and never serves a socket it has closed. C7 measures what a heavy chat and a flood cost against Cloudflare's billing model, and C9 shows each rule's check fails when the rule is broken. What stays open is stated in the Costs decision: frames from a client that ignores a close, measured in S7.
 - 2026-12-06 00:23: jig verify S3: C6 pass; C7 pass; C9 pass
 - 2026-12-06: An automated security review of ef0b37a flagged that one client can use up the daily create cap. That is the Auth decision's stated tradeoff, but the decision understates it: at 10/min one IP alone spends the 40 creates in about 4 minutes, so "a few attackers on separate networks" should read "one client". A failed create (three code collisions or a room error) also keeps its unit of the cap. Not changed: per-IP daily counts need stored IPs, which the decision rejects. For the owner: fix the wording, or reopen the decision (for example a create-only limit on the reserved namespace 5102, such as 2/min).
+- 2026-12-06 00:42: jig verify S4: C8 pass
+- 2026-12-06 00:42: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-06 00:44: jig verify S2: C21 pass; C4 pass; C5 pass
+- 2026-12-06 00:47: jig verify S3: C6 pass; C7 pass; C9 FAIL (exit 1 (expected 0): if (!(await this.pay(REPORT_UNITS))))
+- 2026-12-06: S4 built. Docs checked first: Workers WebCrypto supports X25519 generateKey/deriveBits/import/export and HKDF (runtime-apis/web-crypto), and `timingSafeEqual` needs equal lengths, so the admin token and the given one are each hashed to SHA-256 first (workers/examples/protect-against-timing-attacks). workers-types names X25519's `public` member `$public`; seal.ts casts around it. `brnr-worker/package.json` joined Touch: its `test` script now runs C8. Reports today were limited to 3 a day and 20 per network per 30 days, keyed by IP; those can't carry over without stored IPs (Auth decision), so a report costs the chat 2 units and passes the per-IP 10/min.
+- 2026-12-06: S4 review round 1 (blind reviewer plus red team) said fix first, with 4 Important findings, all fixed. (1) Nothing but the chat budget limited reports, so one user could fill the inbox's 500 in about an hour and block every real report for 30 days; each seat may now file 3 reports, refused with 429 before the chat pays, counted in a new `seat.reports` column (state, allowed by Blind storage; no room is deployed, so schema v1 changed in place). (2) The red team showed the review script couldn't list a full inbox: a page of exactly 50 still set `next`, and the 11th admin request met the 10/min limit; pages are now 100 with one extra row read to decide `next`, DELETE takes up to 100 ids, and the script waits a minute and retries on 429. (3) No check guarded the admin API with REPORT_ADMIN_TOKEN unset; C8's production worker now runs without it and C9 removes the length guard. (4) C9 had no evidence on this tree: its first run failed because room.ts changed under it mid-run, and the mutation's anchor no longer matched; the anchor now follows the new line. C9 gained 14 S4 mutants in all.
+- 2026-12-06: Deferred: the per-seat limit of 3 reports is a new rule the Reports decision doesn't name, and it only slows a flood. With one client able to start all 40 chats a day, 40 × 2 seats × 3 is 240 reports a day, so the inbox can still fill in about 2 days; when it is full, `review-reports.mjs delete` clears it. For the owner: keep 3 a seat, or reopen the decision (for example a lower inbox-wide daily cap). Proceeding on 3 a seat. Review round 2 (ready) noted that a report the Worker refuses after the room counted it (413, BUSY) still uses one of the seat's 3; accepted as is, since the refusals it covers happen only in a flood or for an oversized report.
+- 2026-12-06: For the owner before S7: run `node scripts/review-reports.mjs keygen` (writes the private key to ~/.config/brnr/report-key.jwk, outside the repo; back it up), put the printed key in wrangler.jsonc's `REPORT_PUBLIC_KEY`, and run `wrangler secret put REPORT_ADMIN_TOKEN` with 32+ random characters. Until then reports get 503 and every admin request 401. A guard keeping REPORT_ADMIN_TOKEN out of wrangler.jsonc would need guards.mjs (protected), so it is not added.
+- 2026-12-06 00:48: jig verify S4: C8 pass
+- 2026-12-06 00:51: jig verify S3: C6 pass; C7 pass; C9 pass
+- 2026-12-06 00:51: jig verify S1: C1 pass; C2 pass; C3 pass
+- 2026-12-06 00:53: jig verify S2: C21 pass; C4 pass; C5 pass
+- 2026-12-06: S4 done. Reports are sealed in the Worker to a reviewer key that never touches Cloudflare: the room judges the items and charges the chat, the Worker seals verdicts, code and note with ECIES (X25519, HKDF-SHA-256, AES-256-GCM) and ReportInbox keeps only an id, the sealed blob and an expiry day, 500 at most, for 30 days, deleted by alarm. `scripts/review-reports.mjs` makes the key outside the repo and lists, opens and deletes reports. C8 opens every report it stores with that script, and C9's S4 mutants show each rule's check fails when the rule breaks. S5 onward goes on `feat/cf-backend-web`.

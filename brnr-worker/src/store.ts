@@ -36,6 +36,7 @@ export type SeatRow = {
   state: "active" | "left";
   claimed_at: number;
   creator: number;
+  reports: number;
 };
 
 export type MessageRow = {
@@ -73,7 +74,8 @@ CREATE TABLE seat (
   secret_hash TEXT NOT NULL,
   state TEXT NOT NULL,
   claimed_at INTEGER NOT NULL,
-  creator INTEGER NOT NULL
+  creator INTEGER NOT NULL,
+  reports INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE TABLE bundle (
   k INTEGER PRIMARY KEY CHECK (k = 1),
@@ -242,7 +244,7 @@ export class Store {
 
   seats(): SeatRow[] {
     return this.sql
-      .exec<SeatRow>("SELECT letter, participant_id, box_pk, secret_hash, state, claimed_at, creator FROM seat ORDER BY letter")
+      .exec<SeatRow>("SELECT letter, participant_id, box_pk, secret_hash, state, claimed_at, creator, reports FROM seat ORDER BY letter")
       .toArray();
   }
 
@@ -255,6 +257,11 @@ export class Store {
       secretHash,
       now,
     );
+  }
+
+  /** Counts one more report from this seat if it has filed fewer than `cap`; false, writing nothing, if not. */
+  takeReport(letter: SeatLetter, cap: number): boolean {
+    return this.write("UPDATE seat SET reports = reports + 1 WHERE letter = ? AND reports < ?", letter, cap) > 0;
   }
 
   /** A seat that leaves is gone for good (D2): it still counts toward two, but its secret is cleared. */
@@ -436,6 +443,88 @@ export class QuotaStore {
 
   days(): { day: string; count: number }[] {
     return this.sql.exec<{ day: string; count: number }>("SELECT day, count FROM day_count").toArray();
+  }
+
+  testClock(): Promise<number> {
+    return testClock(this.storage);
+  }
+
+  setTestClock(offset: number): Promise<void> {
+    return this.storage.put("test-clock", offset);
+  }
+}
+
+export type StoredReport = { id: string; sealed: string; expires_day: string };
+
+/**
+ * The `ReportInbox` object's storage (Reports decision): per report only a random id, the blob
+ * sealed to the reviewer's key, and the last UTC day it is kept. Nothing else, so the chat code,
+ * the plaintext and who filed it never reach storage in the clear.
+ */
+export class ReportStore {
+  private readonly sql: SqlStorage;
+
+  constructor(private readonly storage: DurableObjectStorage) {
+    this.sql = storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS report (id TEXT PRIMARY KEY, sealed TEXT NOT NULL, expires_day TEXT NOT NULL) WITHOUT ROWID",
+    );
+  }
+
+  /**
+   * Deletes reports kept past their last day, then stores this one if fewer than `cap` remain.
+   * False, storing nothing, at the cap.
+   */
+  put(report: StoredReport, today: string, cap: number): boolean {
+    return this.storage.transactionSync(() => {
+      run(this.sql, "DELETE FROM report WHERE expires_day < ?", today);
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM report").one().n >= cap) return false;
+      run(this.sql, "INSERT INTO report (id, sealed, expires_day) VALUES (?, ?, ?)", report.id, report.sealed, report.expires_day);
+      return true;
+    });
+  }
+
+  /** Up to `limit` reports still kept today, in id order, after `after`. */
+  list(today: string, after: string, limit: number): StoredReport[] {
+    return this.sql
+      .exec<StoredReport>(
+        "SELECT id, sealed, expires_day FROM report WHERE expires_day >= ? AND id > ? ORDER BY id LIMIT ?",
+        today,
+        after,
+        limit,
+      )
+      .toArray();
+  }
+
+  /** Deletes these reports; returns how many there were. */
+  delete(ids: string[]): number {
+    return this.storage.transactionSync(() => ids.reduce((n, id) => n + run(this.sql, "DELETE FROM report WHERE id = ?", id), 0));
+  }
+
+  /** Deletes reports kept past their last day. */
+  expire(today: string): void {
+    run(this.sql, "DELETE FROM report WHERE expires_day < ?", today);
+  }
+
+  /** The earliest last day of any stored report, or null. */
+  firstExpiry(): string | null {
+    return this.sql.exec<{ d: string | null }>("SELECT MIN(expires_day) AS d FROM report").one().d;
+  }
+
+  count(): number {
+    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM report").one().n;
+  }
+
+  getAlarm(): Promise<number | null> {
+    return this.storage.getAlarm();
+  }
+
+  setAlarm(at: number): Promise<void> {
+    return this.storage.setAlarm(at);
+  }
+
+  deleteAlarm(): Promise<void> {
+    return this.storage.deleteAlarm();
   }
 
   testClock(): Promise<number> {
