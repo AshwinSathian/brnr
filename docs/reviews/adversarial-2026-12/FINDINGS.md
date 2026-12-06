@@ -40,6 +40,6 @@ Four read-only reviews (backend attacks, web client security, web product correc
 ## Verification (2026-12-06, before deploy)
 - `npm run check:all`: worker suites, 520 web unit tests, 134 mocked e2e, Lighthouse, headers, site, licences, `npm audit` gate.
 - `bash scripts/e2e-stack.sh real`: web-edge 10/10, 88 real-stack browser tests (1 skipped).
-- Turnstile: siteverify called for real in s3-security (always-failing test secret); the passing path is checked in production after deploy.
+- Turnstile: siteverify called for real in s3-security (always-failing test secret); the passing path was checked in production by hand on 2026-12-06: a chat created in a desktop browser, joined from a phone, messages both ways, then Wipe chat.
 
 Accepted, not fixed: quick exit keeps local chat state by design (ZSEC-2); a malicious server can still delete, end, or fake presence (inherent to a relay).
