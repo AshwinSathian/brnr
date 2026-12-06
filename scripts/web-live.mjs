@@ -9,8 +9,7 @@
 //   - a floor that doesn't come from _headers, so deleting a rule there can't pass: noindex,
 //     the CSP's frame-ancestors/script-src/object-src, HSTS of a year or more, no-cache on
 //     pages, sw.js and the manifest, and a connect-src that starts with 'self' (a release since
-//     cf-backend S6 names nothing else, which web-gates.mjs checks of each build; an older one,
-//     still a rollback target until cf-backend S8, also names brnr-api.)
+//     cf-backend S6 names nothing else, which web-gates.mjs checks of each build)
 //   - scripts and styles under /assets/ compressed (lost if a no-transform reaches them)
 // Exit 1 on any miss. Prints paths and header names, never bodies.
 import { createHash } from "node:crypto";

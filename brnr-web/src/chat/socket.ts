@@ -20,8 +20,6 @@ import {
   roomRef,
   roomSocketPath,
   type ChatId,
-  type ClientHelloAck,
-  type ClientHelloPayload,
   type ClientToServerEvents,
   type ServerToClientEvents,
 } from "@brnr/contracts";
@@ -34,9 +32,7 @@ export const RETRY_MAX_MS = 30_000;
 export const retryDelay = (n: number): number => Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** n);
 
 /** What the client sends. The hello carries no token (Auth decision); the room refuses set_nickname. */
-type Sends = Omit<ClientToServerEvents, typeof ChatEvents.ClientHello | typeof ChatEvents.SetNickname> & {
-  [ChatEvents.ClientHello]: (p: Omit<ClientHelloPayload, "accessToken">, ack: (a: ClientHelloAck) => void) => void;
-};
+type Sends = Omit<ClientToServerEvents, typeof ChatEvents.SetNickname>;
 type DataOf<E extends keyof Sends> = Parameters<Sends[E]>[0];
 type AckOf<E extends keyof Sends> = Parameters<Sends[E]>[1] extends (a: infer A) => void ? A : never;
 

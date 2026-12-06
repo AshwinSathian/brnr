@@ -5,7 +5,7 @@
     "name": "Ashwin Sathian",
     "email": "ashwinsathyan19@gmail.com"
   },
-  "description": "Shared TypeScript-only contracts for BRNR (backend + mobile).",
+  "description": "Shared TypeScript-only contracts for BRNR (brnr-worker and brnr-web).",
   "license": "UNLICENSED",
   "main": "./dist/index.js",
   "exports": {
@@ -29,9 +29,7 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "brnr-e2ee": "2.0.0",
-    "class-transformer": "^0.5.1",
-    "class-validator": "^0.15.1"
+    "brnr-e2ee": "2.0.0"
   },
   "private": true
 }

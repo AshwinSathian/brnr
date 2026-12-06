@@ -1,35 +1,38 @@
 #!/bin/bash
-# Put an earlier release back live (TO-3). Default: the release before the live one.
-#   scripts/rollback.sh <web|api> [release-id]     ids: ls brnr-<app>/releases
-# ponytail: "before the live one" means before what dist points at. After API builds that were
-# never reloaded, pass the id PM2 actually runs instead.
-# web: switches dist to that release and uploads it to the brnr-web Worker on chat.brnr. With this
-# machine down, or for a release built before _headers existed (refused below), roll the Worker
-# back on its own (MAINTENANCE.md).
+# Put an earlier brnr-web release back live (TO-3): switch brnr-web/dist to it, upload it to the
+# brnr-web Worker on chat.brnr. and check it (web-live.mjs). Default: the release before the live one.
+#   scripts/rollback.sh web [release-id] [--dry-run]     ids: ls brnr-web/releases
+# Refuses any release older than the cutover to brnr-worker (cf-backend S8): its client calls a
+# backend that no longer exists. The backend rolls back on its own (MAINTENANCE.md).
+# --dry-run prints what it would do and changes nothing. BRNR_WEB_DIR points a dry run at another
+# package directory (scripts/rollback.test.mjs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ "${1:-}" == web || "${1:-}" == api ]] || { echo "usage: scripts/rollback.sh <web|api> [release-id]" >&2; exit 2; }
-if [[ "$1" == web ]]; then
-  # A release built before brnr-web/public/_headers existed would put chat.brnr. on the edge with
-  # no CSP, HSTS or noindex. Refuse before switching anything.
-  id=${2:-$(node -e 'import("./scripts/release.mjs").then((m) => console.log(m.previous("brnr-web") ?? ""))')}
-  [[ -n "$id" && -f "brnr-web/releases/$id/_headers" ]] || {
-    echo "release '${id}' has no _headers (built before chat.brnr.): roll the Worker back with" >&2
-    echo "  (cd brnr-web && npx -y wrangler@4.171.0 rollback -m '<why>')" >&2
-    exit 1
-  }
-  set -- web "$id"
-fi
-node scripts/release.mjs "$1" rollback "${2:-}"
-if [[ "$1" == api ]]; then
-  pm2 startOrReload brnr-api/ecosystem.config.js --only brnr-api --update-env
-  for _ in $(seq 1 20); do
-    curl -fsS http://127.0.0.1:3000/v1/health && { echo; exit 0; }
-    sleep 1
-  done
-  echo "rolled back, but /v1/health has not answered in 20 s: pm2 logs brnr-api" >&2
+CUTOVER=20261206T000127-949fbea # the first release on the new stack; ids sort by their timestamp
+
+dry=""
+args=()
+for a in "$@"; do
+  if [[ "$a" == --dry-run ]]; then dry=1; else args+=("$a"); fi
+done
+set -- ${args[@]+"${args[@]}"}
+[[ "${1:-}" == web && $# -le 2 ]] || { echo "usage: scripts/rollback.sh web [release-id] [--dry-run]" >&2; exit 2; }
+[[ -z "${BRNR_WEB_DIR:-}" || -n "$dry" ]] || { echo "BRNR_WEB_DIR is for --dry-run only" >&2; exit 2; }
+pkg=${BRNR_WEB_DIR:-brnr-web}
+
+id=${2:-$(node -e 'import("./scripts/release.mjs").then((m) => console.log(m.previous(process.argv[1]) ?? ""))' "$pkg")}
+[[ "$id" =~ ^[0-9]{8}T[0-9]{6}-[A-Za-z0-9_-]+$ && -d "$pkg/releases/$id" ]] ||
+  { echo "no release '${id}' in $pkg/releases" >&2; exit 1; }
+if [[ "${id%%-*}" < "${CUTOVER%%-*}" ]]; then
+  echo "release '$id' is older than the cutover ($CUTOVER): its client needs the deleted backend." >&2
+  echo "Fix forward, or pick a release from $CUTOVER on." >&2
   exit 1
-else
-  npm -w brnr-web run upload
-  node scripts/web-live.mjs
 fi
+
+if [[ -n "$dry" ]]; then
+  echo "dry run: would switch $pkg/dist to $id, upload it and run scripts/web-live.mjs"
+  exit 0
+fi
+node scripts/release.mjs web rollback "$id"
+npm -w brnr-web run upload
+node scripts/web-live.mjs

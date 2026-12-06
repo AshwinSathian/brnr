@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { CHAT, PAGES, REDIRECTS, SITE } from "./site-gates.mjs";
+import { PAGES, REDIRECTS, SITE } from "./site-gates.mjs";
 
 /** The headers `_headers` gives `path`: rules in file order, values joined, `! Name` detaching. */
 export function headersFor(text, path) {
@@ -76,30 +76,27 @@ export async function checkSite(base, dist) {
 const API = "https://brnr-api.ashwinsathian.com";
 
 /**
- * C8: brnr. is no longer an app origin. The API's REST and socket.io handshake, and the fallback
- * Worker's status, give CORS to the chat host and not to brnr.; nothing serves the old app on
- * this machine (127.0.0.1:4174).
+ * C8: brnr. is no longer an app origin. brnr-worker on brnr-api. gives CORS to no origin (the app
+ * reaches it through its own origin), so brnr. gets none; nothing serves the old app on this
+ * machine (127.0.0.1:4174).
  */
 export async function checkOldOriginClosed() {
   const fails = [];
   const probes = [
     ["GET", "/v1/health"],
-    ["OPTIONS", "/v1/auth/burner"],
-    ["GET", "/socket.io/?EIO=4&transport=polling"],
-    ["GET", "/__brnr/status"],
+    ["OPTIONS", "/v1/chats"],
   ];
-  for (const [method, path] of probes)
-    for (const [origin, allowed] of [[SITE, false], [CHAT, true]]) {
-      const headers = { origin, "user-agent": "brnr-site-live" };
-      if (method === "OPTIONS") Object.assign(headers, { "access-control-request-method": "POST", "access-control-request-headers": "content-type" });
-      const res = await fetch(API + path, { method, headers }).catch((e) => fails.push(`${method} ${path} from ${origin}: ${e.cause?.code ?? e.message}`));
-      if (!res) continue;
-      const acao = res.headers.get("access-control-allow-origin");
-      if (allowed ? acao !== origin : acao === origin || acao === "*") fails.push(`${method} ${path} from ${origin}: access-control-allow-origin ${JSON.stringify(acao)}`);
-    }
+  for (const [method, path] of probes) {
+    const headers = { origin: SITE, "user-agent": "brnr-site-live" };
+    if (method === "OPTIONS") Object.assign(headers, { "access-control-request-method": "POST", "access-control-request-headers": "content-type" });
+    const res = await fetch(API + path, { method, headers }).catch((e) => fails.push(`${method} ${path}: ${e.cause?.code ?? e.message}`));
+    if (!res) continue;
+    const acao = res.headers.get("access-control-allow-origin");
+    if (acao === SITE || acao === "*") fails.push(`${method} ${path} from ${SITE}: access-control-allow-origin ${JSON.stringify(acao)}`);
+  }
   const old = await fetch("http://127.0.0.1:4174/").then(() => true, () => false);
   if (old) fails.push("something still serves on 127.0.0.1:4174 (the old app's PM2 copy)");
-  return { checked: probes.length * 2 + 1, fails };
+  return { checked: probes.length + 1, fails };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

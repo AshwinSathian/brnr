@@ -41,22 +41,6 @@ export const MessageBodyType = {
 export type MessageBodyType =
   (typeof MessageBodyType)[keyof typeof MessageBodyType];
 
-export const DELETE_TOKEN_HASH_ALGO = "sha256" as const;
-export const DELETE_CAPABILITY_V1 = "delete_cap_v1" as const;
-export const DELETE_TOKEN_HASH_FIELD = "deleteTokenHash" as const;
-export const DELETE_TOKEN_FIELD = "deleteToken" as const;
-export const DELETE_TOKEN_SHA256_HEX_LEN = 64 as const;
-export const DELETE_TOKEN_MIN_LEN = 16 as const;
-export const DELETE_TOKEN_MAX_LEN = 256 as const;
-
-export const DeleteCapabilityErrorCode = {
-  Missing: "DELETE_CAPABILITY_MISSING",
-  Invalid: "DELETE_CAPABILITY_INVALID",
-} as const;
-
-export type DeleteCapabilityErrorCode =
-  (typeof DeleteCapabilityErrorCode)[keyof typeof DeleteCapabilityErrorCode];
-
 /** A stored message as the server relays it. Timestamps are the server's (P-A6). */
 export type MessageEnvelope = Readonly<{
   messageId: UUID;
@@ -91,7 +75,6 @@ export type HelloIntent = "claim" | "rejoin";
  * the server stores only its SHA-256.
  */
 export type ClientHelloPayload = Readonly<{
-  accessToken: string;
   chatId: ChatId;
   intent: HelloIntent;
   /** 32 random bytes, base64url. */
@@ -179,13 +162,12 @@ export type ChatEndedPayload = Readonly<{
 /**
  * Error codes used for WS events.
  *
- * Keep this union aligned with brnr-api/src/chat/chat.gateway.ts.
+ * Keep this union aligned with what brnr-worker/src/room.ts sends.
  */
 export type ChatErrorCode =
   | HelloErrorCode
   | "NOT_READY"
   | "BAD_CHAT_CONTEXT"
-  | DeleteCapabilityErrorCode
   | "FORBIDDEN"
   /** Send: the chat holds CHAT_MAX_MESSAGES already; deletes or expiry make room (ZCOR-5). */
   | "CHAT_STORAGE_FULL"
@@ -207,7 +189,6 @@ export type AckError = Readonly<{ ok: false; code: ChatErrorCode }>;
 export type SendMessagePayload = Readonly<{
   chatId: ChatId;
   clientMessageId?: UUID;
-  deleteTokenHash?: string;
   plaintextLenBucket?: MessageLenBucket;
   bodyType?: MessageBodyType;
   body: string;
@@ -227,7 +208,6 @@ export type SendMessageAck =
 export type DeleteMessagePayload = Readonly<{
   chatId: ChatId;
   messageId: UUID;
-  deleteToken?: string;
 }>;
 
 export type DeleteMessageAck = Readonly<{

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fails (exit 1) when a brnr-e2ee 1.x name appears in a tracked file. Web, api and contracts are
-# on brnr-e2ee 2.0 (protocol 3); nothing from 1.x may come back.
+# Fails (exit 1) when a brnr-e2ee 1.x name appears in a tracked file. Web, worker and contracts
+# are on brnr-e2ee 2.0 (protocol 3); nothing from 1.x may come back.
 #
 # Skipped: changelogs, plans and reviews (historical records), brnr-mobile (still on 1.1.0 until
 # its own migration) and this script. A deliberate test input is allowed by exact file and
@@ -16,14 +16,6 @@ SKIP=(':!*CHANGELOG*' ':!docs/plans/' ':!docs/reviews/' ':!PLAN-web-*.md' ':!brn
 ALLOW=(
   # The launch sweep must delete 1.x databases by name.
   'brnr-web/src/crypto/e2ee/adapter.test.ts:brnr-e2ee-v2'
-  # A 1.x field the server must refuse as an extra.
-  'brnr-api/src/chat/dto.spec.ts:signPk'
-  'brnr-api/src/chat/chat.gateway.spec.ts:signPk'
-  'brnr-api/src/chat/seats.repo.spec.ts:signPk'
-  # 1.x hello fields and socket bundle events the server must refuse or no longer handle.
-  'brnr-api/src/chat/dto.spec.ts:e2eeDeviceBundle'
-  'brnr-api/src/chat/chat.gateway.spec.ts:e2eeDeviceBundle'
-  'brnr-api/src/chat/chat.gateway.spec.ts:prekey_bundle_request'
 )
 
 # Prints file:line:match for each hit not in ALLOW, in the git repository at $1.

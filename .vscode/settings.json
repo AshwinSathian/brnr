@@ -5,7 +5,7 @@
     "source.fixAll.eslint": "explicit"
   },
   "eslint.workingDirectories": [
-    { "directory": "brnr-api", "changeProcessCWD": true },
+    { "directory": "brnr-web", "changeProcessCWD": true },
     { "directory": "brnr-mobile", "changeProcessCWD": true }
   ],
   "typescript.tsdk": "node_modules/typescript/lib",

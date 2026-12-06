@@ -62,14 +62,11 @@ INTERNAL_ROADMAP.md
 .playwright-mcp/
 brnr-web/dist-e2e/
 dist-e2e
-brnr-api/releases/
 brnr-web/releases/
 # dist is a symlink to the live release (scripts/release.mjs); **/dist/ only matches directories.
-brnr-api/dist
 brnr-web/dist
 brnr-web/test-results/
 brnr-web/playwright-report/
 
 # local e2e stack state (throwaway secrets, pids, logs)
-brnr-api/.e2e/
 brnr-web/.e2e/
