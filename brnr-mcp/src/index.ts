@@ -42,12 +42,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 /** A path inside the working directory, or an error. Resolves symlinks in the part that exists. */
 function inside(path: string): string {
-  const root = realpathSync(process.cwd());
+  // .native returns names as stored on disk, so .GIT, other Unicode forms and 8.3 short names of
+  // an existing .git resolve to ".git"; a name that doesn't exist yet can only make a new file.
+  const root = realpathSync.native(process.cwd());
   const full = resolve(root, path);
-  const real = existsSync(full) ? realpathSync(full) : resolve(realpathSync(dirname(full)), basename(full));
+  const real = existsSync(full) ? realpathSync.native(full) : resolve(realpathSync.native(dirname(full)), basename(full));
   const rel = relative(root, real);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${path} is outside the working directory (${root}).`);
-  // Any case: macOS and Windows file systems treat .GIT as .git.
   if (rel.split(sep).some((part) => part.toLowerCase() === ".git")) throw new Error(`${path} is inside .git; secrets don't go there.`);
   return real;
 }
