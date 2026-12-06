@@ -69,10 +69,14 @@ runs on this machine.
   - `REPORT_ADMIN_TOKEN` (set by 2026-12-06): `cd brnr-worker && npx -y wrangler@4.171.0 secret put REPORT_ADMIN_TOKEN`
     (at least 32 random bytes; the review script reads the same value). Without it, every
     admin request is 401 and reports can't be listed; reports are still accepted and sealed.
-  - `TURNSTILE_SECRET` (set 2026-12-06): the secret of Turnstile widget `brnr-start-chat`
-    (sitekey `0x4AAAAAAGicPkk9NKkHOZTc`, managed, hostname chat.brnr. only). Without it every
-    create is refused 403 CHALLENGE. To rotate: `wrangler turnstile widget get <sitekey> --json`
-    gives the secret; pipe it into `secret put TURNSTILE_SECRET`, never paste it.
+  - Turnstile (set 2026-12-06), two widgets, hostname chat.brnr. only. The app runs the invisible
+    one first and shows the managed one (a checkbox) only when that fails:
+    `brnr-start-chat-invisible` (sitekey `0x4AAAAAAGiev2WfkBxp922y`) with secret
+    `TURNSTILE_SECRET_INVISIBLE`, and `brnr-start-chat` (`0x4AAAAAAGicPkk9NKkHOZTc`, managed) with
+    `TURNSTILE_SECRET`. Without them every create is refused 403 CHALLENGE. To rotate:
+    `wrangler turnstile widget get <sitekey> --json` gives the secret; pipe it into
+    `secret put`, never paste it. Headless browsers don't pass Turnstile, so
+    `scripts/smoke-prod.mjs` can't start a chat in production; check a create by hand.
 - Rollback: `cd brnr-worker && npx -y wrangler@4.171.0 rollback -m "<why>"` (code only; the
   stored chats and the route stay).
 

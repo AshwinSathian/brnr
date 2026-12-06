@@ -22,8 +22,9 @@
     "SESSION_GRACE_SEC": "600",
     // New chats a UTC day may start, across all users (Auth decision). Raise it once real use needs it.
     "DAILY_CHAT_CAP": "40",
-    // Creates need a Turnstile token (adversarial review W3) for widget 0x4AAAAAAGicPkk9NKkHOZTc,
-    // from these hostnames. The secret: `wrangler secret put TURNSTILE_SECRET`. "off" only in
+    // Creates need a Turnstile token (adversarial review W3) from these hostnames: widget
+    // 0x4AAAAAAGiev2WfkBxp922y (invisible, tried first; secret TURNSTILE_SECRET_INVISIBLE) or
+    // 0x4AAAAAAGicPkk9NKkHOZTc (managed, its fallback; secret TURNSTILE_SECRET). "off" only in
     // local stacks (scripts/e2e-stack.sh, the test harness); scripts/guards.mjs keeps it "on" here.
     "TURNSTILE": "on",
     "TURNSTILE_HOSTNAMES": "chat.brnr.ashwinsathian.com",

@@ -15,7 +15,7 @@ import { chatLink, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
 import { Fuse } from "../components/chat/Fuse";
-import { createToken } from "../lib/turnstile";
+import { createProof } from "../lib/turnstile";
 
 const BUSY = "Too many tries from this network. Wait a minute, then try again.";
 
@@ -43,8 +43,9 @@ export function StartPage(): React.ReactElement {
   const [checking, setChecking] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
-  /** Where Turnstile shows its check, for the few it asks to interact. */
+  /** Where Turnstile runs its check; on screen only while it asks for a tick (lib/turnstile.ts). */
   const challengeRef = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState(false);
   // Chats this browser is still in (D17), from local seats only: no call at launch.
   const [open, setOpen] = useState<SeatRecord[]>([]);
   useEffect(() => {
@@ -99,7 +100,7 @@ export function StartPage(): React.ReactElement {
     setCreating(true);
     setCreateError("");
     try {
-      openChat(navigate, await createChat(ttl, await createToken(challengeRef.current!)));
+      openChat(navigate, await createChat(ttl, await createProof(challengeRef.current!, setAsking)));
     } catch (err) {
       const { busy, code, message } = (err ?? {}) as { busy?: boolean; code?: string; message?: string };
       const challenge = message === "TURNSTILE" || code === "CHALLENGE";
@@ -142,7 +143,10 @@ export function StartPage(): React.ReactElement {
           <Button block icon={<Plus size={18} />} loading={creating} onClick={() => void handleNew()}>
             Start a chat
           </Button>
-          <div ref={challengeRef} className="start-challenge" />
+          <div className="start-challenge" data-asking={asking || undefined}>
+            {asking && <p className="helper" role="status">One quick check: tick the box to start your chat.</p>}
+            <div ref={challengeRef} />
+          </div>
           <RadioGroup
             className="ttl-fuse"
             legend="Messages burn after"
