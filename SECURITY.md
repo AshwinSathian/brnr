@@ -81,7 +81,8 @@ description of the protocol. "SPEC §n" below refers to that SPEC.
 - **Distribution.** The library comes from npm, pinned to the exact version in each workspace,
   with its sha512 in `package-lock.json`. Each release is published from the library's GitHub
   Actions workflow through npm trusted publishing with a provenance attestation. `npm audit
-  signatures` checks it in CI, `check:all` and the setup and deploy scripts. Installs never run
+  signatures` checks it in CI, `check:all`, the setup command and the three deploy scripts (`npm -w
+  brnr-web run deploy`, `npm -w brnr-site run deploy`, `npm -w brnr-worker run deploy`). Installs never run
   lifecycle scripts (`.npmrc` `ignore-scripts=true`).
 - **E2EE only.** The server accepts only hellos with `e2eeProtocol: 3` (anything else gets
   `CLIENT_OUTDATED`) and only E2EE message bodies. Clients neither send nor display plaintext.

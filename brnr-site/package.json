@@ -10,7 +10,7 @@
     "check": "node build.mjs && node ../scripts/site-gates.mjs && node --test ../scripts/site-gates.test.mjs && bash ../scripts/web-tells.sh && playwright test --grep @a11y",
     "lighthouse": "node build.mjs && node ../scripts/site-gates.mjs --lighthouse",
     "test:e2e": "node build.mjs && playwright test",
-    "deploy": "node build.mjs && node ../scripts/site-gates.mjs && npx -y wrangler@4.130.0 deploy"
+    "deploy": "npm audit signatures && node build.mjs && node ../scripts/site-gates.mjs && npx -y wrangler@4.171.0 deploy"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",

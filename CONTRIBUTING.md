@@ -107,6 +107,7 @@ Commitlint enforces this format via the Husky `commit-msg` hook, and the `pre-co
 GitHub Actions is manual-only and Dependabot is off, so these run locally. Confirm all of the following:
 
 - [ ] `npm run check:all` exits 0. The pre-push hook runs it. It covers `npm audit signatures`,
+      an `npm audit` of the shipped workspaces' production dependencies (fails on high or critical),
       the script tests, `scripts/web-tells.sh`, the contracts build, brnr-worker's guards,
       typecheck and tests, web typecheck/lint/test, the licence audit and `npm run gates:web` (see below)
 - [ ] Web UI uses the tokens in `brnr-web/src/index.css` and the classes in `brnr-web/src/ui.css`:

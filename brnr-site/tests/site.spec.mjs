@@ -463,7 +463,7 @@ test.describe("the old app's service worker", () => {
     if (tmp) rmSync(tmp, { recursive: true, force: true });
   });
 
-  /** The built app as a static host with SPA fallback (what PM2's `serve -s` did on brnr.). */
+  /** The built app as a static host with SPA fallback. */
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain" };
   function serveApp(port) {
     const server = createHttp((req, res) => {

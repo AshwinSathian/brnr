@@ -55,6 +55,9 @@ BRNR does not integrate with any third-party analytics, advertising, or tracking
 
 The app performs all message encryption on the device, using third-party cryptography libraries. No private key ever leaves the device.
 
+### Cloudflare Turnstile
+When you start a new chat, the page runs Cloudflare Turnstile, a check that a person, not a script, is starting it. Turnstile loads from challenges.cloudflare.com, and Cloudflare processes signals from your browser under its [Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/). BRNR gets back only whether the check passed and does not save the result. Joining a chat does not run Turnstile.
+
 ---
 
 ## 6. Children's Privacy
@@ -78,4 +81,4 @@ ashwinsathyan19@gmail.com
 
 ---
 
-*This policy applies to the BRNR iOS and Android applications.*
+*This policy applies to the BRNR web app at chat.brnr.ashwinsathian.com and the site at brnr.ashwinsathian.com.*

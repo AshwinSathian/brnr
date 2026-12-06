@@ -28,7 +28,9 @@ export function floor(path, h) {
   const f = [];
   const csp = h.get("content-security-policy") ?? "";
   if (h.get("x-robots-tag") !== "noindex") f.push("x-robots-tag isn't noindex");
-  for (const d of ["frame-ancestors 'none'", "script-src 'self'", "object-src 'none'"]) if (!csp.split(/;\s*/).includes(d)) f.push(`CSP lacks ${d}`);
+  // Turnstile (adversarial review W3) is the one other origin a script or frame may come from.
+  const exact = ["frame-ancestors 'none'", "script-src 'self' https://challenges.cloudflare.com", "frame-src https://challenges.cloudflare.com", "object-src 'none'"];
+  for (const d of exact) if (!csp.split(/;\s*/).includes(d)) f.push(`CSP lacks ${d}`);
   if (!csp.split(/;\s*/).some((d) => d === "connect-src 'self'" || d.startsWith("connect-src 'self' "))) f.push("CSP connect-src doesn't start with 'self'");
   const age = Number(h.get("strict-transport-security")?.match(/max-age=(\d+); includeSubDomains/)?.[1] ?? 0);
   if (age < 31536000) f.push("HSTS under a year or without includeSubDomains");

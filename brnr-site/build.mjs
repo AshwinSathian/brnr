@@ -3,7 +3,7 @@
 // dependency: four pages from src/pages, one stylesheet inlined into each with its hash in the
 // CSP, two self-hosted fonts, and the plumbing files. The Ash & Ember tokens are copied from
 // brnr-web/src/index.css so the site and the app share one source.
-// Usage: node build.mjs   Then `npx -y wrangler@4.130.0 dev` serves dist/ as production does.
+// Usage: node build.mjs   Then `npx -y wrangler@4.171.0 dev` serves dist/ as production does.
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
