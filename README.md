@@ -20,7 +20,7 @@ BRNR encrypts with [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee) 2.0
 
 The web client and the server share one caller-side implementation of the library's flows in [`brnr-contracts/src/e2ee/`](brnr-contracts/src/e2ee/). The server accepts only protocol-3 clients and only canonical E2EE bodies of at most 16,384 bytes; there is no plaintext path. `brnr-mobile` is still on `brnr-e2ee` 1.1.0 and can't talk to protocol 3.
 
-**What this does *not* claim:** neither BRNR nor `brnr-e2ee` has had an independent security audit (scope: [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md)). Whoever serves the web app can read the invite in the link. Anyone holding the invite can join as the contact; only comparing safety numbers detects that. The server sees metadata (who is in which chat, timing, size buckets). Details and accepted limits in [SECURITY.md](SECURITY.md).
+**What this does *not* claim:** neither BRNR nor `brnr-e2ee` has had an independent security audit (scope: [`docs/external-security-audit-scope.md`](docs/external-security-audit-scope.md)). Whoever serves the web app can read the invite in the link. Anyone holding the invite can join as the contact; only comparing safety numbers detects that. The server sees metadata (who is in which chat, timing, size buckets, presence, typing, read receipts and which messages are view once). Details and accepted limits in [SECURITY.md](SECURITY.md).
 
 ---
 

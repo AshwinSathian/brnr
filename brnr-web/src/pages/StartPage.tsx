@@ -226,7 +226,8 @@ export function StartPage(): React.ReactElement {
             <summary className="helper">What our server sees</summary>
             <ul className="helper">
               <li>Your messages, encrypted. It can't read them, and they burn on the timer.</li>
-              <li>When messages are sent, and roughly how long they are.</li>
+              <li>When messages are sent, roughly how long they are, and which messages are view once.</li>
+              <li>When you're online or typing, and read receipts if they're on. It passes these on and doesn't store them.</li>
               <li>When you connect, which chat you're in, and your IP address, used only for rate limits and never saved by us.</li>
               <li>Messages you report, sealed so only our reviewer can open them.</li>
               <li>Cloudflare, which runs our server, keeps a 30-day recovery history of what it stores, still encrypted.</li>
