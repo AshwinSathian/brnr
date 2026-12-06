@@ -16,10 +16,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="$ROOT/brnr-web/.e2e"
-PORT=4175
+PORT="${E2E_PORT:-4175}"
 ORIGINS="http://127.0.0.1:$PORT,http://localhost:$PORT"
 WRANGLER=wrangler@4.171.0
-SPECS=(09-lifecycle 13-z-logic 14-z-ui 15-overhaul 16-e2ee-v3)
+SPECS=(09-lifecycle 13-z-logic 14-z-ui 15-overhaul 16-e2ee-v3 17-drops)
 mkdir -p "$STATE"
 chmod 700 "$STATE"
 
@@ -87,10 +87,11 @@ real() {
   # Two workers split the five files (each has its own client IP range, so per-IP limits don't
   # mix) to stay under C11's 600 s; one worker took 9.9 min.
   trap stop EXIT
-  start
   # C18 first: the binding, the IP, the Origin check and assets. Nothing else ran it, and the
-  # stack refused every socket with no check failing (adversarial review, 2026-12-06).
+  # stack refused every socket with no check failing (adversarial review, 2026-12-06). It starts
+  # and stops its own stack, so it runs before ours: after, it left Playwright a closed port.
   (cd "$ROOT" && node --test scripts/web-edge.test.mjs)
+  start
   cd "$ROOT/brnr-web"
   E2E_LOCAL_STACK=1 E2E_BASE_URL="http://127.0.0.1:$PORT" npx playwright test "${SPECS[@]/#/tests/e2e/}" --project=chromium --reporter=line --workers=2
 }

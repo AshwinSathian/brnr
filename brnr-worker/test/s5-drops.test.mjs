@@ -37,7 +37,7 @@ before(async () => {
     startWorker({
       vars: { VAPID_PUBLIC_KEY: VAPID_PUBLIC, VAPID_PRIVATE_KEY: vjwk.d, VAPID_SUBJECT: "mailto:test@example.com", TEST_PUSH_PREFIX: pushBase, DAILY_DROP_CAP: "1000" },
     }),
-    startWorker({ vars: { DAILY_DROP_CAP: "2" } }),
+    startWorker({ vars: { DAILY_DROP_CAP: "2", TEST_LIMITS: "on" } }),
   ]);
 });
 
@@ -49,7 +49,7 @@ after(async () => {
   }
 });
 
-const c = (w = worker) => client(w);
+const c = (w = worker, ip) => client(w, ip ? { ip } : {});
 
 async function dropHook(dropId, op, data = {}) {
   const r = await fetch(`${worker.base}/__test/drop`, {
@@ -61,10 +61,10 @@ async function dropHook(dropId, op, data = {}) {
   return r.json();
 }
 
-async function newDrop(kind, extra = {}, w = worker) {
+async function newDrop(kind, extra = {}, w = worker, ip) {
   const dropId = newId();
   const ownerSecret = newSecret();
-  const r = await c(w).post("/v1/drops", { kind, dropId, ownerSecretHash: sha256Hex(ownerSecret), ...extra });
+  const r = await c(w, ip).post("/v1/drops", { kind, dropId, ownerSecretHash: sha256Hex(ownerSecret), ...extra });
   return { dropId, ownerSecret, status: r.status, body: r.body };
 }
 
@@ -230,12 +230,20 @@ describe("creates", () => {
     assert.equal(again.status, 409);
   });
 
-  test("stop at the day's cap", async () => {
-    assert.equal((await newDrop("request", { ttl: "1h" }, capped)).status, 201);
-    assert.equal((await newDrop("alias", {}, capped)).status, 201);
-    const third = await newDrop("request", { ttl: "1h" }, capped);
-    assert.equal(third.status, 503);
-    assert.equal(third.body.code, "BUSY");
+  test("allow two a minute from one address", async () => {
+    const ip = "203.0.113.9";
+    assert.equal((await newDrop("request", { ttl: "1h" }, capped, ip)).status, 201);
+    assert.equal((await newDrop("alias", {}, capped, ip)).status, 201);
+    const third = await newDrop("request", { ttl: "1h" }, capped, ip);
+    assert.equal(third.status, 429);
+    assert.equal(third.body.code, "RATE_LIMITED");
+  });
+
+  test("stop at the day's cap, across addresses", async () => {
+    // The two above used it up.
+    const other = await newDrop("request", { ttl: "1h" }, capped, "203.0.113.10");
+    assert.equal(other.status, 503);
+    assert.equal(other.body.code, "BUSY");
   });
 
   test("push key is served only when VAPID is set", async () => {

@@ -58,13 +58,16 @@ chat knocked on which contact link: metadata, recorded in SECURITY.md.
 `/v1/drops/take` (owner) · `/v1/drops/read` (note) · `/v1/drops/manage` (owner: pause, resume,
 close, subscribe, unsubscribe).
 
-Creates count against `DAILY_DROP_CAP` (Quota, its own day counter). No Turnstile on create: an
-agent can't solve one. Push endpoints must be on a known push service host (no fetches to
+Creates are limited to 2 a minute per IP (`RL_DROP`) and count against `DAILY_DROP_CAP` (1,000,
+Quota, its own day counter). No Turnstile on create: an agent can't solve one. Many addresses
+together can still use up the day's drops; the cap and the account's spend limit bound the cost. Push endpoints must be on a known push service host (no fetches to
 arbitrary URLs). Pushes carry no payload, so no content or sender reaches the push service.
 
 ## Limits and known gaps
 
 - Pending MCP requests live in the MCP process's memory; a restart forgets them.
+- The drop's `take` answers 403 for a missing drop as for a wrong secret (an id alone confirms
+  nothing); `brnr-mcp`, which holds the right secret, reads 403 as expired.
 - Contact-link owner keys live in this browser's IndexedDB. Passkey (PRF) backup is next.
 - A request link is a phishing tool in the wrong hands; the page says plainly that BRNR doesn't
   know who made the request.

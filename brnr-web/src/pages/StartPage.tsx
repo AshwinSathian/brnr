@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, Settings } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -221,6 +221,10 @@ export function StartPage(): React.ReactElement {
             </div>
             <p id="join-error" className="error-text" role="status">{codeError}</p>
           </form>
+
+          <Link to="/links" className="settings-link start-links">
+            Contact links, secret requests and notes that burn
+          </Link>
 
           <details className="start-server">
             <summary className="helper">What our server sees</summary>

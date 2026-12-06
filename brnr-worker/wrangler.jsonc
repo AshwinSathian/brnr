@@ -34,7 +34,8 @@
     "REPORT_PUBLIC_KEY": "7M8XmZ7JHxu-HKVNS1oBrrpwaAfbPPK1bsF_GH-dAgE",
     // New drops (request links, notes, contact links) a UTC day, across all users
     // (docs/plans/drops). Creates need no Turnstile, since agents make them.
-    "DAILY_DROP_CAP": "200",
+    // A cost backstop: RL_DROP below is what stops one address from using it up.
+    "DAILY_DROP_CAP": "1000",
     // Contact-link pushes (RFC 8292). The private half is a secret, kept in the owner's Keychain
     // as brnr-vapid-private-key: `wrangler secret put VAPID_PRIVATE_KEY`.
     "VAPID_PUBLIC_KEY": "BFEGKholyvG-dpmWel0m-0jbb67M76UdYGMV9tTgdpL1t5Lo7UMD7dwFVyu78MHXNDEPV_TyTnJX5BCql5oyf0Y",
@@ -47,6 +48,13 @@
       "name": "RL_ROOM",
       "namespace_id": "5101",
       "simple": { "limit": 10, "period": 60 },
+    },
+    // New drops per IP (docs/plans/drops): 2 a minute, so one address needs 8 hours to reach
+    // DAILY_DROP_CAP. Many addresses still can; the cap and the account's spend limit bound the cost.
+    {
+      "name": "RL_DROP",
+      "namespace_id": "5102",
+      "simple": { "limit": 2, "period": 60 },
     },
   ],
   "durable_objects": {

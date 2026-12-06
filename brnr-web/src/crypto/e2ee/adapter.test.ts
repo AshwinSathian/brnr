@@ -423,7 +423,7 @@ describe("per-chat identity (D3)", () => {
     await createdHere(CHAT);
     const current = chatDbName((await getSeat(CHAT))!);
     const old = ["brnr-e2ee-v2", "brnr-e2ee-v2:5f0c", "brnr-seats", "brnr-seats-2"];
-    const kept = ["brnr-chat:stray", "other-app", "brnrish"];
+    const kept = ["brnr-chat:stray", "other-app", "brnrish", "brnr-links"];
     for (const name of [...old, ...kept]) (await otherTab(name, true)).close();
     await resetForTests();
     await sweepEndedChats();

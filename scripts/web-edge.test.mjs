@@ -27,7 +27,7 @@ import { ChatEvents, client, openChat } from "../brnr-worker/test/harness.mjs";
 const ROOT = resolve(import.meta.dirname, "..");
 const STACK = join(ROOT, "scripts/e2e-stack.sh");
 const DIST = join(ROOT, "brnr-web/dist-e2e");
-const PORT = 4175;
+const PORT = Number(process.env.E2E_PORT ?? 4175);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ORIGIN = BASE;
 const app = { base: BASE, wsBase: BASE.replace("http", "ws") };

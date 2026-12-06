@@ -339,10 +339,10 @@ function pushEndpointOk(endpoint: unknown, env: WorkerEnv): endpoint is string {
 }
 
 /**
- * POST /v1/drops. No Turnstile: an agent can't solve one. The day's cap and the per-IP limit
- * bound what a script can make. A note brings its ciphertext; the drop id is the client's, random.
+ * POST /v1/drops. No Turnstile: an agent can't solve one. RL_DROP (2 a minute per IP) keeps one
+ * address from using up the day's cap; the cap bounds the cost. A note brings its ciphertext; the drop id is the client's, random.
  */
-async function createDrop(request: Request, env: Env): Promise<Response> {
+async function createDrop(request: Request, env: WorkerEnv): Promise<Response> {
   const b = await readBody(request);
   const kind = b?.kind as DropKind;
   if (
@@ -356,6 +356,9 @@ async function createDrop(request: Request, env: Env): Promise<Response> {
     (kind === "note" ? !isSealed(b.note) : b.note !== undefined)
   )
     return json({ error: "bad request" }, 400);
+  // ipKey can't be null here: the fetch handler refused that request already.
+  const limitsOff = env.TEST_HOOKS === "1" && env.TEST_LIMITS === "off";
+  if (!limitsOff && !(await env.RL_DROP.limit({ key: ipKey(request) ?? "" })).success) return json({ code: "RATE_LIMITED" }, 429);
   if (!(await dropQuota(env).take(Number(env.DAILY_DROP_CAP)))) return json({ code: "BUSY" }, 503);
   const created = await (await dropFor(env, b.dropId)).create({
     kind,

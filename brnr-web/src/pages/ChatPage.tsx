@@ -32,6 +32,7 @@ import { Button } from "../components/ui/Button";
 import { SettingsDrawer } from "../components/settings/SettingsDrawer";
 import { ToastContainer, useToast } from "../components/ui/Toast";
 import { usePreferences } from "../hooks/usePreferences";
+import { useKnock } from "../lib/useKnock";
 
 /**
  * What the status region says (L3): the contact's comings and goings. The joined moment is in
@@ -520,6 +521,8 @@ function ChatRoom({ chatId }: { chatId: string }): React.ReactElement {
 
   // The link carries the invite, so it exists only once the server holds our bundle (SPEC §16 item 4).
   const inviteLink = state.invite ? chatLink(chatId, state.chatTtl, state.invite) : null;
+  // A chat started from someone's contact link tells them once the invite exists (docs/plans/drops).
+  useKnock(chatId, state.invite, state.chatTtl, showToast);
 
   const handleShare = useCallback(() => {
     if (!inviteLink) return;

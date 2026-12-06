@@ -15,6 +15,7 @@
  * authenticates the creator and psk the joiner; there is nothing to pin. Error codes stay on
  * this device (§16 item 8).
  */
+import { LINKS_DB } from "../../lib/links";
 import {
   openConversation,
   PREKEY_ID,
@@ -349,13 +350,14 @@ async function heldSeats(): Promise<Set<string>> {
 let launchSwept = false;
 
 /**
- * Deletes every `brnr-*` database that isn't a current name: state from an older protocol is
+ * Deletes every `brnr-*` database that isn't a current name (a chat's, the seats', or this
+ * browser's links, lib/links.ts): state from an older protocol is
  * deleted, not migrated (parseState refuses it). Once per launch.
  */
 async function sweepOldDatabases(): Promise<void> {
   if (typeof indexedDB.databases !== "function") return;
   for (const { name } of await indexedDB.databases()) {
-    if (!name?.startsWith("brnr-") || name.startsWith(`${DB_PREFIX}:`) || name === SEATS_DB) continue;
+    if (!name?.startsWith("brnr-") || name.startsWith(`${DB_PREFIX}:`) || name === SEATS_DB || name === LINKS_DB) continue;
     await deleteDb(name).catch((err: unknown) => {
       // Held open by an old tab: the next launch tries again.
       if (!(err instanceof Error && err.message === "FORGET_BLOCKED")) throw err;
