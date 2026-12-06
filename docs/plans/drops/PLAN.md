@@ -63,12 +63,35 @@ Quota, its own day counter). No Turnstile on create: an agent can't solve one. M
 together can still use up the day's drops; the cap and the account's spend limit bound the cost. Push endpoints must be on a known push service host (no fetches to
 arbitrary URLs). Pushes carry no payload, so no content or sender reaches the push service.
 
+## Passkey backup (kind `vault`)
+
+Contact-link keys live in one browser's IndexedDB. A passkey backs them up:
+
+1. `/links` makes a discoverable passkey with the WebAuthn PRF extension, evaluated with the fixed
+   salt `"brnr-vault v1"`. A fixed salt gives the same 32-byte output on every device the passkey
+   syncs to.
+2. `vaultFrom(prf)`: HKDF-SHA256 gives the vault's drop id (16 bytes), owner secret (32) and key
+   (32), with info `brnr-vault v1|id`, `|owner` and `|key`. None of them leave the browser, except
+   SHA-256 of the owner secret, sent once at create.
+3. The vault holds one item: `{v:1, links:[{dropId, ownerSecret, sk, label, createdAt}]}` sealed
+   as `nonce24‖XChaCha20-Poly1305(key, ad="brnr-vault v1|"+dropId)`. `POST /v1/drops/save`
+   replaces it, with the owner secret. `take` hands it back without deleting it. Either restarts
+   the 30-day idle clock.
+4. Restore: any passkey for the site, same salt, same three values, then take, open and merge.
+   Each link is rebuilt from its key (`publicKeyOf(sk)`), never taken from the backup as text.
+
+This browser keeps the vault's three values, next to the links' keys, so making or closing a
+link updates the backup. There is no server-side WebAuthn check: the PRF-derived owner secret is
+the only proof, as for every other drop. Vault creates count against `RL_DROP`, so a person who
+makes two links and backs up within one minute is told to wait a minute.
+
 ## Limits and known gaps
 
 - Pending MCP requests live in the MCP process's memory; a restart forgets them.
 - The drop's `take` answers 403 for a missing drop as for a wrong secret (an id alone confirms
   nothing); `brnr-mcp`, which holds the right secret, reads 403 as expired.
-- Contact-link owner keys live in this browser's IndexedDB. Passkey (PRF) backup is next.
+- Contact-link owner keys live in this browser's IndexedDB, plus a passkey backup if made.
+  Passkeys without PRF (some security keys, older platforms) can't back up.
 - A request link is a phishing tool in the wrong hands; the page says plainly that BRNR doesn't
   know who made the request.
 - No URL-mode elicitation in brnr-mcp yet; the tool returns the link for the agent to show.

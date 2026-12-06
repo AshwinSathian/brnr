@@ -55,6 +55,17 @@ export async function createAlias(label: string): Promise<OwnedDrop> {
   return { dropId, kind: "alias", ownerSecret, sk, pk, link: aliasLink(location.origin, dropId, pk), label, createdAt: Date.now() };
 }
 
+/** A passkey backup's vault; its id and secret come from the passkey, so a retry finds it there (409). */
+export async function createVault(v: { dropId: string; ownerSecret: string }): Promise<void> {
+  try {
+    await apiPost("drops", { kind: "vault", dropId: v.dropId, ownerSecretHash: await secretHash(v.ownerSecret) });
+  } catch (err) {
+    if ((err as { code?: string }).code !== "EXISTS") throw err;
+  }
+}
+export const saveVaultItem = (v: { dropId: string; ownerSecret: string }, sealed: string) =>
+  apiPost<DropStatusDto>("drops/save", { dropId: v.dropId, ownerSecret: v.ownerSecret, sealed });
+
 export const dropStatus = (dropId: string) => apiPost<DropStatusDto>("drops/status", { dropId });
 export const putAnswer = (dropId: string, sealed: string) => apiPost<{ ok: true }>("drops/put", { dropId, sealed });
 export const readNote = (dropId: string) => apiPost<{ note: string }>("drops/read", { dropId });

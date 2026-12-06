@@ -25,6 +25,7 @@ import {
   DROP_MAX_SEALED_CHARS,
   DROP_SECRET_REGEX,
   DROP_TTL_OPTIONS,
+  dropHasTtl,
   dropRef,
   isPushEndpoint,
   secretHash,
@@ -48,7 +49,7 @@ export { Drop } from "./drop";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
 const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block", "/v1/chats/reports"]);
-const DROP_PATHS = new Set(["/v1/drops", "/v1/drops/status", "/v1/drops/put", "/v1/drops/knock", "/v1/drops/take", "/v1/drops/read", "/v1/drops/manage"]);
+const DROP_PATHS = new Set(["/v1/drops", "/v1/drops/status", "/v1/drops/put", "/v1/drops/knock", "/v1/drops/take", "/v1/drops/read", "/v1/drops/manage", "/v1/drops/save"]);
 const ADMIN_REPORTS = "/v1/admin/reports";
 /** REST bodies are small; anything bigger is refused before it is parsed. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -351,8 +352,7 @@ async function createDrop(request: Request, env: WorkerEnv): Promise<Response> {
     !isDropId(b.dropId) ||
     typeof b.ownerSecretHash !== "string" ||
     !SEAT_SECRET_HASH_REGEX.test(b.ownerSecretHash) ||
-    (kind !== "alias" && !(DROP_TTL_OPTIONS as readonly unknown[]).includes(b.ttl)) ||
-    (kind === "alias" && b.ttl !== undefined) ||
+    (dropHasTtl(kind) ? !(DROP_TTL_OPTIONS as readonly unknown[]).includes(b.ttl) : b.ttl !== undefined) ||
     (kind === "note" ? !isSealed(b.note) : b.note !== undefined)
   )
     return json({ error: "bad request" }, 400);
@@ -363,7 +363,7 @@ async function createDrop(request: Request, env: WorkerEnv): Promise<Response> {
   const created = await (await dropFor(env, b.dropId)).create({
     kind,
     ownerHash: b.ownerSecretHash,
-    ...(kind === "alias" ? {} : { ttl: b.ttl as DropTtlOption }),
+    ...(dropHasTtl(kind) ? { ttl: b.ttl as DropTtlOption } : {}),
     ...(kind === "note" ? { note: b.note as string } : {}),
   });
   return created ? json({ ok: true }, 201) : json({ code: "EXISTS" }, 409);
@@ -418,6 +418,14 @@ async function dropRead(request: Request, env: Env): Promise<Response> {
   if (!b || !isDropId(b.dropId)) return json({ error: "bad request" }, 400);
   const r = await (await dropFor(env, b.dropId)).read();
   return r.ok ? json({ note: r.value }) : dropRefusal(r.code);
+}
+
+/** A vault's backup (docs/plans/drops/PLAN.md, "Passkey backup"): sealed by its owner, replaced whole. */
+async function dropSave(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId) || !isDropSecret(b.ownerSecret) || !isSealed(b.sealed)) return json({ error: "bad request" }, 400);
+  const r = await (await dropFor(env, b.dropId)).save(await secretHash(b.ownerSecret), b.sealed);
+  return r.ok ? json(r.value) : dropRefusal(r.code);
 }
 
 const MANAGE_OPS: readonly DropManageOp[] = ["pause", "resume", "close", "subscribe", "unsubscribe"];
@@ -499,6 +507,7 @@ export default {
     if (path === "/v1/drops/take") return dropTake(request, env);
     if (path === "/v1/drops/read") return dropRead(request, env);
     if (path === "/v1/drops/manage") return dropManage(request, env);
+    if (path === "/v1/drops/save") return dropSave(request, env);
     if (admin) return adminReports(request, env);
     return availability(request, env);
   },

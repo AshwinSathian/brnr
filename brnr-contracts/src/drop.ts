@@ -3,8 +3,10 @@
  * server primitive. The crypto lives in ./seal (ESM only); this file is shared with the Worker.
  */
 
-export const DROP_KINDS = ["request", "note", "alias"] as const;
+export const DROP_KINDS = ["request", "note", "alias", "vault"] as const;
 export type DropKind = (typeof DROP_KINDS)[number];
+/** Requests and notes live for a chosen ttl; contact links and vaults until 30 days idle. */
+export const dropHasTtl = (kind: DropKind): boolean => kind === "request" || kind === "note";
 
 /** 16 random bytes, base64url without padding. */
 export const DROP_ID_REGEX = /^[A-Za-z0-9_-]{22}$/;

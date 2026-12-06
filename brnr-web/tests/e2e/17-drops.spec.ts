@@ -205,3 +205,64 @@ test("damaged links say so and call nothing", async ({ browser }) => {
     expect(seen.slice(before).filter((s) => s.includes("/v1/"))).toEqual([]);
   }
 });
+
+test("passkey backup: links survive this browser's data being cleared, restored from the passkey", async ({ browser, baseURL }) => {
+  // WebAuthn refuses an IP address as the site, so this test runs on localhost.
+  const origin = new URL(baseURL ?? "http://127.0.0.1:4175");
+  origin.hostname = "localhost";
+  const owner = await openPage(browser);
+  const cdp = await owner.context().newCDPSession(owner);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+  });
+
+  // RL_DROP (2 creates) and RL_ROOM (10 requests) are per address per minute: a new address stands
+  // in for the minute passing.
+  const nextMinute = () => owner.context().setExtraHTTPHeaders({ "cf-connecting-ip": `10.18.${ipRun}.${ipSeq++ & 255}` });
+  await owner.goto(new URL("/links", origin).href);
+  await expect(owner.getByRole("button", { name: "Back up with a passkey" })).toHaveCount(0); // nothing to back up yet
+  for (const name of ["Bike listing", "Profile"]) {
+    await owner.getByLabel("New contact link").fill(name);
+    await owner.getByRole("button", { name: "Make", exact: true }).click();
+    await expect(owner.getByText(name, { exact: true })).toBeVisible();
+  }
+  const links = await owner.locator(".links-item .links-url").allTextContents();
+  await nextMinute();
+  await owner.getByRole("button", { name: "Back up with a passkey" }).click();
+  await expect(owner.getByText("Backed up to a passkey.", { exact: false })).toBeVisible();
+
+  // A third link after backing up joins the backup.
+  await owner.getByLabel("New contact link").fill("Flyer");
+  await owner.getByRole("button", { name: "Make", exact: true }).click();
+  await expect(owner.getByText("Flyer", { exact: true })).toBeVisible();
+  const all = await owner.locator(".links-item .links-url").allTextContents();
+  expect(all).toHaveLength(3);
+  expect(all).toEqual(expect.arrayContaining(links));
+
+  // Site data cleared: the links are gone from this browser.
+  await owner.evaluate(() => new Promise((r) => { const d = indexedDB.deleteDatabase("brnr-links"); d.onsuccess = d.onerror = d.onblocked = r; }));
+  await nextMinute();
+  await owner.reload();
+  await expect(owner.locator(".links-item")).toHaveCount(0);
+
+  await owner.getByRole("button", { name: "Restore from a passkey" }).click();
+  await expect(owner.getByText("Restored 3 contact links.")).toBeVisible();
+  expect((await owner.locator(".links-item .links-url").allTextContents()).sort()).toEqual([...all].sort());
+
+  // Closing a link takes it out of the backup: the next restore brings back the other two.
+  await nextMinute();
+  owner.once("dialog", (d) => void d.accept());
+  await owner.getByRole("listitem").filter({ hasText: "Profile" }).getByRole("button", { name: "Close" }).click();
+  await expect(owner.locator(".links-item")).toHaveCount(2);
+  await owner.evaluate(() => new Promise((r) => { const d = indexedDB.deleteDatabase("brnr-links"); d.onsuccess = d.onerror = d.onblocked = r; }));
+  await nextMinute();
+  await owner.reload();
+  await owner.getByRole("button", { name: "Restore from a passkey" }).click();
+  await expect(owner.getByText("Restored 2 contact links.")).toBeVisible();
+  await expect(owner.getByText("Profile", { exact: true })).toHaveCount(0);
+  // No key or label left the browser in the clear.
+  for (const l of all) expect(seen.filter((s) => s.includes(l.split("#")[1] ?? "x"))).toEqual([]);
+  expect(seen.filter((s) => s.includes("Bike listing"))).toEqual([]);
+  expect(serverStored({ label: "Bike listing" })).toEqual([]);
+});
