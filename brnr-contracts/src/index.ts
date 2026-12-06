@@ -10,3 +10,4 @@ export * from "./ws/chat.events";
 export * from "./ws/chat.types";
 export * from "./e2ee";
 export * from "./nickname";
+export * from "./ws/frames";

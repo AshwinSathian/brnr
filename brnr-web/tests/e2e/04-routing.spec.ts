@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { goToChat, goToStart, makeInvite, mockAuth, mockChatAvailability, randomChatId, observe } from "./helpers";
+import { goToChat, goToStart, makeInvite, mockApi, mockChatAvailability, randomChatId, observe } from "./helpers";
 
 test.describe("Routing & Deep Links", () => {
   test("/start always shows start page", async ({ page }) => {
@@ -14,7 +14,7 @@ test.describe("Routing & Deep Links", () => {
   });
 
   test("first visit (no prefs) lands on Start, with no onboarding", async ({ page }) => {
-    await mockAuth(page);
+    await mockApi(page);
     await page.goto("/");
     await expect(page.locator("text=Start a chat")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/let's go|how it works|your identity/i)).toHaveCount(0);
@@ -40,15 +40,15 @@ test.describe("Routing & Deep Links", () => {
       asked.push(r.request().url());
       return r.fulfill({ status: 200, contentType: "text/html", body: "<title>site</title>" });
     });
-    await mockAuth(page);
+    await mockApi(page);
     await page.goto("/privacy");
     await expect(page).toHaveURL("https://brnr.ashwinsathian.com/privacy");
     expect(asked).toEqual(["https://brnr.ashwinsathian.com/privacy"]);
   });
 
-  // Before the tap the page may only ask whether the chat can be joined (sign-in and the
-  // availability check, which claims nothing); the seat is claimed on /chat after the tap.
-  const CHECK_ONLY = /\/v1\/(auth\/burner|chats\/availability)$/;
+  // Before the tap the page may only ask whether the chat can be joined (the availability check,
+  // which claims nothing); the seat is claimed on /chat after the tap.
+  const CHECK_ONLY = /\/v1\/chats\/availability$/;
 
   test("/c#<link> keeps the invite out of every request and claims nothing before the tap", async ({ page }) => {
     await goToStart(page);

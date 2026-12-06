@@ -10,8 +10,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
  */
 export type Connectivity = "offline" | "server-down" | "degraded" | "unreachable" | null;
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
-const STATUS_URL = `${API_BASE}/__brnr/status`;
+/** On this origin; the app's Worker hands it to BRNR's (S6). */
+const STATUS_URL = "/__brnr/status";
 const FIRST_WAIT_S = 15;
 const MAX_WAIT_S = 120;
 

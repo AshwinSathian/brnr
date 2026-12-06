@@ -395,7 +395,17 @@ export async function sweepEndedChats(now = Date.now()): Promise<void> {
  * sends (by messageId or clientMessageId), plus view-once burns the server hasn't confirmed
  * (COR-9). In the chat's database, so every tab sees them and they go with the chat.
  */
-export type LocalView = { hidden: string[]; burns: string[]; deletes?: string[] };
+export type LocalView = { hidden: string[]; burns: string[]; deletes?: string[]; nicknames?: Nicknames };
+/**
+ * Nicknames travel inside E2EE as hidden controls (cf-backend plan, Blind storage), and a control
+ * expires on the server like any message, so each side keeps the last ones here: its own, to send
+ * again, and the contact's, to show after a reload.
+ */
+/**
+ * `sent` and `sentExpiresAt`: the server id and expiry of our last nickname control, which goes
+ * again only once the room no longer holds it.
+ */
+export type Nicknames = { mine?: string; peer?: string; sent?: string; sentExpiresAt?: string };
 
 export async function loadLocal(chatId: ChatId): Promise<LocalView> {
   return (await (await ctx(chatId)).store.getValue<LocalView>(LOCAL_KEY)) ?? { hidden: [], burns: [] };
@@ -403,7 +413,12 @@ export async function loadLocal(chatId: ChatId): Promise<LocalView> {
 
 export async function saveLocal(chatId: ChatId, view: LocalView): Promise<void> {
   // ponytail: the newest 1000 hidden ids (a hidden send keeps two); a chat holds at most 500 live messages.
-  await (await ctx(chatId)).store.setValue(LOCAL_KEY, { hidden: view.hidden.slice(-1000), burns: view.burns, deletes: view.deletes ?? [] });
+  await (await ctx(chatId)).store.setValue(LOCAL_KEY, {
+    hidden: view.hidden.slice(-1000),
+    burns: view.burns,
+    deletes: view.deletes ?? [],
+    ...(view.nicknames ? { nicknames: view.nicknames } : {}),
+  });
 }
 
 // ── Keys and the one session ─────────────────────────────────────────────────
@@ -489,7 +504,8 @@ export type DecryptOutcome =
    * `accepted`: this message founded the session here (the creator answers with its connect).
    */
   | Readonly<{ kind: "text"; text: string; message: MessageV3; messageKey: Uint8Array; accepted: boolean }>
-  | Readonly<{ kind: "control"; accepted: boolean }>
+  /** `text`: the control itself (`{"_brnrControl": …}`), never shown. */
+  | Readonly<{ kind: "control"; accepted: boolean; text: string }>
   /** The stored session doesn't parse: the chat can't continue here (SPEC §8). */
   | Readonly<{ kind: "lost" }>
   /** `code` is for local decisions and tests only; never send it to the server (SPEC §16 item 8). */
@@ -512,7 +528,7 @@ export async function decryptIncoming(chatId: ChatId, senderDeviceId: string, bo
   const r = await receiveMessage(c, chatId, senderDeviceId, message);
   if (!r.ok) return { kind: "failed", code: r.code };
   return r.control
-    ? { kind: "control", accepted: r.accepted }
+    ? { kind: "control", accepted: r.accepted, text: r.text }
     : { kind: "text", text: r.text, message, messageKey: r.messageKey, accepted: r.accepted };
 }
 

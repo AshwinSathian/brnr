@@ -76,7 +76,7 @@ test.describe("@foundation motion and press", () => {
 });
 
 // ── Real sockets ────────────────────────────────────────────────────────────
-// Each context sends its own CF-Connecting-IP, so the test API's per-IP budgets don't run out.
+// Each context sends its own CF-Connecting-IP, so brnr-worker's per-IP limit doesn't run out.
 let ipSeq = 0;
 async function openPage(browser: Browser, opts: BrowserContextOptions = {}): Promise<Page> {
   const ip = `10.15.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
@@ -696,8 +696,9 @@ test.describe("@overlay overlays and transitions", () => {
       const [p1] = await pair(browser, { viewport: { width: 390, height: 760 } });
       await p1.getByRole("button", { name: "Safety number: not verified" }).click();
       const dialog = p1.getByRole("dialog", { name: "Safety number" });
-      await expect(dialog.locator(".btn-primary")).toHaveText(/Show QR|Scan their QR/);
-      await expect(dialog.getByRole("button", { name: "They match. Mark verified." })).toHaveClass(/btn-secondary/);
+      // Marking verified leads and the QR is the quieter step (84c9273, owner 2026-12-06).
+      await expect(dialog.locator(".btn-primary")).toHaveText("They match. Mark verified.");
+      await expect(dialog.getByRole("button", { name: /Show QR|Scan their QR/ }).first()).toHaveClass(/btn-secondary/);
       // The axe pass for this dialog lives here: it needs real keys (07's mocked chat has none).
       await settle(p1);
       const v = (await new AxeBuilder({ page: p1 }).analyze()).violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(" ")).join(", ")}`);

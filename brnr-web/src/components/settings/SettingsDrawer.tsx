@@ -87,7 +87,7 @@ export function SettingsDrawer({
           <Section title="This chat">
             <label htmlFor={nickId} className="toggle-label">Nickname</label>
             <p id={nickHelpId} className="body-text settings-help">
-              Shown only in this chat. It isn't end-to-end encrypted, so our server can see it.
+              Shown only to them, in this chat. It's end-to-end encrypted, like your messages.
             </p>
             <input
               id={nickId}

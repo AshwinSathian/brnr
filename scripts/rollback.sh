@@ -15,7 +15,7 @@ if [[ "$1" == web ]]; then
   id=${2:-$(node -e 'import("./scripts/release.mjs").then((m) => console.log(m.previous("brnr-web") ?? ""))')}
   [[ -n "$id" && -f "brnr-web/releases/$id/_headers" ]] || {
     echo "release '${id}' has no _headers (built before chat.brnr.): roll the Worker back with" >&2
-    echo "  (cd brnr-web && npx -y wrangler@4.130.0 rollback -m '<why>')" >&2
+    echo "  (cd brnr-web && npx -y wrangler@4.171.0 rollback -m '<why>')" >&2
     exit 1
   }
   set -- web "$id"

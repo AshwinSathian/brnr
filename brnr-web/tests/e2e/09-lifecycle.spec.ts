@@ -2,8 +2,8 @@ import { test, expect, type Browser, type BrowserContext, type Page } from "@pla
 import AxeBuilder from "@axe-core/playwright";
 import { PREFS_KEY, chatAction, copyInviteLink, observe, settle } from "./helpers";
 
-// Real sockets against the local test stack (DEVELOPMENT.md, "Live dist"):
-// dist-e2e on :4175 and the test API with JWT_ACCESS_TTL_SEC=60 and SESSION_GRACE_SEC=5.
+// Real sockets against the local test stack (DEVELOPMENT.md, "Local test stack"): dist-e2e and
+// brnr-web's script on :4175, with brnr-worker behind its binding and SESSION_GRACE_SEC=5.
 // Never against production.
 test.skip(process.env.E2E_LOCAL_STACK !== "1", "needs the local test stack");
 
@@ -31,8 +31,8 @@ async function openPage(browser: Browser): Promise<Page> {
   });
   contexts.push(ctx);
   ctx.on("request", (r) => seen.push(r.url().split("#")[0] ?? ""));
-  // Each context is its own client: the test API, like production behind cloudflared, trusts
-  // CF-Connecting-IP from a loopback peer. Otherwise every context shares one IP's limits.
+  // Each context is its own client: brnr-worker keys its per-IP limit on CF-Connecting-IP, which
+  // reaches it through the binding as sent. Otherwise every context shares one IP's limits.
 
   await ctx.addInitScript((key: string) => {
     localStorage.setItem(key, JSON.stringify({ themeMode: "dark", showReadReceipts: true }));

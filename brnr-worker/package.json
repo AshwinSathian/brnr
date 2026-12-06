@@ -1,0 +1,23 @@
+{
+  "name": "brnr-worker",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "BRNR's backend: one Worker and one Durable Object per chat (docs/plans/cf-backend).",
+  "scripts": {
+    "types": "npx -y wrangler@4.171.0 types",
+    "typecheck": "npm run types && tsc --noEmit",
+    "guards": "node scripts/guards.mjs",
+    "check": "npm run guards && npm run typecheck",
+    "test": "node --test --test-timeout=300000 test/s1-chat.test.mjs test/leak.test.mjs test/s2-lifecycle.test.mjs test/s2-property.test.mjs test/s2-leak.test.mjs test/s3-security.test.mjs test/s3-budget.test.mjs test/s4-reports.test.mjs",
+    "mutate": "node test/mutate.mjs",
+    "dev": "npx -y wrangler@4.171.0 dev --local --port 8792"
+  },
+  "dependencies": {
+    "@brnr/contracts": "1.0.0",
+    "brnr-e2ee": "2.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

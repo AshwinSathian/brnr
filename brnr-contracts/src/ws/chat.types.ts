@@ -120,7 +120,8 @@ export type ChatParticipantPayload = Readonly<{
   nickname?: string;
 }>;
 
-export type ChatEndReason = "left" | "absent" | "wiped" | "frozen" | "expired";
+/** `limit`: the chat used up its invocation budget (cf-backend plan, Costs decision). */
+export type ChatEndReason = "left" | "absent" | "wiped" | "frozen" | "expired" | "limit";
 
 export type HelloOk = Readonly<{
   ok: true;

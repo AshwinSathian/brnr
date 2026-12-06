@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, makeInvite, mockAuth, mockChatAvailability, PREFS_KEY, observe } from "./helpers";
+import { goToStart, makeInvite, mockApi, mockChatAvailability, PREFS_KEY, observe } from "./helpers";
 
 test.describe("Start Page", () => {
   test.beforeEach(async ({ page }) => {
@@ -130,12 +130,14 @@ test.describe("Start Page", () => {
   test("What our server sees, in a disclosure", async ({ page }) => {
     await page.getByText("What our server sees").click();
     await expect(page.getByText("Your messages, encrypted.", { exact: false })).toBeVisible();
-    await expect(page.getByText("Your nickname, if you set one.")).toBeVisible();
+    await expect(page.getByText("Messages you report, sealed so only our reviewer can open them.")).toBeVisible();
+    // Nicknames travel inside the encrypted messages now (cf-backend S5), so the server never sees one.
+    await expect(page.getByText(/nickname/i)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "https://brnr.ashwinsathian.com/privacy");
   });
 });
 
-test.describe("Boot without sign-in (WQ-4)", () => {
+test.describe("No sign-in (WQ-4, cf-backend Auth)", () => {
   test("/ renders without calling the API", async ({ page }) => {
     const api: string[] = [];
     page.on("request", (r) => {
@@ -148,7 +150,7 @@ test.describe("Boot without sign-in (WQ-4)", () => {
   });
 
   test("a busy API (429) gets its own words, and the page stays usable", async ({ page }) => {
-    await page.route("**/v1/auth/burner", (r) => r.fulfill({ status: 429, body: "{}" }));
+    await page.route("**/v1/chats", (r) => r.fulfill({ status: 429, contentType: "application/json", body: '{"code":"RATE_LIMITED"}' }));
     await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ themeMode: "dark" })), PREFS_KEY);
     await page.goto("/");
     await page.getByRole("button", { name: "Start a chat" }).click();
@@ -156,20 +158,22 @@ test.describe("Boot without sign-in (WQ-4)", () => {
     await expect(page.getByRole("button", { name: "Start a chat" })).toBeEnabled();
   });
 
-  test("an unreachable API says check your connection, after retrying", async ({ page }) => {
+  // Was "after retrying" (3 tries): the retries were the burner mint's. A create isn't retried,
+  // since a lost answer may already have spent one of the day's chats.
+  test("an unreachable API says check your connection", async ({ page }) => {
     let tries = 0;
-    await page.route("**/v1/auth/burner", (r) => {
+    await page.route("**/v1/chats", (r) => {
       tries++;
       return r.abort("connectionrefused");
     });
     await page.goto("/");
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page.getByText("Couldn't start a chat. Check your connection, then try again.")).toBeVisible({ timeout: 10_000 });
-    expect(tries).toBe(3);
+    expect(tries).toBe(1);
   });
 
-  test("signs in on the first action, then creates the chat", async ({ page }) => {
-    await mockAuth(page);
+  test("the first action creates the chat, with no sign-in before it", async ({ page }) => {
+    await mockApi(page);
     const order: string[] = [];
     page.on("request", (r) => {
       if (r.url().includes("/v1/") && r.method() === "POST") order.push(new URL(r.url()).pathname);
@@ -177,6 +181,7 @@ test.describe("Boot without sign-in (WQ-4)", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page).toHaveURL(/\/chat$/);
-    expect(order.slice(0, 2)).toEqual(["/v1/auth/burner", "/v1/chats"]);
+    expect(order.slice(0, 1)).toEqual(["/v1/chats"]);
+    expect(order.filter((p) => p.startsWith("/v1/auth/") || p.startsWith("/v1/devices/"))).toEqual([]);
   });
 });

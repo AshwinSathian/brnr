@@ -1,21 +1,27 @@
-// The web app at chat.brnr.ashwinsathian.com: static assets only, no Worker script.
-// `npm -w brnr-web run deploy` builds a release (scripts/release.mjs switches dist to it, which
-// PM2 also serves on brnr. until S4 of docs/plans/brand-site) and uploads that same dist here.
-// Headers are in public/_headers. Rollback: scripts/rollback.sh web (MAINTENANCE.md).
+// The web app at chat.brnr.ashwinsathian.com: static assets, plus a small script (src/worker.ts)
+// that runs only for /v1/* and /__brnr/status and hands them to brnr-worker over a service binding
+// (docs/plans/cf-backend, Worker-to-Worker), so the app calls its own origin. Static assets never
+// invoke it. `npm -w brnr-web run deploy` builds a release (scripts/release.mjs switches dist to
+// it) and uploads that same dist here. Headers are in public/_headers. Rollback:
+// scripts/rollback.sh web (MAINTENANCE.md).
 {
   "name": "brnr-web",
   // The owner's personal account; the login also reaches another, and a deploy must not prompt.
   "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
   "compatibility_date": "2026-09-15",
+  "main": "src/worker.ts",
   "assets": {
     "directory": "./dist",
     // Every app route (/start, /chat, /c, /privacy, anything unknown) gets index.html.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Only these reach the script; scripts/web-edge.test.mjs (C18) holds the list.
+    "run_worker_first": ["/v1/*", "/__brnr/status"]
   },
+  "services": [{ "binding": "API", "service": "brnr-worker" }],
   "routes": [{ "pattern": "chat.brnr.ashwinsathian.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
   // Off (ZSEC-3): Cloudflare kept sampled request logs for 3 days, longer than the Privacy page
-  // promises. Static asset requests need none.
+  // promises, and the script's would hold IPs and paths.
   "observability": { "enabled": false }
 }

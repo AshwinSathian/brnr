@@ -9,11 +9,6 @@ export const PREFS_KEY = "brnr.web.prefs";
  */
 export const observe = (page: Page, ms: number) => page.waitForTimeout(ms);
 
-// Fake tokens for mocking auth (valid JWT-shaped strings)
-const FAKE_ACCESS = "fake.access.token";
-const FAKE_REFRESH = "fake.refresh.token";
-const FAKE_USER_ID = "00000000-0000-0000-0000-000000000001";
-
 /** A random 12-char Crockford chat code (D4). */
 export function randomChatId(): string {
   const a = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -24,53 +19,17 @@ export function randomChatId(): string {
 export const CODE_IN_URL = /[0-9a-hjkmnp-tv-z]{12}/;
 
 /**
- * Set up API mocks so auth never hits the real backend.
- * Call this ONCE before navigating, in a test or beforeEach.
+ * Mock the API's chat creation, the one call a new chat makes (there is no sign-in: the
+ * cf-backend plan's Auth decision). Call this ONCE before navigating, in a test or beforeEach.
  */
-export async function mockAuth(page: Page): Promise<void> {
-  // Mock burner token endpoint
-  await page.route("**/v1/auth/burner", async (route: Route) => {
-    await route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        userId: FAKE_USER_ID,
-        accessToken: FAKE_ACCESS,
-        refreshToken: FAKE_REFRESH,
-        accessExpiresInSec: 900,
-        refreshExpiresInSec: 2592000,
-      }),
-    });
-  });
-
-  // Mock device registration
-  await page.route("**/v1/devices/register", async (route: Route) => {
-    await route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({ deviceId: "test-device-id", registered: true }),
-    });
-  });
-
-  // Mock chat creation: any code works, the seat is stored locally by the app.
+export async function mockApi(page: Page): Promise<void> {
+  // Any code works, the seat is stored locally by the app.
   await page.route("**/v1/chats", async (route: Route) => {
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({
       status: 201,
       contentType: "application/json",
       body: JSON.stringify({ code: randomChatId(), chatEndsAt: Date.now() + 86_400_000 }),
-    });
-  });
-
-  // Mock token refresh
-  await page.route("**/v1/auth/refresh", async (route: Route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        accessToken: FAKE_ACCESS,
-        refreshToken: FAKE_REFRESH,
-      }),
     });
   });
 }
@@ -103,11 +62,11 @@ export async function mockChatAvailability(
 }
 
 /**
- * Navigate to start page with auth mocked and onboarding bypassed.
+ * Navigate to start page with the API mocked and onboarding bypassed.
  * This is the standard test setup for most tests.
  */
 export async function goToStart(page: Page): Promise<void> {
-  await mockAuth(page);
+  await mockApi(page);
   await mockChatAvailability(page, "waiting");
 
   // Set prefs with onboardingCompleted before navigating
@@ -127,14 +86,17 @@ export async function goToStart(page: Page): Promise<void> {
   await page.waitForSelector("text=Start a chat", { timeout: 15_000 });
 }
 
+/** The chat room's socket, `/v1/rooms/<roomRef>/ws` on the app's origin (cf-backend plan). */
+export const ROOM_SOCKET = /\/v1\/rooms\/[A-Za-z0-9_-]{43}\/ws$/;
+
 /**
- * Start a chat with the API mocked and land on /chat. The socket opens to a stand-in that never
- * answers, so the page shows the chat UI without a live connection. Reaching the real server,
+ * Start a chat with the API mocked and land on /chat. The room socket opens to a stand-in that
+ * never answers, so the page shows the chat UI without a live connection. Reaching a real server,
  * the fake chat got refused or rate-limited depending on what ran before, and the page changed
  * under the test (the column went inert as the refusal burned).
  */
 export async function goToChat(page: Page): Promise<string> {
-  await page.routeWebSocket(/\/socket\.io\//, () => undefined);
+  await page.routeWebSocket(ROOM_SOCKET, () => undefined);
   await goToStart(page);
   const created = page.waitForResponse((r) => r.url().endsWith("/v1/chats") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Start a chat" }).click();

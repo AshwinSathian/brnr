@@ -315,9 +315,9 @@ const freePort = () =>
   });
 
 /** `wrangler dev` on the built site, served as production serves it (assets only, _headers, _redirects). */
-export async function serveSite(siteDir, port) {
+export async function serveSite(siteDir, port, wrangler = WRANGLER) {
   port ??= await freePort();
-  const proc = spawn("npx", ["-y", WRANGLER, "dev", "--port", String(port), "--ip", "127.0.0.1", "--inspector-port", String(await freePort()), "--log-level", "warn"], {
+  const proc = spawn("npx", ["-y", wrangler, "dev", "--port", String(port), "--ip", "127.0.0.1", "--inspector-port", String(await freePort()), "--log-level", "warn"], {
     cwd: siteDir,
     stdio: "ignore",
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },

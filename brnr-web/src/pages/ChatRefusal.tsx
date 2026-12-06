@@ -16,6 +16,7 @@ const ENDED_LINE: Record<ChatEndReason, string> = {
   absent: "You were both away for 10 minutes.",
   wiped: "Every message is gone from our server.",
   frozen: "No one can rejoin with this link.",
+  limit: "It reached its usage limit.",
 };
 
 function copyFor(r: Refusal): Copy {

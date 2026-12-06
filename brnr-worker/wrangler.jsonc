@@ -1,0 +1,51 @@
+// BRNR's backend (docs/plans/cf-backend/PLAN.md): one Worker and one ChatRoom Durable Object per
+// chat. scripts/guards.mjs holds this file to the plan: the pinned compatibility date,
+// observability off, and no test hooks.
+{
+  "name": "brnr-worker",
+  // The owner's personal account; the login also reaches another, and a deploy must not prompt.
+  "account_id": "5e8cabf1f94e15e681dfe58d4164a8ed",
+  "main": "src/index.ts",
+  // Pinned (Costs decision). From 2026-10-01 a pending outbound call keeps an object in memory
+  // and bills duration; the room makes none, and the guards keep it that way.
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // The Worker is brnr-api.'s origin: a Custom Domain makes and owns the DNS record (the tunnel's
+  // CNAME was deleted at the cutover, 2026-12-06). The app itself reaches this Worker over
+  // chat.brnr.'s service binding; this host serves health and the report admin API.
+  "routes": [{ "pattern": "brnr-api.ashwinsathian.com", "custom_domain": true }],
+  // Off: request logs would hold IPs and paths. Debug with `wrangler tail`, which keeps nothing.
+  "observability": { "enabled": false },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://chat.brnr.ashwinsathian.com",
+    "SESSION_GRACE_SEC": "600",
+    // New chats a UTC day may start, across all users (Auth decision). Raise it once real use needs it.
+    "DAILY_CHAT_CAP": "40",
+    // The reviewer's X25519 public key, from `node scripts/review-reports.mjs keygen` (Reports
+    // decision). Without a valid key, reports are refused with 503. The admin
+    // token is a secret: `wrangler secret put REPORT_ADMIN_TOKEN`, never a var.
+    "REPORT_PUBLIC_KEY": "7M8XmZ7JHxu-HKVNS1oBrrpwaAfbPPK1bsF_GH-dAgE",
+  },
+  // Every request that reaches a Durable Object, per IP (IPv6 per /48): 10 a minute, counted on
+  // Cloudflare's side so nothing is stored. Namespaces 5102-5105 are kept for later limits.
+  "ratelimits": [
+    {
+      "name": "RL_ROOM",
+      "namespace_id": "5101",
+      "simple": { "limit": 10, "period": 60 },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOM", "class_name": "ChatRoom" },
+      { "name": "QUOTA", "class_name": "Quota" },
+      { "name": "REPORTS", "class_name": "ReportInbox" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ChatRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["Quota"] },
+    { "tag": "v3", "new_sqlite_classes": ["ReportInbox"] },
+  ],
+}

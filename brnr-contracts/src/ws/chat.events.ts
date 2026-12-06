@@ -61,7 +61,7 @@ export const ChatEvents = {
   Presence: "chat:presence",
   /** A participant left for good (D2). */
   ParticipantLeft: "chat:participant_left",
-  /** The chat ended: wiped, blocked, both left, absent past the grace period, or expired. */
+  /** The chat ended: wiped, blocked, both left, absent past the grace period, expired, or out of budget (limit). */
   Ended: "chat:ended",
   /** Another socket took this seat (a second tab); this one is disconnected. */
   SeatMoved: "chat:seat_moved",

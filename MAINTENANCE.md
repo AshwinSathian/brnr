@@ -56,10 +56,10 @@ machine serves no web pages.
   The web rollback switches `dist`, uploads that release to the Worker and runs web-live.mjs. It refuses a release built before `_headers` existed (every release
   before 2026-12-05), which would put chat.brnr. on the edge with no CSP or HSTS. For one of
   those, or with this machine down, roll the Worker back on its own:
-  `cd brnr-web && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the live one;
-  `npx -y wrangler@4.130.0 versions list` there lists them).
+  `cd brnr-web && npx -y wrangler@4.171.0 rollback -m "<why>"` (the version before the live one;
+  `npx -y wrangler@4.171.0 versions list` there lists them).
 - `scripts/web-gates.mjs` (in `check:all`) serves a fresh build through `wrangler dev` and runs
-  the same web-live.mjs check on it; `scripts/e2e-stack.sh` serves the e2e build the same way.
+  the same web-live.mjs check on it; `scripts/e2e-stack.sh` serves the e2e build the same way, with brnr-worker behind its binding.
 - Each API release carries its own copy of `brnr-contracts` and of `brnr-e2ee` with its
   dependencies (`releases/<id>/node_modules/`), so rolling back the API rolls contracts and the
   crypto library back too, and a later `npm run build:contracts` or `npm install` never changes
@@ -68,6 +68,24 @@ machine serves no web pages.
   had no `brnr-e2ee` copy; 1.1.0 was copied into each by hand when 2.0 was installed.
 - Roll back API and web together across a protocol change (brnr-e2ee 1.x to 2.0 is one): a web
   release on one protocol can't use an API on the other.
+
+## Backend (brnr-worker)
+- One Worker and a Durable Object per chat (`docs/plans/cf-backend`). The app reaches it through
+  chat.brnr.'s own Worker over a service binding; `brnr-api.` routes to it directly for health
+  and the report admin API. Deploy: `cd brnr-worker && npx -y wrangler@4.171.0 deploy`, then
+  `node scripts/worker-smoke.mjs --target prod` (one real chat, then a per-IP probe that ends by
+  using up this machine's limit for a minute; run `scripts/smoke-prod.mjs` before it, not after).
+- Owner, once, before the first deploy (done 2026-12-06 unless noted):
+  - Spending limits for Workers and for Durable Objects, "Block usage" on, read back in the
+    dashboard (Billing > Spend limits). Set at $1 each. They are account-wide: a block also
+    pauses Booklet, Tavern and the games.
+  - The report key pair: `node scripts/review-reports.mjs keygen` keeps the private key outside
+    the repo; its public half is `REPORT_PUBLIC_KEY` in `brnr-worker/wrangler.jsonc`.
+  - `REPORT_ADMIN_TOKEN` (not set yet on 2026-12-06): `cd brnr-worker && npx -y wrangler@4.171.0 secret put REPORT_ADMIN_TOKEN`
+    (at least 32 random bytes; the review script reads the same value). Until it is set, every
+    admin request is 401 and reports can't be listed; reports are still accepted and sealed.
+- Rollback: `cd brnr-worker && npx -y wrangler@4.171.0 rollback -m "<why>"` (code only; the
+  stored chats and the route stay).
 
 ## Brand site
 - Deploy: `npm -w brnr-site run deploy` (build, static gates, upload). Then

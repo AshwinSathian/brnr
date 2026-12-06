@@ -13,7 +13,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && node ../scripts/release.mjs web",
     "deploy": "npm run build && npm run upload",
-    "upload": "npx -y wrangler@4.130.0 deploy --message \"release $(basename \"$(readlink dist)\")\"",
+    "upload": "npx -y wrangler@4.171.0 deploy --message \"release $(basename \"$(readlink dist)\")\"",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint src tests vite.config.ts playwright.config.ts --max-warnings 0",
@@ -28,8 +28,7 @@
     "lucide-react": "^1.21.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router-dom": "^7.18.0",
-    "socket.io-client": "^4.8.3"
+    "react-router-dom": "^7.18.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",

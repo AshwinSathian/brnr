@@ -8,7 +8,9 @@
 //   - every header _headers sets for the path, with `! Name` detaching as Cloudflare does
 //   - a floor that doesn't come from _headers, so deleting a rule there can't pass: noindex,
 //     the CSP's frame-ancestors/script-src/object-src, HSTS of a year or more, no-cache on
-//     pages, sw.js and the manifest, and (live only) connect-src naming the production API
+//     pages, sw.js and the manifest, and a connect-src that starts with 'self' (a release since
+//     cf-backend S6 names nothing else, which web-gates.mjs checks of each build; an older one,
+//     still a rollback target until cf-backend S8, also names brnr-api.)
 //   - scripts and styles under /assets/ compressed (lost if a no-transform reaches them)
 // Exit 1 on any miss. Prints paths and header names, never bodies.
 import { createHash } from "node:crypto";
@@ -20,16 +22,15 @@ const ROUTES = ["/", "/start", "/chat", "/c", "/privacy", "/no-such-page"];
 
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 
-const API = "connect-src 'self' https://brnr-api.ashwinsathian.com wss://brnr-api.ashwinsathian.com";
 const UNCACHED = /^\/(?:[^./]*|sw\.js|manifest\.json|index\.html)$/;
 
-/** Headers every response must carry whatever _headers says. `live`: also the production API. */
-export function floor(path, h, { live = false } = {}) {
+/** Headers every response must carry whatever _headers says. */
+export function floor(path, h) {
   const f = [];
   const csp = h.get("content-security-policy") ?? "";
   if (h.get("x-robots-tag") !== "noindex") f.push("x-robots-tag isn't noindex");
   for (const d of ["frame-ancestors 'none'", "script-src 'self'", "object-src 'none'"]) if (!csp.split(/;\s*/).includes(d)) f.push(`CSP lacks ${d}`);
-  if (live && !csp.split(/;\s*/).includes(API)) f.push("CSP connect-src isn't the production API");
+  if (!csp.split(/;\s*/).some((d) => d === "connect-src 'self'" || d.startsWith("connect-src 'self' "))) f.push("CSP connect-src doesn't start with 'self'");
   const age = Number(h.get("strict-transport-security")?.match(/max-age=(\d+); includeSubDomains/)?.[1] ?? 0);
   if (age < 31536000) f.push("HSTS under a year or without includeSubDomains");
   if (UNCACHED.test(path) && h.get("cache-control") !== "no-cache, no-transform") f.push(`cache-control is ${JSON.stringify(h.get("cache-control"))}`);
@@ -37,7 +38,7 @@ export function floor(path, h, { live = false } = {}) {
 }
 
 /** Checks the build in `dist` as served at `base`. Also run by web-gates.mjs against `wrangler dev`. */
-export async function checkHosts({ base, dist, live = false }) {
+export async function checkHosts({ base, dist }) {
   const build = readFileSync(join(dist, "index.html"), "utf8").match(/<meta name="brnr-build" content="([^"]+)"/)?.[1] ?? "dev";
   const rules = readFileSync(join(dist, "_headers"), "utf8");
   const files = readdirSync(dist, { withFileTypes: true, recursive: true })
@@ -63,7 +64,7 @@ export async function checkHosts({ base, dist, live = false }) {
     for (const [h, v] of Object.entries(headersFor(rules, path)))
       if (res.headers.get(h) !== v) fails.push(`${path}: ${h} is ${JSON.stringify(res.headers.get(h))}`);
     if (/^\/assets\/.*\.(js|css)$/.test(path) && !res.headers.get("content-encoding")) fails.push(`${path}: not compressed`);
-    fails.push(...floor(path, res.headers, { live }).map((m) => `${path}: ${m}`));
+    fails.push(...floor(path, res.headers).map((m) => `${path}: ${m}`));
   }
   return { build, paths: targets.length, fails };
 }
@@ -72,7 +73,7 @@ if (import.meta.main) {
   const base = (process.argv[2] ?? "https://chat.brnr.ashwinsathian.com").replace(/\/$/, "");
   const dist = resolve(import.meta.dirname, "..", "brnr-web", "dist");
   if (!readFileSync(join(dist, "index.html"), "utf8").includes('name="brnr-build"')) throw new Error("brnr-web/dist has no brnr-build meta: build first");
-  const { build, paths, fails } = await checkHosts({ base, dist, live: true });
+  const { build, paths, fails } = await checkHosts({ base, dist });
   for (const f of fails) console.error(`FAIL ${f}`);
   console.log(`${fails.length ? "FAIL" : "PASS"} ${paths} paths, build ${build}: ${base}`);
   process.exit(fails.length ? 1 : 0);

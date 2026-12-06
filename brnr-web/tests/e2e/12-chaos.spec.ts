@@ -3,10 +3,10 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { copyInviteLink, PREFS_KEY } from "./helpers";
 
-// Chaos and resilience on the local test stack (scripts/e2e-stack.sh). Opt-in: these restart
-// the test API and BRNR's Redis. The Redis restart (launchctl kickstart com.brnr.redis) is the
-// shared 6380 instance, so it drops production's chats too, by design (nothing persists).
-// Run: E2E_LOCAL_STACK=1 E2E_CHAOS=1 npx playwright test tests/e2e/12-chaos.spec.ts --project=chromium
+// Chaos and resilience on the local test stack (scripts/e2e-stack.sh: both Workers in one
+// `wrangler dev` on :4175). Opt-in: these restart the stack, once keeping its storage and once
+// wiping it. Only the test stack's own storage (brnr-web/.e2e/persist) is touched.
+// Run (stack started): E2E_LOCAL_STACK=1 E2E_CHAOS=1 E2E_BASE_URL=http://127.0.0.1:4175 npx playwright test tests/e2e/12-chaos.spec.ts --project=chromium
 test.skip(process.env.E2E_LOCAL_STACK !== "1" || process.env.E2E_CHAOS !== "1", "needs the local stack and E2E_CHAOS=1");
 test.describe.configure({ timeout: 180_000 });
 
@@ -46,23 +46,23 @@ test.afterEach(async () => {
 });
 
 test.afterAll(() => {
-  // Whatever happened, leave the API running for the next spec.
+  // Whatever happened, leave the stack running for the next spec.
   try {
-    execFileSync("curl", ["-sf", "http://127.0.0.1:3200/v1/health"], { stdio: "pipe" });
+    execFileSync("curl", ["-sf", "http://127.0.0.1:4175/v1/health"], { stdio: "pipe" });
   } catch {
-    stack("api-start");
+    stack("restart");
   }
 });
 
-test("the API restarts mid-chat: a message sent while it's down arrives once, and the chat resumes", async ({ browser }) => {
+test("the backend restarts mid-chat: a message sent while it's down arrives once, and the chat resumes", async ({ browser }) => {
   const [p1, p2] = await pair(browser);
   await send(p1, "before the restart");
   await expect(p2.getByText("before the restart")).toBeVisible({ timeout: 15_000 });
 
-  stack("api-stop");
+  stack("stop");
   await expect(status(p1)).not.toHaveText("Encrypted", { timeout: 30_000 });
   await send(p1, "while it was down");
-  stack("api-start");
+  stack("restart");
 
   await expect(status(p1)).toHaveText("Encrypted", { timeout: 60_000 });
   await expect(status(p2)).toHaveText("Encrypted", { timeout: 60_000 });
@@ -74,12 +74,12 @@ test("the API restarts mid-chat: a message sent while it's down arrives once, an
   await expect(p1.getByText("while it was down")).toHaveCount(1);
 });
 
-test("BRNR's Redis restarts: the chat is gone, and both sides say so instead of hanging", async ({ browser }) => {
+test("the backend loses its storage: the chat is gone, and both sides say so instead of hanging", async ({ browser }) => {
   const [p1, p2] = await pair(browser);
   await send(p1, "about to vanish");
   await expect(p2.getByText("about to vanish")).toBeVisible({ timeout: 15_000 });
 
-  execFileSync("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 501}/com.brnr.redis`], { stdio: "pipe" });
+  stack("reset");
   // Each side reconnects, its rejoin is refused (the chat no longer exists), and it shows a
   // final screen with no composer.
   for (const p of [p1, p2]) {
@@ -133,6 +133,7 @@ test("clocks 2 h fast and 2 h slow: messages arrive, don't burn early, and the c
   await expect(p1.getByText("from the slow clock")).toBeVisible({ timeout: 15_000 });
   for (const p of [p1, p2]) {
     await expect(p.locator(".bubble").first()).toHaveAttribute("data-step", "0");
-    await expect(p.getByRole("button", { name: /^Ends in (23|24) h/ })).toBeVisible();
+    // On a wide screen the end is a line in the chat's rail (79a78e5), no longer a button.
+    await expect(p.getByRole("complementary", { name: "Chat details" }).getByText(/^Ends in (23|24) h/)).toBeVisible();
   }
 });

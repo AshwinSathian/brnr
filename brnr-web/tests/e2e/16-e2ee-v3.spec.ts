@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PREFS_KEY, observe } from "./helpers";
 
@@ -12,8 +13,20 @@ const status = (p: Page) => p.locator(".chat-header-phase");
 // The couldn't-connect notice on each side. Only the creator can start the new chat that both need.
 const CREATOR_STUCK = "They joined, but the chat couldn't connect. Start a new chat and send them the new link.";
 const JOINER_STUCK = "Couldn't connect to them. Ask them to start a new chat and send you a new link.";
-/** The test API's log (scripts/e2e-stack.sh): what the server wrote during a test. */
-const API_LOG = fileURLToPath(new URL("../../../brnr-api/.e2e/api.log", import.meta.url));
+/** The stack's Durable Object files (scripts/e2e-stack.sh): everything the server stored. */
+const PERSIST = fileURLToPath(new URL("../../.e2e/persist", import.meta.url));
+const HARNESS = new URL("../../../brnr-worker/test/harness.mjs", import.meta.url).href;
+/** C2's search (brnr-worker/test/harness.mjs): each needle as UTF-8, hex and base64(url) at every offset. */
+const serverStored = (needles: Record<string, string>): string[] =>
+  JSON.parse(
+    execFileSync(
+      "node",
+      ["--input-type=module", "-e", `import { search } from ${JSON.stringify(HARNESS)}; console.log(JSON.stringify(search(process.argv[1], JSON.parse(process.argv[2]))))`, PERSIST, JSON.stringify(needles)],
+      { encoding: "utf8" },
+    ),
+  ) as string[];
+/** The room's name for a chat (cf-backend plan, chat codes decision). */
+const roomRefOf = (code: string) => createHash("sha256").update(`brnr-room|${code}`).digest("base64url");
 
 /** Everything that left or reached a page, as text, for the leak test. */
 type Seen = { where: string; text: string };
@@ -21,7 +34,7 @@ const seen: Seen[] = [];
 const sockets = new Map<Page, number>();
 const contexts: BrowserContext[] = [];
 let ipSeq = 0;
-// Per run: reports allow 3 a day per IP, so a fixed address fails the fourth run of the day.
+// Per run: a fresh block of addresses, so no run meets the last one's per-IP limit.
 const ipRun = Math.floor(Math.random() * 256);
 
 async function openPage(browser: Browser): Promise<Page> {
@@ -228,8 +241,7 @@ test("wrong psk: claims the seat but never connects; neither side ends, and both
 });
 
 test("no invite leak: the psk and commitment never reach a request, frame, console, storage or history", async ({ browser }) => {
-  const logFrom = statSync(API_LOG).size;
-  const { p1, link, psk, commitment } = await create(browser);
+  const { p1, code, link, psk, commitment } = await create(browser);
   const p2 = await openPage(browser);
   await p2.goto(link);
   await p2.getByRole("button", { name: "Join this chat" }).waitFor();
@@ -251,18 +263,22 @@ test("no invite leak: the psk and commitment never reach a request, frame, conso
     seen.push({ where: `${who} storage`, text: await stored(p) });
     seen.push({ where: `${who} url`, text: p.url() });
   }
-  seen.push({ where: "api log", text: readFileSync(API_LOG, "utf8").slice(logFrom) });
 
   const leaks = (secrets: string[]) => seen.filter((s) => secrets.some((x) => s.text.includes(x))).map((s) => s.where);
   expect(seen.filter((s) => s.where.startsWith("ws")).length).toBeGreaterThan(10);
   expect(leaks([psk, commitment])).toEqual([]);
+  // Nothing the server stored holds the invite or a message's text (C2's search, on the stack).
+  const texts = { one: "leak check one", two: "leak check two", three: "leak check three" };
+  expect(serverStored({ psk, commitment, ...texts })).toEqual([]);
+  // The search reads the stack's storage: the room's name is there in the clear.
+  expect(serverStored({ ref: roomRefOf(code) })).not.toEqual([]);
 
-  // The detector itself: a psk planted in a request body and in a WebSocket frame (to the test
-  // API's socket, port 3200 in e2e-stack.sh) is caught by the same check.
+  // The detector itself: a psk planted in a request body and in a room socket frame (on the
+  // app's own origin, as every room socket now is) is caught by the same check.
   await p2.evaluate((planted) => {
     void fetch("/robots.txt", { method: "POST", body: planted }).catch(() => undefined);
-    const ws = new WebSocket("ws://127.0.0.1:3200/socket.io/?EIO=4&transport=websocket");
-    ws.onopen = () => ws.send(`42["planted","${planted}"]`);
+    const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/v1/rooms/${"A".repeat(43)}/ws`);
+    ws.onopen = () => ws.send(JSON.stringify({ ev: "planted", data: planted }));
   }, psk);
   await expect.poll(() => leaks([psk]).sort()).toEqual(["request", "ws sent"]);
 });
@@ -336,9 +352,9 @@ test("session lost: the creator's keys gone, Start a new chat forgets the chat h
   await p1.getByRole("button", { name: "Start a new chat" }).click();
   await expect(p1).toHaveURL(/\/$/);
   await expect.poll(() => p1.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name!.startsWith("brnr-chat:")).length)).toBe(0);
-  // Nothing is sent automatically: after the reload, only the socket's own packets and the
-  // hello (engine.io "2"/"3" pings; socket.io "40" connect, "41" disconnect, "42…" events).
+  // Nothing is sent automatically: after the reload, only the socket's own ping and the hello
+  // (JSON frames on the room socket, cf-backend plan).
   const frames = seen.slice(sent).filter((s) => s.where === "ws sent").map((s) => s.text);
-  expect(frames.filter((f) => !/^(\d|4[01].*)$/.test(f) && !f.includes('"chat:client_hello"'))).toEqual([]);
+  expect(frames.filter((f) => f !== "ping" && !f.includes('"chat:client_hello"'))).toEqual([]);
   expect(frames.filter((f) => f.includes('"chat:client_hello"'))).toHaveLength(1);
 });

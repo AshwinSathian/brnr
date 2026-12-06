@@ -19,7 +19,7 @@ How to work:
 - Run `npm run verify` and `npm run check:all` before you call any slice done. A slice that leaves
   check:all red isn't done, even if its own checks pass.
 - Delete, don't deprecate. Add no new package to package-lock.json. Run Wrangler pinned as
-  `npx -y wrangler@4.130.0`, and generate runtime types with `wrangler types`, not
+  `npx -y wrangler@4.171.0`, and generate runtime types with `wrangler types`, not
   `@cloudflare/workers-types`.
 - Don't touch uncommitted work that isn't yours. That includes any untracked plan directory
   another session is writing.

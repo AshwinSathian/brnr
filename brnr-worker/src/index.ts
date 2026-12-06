@@ -1,0 +1,301 @@
+/**
+ * BRNR's backend Worker (docs/plans/cf-backend/PLAN.md). It validates requests, derives a chat's
+ * room from its code, and hands the request to that room. Chat codes arrive only in POST bodies
+ * and hello frames, never in a URL (D5). Every path the plan doesn't name returns 404.
+ */
+import {
+  BOX_PK_REGEX,
+  CHAT_ID_ALPHABET,
+  CHAT_ID_LENGTH,
+  CHAT_ID_REGEX,
+  CHAT_TTL_OPTIONS,
+  MAX_MESSAGE_BODY_LEN,
+  REPORT_CATEGORIES,
+  REPORT_MAX_MESSAGES,
+  REPORT_NOTE_MAX_LEN,
+  ROOM_REF_REGEX,
+  SEAT_SECRET_HASH_REGEX,
+  SEAT_SECRET_REGEX,
+  roomRef,
+  type CreateChatResponseDto,
+  type ReportedItemVerdict,
+  type ReportResponseDto,
+} from "@brnr/contracts";
+import { ipKey, missingIp, withoutIp } from "./limits";
+import { isSealKey, seal } from "./seal";
+
+export { ChatRoom } from "./room";
+export { Quota } from "./quota";
+export { ReportInbox } from "./reports";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
+const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block", "/v1/chats/reports"]);
+const ADMIN_REPORTS = "/v1/admin/reports";
+/** REST bodies are small; anything bigger is refused before it is parsed. */
+const MAX_BODY_BYTES = 16 * 1024;
+/** A report carries up to 20 disclosed messages of up to 16 KiB each, plus their plaintext. */
+const MAX_REPORT_BODY_BYTES = 512 * 1024;
+/** A sealed report is kept only up to 64 KiB (Reports decision). */
+const MAX_SEALED_CHARS = 64 * 1024;
+const MESSAGE_KEY_REGEX = /^[A-Za-z0-9_-]{43}$/;
+
+/** Test-only vars come from `wrangler dev --var`; scripts/guards.mjs keeps both out of wrangler.jsonc. */
+type WorkerEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string; REPORT_ADMIN_TOKEN?: string };
+
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+const notFound = () => new Response(null, { status: 404 });
+
+/** 12 Crockford base32 characters. 256 is a multiple of 32, so `byte & 31` is unbiased. */
+function newChatCode(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(CHAT_ID_LENGTH)), (b) => CHAT_ID_ALPHABET[b & 31]).join("");
+}
+
+function allowedOrigins(env: Env): string[] {
+  return env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean);
+}
+
+async function roomFor(env: Env, code: string): Promise<DurableObjectStub> {
+  return env.ROOM.get(env.ROOM.idFromName(await roomRef(code)));
+}
+
+/** A JSON object body, or null. */
+async function readBody(request: Request, max = MAX_BODY_BYTES): Promise<Record<string, unknown> | null> {
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return null;
+  if (Number(request.headers.get("content-length") ?? 0) > max || !request.body) return null;
+  // Counted as it arrives, so a body without Content-Length can't grow past the cap in memory.
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  try {
+    const v: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** POST to a room's internal endpoint. The code rides in the body, never the URL. */
+function roomPost(stub: DurableObjectStub, path: string, body: unknown): Promise<Response> {
+  return stub.fetch(`https://room${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** The Quota object, which counts new chats a UTC day. */
+const quota = (env: Env) => env.QUOTA.get(env.QUOTA.idFromName("global"));
+
+async function createChat(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (
+    !b ||
+    !(CHAT_TTL_OPTIONS as readonly unknown[]).includes(b.chatTtl) ||
+    typeof b.deviceId !== "string" ||
+    !UUID_REGEX.test(b.deviceId) ||
+    typeof b.boxPk !== "string" ||
+    !BOX_PK_REGEX.test(b.boxPk) ||
+    typeof b.seatSecretHash !== "string" ||
+    !SEAT_SECRET_HASH_REGEX.test(b.seatSecretHash)
+  )
+    return json({ error: "bad request" }, 400);
+  // Past the day's cap, no new chat until the next UTC day; open chats keep working.
+  if (!(await quota(env).take(Number(env.DAILY_CHAT_CAP)))) return json({ code: "BUSY" }, 503);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = newChatCode();
+    const r = await roomPost(await roomFor(env, code), "/create", {
+      code,
+      chatTtl: b.chatTtl,
+      deviceId: b.deviceId,
+      boxPk: b.boxPk,
+      seatSecretHash: b.seatSecretHash,
+    });
+    if (r.status === 409) continue;
+    if (!r.ok) return json({ error: "internal" }, 500);
+    const { chatEndsAt } = (await r.json()) as { chatEndsAt: number };
+    return json({ code, chatEndsAt } satisfies CreateChatResponseDto, 201);
+  }
+  return json({ error: "no free chat code" }, 500);
+}
+
+async function availability(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/lookup", { code: b.code });
+}
+
+/** The seat whose secret this is ends the chat for both seats ("frozen"). The room checks the secret. */
+async function block(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code) || typeof b.seatSecret !== "string" || !SEAT_SECRET_REGEX.test(b.seatSecret))
+    return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/block", { code: b.code, seatSecret: b.seatSecret });
+}
+
+const inbox = (env: Env) => env.REPORTS.get(env.REPORTS.idFromName("global"));
+
+/** One disclosed message as the contracts describe it (ReportDisclosureItem); the room judges it. */
+function isDisclosureItem(v: unknown): boolean {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const m = v as Record<string, unknown>;
+  return (
+    typeof m.envelopeId === "string" &&
+    m.envelopeId.length <= 64 &&
+    typeof m.message === "object" &&
+    m.message !== null &&
+    typeof m.messageKey === "string" &&
+    MESSAGE_KEY_REGEX.test(m.messageKey) &&
+    typeof m.plaintext === "string" &&
+    m.plaintext.length <= MAX_MESSAGE_BODY_LEN
+  );
+}
+
+/**
+ * The room verifies the reporter's seat and judges the items, charging the chat 2 units; the
+ * Worker seals the verdicts, the chat code and the note to the reviewer's key and stores only that
+ * in ReportInbox. The reporter hears the verdicts without plaintext, as today.
+ */
+async function report(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request, MAX_REPORT_BODY_BYTES);
+  if (
+    !b ||
+    typeof b.code !== "string" ||
+    !CHAT_ID_REGEX.test(b.code) ||
+    typeof b.seatSecret !== "string" ||
+    !SEAT_SECRET_REGEX.test(b.seatSecret) ||
+    !(REPORT_CATEGORIES as readonly unknown[]).includes(b.category) ||
+    !Array.isArray(b.items) ||
+    b.items.length < 1 ||
+    b.items.length > REPORT_MAX_MESSAGES ||
+    !b.items.every(isDisclosureItem) ||
+    (b.note !== undefined && (typeof b.note !== "string" || b.note.length > REPORT_NOTE_MAX_LEN))
+  )
+    return json({ error: "bad request" }, 400);
+  // Without the reviewer's key nothing could be read; refuse before the chat is charged.
+  if (!isSealKey(env.REPORT_PUBLIC_KEY)) return json({ code: "UNAVAILABLE" }, 503);
+  const r = await roomPost(await roomFor(env, b.code), "/report", { code: b.code, seatSecret: b.seatSecret, items: b.items });
+  if (r.status === 403) return json({ code: "FORBIDDEN" }, 403);
+  if (r.status === 429) return json({ code: "RATE_LIMITED" }, 429);
+  if (!r.ok) return json({ error: "internal" }, 500);
+  const { items } = (await r.json()) as { items: ReportedItemVerdict[] };
+  const sealed = await seal(
+    env.REPORT_PUBLIC_KEY,
+    JSON.stringify({
+      code: b.code,
+      reportedAt: new Date().toISOString(),
+      category: b.category,
+      items,
+      ...(b.note ? { note: b.note } : {}),
+    }),
+  );
+  if (sealed.length > MAX_SEALED_CHARS) return json({ code: "TOO_LARGE" }, 413);
+  const reportId = crypto.randomUUID();
+  if (!(await inbox(env).put(reportId, sealed))) return json({ code: "BUSY" }, 503);
+  return json(
+    {
+      ok: true,
+      reportId,
+      items: items.map(({ envelopeId, verified, senderSeat }) => ({ envelopeId, verified, senderSeat })),
+    } satisfies ReportResponseDto,
+    201,
+  );
+}
+
+/**
+ * The bearer token against REPORT_ADMIN_TOKEN, in constant time: both are hashed to 32 bytes
+ * first, so neither length nor content leaks. An unset or short token matches nothing.
+ */
+async function isAdmin(request: Request, env: WorkerEnv): Promise<boolean> {
+  const expected = env.REPORT_ADMIN_TOKEN ?? "";
+  const given = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(given)),
+    crypto.subtle.digest("SHA-256", enc.encode(expected)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b) && expected.length >= 32;
+}
+
+/** GET lists sealed reports a page at a time (`after` an id); DELETE removes up to 100 (`id`, repeated). */
+async function adminReports(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!(await isAdmin(request, env))) return new Response(null, { status: 401 });
+  const params = new URL(request.url).searchParams;
+  if (request.method === "GET") {
+    const after = params.get("after") ?? "";
+    if (after && !UUID_REGEX.test(after)) return json({ error: "bad request" }, 400);
+    return json(await inbox(env).list(after));
+  }
+  const ids = params.getAll("id");
+  if (ids.length < 1 || ids.length > 100 || !ids.every((id) => UUID_REGEX.test(id))) return json({ error: "bad request" }, 400);
+  return json({ deleted: await inbox(env).delete(ids) });
+}
+
+/**
+ * TEST_HOOKS only: /__test/room moves a room's clock, runs its alarm, or reports its state and
+ * metrics; /__test/quota moves Quota's clock or reports its days; /__test/reports moves
+ * ReportInbox's clock, runs its alarm, fills it, or reports its rows.
+ */
+async function testHook(request: Request, env: Env, path: string): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || typeof b.op !== "string") return json({ error: "bad request" }, 400);
+  if (path === "/__test/reports")
+    return json(
+      await inbox(env).test(b.op, { offsetMs: b.offsetMs as number | undefined, n: b.n as number | undefined, sealed: b.sealed as string | undefined }),
+    );
+  if (path === "/__test/quota") return json(await quota(env).test(b.op, b.offsetMs as number | undefined));
+  if (typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
+  return roomPost(await roomFor(env, b.code), "/__test", b);
+}
+
+async function socket(request: Request, env: Env, ref: string): Promise<Response> {
+  if (request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+    return new Response(null, { status: 426 });
+  if (!ROOM_REF_REGEX.test(ref)) return notFound();
+  if (!allowedOrigins(env).includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return env.ROOM.get(env.ROOM.idFromName(ref)).fetch(withoutIp(request));
+}
+
+export default {
+  async fetch(request, env: WorkerEnv): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === "/v1/health" && request.method === "GET") return json({ status: "ok" });
+    if (path === "/__brnr/status" && request.method === "GET")
+      return json({ up: true, checkedAt: new Date().toISOString() });
+
+    const sock = ROOM_SOCKET.exec(path);
+    const rest = request.method === "POST" && REST_PATHS.has(path);
+    if (request.method === "POST" && /^\/__test\/(room|quota|reports)$/.test(path) && env.TEST_HOOKS === "1")
+      return testHook(request, env, path);
+    const admin = path === ADMIN_REPORTS && (request.method === "GET" || request.method === "DELETE");
+    if (!sock && !rest && !admin) return notFound();
+    // Every request that reaches a Durable Object counts toward its IP's 10 a minute (Auth decision).
+    const key = ipKey(request);
+    if (key === null) return missingIp();
+    const limitsOff = env.TEST_HOOKS === "1" && env.TEST_LIMITS === "off";
+    if (!limitsOff && !(await env.RL_ROOM.limit({ key })).success) return json({ code: "RATE_LIMITED" }, 429);
+    if (sock) return socket(request, env, sock[1] ?? "");
+    if (path === "/v1/chats") return createChat(request, env);
+    if (path === "/v1/chats/block") return block(request, env);
+    if (path === "/v1/chats/reports") return report(request, env);
+    if (admin) return adminReports(request, env);
+    return availability(request, env);
+  },
+} satisfies ExportedHandler<Env>;

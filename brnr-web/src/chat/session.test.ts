@@ -32,6 +32,8 @@ class FakeSocket {
   active = false;
   emitted: Array<[string, any]> = [];
   private handlers = new Map<string, Set<(p?: any) => void>>();
+  /** Requests waiting for their ack: a close rejects them, as socket.ts does. */
+  private waiting = new Set<(e: Error) => void>();
   constructor(public respond: Responder) {}
   on(ev: string, fn: (p?: any) => void) {
     (this.handlers.get(ev) ?? this.handlers.set(ev, new Set()).get(ev)!).add(fn);
@@ -51,23 +53,20 @@ class FakeSocket {
   fire(ev: string, p?: any) {
     for (const fn of [...(this.handlers.get(ev) ?? [])]) fn(p);
   }
-  emit(ev: string, p: any, cb?: (a: unknown) => void) {
+  emit(ev: string, p: any) {
     this.emitted.push([ev, p]);
-    if (cb) {
-      const r = this.respond(ev, p);
-      if (r !== DROP) cb(r);
-    }
-    return this;
   }
-  timeout() {
-    return {
-      emitWithAck: async (ev: string, p: any) => {
-        this.emitted.push([ev, p]);
-        const r = await this.respond(ev, p);
-        if (r === DROP) throw new Error("operation has timed out");
-        return r;
-      },
-    };
+  request(ev: string, p: any) {
+    this.emitted.push([ev, p]);
+    if (!this.connected) return Promise.reject(new Error("not connected"));
+    return new Promise((resolve, reject) => {
+      this.waiting.add(reject);
+      void Promise.resolve(this.respond(ev, p)).then((r) => {
+        if (!this.waiting.delete(reject)) return;
+        if (r === DROP) reject(new Error("timeout"));
+        else resolve(r);
+      });
+    });
   }
   connect() {
     if (this.connected) return this;
@@ -76,12 +75,19 @@ class FakeSocket {
     this.fire("connect");
     return this;
   }
-  disconnect() {
+  /**
+   * Ours (1000), or the room's close with `code`. As in socket.ts, only ours, 4404 and 4410 leave
+   * it inactive; after any other close it is still trying to reconnect.
+   */
+  disconnect(code = 1000) {
     if (!this.connected && !this.active) return this;
     const was = this.connected;
-    this.connected = this.active = false;
+    this.connected = false;
+    this.active = ![1000, 4404, 4410].includes(code);
     this.id = undefined;
-    if (was) this.fire("disconnect");
+    for (const reject of this.waiting) reject(new Error("closed"));
+    this.waiting.clear();
+    if (was) this.fire("disconnect", code);
     return this;
   }
   sent<Ev extends keyof ClientToServerEvents>(ev: Ev): Payload<Ev>[] {
@@ -98,20 +104,17 @@ const ENDS = Date.now() + 86_400_000;
 let sock: FakeSocket;
 let respond: Responder;
 
-vi.mock("socket.io-client", () => ({
-  io: () => {
+vi.mock("./socket", () => ({
+  // The session connects it itself, once its listeners are on.
+  RoomSocket: function RoomSocket() {
     sock = new FakeSocket((ev, p) => respond(ev, p));
-    queueMicrotask(() => sock.connect());
     return sock;
   },
 }));
 const api = vi.hoisted(() => ({
-  tokenForDevice: vi.fn(() => Promise.resolve("tok")),
-  expireToken: vi.fn(),
   submitReport: vi.fn(() => Promise.resolve({ ok: true, reportId: "r" })),
   updateAndReload: vi.fn(),
 }));
-vi.mock("../api/client", () => ({ tokenForDevice: api.tokenForDevice, expireToken: api.expireToken }));
 vi.mock("../api/chats", () => ({ submitReport: api.submitReport }));
 vi.mock("../lib/swUpdate", () => ({ updateAndReload: api.updateAndReload }));
 
@@ -136,7 +139,7 @@ const e2 = vi.hoisted(() => ({
 }));
 vi.mock("../crypto/e2ee", () => e2);
 
-const { ChatSession } = await import("./session");
+const { ChatSession, nicknameControl } = await import("./session");
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -365,12 +368,13 @@ describe("connect", () => {
     expect(st().joined).toBeNull();
   });
 
-  it("retries an expired token and an unregistered device once each", async () => {
-    let n = 0;
-    respond = server({ [ChatEvents.ClientHello]: () => (++n === 1 ? { ok: false, code: "UNAUTHENTICATED" } : n === 2 ? { ok: false, code: "DEVICE_NOT_REGISTERED" } : helloOk()) });
+  // Was "retries an expired token and an unregistered device once each": the burner, its tokens and
+  // the device registry are gone (cf-backend plan, Auth), so the seat secret is the hello's only proof.
+  it("the hello carries no token and no device registration, and connects", async () => {
     await open();
-    expect(api.expireToken).toHaveBeenCalledWith("tok");
-    expect(api.tokenForDevice).toHaveBeenLastCalledWith(ME, { reregister: true });
+    expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(1);
+    expect(sock.sent(ChatEvents.ClientHello)[0]).not.toHaveProperty("accessToken");
+    expect(sock.sent(ChatEvents.ClientHello)[0]).toMatchObject({ seatSecret: "sec", intent: "rejoin" });
     expect(st().status).toBe("connected");
   });
 
@@ -530,9 +534,10 @@ describe("connect", () => {
     expect(st().status).toBe("connected");
   });
 
-  it("a token failure is an error that revives on its own, and wake skips the backoff", async () => {
+  // Was "a token failure…": with no token, the hello's other lookup before the ack is the device.
+  it("a hello device read that fails is an error that revives on its own, and wake skips the backoff", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    api.tokenForDevice.mockRejectedValueOnce(new Error("offline"));
+    e2.helloDevice.mockRejectedValueOnce(new Error("offline"));
     s = new ChatSession(CHAT);
     dispose = s.start();
     await vi.advanceTimersByTimeAsync(10);
@@ -1215,8 +1220,11 @@ describe("incoming", () => {
     expect(st().isPeerTyping).toBe(true);
     sock.fire(ChatEvents.TypingStop, {});
     sock.fire(ChatEvents.MessageSeen, { chatId: CHAT, messageId: "m1", seenAt: "" });
-    sock.fire(ChatEvents.NicknameUpdated, { chatId: CHAT, participantId: THEM, nickname: "Sam" });
+    // Nicknames come inside E2EE now, as a hidden control (cf-backend plan, Blind storage).
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: false, text: nicknameControl("Sam") });
+    sock.fire(ChatEvents.MessageCreated, env("nick"));
     sock.fire(ChatEvents.Presence, { participantId: THEM, online: false });
+    await tick();
     expect(st()).toMatchObject({ isPeerTyping: false, peerSeenMessageId: "m1", peerNickname: "Sam", peer: { online: false } });
     sock.fire(ChatEvents.ParticipantLeft, { participantId: THEM });
     expect(st().peer?.state).toBe("left");
@@ -1439,7 +1447,10 @@ describe("small actions", () => {
     expect(sock.sent(ChatEvents.MessageSeen)[0]).toMatchObject({ chatId: CHAT, messageId: "m1" });
     s.setNickname("  Ash  ");
     expect(st().myNickname).toBe("Ash");
-    expect(sock.sent(ChatEvents.SetNickname)[0]).toEqual({ chatId: CHAT, participantId: ME, nickname: "Ash" });
+    // A hidden E2EE control, never a socket field: the room refuses set_nickname.
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.SetNickname)).toEqual([]);
+    expect(sock.sent(ChatEvents.SendMessage)[0]).toMatchObject({ chatId: CHAT, body: `enc:${nicknameControl("Ash")}` });
   });
 
   it("reports only the contact's messages this tab decrypted, up to a message", async () => {
@@ -1476,5 +1487,346 @@ describe("small actions", () => {
     await settle();
     await tick();
     expect(st().status).toBe("connected");
+  });
+});
+
+describe("on the room socket (cf-backend S5)", () => {
+  it("close codes 4404 and 4410 end the chat here, and nothing reconnects", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    // A rejoin whose chat is gone: the room says CHAT_NOT_FOUND before any hello ack, then 4404.
+    respond = server({ [ChatEvents.ClientHello]: () => new Promise(() => undefined) });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    sock.fire(ChatEvents.Error, { code: "CHAT_NOT_FOUND" });
+    sock.disconnect(4404);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().refusal).toEqual({ kind: "gone" });
+    expect(e2.endSeat).toHaveBeenCalledWith(CHAT, { kind: "gone" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(1);
+    expect(sock.active).toBe(false);
+    dispose();
+
+    // A bare 4404, with no CHAT_NOT_FOUND before it, is just as final.
+    vi.clearAllMocks();
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    sock.disconnect(4404);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(st().refusal).toEqual({ kind: "gone" });
+    expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(1);
+    dispose();
+
+    // An ended chat that only closes with 4410 still ends here; the room's CHAT_ENDED names the
+    // reason when it comes first, including the budget's `limit`.
+    for (const [first, refusal] of [
+      [null, { kind: "ended", reason: "expired", by: null }],
+      [{ code: "CHAT_ENDED", reason: "limit" }, { kind: "ended", reason: "limit", by: null }],
+    ] as const) {
+      vi.clearAllMocks();
+      s = new ChatSession(CHAT);
+      dispose = s.start();
+      await vi.advanceTimersByTimeAsync(10);
+      if (first) sock.fire(ChatEvents.Error, first);
+      sock.disconnect(4410);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(st().refusal).toEqual(refusal);
+      expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(1);
+      dispose();
+    }
+  });
+
+  it("a hello refused because the chat used up its budget shows the limit refusal", async () => {
+    respond = server({ [ChatEvents.ClientHello]: () => ({ ok: false, code: "CHAT_ENDED", reason: "limit" }) });
+    await open();
+    expect(st().refusal).toEqual({ kind: "ended", reason: "limit", by: null });
+  });
+
+  it("early events wait for the hello ack, and nothing but the hello goes out before it", async () => {
+    let release!: (v: unknown) => void;
+    respond = server({ [ChatEvents.ClientHello]: () => new Promise((r) => (release = r)) });
+    await open();
+    // The room closes a socket whose first frame isn't a hello: no typing, receipt, send or nickname yet.
+    s.typingStart();
+    s.sendReadReceipt("m1");
+    s.setNickname("Ash");
+    s.sendMessage("early");
+    sock.fire(ChatEvents.Presence, { participantId: THEM, online: false });
+    sock.fire(ChatEvents.MessageCreated, env("live"));
+    await tick();
+    expect(sock.emitted.map(([ev]) => ev)).toEqual([ChatEvents.ClientHello]);
+    expect(st().peer).toBeNull();
+    release(helloOk());
+    await tick(10);
+    // The presence that came before the ack wins over the sync's roster.
+    expect(st().peer).toMatchObject({ participantId: THEM, online: false });
+    expect(st().messages.map((m) => m.plaintext)).toEqual(["early", "text:live"]);
+    expect(sock.sent(ChatEvents.SendMessage).map((p) => p.body)).toEqual([`enc:${nicknameControl("Ash")}`, "enc:early"]);
+  });
+
+  it("a send whose ack was lost to a dropped connection is resent with the same clientMessageId", async () => {
+    let n = 0;
+    respond = server({
+      [ChatEvents.SendMessage]: () =>
+        ++n === 1 ? new Promise(() => undefined) : { ok: true, messageId: "srv-1", createdAt: "", expiresAt: new Date(Date.now() + 1e6).toISOString(), serverNow: Date.now() },
+    });
+    await open();
+    s.sendMessage("x");
+    await tick();
+    expect(firstMessage()).toMatchObject({ pending: true });
+    // The room's socket drops mid-send; socket.ts reconnects it.
+    sock.disconnect(1006);
+    sock.connect();
+    await tick(10);
+    const sends = sock.sent(ChatEvents.SendMessage);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]?.clientMessageId).toBe(sends[0]?.clientMessageId);
+    expect(st().messages).toEqual([expect.objectContaining({ messageId: "srv-1", plaintext: "x", pending: false })]);
+  });
+
+  it("the nickname control is not resent on a hello while it is still in the room (S5 review F1)", async () => {
+    let ids: string[] = [];
+    respond = server({ [ChatEvents.ClientHello]: () => ({ ...helloOk(), sync: { ids, messages: [], serverNow: Date.now() } }) });
+    await open();
+    s.setNickname("Ash");
+    await tick();
+    const controls = () => sock.sent(ChatEvents.SendMessage).filter((p) => p.body === `enc:${nicknameControl("Ash")}`);
+    expect(controls()).toHaveLength(1);
+    ids = [`srv-${seq}`];
+    for (let i = 0; i < 3; i++) {
+      sock.disconnect(1006);
+      sock.connect();
+      await tick(10);
+      sock.fire(ChatEvents.Presence, { participantId: THEM, online: true });
+      await tick();
+    }
+    expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(4);
+    expect(controls()).toHaveLength(1);
+  });
+
+  it("the nickname control is resent once when a hello's sync no longer holds it (S5 review F1)", async () => {
+    let ids: string[] = [];
+    respond = server({ [ChatEvents.ClientHello]: () => ({ ...helloOk(), sync: { ids, messages: [], serverNow: Date.now() } }) });
+    await open();
+    s.setNickname("Ash");
+    await tick();
+    const controls = () => sock.sent(ChatEvents.SendMessage).filter((p) => p.body === `enc:${nicknameControl("Ash")}`);
+    expect(controls()).toHaveLength(1);
+    // Expired: the next sync lacks it, so it goes once more; that copy is then live.
+    sock.disconnect(1006);
+    sock.connect();
+    await tick(10);
+    expect(controls()).toHaveLength(2);
+    ids = [`srv-${seq}`];
+    sock.disconnect(1006);
+    sock.connect();
+    await tick(10);
+    expect(controls()).toHaveLength(2);
+  });
+
+  it("read receipts go as 'seen through': 200 messages seen at once make few frames, and the last id wins (S5 review F2a)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const many = Array.from({ length: 200 }, (_, i) => env(`m${i}`));
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ messages: many }) });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().messages).toHaveLength(200);
+    // One observer pass over the whole screen, newest last.
+    for (const m of many) expect(s.sendReadReceipt(m.messageId)).toBe(true);
+    // Older ids after a newer one add nothing.
+    expect(s.sendReadReceipt("m3")).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const seen = sock.sent(ChatEvents.MessageSeen);
+    expect(seen.length).toBeLessThanOrEqual(2);
+    expect(seen.at(-1)?.messageId).toBe("m199");
+    // Spread over a minute, one a quarter second: the room's 60 a minute is never passed.
+    const more = Array.from({ length: 240 }, (_, i) => env(`n${i}`));
+    for (const m of more) sock.fire(ChatEvents.MessageCreated, m);
+    await vi.advanceTimersByTimeAsync(10);
+    const before = seen.length;
+    for (const m of more) {
+      s.sendReadReceipt(m.messageId);
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    await vi.advanceTimersByTimeAsync(5_000);
+    const after = sock.sent(ChatEvents.MessageSeen);
+    expect(after.length - before).toBeLessThanOrEqual(60);
+    expect(after.at(-1)?.messageId).toBe("n239");
+  });
+
+  it("pending burns and deletes go a few at a time after a hello and per retry tick, and none is dropped (S5 review F2b)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const burns = Array.from({ length: 15 }, (_, i) => `b${i}`);
+    const deletes = Array.from({ length: 15 }, (_, i) => `d${i}`);
+    e2.loadLocal.mockResolvedValue({ hidden: [], burns, deletes });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const sent = () => [...sock.sent(ChatEvents.MessageBurn), ...sock.sent(ChatEvents.DeleteMessage)].map((p) => p.messageId);
+    // The room's "other" limit (hello, bundle, delete, burn) is 10 a minute; it closes on the 21st.
+    expect(sent().length).toBeGreaterThan(0);
+    expect(sent().length).toBeLessThanOrEqual(6);
+    // The first retry tick comes just under a minute after the hello's batch: it sends nothing.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent().length).toBeLessThanOrEqual(6);
+    // Every "other" frame on this socket, sampled each second: never more than 8 in a minute.
+    const OTHER = [ChatEvents.ClientHello, ChatEvents.PrekeyBundlePublish, ChatEvents.DeleteMessage, ChatEvents.MessageBurn] as string[];
+    const others = () => sock.emitted.filter(([ev]) => OTHER.includes(ev)).length;
+    const counts = [others()];
+    for (let second = 1; second <= 360; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      counts.push(others());
+    }
+    expect(counts[0]).toBeLessThanOrEqual(8);
+    for (let i = 60; i < counts.length; i++) expect(counts[i]! - counts[i - 60]!).toBeLessThanOrEqual(8);
+    expect(new Set(sent())).toEqual(new Set([...burns, ...deletes]));
+    expect(sent()).toHaveLength(30);
+    expect(e2.saveLocal).toHaveBeenLastCalledWith(CHAT, expect.objectContaining({ burns: [], deletes: [] }));
+  });
+
+  it("the nickname goes again when the peer comes online after its control expired (S5 review round 2)", async () => {
+    let expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    respond = server({
+      [ChatEvents.ClientHello]: () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }, peer("active", false)] }),
+      [ChatEvents.SendMessage]: () => ({ ok: true, messageId: `srv-${++seq}`, createdAt: new Date().toISOString(), expiresAt, serverNow: Date.now() }),
+    });
+    await open();
+    expiresAt = new Date(Date.now() - 1_000).toISOString();
+    s.setNickname("Ash");
+    await tick();
+    const controls = () => sock.sent(ChatEvents.SendMessage).filter((p) => p.body === `enc:${nicknameControl("Ash")}`);
+    expect(controls()).toHaveLength(1);
+    // No new hello: the socket stayed up while the room let the control expire.
+    expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    sock.fire(ChatEvents.Presence, { participantId: THEM, online: true });
+    await tick();
+    expect(controls()).toHaveLength(2);
+    expect(sock.sent(ChatEvents.ClientHello)).toHaveLength(1);
+    // The new copy is live: the next time they come online, nothing goes.
+    sock.fire(ChatEvents.Presence, { participantId: THEM, online: false });
+    sock.fire(ChatEvents.Presence, { participantId: THEM, online: true });
+    await tick();
+    expect(controls()).toHaveLength(2);
+  });
+
+  it("a peer that reloads after the nickname control expired still shows the nickname", async () => {
+    let saved: unknown = { hidden: [], burns: [] };
+    e2.saveLocal.mockImplementation((_c: string, view: unknown) => ((saved = view), Promise.resolve()));
+    e2.loadLocal.mockImplementation(() => Promise.resolve(saved));
+    e2.decryptIncoming.mockResolvedValueOnce({ kind: "control", accepted: false, text: nicknameControl("Sam") });
+    await open();
+    sock.fire(ChatEvents.MessageCreated, env("nick"));
+    await tick();
+    expect(st().peerNickname).toBe("Sam");
+    expect(st().messages).toEqual([]);
+    dispose();
+    // The reload's sync no longer holds the control (it expired on the server).
+    // The new run waits for the old one's seat lock (as in "dispose stops listening").
+    await open();
+    await settle();
+    expect(st().peerNickname).toBe("Sam");
+    expect(e2.decryptIncoming).toHaveBeenCalledTimes(1);
+  });
+
+  it("the nickname goes as a hidden control when set, not again when the peer comes online while it is live, and comes back after a reload", async () => {
+    let saved: unknown = { hidden: [], burns: [] };
+    e2.saveLocal.mockImplementation((_c: string, view: unknown) => ((saved = view), Promise.resolve()));
+    e2.loadLocal.mockImplementation(() => Promise.resolve(saved));
+    respond = server({ [ChatEvents.ClientHello]: () => helloOk({ roster: [{ participantId: ME, state: "active", online: true }, peer("active", false)] }) });
+    await open();
+    s.setNickname("Ash");
+    await tick();
+    const controls = () => sock.sent(ChatEvents.SendMessage).filter((p) => p.body === `enc:${nicknameControl("Ash")}`);
+    expect(controls()).toHaveLength(1);
+    // The stored control is still live, so it reaches them in their own sync: coming online sends nothing.
+    sock.fire(ChatEvents.Presence, { participantId: THEM, online: true });
+    await tick();
+    expect(controls()).toHaveLength(1);
+    // Hidden: a resync never shows it.
+    expect(st().messages).toEqual([]);
+    dispose();
+    await open();
+    await settle();
+    expect(st().myNickname).toBe("Ash");
+  });
+});
+
+describe("typing within the room's limit (C11, S6)", () => {
+  it("a sent message takes no stop; at most 10 typing frames a minute, each start with its stop; theirs ends at their message", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const starts = () => sock.sent(ChatEvents.TypingStart).length;
+    const stops = () => sock.sent(ChatEvents.TypingStop).length;
+    // Typing, then send: the message tells them we stopped (the Composer's stop comes after).
+    s.typingStart();
+    s.sendMessage("hi");
+    s.typingStop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect([starts(), stops()]).toEqual([1, 0]);
+    // Twelve bursts in a minute: 9 more frames fit the 10, as 4 whole start-and-stop pairs.
+    for (let i = 0; i < 12; i++) {
+      s.typingStart();
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+    expect([starts(), stops()]).toEqual([5, 4]);
+    // A minute after those, there is room again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    s.typingStart();
+    expect(starts()).toBe(6);
+    // Their message ends their typing here.
+    sock.fire(ChatEvents.TypingStart, {});
+    expect(st().isPeerTyping).toBe(true);
+    sock.fire(ChatEvents.MessageCreated, env("x"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(st().isPeerTyping).toBe(false);
+  });
+
+  it("a message the room refuses sends the stop it would have carried (S6 review)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    respond = server({ [ChatEvents.SendMessage]: () => ({ ok: false, code: "RATE_LIMITED" }) });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    s.sendMessage("refused");
+    s.typingStop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+  });
+
+  it("a stop dropped while away goes after the next hello (S6 review)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    sock.disconnect(1006);
+    s.typingStop();
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(0);
+    sock.connect();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+    // Once: the next hello has nothing left to close.
+    sock.disconnect(1006);
+    sock.connect();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
+  });
+
+  it("a message that can't go now still sends the stop", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    s = new ChatSession(CHAT);
+    dispose = s.start();
+    await vi.advanceTimersByTimeAsync(10);
+    s.typingStart();
+    e2.keyStatus.mockResolvedValue("waiting");
+    s.sendMessage("queued");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sock.sent(ChatEvents.TypingStop)).toHaveLength(1);
   });
 });

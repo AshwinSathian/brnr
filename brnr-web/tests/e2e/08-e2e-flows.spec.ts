@@ -1,9 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { goToStart, makeInvite, mockAuth, mockChatAvailability } from "./helpers";
+import { goToStart, makeInvite, mockApi, mockChatAvailability } from "./helpers";
 
 test.describe("E2E Flows", () => {
   test("full flow: first visit → start a chat → back to Start", async ({ page }) => {
-    await mockAuth(page);
+    await mockApi(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Start a chat" }).click();
     await expect(page).toHaveURL(/\/chat$/, { timeout: 5000 });

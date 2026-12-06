@@ -156,7 +156,7 @@ describe("the adapter as creator (responder)", () => {
     const joiner = joinerPeer();
     joiner.found(link.bundle, link.invite);
     const outcome = await decryptIncoming(CHAT, joiner.self.deviceId, joiner.send(CONTROL_CONNECT));
-    expect(outcome).toEqual({ kind: "control", accepted: true });
+    expect(outcome).toEqual({ kind: "control", accepted: true, text: CONTROL_CONNECT });
     expect(await keyStatus(CHAT)).toBe("ready");
     // The prekey was consumed: the link can't be rebuilt.
     await resetForTests();
@@ -214,7 +214,7 @@ describe("the adapter as creator (responder)", () => {
     // The same joiner material, founding again with the real invite.
     const joiner = joinerPeer(CHAT, identity);
     joiner.found(link.bundle, link.invite);
-    expect(await decryptIncoming(CHAT, identity.deviceId, joiner.send(CONTROL_CONNECT))).toEqual({ kind: "control", accepted: true });
+    expect(await decryptIncoming(CHAT, identity.deviceId, joiner.send(CONTROL_CONNECT))).toEqual({ kind: "control", accepted: true, text: CONTROL_CONNECT });
   });
 
   it("a failed decrypt drops only that message: the session stays and the next message decrypts", async () => {
@@ -304,7 +304,7 @@ describe("the adapter as joiner (initiator)", () => {
     expect(lib.parseMessage(again).handshake).toEqual(lib.parseMessage(connect).handshake);
     expect(creator.recv(again, me)).toBe(CONTROL_CONNECT);
 
-    expect(await decryptIncoming(CHAT, creator.self.deviceId, creator.send(CONTROL_CONNECT, me))).toEqual({ kind: "control", accepted: false });
+    expect(await decryptIncoming(CHAT, creator.self.deviceId, creator.send(CONTROL_CONNECT, me))).toEqual({ kind: "control", accepted: false, text: CONTROL_CONNECT });
     expect(await keyStatus(CHAT)).toBe("ready");
     expect(lib.parseMessage((await encryptOutgoing(CHAT, "hello"))!).handshake).toBeUndefined();
     expect(await decryptIncoming(CHAT, creator.self.deviceId, creator.send("hi back", me))).toMatchObject({ kind: "text", text: "hi back" });

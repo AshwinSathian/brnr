@@ -448,7 +448,6 @@ test.describe("accessibility @a11y", () => {
 
 test.describe("the old app's service worker", () => {
   test.setTimeout(240_000);
-  const NO_API = "http://127.0.0.1:9";
   let tmp, app, appServer;
   test.beforeAll(() => {
     tmp = mkdtempSync(join(tmpdir(), "brnr-site-oldsw-"));
@@ -456,7 +455,7 @@ test.describe("the old app's service worker", () => {
     execFileSync("npx", ["vite", "build", "--outDir", app, "--emptyOutDir"], {
       cwd: join(root, "brnr-web"),
       stdio: "pipe",
-      env: { ...process.env, NODE_ENV: "production", VITE_API_BASE_URL: NO_API, VITE_WS_BASE_URL: NO_API },
+      env: { ...process.env, NODE_ENV: "production" },
     });
   });
   test.afterAll(() => {
