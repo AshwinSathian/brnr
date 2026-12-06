@@ -106,23 +106,46 @@ export function openSealed(sk: string, sealed: string, ctx: SealCtx): string | n
 }
 
 const noteAd = (dropId: string) => utf8(`brnr-note v1|${dropId}`);
+const vaultAd = (dropId: string) => utf8(`brnr-vault v1|${dropId}`);
 
-/** A note's ciphertext and the key for its link. */
-export function encryptNote(text: string, dropId: string): { key: string; ciphertext: string } {
-  const key = random(32);
+/** nonce24 ‖ XChaCha20-Poly1305(key, nonce, text, ad). */
+function box(key: Uint8Array, text: string, ad: Uint8Array): string {
   const nonce = random(24);
-  const ct = xchacha20poly1305(key, nonce, noteAd(dropId)).encrypt(utf8(text));
-  return { key: toB64u(key), ciphertext: toB64u(concat(nonce, ct)) };
+  return toB64u(concat(nonce, xchacha20poly1305(key, nonce, ad).encrypt(utf8(text))));
 }
 
-/** A note's text, or null when the key, drop or bytes don't match. */
-export function decryptNote(key: string, ciphertext: string, dropId: string): string | null {
+function unbox(key: string, sealed: string, ad: Uint8Array): string | null {
   const k = fromB64u(key);
-  const raw = fromB64u(ciphertext);
+  const raw = fromB64u(sealed);
   if (!k || k.length !== 32 || !raw || raw.length < 24 + 16) return null;
   try {
-    return decodeText(xchacha20poly1305(k, raw.subarray(0, 24), noteAd(dropId)).decrypt(raw.subarray(24)));
+    return decodeText(xchacha20poly1305(k, raw.subarray(0, 24), ad).decrypt(raw.subarray(24)));
   } catch {
     return null;
   }
 }
+
+/** A one-time note: a fresh key, which travels only in the link. */
+export function encryptNote(text: string, dropId: string): { key: string; ciphertext: string } {
+  const key = random(32);
+  return { key: toB64u(key), ciphertext: box(key, text, noteAd(dropId)) };
+}
+
+/** A note's text, or null when the key, drop or bytes don't match. */
+export const decryptNote = (key: string, ciphertext: string, dropId: string): string | null => unbox(key, ciphertext, noteAd(dropId));
+
+/**
+ * The salt a passkey's PRF is evaluated with for the contact-link backup. Fixed, so any device the
+ * passkey syncs to gets the same output, and from it the same vault.
+ */
+export const VAULT_PRF_SALT = utf8("brnr-vault v1");
+
+/** A vault's id, owner secret and key, all from one passkey's PRF output; the server sees none of it. */
+export function vaultFrom(prf: Uint8Array): { dropId: string; ownerSecret: string; key: string } {
+  if (prf.length < 32) throw new Error("PRF output too short");
+  const part = (name: string, n: number) => toB64u(hkdf(sha256, prf, undefined, utf8(`brnr-vault v1|${name}`), n));
+  return { dropId: part("id", 16), ownerSecret: part("owner", 32), key: part("key", 32) };
+}
+
+export const sealVault = (key: string, text: string, dropId: string): string => box(fromB64u(key) ?? new Uint8Array(), text, vaultAd(dropId));
+export const openVault = (key: string, sealed: string, dropId: string): string | null => unbox(key, sealed, vaultAd(dropId));

@@ -11,6 +11,7 @@ import {
   ALIAS_MAX_PENDING,
   ALIAS_MAX_PUSH,
   DROP_TTL_MS,
+  dropHasTtl,
   type DropKind,
   type DropManageOp,
   type DropState,
@@ -72,7 +73,7 @@ export class Drop extends DurableObject<DropEnv> {
 
   async create(input: { kind: DropKind; ownerHash: string; ttl?: DropTtlOption; note?: string }): Promise<boolean> {
     const now = this.now();
-    const expiresAt = now + (input.kind === "alias" ? ALIAS_IDLE_MS : DROP_TTL_MS[input.ttl ?? "1h"]);
+    const expiresAt = now + (dropHasTtl(input.kind) ? DROP_TTL_MS[input.ttl ?? "1h"] : ALIAS_IDLE_MS);
     const created = this.store.create({
       kind: input.kind,
       ownerHash: input.ownerHash,
@@ -127,7 +128,8 @@ export class Drop extends DurableObject<DropEnv> {
 
   /**
    * The owner's items. A request's answer is handed over once and the request is done; a contact
-   * link's knocks are deleted as they are handed over, and its idle clock restarts.
+   * link's knocks are deleted as they are handed over, and its idle clock restarts. A vault's one
+   * backup stays, and its idle clock restarts.
    */
   async take(ownerHash: string): Promise<Result<DropTakeDto>> {
     const r = await this.owned(ownerHash);
@@ -135,19 +137,34 @@ export class Drop extends DurableObject<DropEnv> {
     const d = r.value;
     if (d.kind === "note") return refuse("WRONG_KIND");
     const items = this.store.items();
-    this.store.deleteItems(items.map((i) => i.id));
+    if (d.kind !== "vault") this.store.deleteItems(items.map((i) => i.id));
     let expiresAt = d.expires_at;
     let state = d.state as DropState;
     if (d.kind === "request" && items.length > 0) {
       state = "done";
       this.store.setState(state);
     }
-    if (d.kind === "alias") {
-      expiresAt = this.now() + ALIAS_IDLE_MS;
-      this.store.setExpiresAt(expiresAt);
-      await this.scheduleAlarm(expiresAt);
-    }
+    if (!dropHasTtl(d.kind as DropKind)) expiresAt = await this.renew();
     return { ok: true, value: { state, expiresAt, items } };
+  }
+
+  /** A vault's backup, replacing the one before; only its owner writes. */
+  async save(ownerHash: string, sealed: string): Promise<Result<DropStatusDto>> {
+    const r = await this.owned(ownerHash);
+    if (!r.ok) return r;
+    if (r.value.kind !== "vault") return refuse("WRONG_KIND");
+    this.store.deleteItems(this.store.items().map((i) => i.id));
+    this.store.putItem({ id: crypto.randomUUID(), at: this.now(), sealed });
+    await this.renew();
+    return { ok: true, value: (await this.status())! };
+  }
+
+  /** Restarts an idle-expiring drop's 30 days. */
+  private async renew(): Promise<number> {
+    const expiresAt = this.now() + ALIAS_IDLE_MS;
+    this.store.setExpiresAt(expiresAt);
+    await this.scheduleAlarm(expiresAt);
+    return expiresAt;
   }
 
   /** A note's ciphertext, once. The note is gone after. */
@@ -172,9 +189,7 @@ export class Drop extends DurableObject<DropEnv> {
     if (op === "resume") this.store.setState("open");
     if (op === "subscribe" && endpoint && !this.store.addEndpoint(endpoint, ALIAS_MAX_PUSH)) return refuse("TOO_MANY");
     if (op === "unsubscribe" && endpoint) this.store.removeEndpoint(endpoint);
-    const expiresAt = this.now() + ALIAS_IDLE_MS;
-    this.store.setExpiresAt(expiresAt);
-    await this.scheduleAlarm(expiresAt);
+    await this.renew();
     return { ok: true, value: (await this.status())! };
   }
 

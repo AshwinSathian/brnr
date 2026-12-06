@@ -3,8 +3,10 @@
  * server primitive. The crypto lives in ./seal (ESM only); this file is shared with the Worker.
  */
 
-export const DROP_KINDS = ["request", "note", "alias"] as const;
+export const DROP_KINDS = ["request", "note", "alias", "vault"] as const;
 export type DropKind = (typeof DROP_KINDS)[number];
+/** Requests and notes live for a chosen ttl; contact links and vaults until 30 days idle. */
+export const dropHasTtl = (kind: DropKind): boolean => kind === "request" || kind === "note";
 
 /** 16 random bytes, base64url without padding. */
 export const DROP_ID_REGEX = /^[A-Za-z0-9_-]{22}$/;
@@ -54,6 +56,10 @@ export type DropStatusDto = Readonly<{ kind: DropKind; state: DropState; expires
 
 export type DropItem = Readonly<{ id: string; at: number; sealed: string }>;
 export type DropTakeDto = Readonly<{ state: DropState; expiresAt: number; items: DropItem[] }>;
+/** `/v1/drops/take-many`: one request for up to this many of a browser's links. */
+export const DROP_TAKE_MANY_MAX = 20;
+/** One drop's answer in a take-many: its items, or the HTTP status a single take would give. */
+export type DropTakeManyEntry = Readonly<{ dropId: string } & ({ ok: true; take: DropTakeDto } | { ok: false; status: number })>;
 
 export type DropManageOp = "pause" | "resume" | "close" | "subscribe" | "unsubscribe";
 
