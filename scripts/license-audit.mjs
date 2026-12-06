@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Production dependency licence audit (plan §2.4 step 6): no GPL, AGPL, LGPL or SSPL.
+// BRNR itself is AGPL-3.0-only, but its dependencies stay permissive so the owner can still
+// offer BRNR under other terms (a commercial licence) without anyone else's copyleft code in it.
 // Reads package-lock.json; a package counts as production unless the lockfile marks it dev-only.
 // An "A OR B" expression passes when any alternative is allowed.
 import { existsSync, readFileSync } from "node:fs";

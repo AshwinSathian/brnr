@@ -7,6 +7,7 @@ import { usePreferences } from "../../hooks/usePreferences";
 import { RadioGroup } from "../ui/RadioGroup";
 import { isComposing } from "../ui/ime";
 import type { ThemeMode } from "../../state/preferences";
+import { sourceUrl } from "../../lib/source";
 
 type Props = {
   open: boolean;
@@ -126,6 +127,10 @@ export function SettingsDrawer({
           {/* A new tab: the drawer opens during a chat, and leaving would end it here. */}
           <a href="https://brnr.ashwinsathian.com/privacy" target="_blank" rel="noopener noreferrer" className="settings-link">
             Privacy policy
+            <ChevronRight size={16} className="icon-dir" aria-hidden="true" />
+          </a>
+          <a href={sourceUrl(import.meta.env.VITE_BUILD_ID)} target="_blank" rel="noopener noreferrer" className="settings-link">
+            Source code
             <ChevronRight size={16} className="icon-dir" aria-hidden="true" />
           </a>
         </Section>

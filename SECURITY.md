@@ -41,10 +41,13 @@ notes (with your permission).
 
 ### Source availability
 
-BRNR is proprietary and its repository is private. Its security does not depend on the code
-being secret: the web and mobile clients ship their code to every user and can be inspected.
-BRNR has not had an independent security audit. Copies of the repository published before the
-switch to a proprietary licence remain under the AGPL-3.0 terms they were released under.
+BRNR's code is public at https://github.com/AshwinSathian/brnr under the AGPL-3.0 (since
+2026-12-06; it was proprietary from mid-2026 until then), and `brnr-e2ee` at
+https://github.com/AshwinSathian/brnr-e2ee under MIT. The app's Settings links to the exact
+commit it was built from. BRNR has not had an independent security audit.
+
+You can also report privately through GitHub: Security > Report a vulnerability on the
+repository.
 
 ---
 

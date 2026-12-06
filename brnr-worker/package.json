@@ -1,7 +1,7 @@
 {
   "name": "brnr-worker",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "BRNR's backend: one Worker and one Durable Object per chat (docs/plans/cf-backend).",
   "scripts": {

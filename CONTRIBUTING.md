@@ -1,8 +1,16 @@
 # Developing BRNR
 
-BRNR is proprietary and its repository is private. The owner is the only author; outside
-contributions are not accepted. This document records how to set up a local development
-environment, how the monorepo is structured, and the checks every change must pass.
+BRNR is free software under the AGPL-3.0 ([LICENSE](LICENSE)). Issues and pull requests are
+welcome; for anything larger than a fix, open an issue first so the change can be agreed before
+you build it. Contributions are accepted under the same licence: add a `Signed-off-by:` line to
+each commit (`git commit -s`) to certify the [Developer Certificate of Origin](https://developercertificate.org/).
+Report security issues privately, never in an issue: see [SECURITY.md](SECURITY.md).
+
+GitHub Actions doesn't run on pull requests (it is manual-only), so the owner runs
+`npm run check:all` on each one before merging. Run it yourself first.
+
+This document records how to set up a local development environment, how the monorepo is
+structured, and the checks every change must pass.
 
 ---
 

@@ -69,6 +69,13 @@ test.describe("Settings Drawer", () => {
     await expect(a).toHaveAttribute("rel", "noopener noreferrer");
   });
 
+  test("Source code link opens the repository in a new tab (AGPL-3.0 §13)", async ({ page }) => {
+    const a = page.getByRole("dialog", { name: "Settings" }).getByRole("link", { name: "Source code" });
+    await expect(a).toBeVisible({ timeout: 4000 });
+    await expect(a).toHaveAttribute("href", /^https:\/\/github\.com\/AshwinSathian\/brnr(\/tree\/[0-9a-f]{7,40})?$/);
+    await expect(a).toHaveAttribute("target", "_blank");
+  });
+
   test("has no Reset onboarding or Report a concern rows", async ({ page }) => {
     await expect(receiptsRow(page)).toBeVisible({ timeout: 4000 });
     await expect(page.getByText(/reset onboarding|report a concern/i)).toHaveCount(0);

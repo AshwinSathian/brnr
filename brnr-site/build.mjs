@@ -73,7 +73,7 @@ const nav = (path) => {
 };
 
 const footer = `<footer class="site-foot band"><div class="wrap">
-<nav aria-label="Footer"><ul><li><a href="/privacy">Privacy</a></li><li><a href="/security">Security</a></li><li><a href="${mailtoReport}">Report a vulnerability</a></li></ul></nav>
+<nav aria-label="Footer"><ul><li><a href="/privacy">Privacy</a></li><li><a href="/security">Security</a></li><li><a href="${mailtoReport}">Report a vulnerability</a></li><li><a href="https://github.com/AshwinSathian/brnr">Source code</a></li></ul></nav>
 <p class="meta">Made by Ashwin Sathian, ${year}.</p>
 </div></footer>`;
 

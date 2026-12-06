@@ -6,7 +6,7 @@
     "email": "ashwinsathyan19@gmail.com"
   },
   "description": "Shared TypeScript-only contracts for BRNR (brnr-worker and brnr-web).",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "main": "./dist/index.js",
   "exports": {
     ".": {

@@ -127,4 +127,7 @@ These are enforced in code, not just policy:
 
 ## Licence
 
-Proprietary. Copyright (c) 2026 Ashwin Sathian. All rights reserved. See [LICENSE](LICENSE).
+Copyright (c) 2026 Ashwin Sathian. BRNR is free software under the GNU Affero General Public
+License v3.0 only ([LICENSE](LICENSE)): if you run a modified copy as a service, you must offer
+its users the source. [`brnr-e2ee`](https://github.com/AshwinSathian/brnr-e2ee), the crypto
+library it uses, is MIT.

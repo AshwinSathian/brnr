@@ -6,7 +6,7 @@
     "name": "Ashwin Sathian",
     "email": "ashwinsathyan19@gmail.com"
   },
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {
