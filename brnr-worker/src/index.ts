@@ -42,7 +42,15 @@ const MAX_REPORT_BODY_BYTES = 512 * 1024;
 const MESSAGE_KEY_REGEX = /^[A-Za-z0-9_-]{43}$/;
 
 /** Test-only vars come from `wrangler dev --var`; scripts/guards.mjs keeps both out of wrangler.jsonc. */
-type WorkerEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string; REPORT_ADMIN_TOKEN?: string; TURNSTILE_SECRET?: string };
+type WorkerEnv = Env & {
+  TEST_HOOKS?: string;
+  TEST_LIMITS?: string;
+  REPORT_ADMIN_TOKEN?: string;
+  /** The managed widget's secret: the checkbox, shown only when the invisible check fails. */
+  TURNSTILE_SECRET?: string;
+  /** The invisible widget's secret: the check most people pass without seeing anything. */
+  TURNSTILE_SECRET_INVISIBLE?: string;
+};
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const notFound = () => new Response(null, { status: 404 });
@@ -106,19 +114,21 @@ const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 /**
  * A new chat needs a Turnstile token for the action "create" from one of TURNSTILE_HOSTNAMES
  * (adversarial review W3): without it, one script could spend the day's DAILY_CHAT_CAP for
- * everyone. The client's IP isn't sent (remoteip is optional) and nothing from the answer is
- * kept. Any failure, Cloudflare's included, refuses: the cap is what it protects. TURNSTILE "off"
- * is for local stacks only; scripts/guards.mjs holds production to "on".
+ * everyone. The app tries the invisible widget first and shows the managed one (a checkbox) only
+ * when that fails; `widget` says which issued the token, since each has its own secret. The
+ * client's IP isn't sent (remoteip is optional) and nothing from the answer is kept. Any failure,
+ * Cloudflare's included, refuses: the cap is what it protects. TURNSTILE "off" is for local stacks
+ * only; scripts/guards.mjs holds production to "on".
  */
-async function human(token: unknown, env: WorkerEnv): Promise<boolean> {
+async function human(token: unknown, widget: unknown, env: WorkerEnv): Promise<boolean> {
   if ((env.TURNSTILE as string) === "off") return true;
   const hosts = env.TURNSTILE_HOSTNAMES.split(",").map((h) => h.trim()).filter(Boolean);
-  if (typeof token !== "string" || token.length === 0 || token.length > 2048 || !env.TURNSTILE_SECRET || hosts.length === 0)
-    return false;
+  const secret = widget === "invisible" ? env.TURNSTILE_SECRET_INVISIBLE : widget === undefined || widget === "managed" ? env.TURNSTILE_SECRET : undefined;
+  if (typeof token !== "string" || token.length === 0 || token.length > 2048 || !secret || hosts.length === 0) return false;
   try {
     const r = await fetch(SITEVERIFY, {
       method: "POST",
-      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token }),
+      body: new URLSearchParams({ secret, response: token }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!r.ok) return false;
@@ -145,7 +155,7 @@ async function createChat(request: Request, env: WorkerEnv): Promise<Response> {
     !SEAT_SECRET_HASH_REGEX.test(b.seatSecretHash)
   )
     return json({ error: "bad request" }, 400);
-  if (!(await human(b.turnstile, env))) return json({ code: "CHALLENGE" }, 403);
+  if (!(await human(b.turnstile, b.turnstileWidget, env))) return json({ code: "CHALLENGE" }, 403);
   // Past the day's cap, no new chat until the next UTC day; open chats keep working.
   if (!(await quota(env).take(Number(env.DAILY_CHAT_CAP)))) return json({ code: "BUSY" }, 503);
   for (let attempt = 0; attempt < 3; attempt++) {

@@ -37,7 +37,14 @@ before(async () => {
     startWorker({ vars: { DAILY_CHAT_CAP: "2" } }),
     // Empty, as close to unset as `--var` allows: production never sets it.
     startWorker({ vars: { TEST_HOOKS: "", TEST_LIMITS: "off", TEST_METRICS: "on" } }),
-    startWorker({ vars: { TURNSTILE: "on", TURNSTILE_SECRET: "2x0000000000000000000000000000000AA", TURNSTILE_HOSTNAMES: "example.com" } }),
+    startWorker({
+      vars: {
+        TURNSTILE: "on",
+        TURNSTILE_SECRET: "2x0000000000000000000000000000000AA",
+        TURNSTILE_SECRET_INVISIBLE: "2x0000000000000000000000000000000AA",
+        TURNSTILE_HOSTNAMES: "example.com",
+      },
+    }),
   ]);
 });
 
@@ -381,7 +388,9 @@ describe("Turnstile on create (review W3)", () => {
     const quotaDays = async () => (await client(guarded).post("/__test/quota", { op: "state" })).body.days;
     const before = await quotaDays();
     const body = (over) => ({ chatTtl: "24h", deviceId: randomUUID(), boxPk: "A".repeat(43), seatSecretHash: "0".repeat(64), ...over });
-    for (const over of [{}, { turnstile: "" }, { turnstile: 42 }, { turnstile: "XXXX.DUMMY.TOKEN.XXXX" }]) {
+    const token = "XXXX.DUMMY.TOKEN.XXXX";
+    const tries = [{}, { turnstile: "" }, { turnstile: 42 }, { turnstile: token }, { turnstile: token, turnstileWidget: "invisible" }, { turnstile: token, turnstileWidget: "other" }];
+    for (const over of tries) {
       const r = await fresh(guarded).post("/v1/chats", body(over));
       assert.equal(r.status, 403, JSON.stringify(over));
       assert.deepEqual(r.body, { code: "CHALLENGE" });
