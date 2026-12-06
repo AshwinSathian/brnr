@@ -1,7 +1,7 @@
 # BRNR backend on Cloudflare: a blind server in Durable Objects
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-06
-Now: S9. Next: none.
+Now: none. Next: none.
 
 ## Outcome
 
@@ -236,7 +236,7 @@ Checks: C16, C17
 - C16: on brnr-api., `/v1/auth/burner` and `/socket.io/` return 404; on chat.brnr., `/v1/auth/burner` returns 404 from the Worker; `/v1/health` returns 200 on both. Then a two-party chat passes end to end.
 - Risk: something still calls the deleted code. Detect: C17 (check:all) and a grep for `brnr-api/`, `socket.io` and `REDIS` outside brnr-mobile. Fallback: delete the caller too.
 
-### S9: Copy that tells the truth [todo]
+### S9: Copy that tells the truth [done]
 
 Goal: SECURITY.md, docs/privacy-policy.md, the site's three pages and the app's copy say what the server now stores and for how long. That covers Cloudflare's 30-day recovery history of that storage, that IPs are used for rate limits and never stored, that nicknames are encrypted, and that reports are sealed. `scripts/claims.test.mjs` fails on each stale claim the survey listed.
 Touch: `SECURITY.md`, `docs/privacy-policy.md`, `brnr-site/src/pages/`, `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/components/`, `brnr-web/src/lib/copy.test.ts`, `scripts/claims.test.mjs (new)`, `package.json`
@@ -368,3 +368,6 @@ Checks: C15
 - 2026-12-06: package-lock.json regenerated with `npm install --ignore-scripts`: 408 packages removed (brnr-api's and the contracts' validator deps), nothing added or changed in version, 6 entries now marked dev. `npm run check:all` (C17) passes. C16 is not run here (production).
 - 2026-12-06: S9 on `feat/cf-backend-s9` (on top of S8). SECURITY.md, docs/privacy-policy.md, the site's three pages and the app's copy now say what brnr-worker stores and for how long: encrypted messages for at most 24 hours (hidden when they burn, deleted within the hour); a small end-of-chat record until 24 hours past the scheduled end; Cloudflare's 30-day recovery history of that storage (durable-objects/api/sqlite-storage-api, PITR); IPs used only to key rate limits, never saved by BRNR, with Cloudflare's limiter holding the count for about a minute; logging off; nicknames end-to-end encrypted; reports sealed to the reviewer's key and kept up to 31 days. `scripts/claims.test.mjs` (C15) holds 40 stale or banned claims: 39 failed on main, all pass now. The daily cap, report limits and reporting after a chat ends are left open.
 - 2026-12-06: S9 fact-check (fresh agent, each claim against the code and Cloudflare's docs): nothing false; four overclaims fixed. "IP never stored" now says BRNR never saves it and Cloudflare's limiter counts it for a minute; reports "30 days" is "up to 31 days" (kept through the UTC day 30 days on); the policy's "deleted when they burn" is "hidden, then deleted within the hour"; the end-of-chat record names each seat's random id and public key, and its time counts from the scheduled end. Not verified: whether recovery history reaches an object after `deleteAll()` (the copy assumes it does). S8 review (fresh agent) found the runbook's bare `wrangler rollback` would restore the pre-cutover web Worker; MAINTENANCE.md now names a version id and the oldest good one (d763643c).
+- 2026-12-06 06:09: jig verify S8: C16 pass; C17 pass
+- 2026-12-06 06:09: jig verify S9: C15 pass
+- 2026-12-06: S8 and S9 done; every slice is done. The copy reaches production when brnr-web and brnr-site are deployed from main after the merge (logged below). Owner items left: set `REPORT_ADMIN_TOKEN` (auto mode wouldn't read it from the Keychain), read the Durable Objects request count for 2026-12-05 23:48-23:52 UTC (S3 flood check) and a day of billed counts against C7's, and the open questions (daily cap, report limits, reporting after a chat ends).
