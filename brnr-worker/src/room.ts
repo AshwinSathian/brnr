@@ -18,8 +18,10 @@ import {
   PARTICIPANT_ID_REGEX,
   PING_FRAME,
   PONG_FRAME,
+  ROOM_SUBPROTOCOL,
   RoomCloseCode,
   SEAT_SECRET_REGEX,
+  SEAT_SUBPROTOCOL_PREFIX,
   roomRef,
   type AckError,
   type ChatAvailabilityResponseDto,
@@ -96,6 +98,11 @@ type Attachment = {
   n?: Partial<Record<Kind, number>>;
   /** Set when the room closes the socket: its later frames are billed and charged, never served. */
   x?: 1;
+  /**
+   * The seat this socket proved at the upgrade, before its hello: its frames pay from the chat's
+   * budget, not the outsider pool. Billing only; the hello still decides the seat.
+   */
+  p?: SeatLetter;
 };
 type Seated = Attachment & { seat: SeatLetter; pid: string };
 
@@ -193,7 +200,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   }
 
   private async serve(request: Request, path: string): Promise<Response> {
-    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.upgrade();
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.upgrade(request);
     const body: unknown = await request.json().catch(() => null);
     if (!isObject(body) || !(await this.codeOf(body.code))) return new Response(null, { status: 400 });
     if (path === "/create") return this.create(body);
@@ -231,7 +238,9 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     const chat = await this.current();
     if (!chat) return Response.json({ status: "not_found" } satisfies ChatAvailabilityResponseDto);
     const seats = this.store.seats();
-    if (chat.state !== "open" || !this.admit(1) || seats.length >= 2 || !seats.some((s) => s.creator === 1))
+    // A full chat answers without charging: its answer never changes, and charging it let anyone
+    // with the code spend the outsider pool the seats' reconnects need (review W2).
+    if (chat.state !== "open" || seats.length >= 2 || !seats.some((s) => s.creator === 1) || !this.admit(1))
       return Response.json({ status: "unavailable" } satisfies ChatAvailabilityResponseDto);
     const bundle = this.store.bundle();
     return Response.json({
@@ -292,21 +301,31 @@ export class ChatRoom extends DurableObject<RoomEnv> {
   /**
    * Every upgrade is accepted, so the browser sees the room's close code. A missing chat gets
    * CHAT_NOT_FOUND and 4404, an ended one CHAT_ENDED and 4410; the client stops reconnecting. A
-   * full room gets BUSY and 1008.
+   * full room gets BUSY and 1008. A socket that offers an active seat's secret as a subprotocol
+   * (SEAT_SUBPROTOCOL_PREFIX) pays from the chat's budget; any other from the outsider pool.
    */
-  private async upgrade(): Promise<Response> {
+  private async upgrade(request: Request): Promise<Response> {
+    const offered = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+    const secret = offered.find((p) => p.startsWith(SEAT_SUBPROTOCOL_PREFIX))?.slice(SEAT_SUBPROTOCOL_PREFIX.length);
+    const hash = secret && SEAT_SECRET_REGEX.test(secret) ? await sha256Hex(secret) : null;
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server);
     const now = this.now();
-    server.serializeAttachment({ f: 0, at: now } satisfies Attachment);
+    // Read after the hash, so a seat that left or a chat that ended meanwhile proves nothing.
+    const proven = hash ? this.store.seats().find((s) => s.state === "active" && s.secret_hash === hash)?.letter : undefined;
+    server.serializeAttachment({ f: 0, at: now, ...(proven ? { p: proven } : {}) } satisfies Attachment);
     const chat = await this.current(server);
     if (chat?.state !== "open") this.turnAway(server, chat);
-    else if (!this.admit(1)) this.overBudget(server);
-    else if (!this.makeRoom(server, now)) {
+    else if (proven ? !(await this.pay(1)) : !this.admit(1)) {
+      // A seat over the chat's budget ended the chat, and end() closed this socket with it.
+      if (!proven) this.overBudget(server);
+    } else if (!this.makeRoom(server, now)) {
       this.sendError(server, "BUSY");
       this.shut(server, RoomCloseCode.Policy, "BUSY");
     }
-    return new Response(null, { status: 101, webSocket: client });
+    // A browser that offered subprotocols fails the handshake unless one is chosen.
+    const headers = offered.includes(ROOM_SUBPROTOCOL) ? { "sec-websocket-protocol": ROOM_SUBPROTOCOL } : undefined;
+    return new Response(null, { status: 101, webSocket: client, headers });
   }
 
   /**
@@ -467,7 +486,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     const chat = this.store.chat();
     if (chat?.state !== "open") return this.turnAway(ws, chat);
     if ((att.f - 1) % FRAMES_PER_UNIT === 0) {
-      if (att.seat) {
+      if (att.seat || att.p) {
         if (!(await this.pay(1))) return;
       } else if (!this.admit(1)) return this.overBudget(ws);
     }

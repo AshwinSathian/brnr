@@ -1,5 +1,5 @@
 // C4 (docs/plans/cf-backend/PLAN.md, S2): the room's lifecycle against `wrangler dev --local`.
-// Acks, error codes and broadcasts match brnr-api's gateway, except where the plan changes them:
+// Acks, error codes and broadcasts follow brnr-contracts. In particular:
 // a delete is the sender's alone (no delete token is stored), an alarm ends the chat at chatEndsAt
 // with reason "expired", the budget ends it with "limit", and a session chat's grace starts at
 // create. The Worker runs with TEST_HOOKS=1 (a room clock and an alarm trigger) and a 2 s grace,
@@ -388,7 +388,10 @@ describe("budget", () => {
     const bare = c.socket(chat.ref);
     await bare.open;
     assert.equal(roomTables(worker, chat.ref).chat[0].outsider_units, start + 1);
-    for (let i = 0; i < 80; i++) await c.post("/v1/chats/availability", { code: chat.code });
+    // A full chat's lookup is free (review W2): it can't spend the pool.
+    await c.post("/v1/chats/availability", { code: chat.code });
+    assert.equal(roomTables(worker, chat.ref).chat[0].outsider_units, start + 1);
+    for (let i = 0; i < 80; i++) await c.post("/v1/chats/block", { code: chat.code, seatSecret: newDevice().seatSecret });
     const row = roomTables(worker, chat.ref).chat[0];
     assert.equal(row.state, "open");
     assert.equal(row.outsider_units, 55);
@@ -403,6 +406,16 @@ describe("budget", () => {
     assert.equal((await c.post("/v1/chats/block", { code: chat.code, seatSecret: newDevice().seatSecret })).status, 403);
     assert.equal(roomTables(worker, chat.ref).chat[0].outsider_units, 55);
     assert.equal((await send(chat, chat.jsock, chat.joiner, chat.creator, "still open")).ok, true);
+    // A seat that proves itself at the upgrade still gets back in, paid from the chat's budget (W2).
+    const units = roomTables(worker, chat.ref).chat[0].units;
+    const back = c.socket(chat.ref, {}, ["brnr.v1", `brnr.seat.${chat.creator.seatSecret}`]);
+    assert.equal((await hello(back, chat.code, chat.creator, "rejoin")).ok, true);
+    assert.equal(roomTables(worker, chat.ref).chat[0].outsider_units, 55);
+    assert.equal(roomTables(worker, chat.ref).chat[0].units, units + 2);
+    // A wrong proof is a stranger's socket.
+    const fake = c.socket(chat.ref, {}, ["brnr.v1", `brnr.seat.${newDevice().seatSecret}`]);
+    assert.deepEqual((await fake.next(ChatEvents.Error)).data, { code: "RATE_LIMITED" });
+    assert.equal((await fake.closed).code, 1008);
     // A seat's own block is paid from the chat's budget, so it still works.
     assert.equal((await c.post("/v1/chats/block", { code: chat.code, seatSecret: chat.creator.seatSecret })).status, 201);
   });
@@ -410,9 +423,11 @@ describe("budget", () => {
   test("seated traffic that spends the budget ends the chat with reason limit, inside 397 units", async () => {
     const chat = await full();
     const typing = JSON.stringify({ ev: ChatEvents.TypingStart, data: { chatId: chat.code, participantId: chat.joiner.deviceId } });
-    // Every 20th frame costs a unit: about 7,800 frames spend what's left.
-    for (let frames = 0; roomTables(worker, chat.ref).chat[0].state === "open"; frames += 400) {
-      assert.ok(frames < 10_000, "the budget never ran out");
+    // Every 20th frame costs a unit: about 7,800 frames spend what's left. Bounded by time, not
+    // frames sent: under load the sender runs ahead of the room, and frames it queued still count.
+    const deadline = Date.now() + 120_000;
+    while (roomTables(worker, chat.ref).chat[0].state === "open") {
+      assert.ok(Date.now() < deadline, "the budget never ran out");
       for (let i = 0; i < 400; i++) await chat.jsock.raw(typing);
       await sleep(50);
     }

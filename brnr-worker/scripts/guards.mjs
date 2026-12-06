@@ -68,6 +68,7 @@ if (config) {
   if (config.compatibility_date !== COMPATIBILITY_DATE)
     fail(configPath, 0, `compatibility_date must be ${COMPATIBILITY_DATE}, is ${config.compatibility_date}`);
   if (config.observability?.enabled !== false) fail(configPath, 0, "observability.enabled must be false");
+  if (config.vars?.TURNSTILE !== "on") fail(configPath, 0, 'vars.TURNSTILE must be "on": creates need a Turnstile token');
 }
 
 if (failures.length) {

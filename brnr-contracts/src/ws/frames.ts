@@ -30,6 +30,15 @@ export const RoomCloseCode = {
   Policy: 1008,
 } as const;
 
+/**
+ * Subprotocols a client offers when it opens a room's socket: ROOM_SUBPROTOCOL, which the room
+ * echoes, and SEAT_SUBPROTOCOL_PREFIX + its seat secret. A seat proven at the upgrade pays for its
+ * reconnect from the chat's budget, not the outsider pool, so neither a stranger with the code nor
+ * a flaky network can use up the seats' way back in (adversarial review W2).
+ */
+export const ROOM_SUBPROTOCOL = "brnr.v1";
+export const SEAT_SUBPROTOCOL_PREFIX = "brnr.seat.";
+
 /** A roomRef: base64url SHA-256, 43 characters. */
 export const ROOM_REF_REGEX = /^[A-Za-z0-9_-]{43}$/;
 

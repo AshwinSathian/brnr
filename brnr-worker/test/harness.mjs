@@ -43,7 +43,7 @@ function freePort() {
 export async function startWorker({ vars = {} } = {}) {
   const [port, inspector] = [await freePort(), await freePort()];
   const persistDir = mkdtempSync(join(tmpdir(), "brnr-worker-test-"));
-  const all = { TEST_HOOKS: "1", TEST_LIMITS: "off", ...vars };
+  const all = { TEST_HOOKS: "1", TEST_LIMITS: "off", TURNSTILE: "off", ...vars };
   const varArgs = Object.entries(all).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
   const child = spawn(
     "npx",
@@ -113,17 +113,18 @@ export function client(worker, { ip = "198.51.100.7", origin = ORIGIN, requestLi
       const text = await r.text();
       return { status: r.status, body: text ? JSON.parse(text) : null };
     },
-    socket(ref, extra = {}) {
+    /** `protocols`: subprotocols to offer, as the web app offers its seat's proof (review W2). */
+    socket(ref, extra = {}, protocols) {
       const url = `${worker.wsBase}${roomSocketPath(ref)}`;
       requestLines.push(`GET ${url}`);
-      return openSocket(url, { ...headers, ...extra });
+      return openSocket(url, { ...headers, ...extra }, protocols);
     },
   };
 }
 
 /** A socket with acks, an event queue and the close it ended with. */
-function openSocket(url, headers) {
-  const ws = new WebSocket(url, { headers });
+function openSocket(url, headers, protocols) {
+  const ws = new WebSocket(url, protocols ? { headers, protocols } : { headers });
   const events = [];
   const waiters = new Set();
   const acks = new Map();

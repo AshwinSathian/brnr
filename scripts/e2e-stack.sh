@@ -49,7 +49,10 @@ configs() {
     fs.writeFileSync(`${state}/web.json`, JSON.stringify(web));
     const api = read(`${root}/brnr-worker/wrangler.jsonc`);
     api.main = `${root}/brnr-worker/${api.main}`;
-    Object.assign(api.vars, { ALLOWED_ORIGINS: origins, SESSION_GRACE_SEC: "5", DAILY_CHAT_CAP: "100000" });
+    // Without this, wrangler dev rewrites Origin to the route host (brnr-api.), so the room
+    // Origin check refused every socket on the stack.
+    delete api.routes;
+    Object.assign(api.vars, { ALLOWED_ORIGINS: origins, SESSION_GRACE_SEC: "5", DAILY_CHAT_CAP: "100000", TURNSTILE: "off" });
     fs.writeFileSync(`${state}/worker.json`, JSON.stringify(api));
   ' "$ROOT" "$STATE" "$ORIGINS"
 }
@@ -85,6 +88,9 @@ real() {
   # mix) to stay under C11's 600 s; one worker took 9.9 min.
   trap stop EXIT
   start
+  # C18 first: the binding, the IP, the Origin check and assets. Nothing else ran it, and the
+  # stack refused every socket with no check failing (adversarial review, 2026-12-06).
+  (cd "$ROOT" && node --test scripts/web-edge.test.mjs)
   cd "$ROOT/brnr-web"
   E2E_LOCAL_STACK=1 E2E_BASE_URL="http://127.0.0.1:$PORT" npx playwright test "${SPECS[@]/#/tests/e2e/}" --project=chromium --reporter=line --workers=2
 }
