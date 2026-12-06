@@ -207,6 +207,7 @@ export class ChatRoom extends DurableObject<RoomEnv> {
     if (path === "/lookup") return this.lookup();
     if (path === "/block") return this.block(body);
     if (path === "/report") return this.report(body);
+    if (path === "/knock") return this.knock(body);
     if (path === "/__test" && this.env.TEST_HOOKS === "1") return this.testHook(body);
     return new Response(null, { status: 404 });
   }
@@ -296,6 +297,29 @@ export class ChatRoom extends DurableObject<RoomEnv> {
       return { ...base, verified: senderSeat === "other" && verifiedDisclosure(row.body, code, item), senderSeat };
     });
     return Response.json({ items });
+  }
+
+  /**
+   * POST /v1/drops/knock (docs/plans/drops): the creator's seat vouches that this chat may knock
+   * on one contact link. It must be open, its bundle published (the knock carries the invite),
+   * seat 2 still free, and the chat must not have knocked before. Anyone else gets 403, as for
+   * block; the room learns nothing about the link.
+   */
+  private async knock(body: Record<string, unknown>): Promise<Response> {
+    const refuse = (code: string, status = 409) => Response.json({ code }, { status });
+    if ((await this.current())?.state !== "open") return refuse("FORBIDDEN", 403);
+    const hash = await sha256Hex(String(body.seatSecret));
+    const seats = this.store.seats();
+    const seat = seats.find((s) => s.state === "active" && s.creator === 1 && s.secret_hash === hash);
+    if (!seat) {
+      this.admit(1);
+      return refuse("FORBIDDEN", 403);
+    }
+    if (seats.length >= 2) return refuse("CHAT_FULL");
+    if (!this.store.bundle()) return refuse("NO_BUNDLE");
+    if (!(await this.pay(1))) return refuse("FORBIDDEN", 403);
+    if (!(await this.store.markKnocked())) return refuse("KNOCKED");
+    return Response.json({ ok: true }, { status: 201 });
   }
 
   /**

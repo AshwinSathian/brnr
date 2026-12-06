@@ -265,6 +265,16 @@ export class Store {
   }
 
   /** A seat that leaves is gone for good (D2): it still counts toward two, but its secret is cleared. */
+  /**
+   * Marks that this chat knocked on a contact link (docs/plans/drops): one knock per chat, so one
+   * Turnstile-checked create buys one knock. False when it already had. A flag, no drop id.
+   */
+  async markKnocked(): Promise<boolean> {
+    if (await this.storage.get<number>("knocked")) return false;
+    await this.storage.put("knocked", 1);
+    return true;
+  }
+
   leaveSeat(letter: SeatLetter): void {
     this.write("UPDATE seat SET state = 'left', secret_hash = '' WHERE letter = ?", letter);
   }
@@ -525,6 +535,144 @@ export class ReportStore {
 
   deleteAlarm(): Promise<void> {
     return this.storage.deleteAlarm();
+  }
+
+  testClock(): Promise<number> {
+    return testClock(this.storage);
+  }
+
+  setTestClock(offset: number): Promise<void> {
+    return this.storage.put("test-clock", offset);
+  }
+}
+
+export type DropRow = {
+  kind: string;
+  owner_hash: string;
+  state: string;
+  created_at: number;
+  expires_at: number;
+  note: string | null;
+  window_start: number;
+  window_knocks: number;
+};
+
+export type DropItemRow = { id: string; at: number; sealed: string };
+
+/**
+ * One `Drop` object's storage (docs/plans/drops/PLAN.md): the kind, SHA-256(ownerSecret), state
+ * and times; sealed items and a note's ciphertext, which only the link holder's key opens; and a
+ * contact link's push endpoints. No drop id, label, IP or plaintext.
+ */
+export class DropStore {
+  private readonly sql: SqlStorage;
+
+  constructor(private readonly storage: DurableObjectStorage) {
+    this.sql = storage.sql;
+  }
+
+  private hasSchema(): boolean {
+    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'drop_row'").one().n > 0;
+  }
+
+  drop(): DropRow | null {
+    if (!this.hasSchema()) return null;
+    return this.sql.exec<DropRow>("SELECT kind, owner_hash, state, created_at, expires_at, note, window_start, window_knocks FROM drop_row").toArray()[0] ?? null;
+  }
+
+  /** False when this drop already exists. */
+  create(d: { kind: string; ownerHash: string; state: string; now: number; expiresAt: number; note: string | null }): boolean {
+    if (this.hasSchema()) return false;
+    this.storage.transactionSync(() => {
+      this.sql.exec(`CREATE TABLE drop_row (
+        k INTEGER PRIMARY KEY CHECK (k = 1), kind TEXT NOT NULL, owner_hash TEXT NOT NULL, state TEXT NOT NULL,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, note TEXT,
+        window_start INTEGER NOT NULL, window_knocks INTEGER NOT NULL)`);
+      this.sql.exec("CREATE TABLE item (id TEXT PRIMARY KEY, at INTEGER NOT NULL, sealed TEXT NOT NULL) WITHOUT ROWID");
+      this.sql.exec("CREATE TABLE push (endpoint TEXT PRIMARY KEY) WITHOUT ROWID");
+      run(
+        this.sql,
+        "INSERT INTO drop_row (k, kind, owner_hash, state, created_at, expires_at, note, window_start, window_knocks) VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0)",
+        d.kind,
+        d.ownerHash,
+        d.state,
+        d.now,
+        d.expiresAt,
+        d.note,
+        d.now,
+      );
+    });
+    return true;
+  }
+
+  setState(state: string): void {
+    run(this.sql, "UPDATE drop_row SET state = ?", state);
+  }
+
+  setExpiresAt(at: number): void {
+    run(this.sql, "UPDATE drop_row SET expires_at = ?", at);
+  }
+
+  /** Counts one knock in the hour that started at `windowStart` (a new hour resets the count). */
+  countKnock(windowStart: number, knocks: number): void {
+    run(this.sql, "UPDATE drop_row SET window_start = ?, window_knocks = ?", windowStart, knocks);
+  }
+
+  items(): DropItemRow[] {
+    return this.sql.exec<DropItemRow>("SELECT id, at, sealed FROM item ORDER BY at, id").toArray();
+  }
+
+  itemCount(): number {
+    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM item").one().n;
+  }
+
+  putItem(item: DropItemRow): void {
+    run(this.sql, "INSERT INTO item (id, at, sealed) VALUES (?, ?, ?)", item.id, item.at, item.sealed);
+  }
+
+  deleteItems(ids: string[]): void {
+    this.storage.transactionSync(() => {
+      for (const id of ids) run(this.sql, "DELETE FROM item WHERE id = ?", id);
+    });
+  }
+
+  /** Reads the note and deletes it in one step. */
+  takeNote(): string | null {
+    return this.storage.transactionSync(() => {
+      const note = this.sql.exec<{ note: string | null }>("SELECT note FROM drop_row").one().note;
+      run(this.sql, "UPDATE drop_row SET note = NULL, state = 'done'");
+      return note;
+    });
+  }
+
+  endpoints(): string[] {
+    return this.sql.exec<{ endpoint: string }>("SELECT endpoint FROM push").toArray().map((r) => r.endpoint);
+  }
+
+  addEndpoint(endpoint: string, cap: number): boolean {
+    return this.storage.transactionSync(() => {
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM push WHERE endpoint = ?", endpoint).one().n > 0) return true;
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM push").one().n >= cap) return false;
+      run(this.sql, "INSERT INTO push (endpoint) VALUES (?)", endpoint);
+      return true;
+    });
+  }
+
+  removeEndpoint(endpoint: string): void {
+    run(this.sql, "DELETE FROM push WHERE endpoint = ?", endpoint);
+  }
+
+  /** Deletes everything, the alarm included. */
+  purge(): Promise<void> {
+    return this.storage.deleteAll();
+  }
+
+  getAlarm(): Promise<number | null> {
+    return this.storage.getAlarm();
+  }
+
+  setAlarm(at: number): Promise<void> {
+    return this.storage.setAlarm(at);
   }
 
   testClock(): Promise<number> {

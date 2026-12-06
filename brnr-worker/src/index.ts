@@ -20,20 +20,35 @@ import {
   SEAT_SECRET_REGEX,
   reportPayloadBytes,
   roomRef,
+  DROP_ID_REGEX,
+  DROP_KINDS,
+  DROP_MAX_SEALED_CHARS,
+  DROP_SECRET_REGEX,
+  DROP_TTL_OPTIONS,
+  dropRef,
+  isPushEndpoint,
+  secretHash,
   type CreateChatResponseDto,
+  type DropKind,
+  type DropManageOp,
+  type DropTtlOption,
   type ReportedItemVerdict,
   type ReportResponseDto,
 } from "@brnr/contracts";
 import { ipKey, missingIp, withoutIp } from "./limits";
 import { isSealKey, seal } from "./seal";
+import type { DropRefusal } from "./drop";
+import { pushAll, vapidFrom } from "./push";
 
 export { ChatRoom } from "./room";
 export { Quota } from "./quota";
 export { ReportInbox } from "./reports";
+export { Drop } from "./drop";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
 const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block", "/v1/chats/reports"]);
+const DROP_PATHS = new Set(["/v1/drops", "/v1/drops/status", "/v1/drops/put", "/v1/drops/knock", "/v1/drops/take", "/v1/drops/read", "/v1/drops/manage"]);
 const ADMIN_REPORTS = "/v1/admin/reports";
 /** REST bodies are small; anything bigger is refused before it is parsed. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -50,6 +65,12 @@ type WorkerEnv = Env & {
   TURNSTILE_SECRET?: string;
   /** The invisible widget's secret: the check most people pass without seeing anything. */
   TURNSTILE_SECRET_INVISIBLE?: string;
+  /** Contact-link pushes (VAPID, RFC 8292). Without all three, knocks are kept but nobody is pushed. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+  /** TEST_HOOKS only: a push endpoint prefix allowed besides the real push services. */
+  TEST_PUSH_PREFIX?: string;
 };
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
@@ -294,6 +315,127 @@ async function adminReports(request: Request, env: WorkerEnv): Promise<Response>
   return json({ deleted: await inbox(env).delete(ids) });
 }
 
+// ── Drops (docs/plans/drops/PLAN.md) ─────────────────────────────────────────
+
+const SEALED_REGEX = /^[A-Za-z0-9_-]+$/;
+const isSealed = (v: unknown): v is string => typeof v === "string" && v.length <= DROP_MAX_SEALED_CHARS && SEALED_REGEX.test(v);
+const isDropId = (v: unknown): v is string => typeof v === "string" && DROP_ID_REGEX.test(v);
+const isDropSecret = (v: unknown): v is string => typeof v === "string" && DROP_SECRET_REGEX.test(v);
+
+async function dropFor(env: Env, dropId: string) {
+  return env.DROP.get(env.DROP.idFromName(await dropRef(dropId)));
+}
+
+/** The day's cap on new drops, its own count in the Quota class (the chats' stays "global"). */
+const dropQuota = (env: Env) => env.QUOTA.get(env.QUOTA.idFromName("drops"));
+
+const DROP_STATUS: Record<DropRefusal, number> = { GONE: 410, FORBIDDEN: 403, FULL: 409, PAUSED: 409, TOO_MANY: 429, WRONG_KIND: 409 };
+const dropRefusal = (code: DropRefusal) => json({ code }, DROP_STATUS[code]);
+
+function pushEndpointOk(endpoint: unknown, env: WorkerEnv): endpoint is string {
+  if (isPushEndpoint(endpoint)) return true;
+  const prefix = env.TEST_HOOKS === "1" ? env.TEST_PUSH_PREFIX : undefined;
+  return !!prefix && typeof endpoint === "string" && endpoint.length <= 1024 && endpoint.startsWith(prefix);
+}
+
+/**
+ * POST /v1/drops. No Turnstile: an agent can't solve one. The day's cap and the per-IP limit
+ * bound what a script can make. A note brings its ciphertext; the drop id is the client's, random.
+ */
+async function createDrop(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  const kind = b?.kind as DropKind;
+  if (
+    !b ||
+    !(DROP_KINDS as readonly unknown[]).includes(kind) ||
+    !isDropId(b.dropId) ||
+    typeof b.ownerSecretHash !== "string" ||
+    !SEAT_SECRET_HASH_REGEX.test(b.ownerSecretHash) ||
+    (kind !== "alias" && !(DROP_TTL_OPTIONS as readonly unknown[]).includes(b.ttl)) ||
+    (kind === "alias" && b.ttl !== undefined) ||
+    (kind === "note" ? !isSealed(b.note) : b.note !== undefined)
+  )
+    return json({ error: "bad request" }, 400);
+  if (!(await dropQuota(env).take(Number(env.DAILY_DROP_CAP)))) return json({ code: "BUSY" }, 503);
+  const created = await (await dropFor(env, b.dropId)).create({
+    kind,
+    ownerHash: b.ownerSecretHash,
+    ...(kind === "alias" ? {} : { ttl: b.ttl as DropTtlOption }),
+    ...(kind === "note" ? { note: b.note as string } : {}),
+  });
+  return created ? json({ ok: true }, 201) : json({ code: "EXISTS" }, 409);
+}
+
+async function dropStatus(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId)) return json({ error: "bad request" }, 400);
+  const status = await (await dropFor(env, b.dropId)).status();
+  return status ? json(status) : dropRefusal("GONE");
+}
+
+/** A request's one answer, sealed to the link's key. */
+async function dropPut(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId) || !isSealed(b.sealed)) return json({ error: "bad request" }, 400);
+  const r = await (await dropFor(env, b.dropId)).put(b.sealed);
+  return r.ok ? json({ ok: true }, 201) : dropRefusal(r.code);
+}
+
+/**
+ * A contact-link knock: the visitor's new chat's invite, sealed to the link's key. The drop
+ * checks it can take one, the room checks the creator's seat secret and spends the chat's one
+ * knock, then the drop stores it and its owner's devices are pushed.
+ */
+async function dropKnock(request: Request, env: WorkerEnv): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId) || !isSealed(b.sealed) || typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code) || typeof b.seatSecret !== "string" || !SEAT_SECRET_REGEX.test(b.seatSecret))
+    return json({ error: "bad request" }, 400);
+  const drop = await dropFor(env, b.dropId);
+  const can = await drop.canKnock();
+  if (!can.ok) return dropRefusal(can.code);
+  const room = await roomPost(await roomFor(env, b.code), "/knock", { code: b.code, seatSecret: b.seatSecret });
+  if (!room.ok) return json(await room.json().catch(() => ({ code: "FORBIDDEN" })), room.status === 403 ? 403 : 409);
+  const r = await drop.knock(b.sealed);
+  if (!r.ok) return dropRefusal(r.code);
+  const vapid = vapidFrom(env);
+  if (vapid && r.value.length > 0) for (const gone of await pushAll(vapid, r.value)) await drop.forgetEndpoint(gone);
+  return json({ ok: true }, 201);
+}
+
+async function dropTake(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId) || !isDropSecret(b.ownerSecret)) return json({ error: "bad request" }, 400);
+  const r = await (await dropFor(env, b.dropId)).take(await secretHash(b.ownerSecret));
+  return r.ok ? json(r.value) : dropRefusal(r.code);
+}
+
+/** A note's ciphertext, once. */
+async function dropRead(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  if (!b || !isDropId(b.dropId)) return json({ error: "bad request" }, 400);
+  const r = await (await dropFor(env, b.dropId)).read();
+  return r.ok ? json({ note: r.value }) : dropRefusal(r.code);
+}
+
+const MANAGE_OPS: readonly DropManageOp[] = ["pause", "resume", "close", "subscribe", "unsubscribe"];
+
+async function dropManage(request: Request, env: WorkerEnv): Promise<Response> {
+  const b = await readBody(request);
+  const op = b?.op as DropManageOp;
+  const needsEndpoint = op === "subscribe" || op === "unsubscribe";
+  if (!b || !isDropId(b.dropId) || !isDropSecret(b.ownerSecret) || !MANAGE_OPS.includes(op) || (needsEndpoint ? !pushEndpointOk(b.endpoint, env) : b.endpoint !== undefined))
+    return json({ error: "bad request" }, 400);
+  if (op === "subscribe" && !vapidFrom(env)) return json({ code: "UNAVAILABLE" }, 503);
+  const r = await (await dropFor(env, b.dropId)).manage(await secretHash(b.ownerSecret), op, needsEndpoint ? (b.endpoint as string) : undefined);
+  return r.ok ? json(r.value) : dropRefusal(r.code);
+}
+
+/** The public half of the VAPID key, for PushManager.subscribe; 404 while push is off. */
+function vapidKey(env: WorkerEnv): Response {
+  const v = vapidFrom(env);
+  return v ? json({ publicKey: v.publicKey }) : notFound();
+}
+
 /**
  * TEST_HOOKS only: /__test/room moves a room's clock, runs its alarm, or reports its state and
  * metrics; /__test/quota moves Quota's clock or reports its days; /__test/reports moves
@@ -307,6 +449,10 @@ async function testHook(request: Request, env: Env, path: string): Promise<Respo
       await inbox(env).test(b.op, { offsetMs: b.offsetMs as number | undefined, n: b.n as number | undefined, sealed: b.sealed as string | undefined }),
     );
   if (path === "/__test/quota") return json(await quota(env).test(b.op, b.offsetMs as number | undefined));
+  if (path === "/__test/drop") {
+    if (!isDropId(b.dropId)) return json({ error: "bad request" }, 400);
+    return json(await (await dropFor(env, b.dropId)).test(b.op, b.offsetMs as number | undefined));
+  }
   if (typeof b.code !== "string" || !CHAT_ID_REGEX.test(b.code)) return json({ error: "bad request" }, 400);
   return roomPost(await roomFor(env, b.code), "/__test", b);
 }
@@ -324,12 +470,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/v1/health" && request.method === "GET") return json({ status: "ok" });
+    if (path === "/v1/push/key" && request.method === "GET") return vapidKey(env);
     if (path === "/__brnr/status" && request.method === "GET")
       return json({ up: true, checkedAt: new Date().toISOString() });
 
     const sock = ROOM_SOCKET.exec(path);
-    const rest = request.method === "POST" && REST_PATHS.has(path);
-    if (request.method === "POST" && /^\/__test\/(room|quota|reports)$/.test(path) && env.TEST_HOOKS === "1")
+    const rest = request.method === "POST" && (REST_PATHS.has(path) || DROP_PATHS.has(path));
+    if (request.method === "POST" && /^\/__test\/(room|quota|reports|drop)$/.test(path) && env.TEST_HOOKS === "1")
       return testHook(request, env, path);
     const admin = path === ADMIN_REPORTS && (request.method === "GET" || request.method === "DELETE");
     if (!sock && !rest && !admin) return notFound();
@@ -342,6 +489,13 @@ export default {
     if (path === "/v1/chats") return createChat(request, env);
     if (path === "/v1/chats/block") return block(request, env);
     if (path === "/v1/chats/reports") return report(request, env);
+    if (path === "/v1/drops") return createDrop(request, env);
+    if (path === "/v1/drops/status") return dropStatus(request, env);
+    if (path === "/v1/drops/put") return dropPut(request, env);
+    if (path === "/v1/drops/knock") return dropKnock(request, env);
+    if (path === "/v1/drops/take") return dropTake(request, env);
+    if (path === "/v1/drops/read") return dropRead(request, env);
+    if (path === "/v1/drops/manage") return dropManage(request, env);
     if (admin) return adminReports(request, env);
     return availability(request, env);
   },
