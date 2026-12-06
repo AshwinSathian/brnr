@@ -20,7 +20,7 @@
       <ul class="list">
         <li>No account, email or phone number. A nickname only if you set one, and it's end-to-end encrypted like your messages.</li>
         <li>Each chat gets its own keys in your browser. They're deleted when the chat ends, or the next time you open BRNR after that.</li>
-        <li>The server sees metadata: when you connect, which chat you're in, when messages are sent and roughly how long they are.</li>
+        <li>The server sees metadata: when you connect, which chat you're in, when messages are sent and roughly how long they are, when you're online or typing, read receipts if they're on, and which messages are view once. It passes the typing, online and read signals to the other person and doesn't store them.</li>
         <li>The server uses your IP address only to count your requests for rate limits. BRNR never saves it; Cloudflare's rate limiter holds the count for about a minute.</li>
       </ul>
     </section>
@@ -46,7 +46,7 @@
       <ul class="list">
         <li>This site and the app's pages are served by Cloudflare's network, with Workers logging turned off.</li>
         <li>Chats (the API and encrypted messages) run on Cloudflare Workers and Durable Objects, with logging turned off. Cloudflare stores the encrypted messages and can't read them. Its network handles every connection, and BRNR doesn't control what that network records.</li>
-        <li>Starting a new chat runs Cloudflare Turnstile, a check that a person, not a script, is starting it. It loads from challenges.cloudflare.com, and Cloudflare processes signals from your browser under its <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>. BRNR gets back only whether the check passed and doesn't save the result. Joining a chat doesn't run it, and nothing else in the app or on this site loads from another domain.</li>
+        <li>Starting a new chat runs Cloudflare Turnstile, a check that a person, not a script, is starting it. It loads from challenges.cloudflare.com only when you press Start a chat, and Cloudflare processes signals from your browser under its <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>. BRNR's server sends Cloudflare the check's one-time token, not your IP address, uses the answer to decide whether to start the chat, and doesn't save it. Joining a chat doesn't run it, and nothing else in the app or on this site loads from another domain.</li>
         <li>No analytics, ad networks or tracking pixels, on this site or in the app, and neither sets a cookie. Turnstile's frame, from challenges.cloudflare.com, follows Cloudflare's terms.</li>
       </ul>
     </section>

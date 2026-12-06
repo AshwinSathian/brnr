@@ -82,3 +82,31 @@ for (const claim of OVERCLAIMS)
   test(`no file claims "${claim.source}"`, () => {
     assert.deepEqual(FILES.filter((f) => claim.test(text[f])), []);
   });
+
+/**
+ * The public pages state numbers the code sets. Each is read from its source here, so changing one
+ * without the copy fails (2026-12 final pass). [constant, its source, the files that state it].
+ */
+const read = (f) => readFileSync(resolve(root, f), "utf8");
+const num = (f, re) => Number(read(f).match(re)?.[1]?.replace(/_/g, ""));
+const SITE = ["brnr-site/src/pages/index.html", "brnr-site/src/pages/security.html", "brnr-site/src/pages/privacy.html"];
+const NUMBERS = [
+  [`${num("brnr-worker/wrangler.jsonc", /"SESSION_GRACE_SEC": "(\d+)"/) / 60} minutes after you've both left`, ["brnr-site/src/pages/index.html"]],
+  [`gone ${num("brnr-web/src/lib/viewOnce.ts", /VIEW_ONCE_MS = ([\d_]+)/) / 1000} seconds after it's revealed`, ["brnr-site/src/pages/security.html"]],
+  [`burned ${num("brnr-web/src/lib/viewOnce.ts", /VIEW_ONCE_MS = ([\d_]+)/) / 1000} seconds after they opened it`, ["brnr-site/src/pages/index.html"]],
+  [`up to ${num("brnr-worker/src/reports.ts", /KEEP_DAYS = (\d+)/) + 1} days`, SITE],
+  [num("brnr-worker/src/room.ts", /SWEEP_EVERY_MS = ([\d_]+)/) === 3_600_000 ? "within the hour" : "SWEEP_EVERY_MS changed", ["brnr-site/src/pages/index.html"]],
+  [num("brnr-worker/wrangler.jsonc", /"period": (\d+)/) === 60 ? "about a minute" : "RL_ROOM period changed", ["brnr-site/src/pages/security.html", "brnr-site/src/pages/privacy.html"]],
+];
+for (const [phrase, files] of NUMBERS)
+  test(`the site says "${phrase}", as the code sets it`, () => {
+    assert.deepEqual(files.filter((f) => !text[f].toLowerCase().includes(phrase.toLowerCase())), []);
+  });
+
+/** What the server relays or stores beyond message timing and size: every page that lists metadata names it. */
+for (const f of [...SITE, "docs/privacy-policy.md", "brnr-web/src/pages/StartPage.tsx"])
+  test(`${f} lists typing, read receipts and the view-once flag as metadata`, () => {
+    assert.match(text[f], /typing/i);
+    assert.match(text[f], /read receipts/i);
+    assert.match(text[f], /which messages are view once/i);
+  });

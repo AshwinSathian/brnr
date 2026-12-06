@@ -217,9 +217,19 @@ These bound what one client can make the server store or bill; the constants are
 - **Per IPv4 address or IPv6 /48:** every request that reaches a Durable Object shares one limit,
   counted by Cloudflare's Rate Limiting binding (`RL_ROOM` in `brnr-worker/wrangler.jsonc`), so
   BRNR stores no count and no IP. A request without `CF-Connecting-IP` gets 503.
-- **New chats** stop at a global daily cap (`DAILY_CHAT_CAP`, the `Quota` object); past it a
-  create gets `BUSY`. Reports stop at `REPORTS_PER_SEAT` per seat and `REPORT_CAP` in all
-  (`brnr-worker/src/reports.ts`).
+- **New chats** need a Cloudflare Turnstile token for the action `create` from
+  `TURNSTILE_HOSTNAMES` (`human` in `brnr-worker/src/index.ts`): the invisible widget first, the
+  managed one only when it fails, each with its own secret. The Worker sends siteverify the token
+  without the client's IP, doesn't store the answer, and refuses with 403 `CHALLENGE` before
+  the cap is counted. Then a global daily cap (`DAILY_CHAT_CAP`, the `Quota` object); past it a
+  create gets `BUSY`.
+- **Outsiders and seats pay from different pools.** A socket whose subprotocol carries its seat
+  secret (`brnr.seat.<secret>` beside `brnr.v1`) is proven at upgrade and billed to the chat's
+  own budget; anything else spends the outsider pool (`OUTSIDER_CAP`), so someone holding only the
+  code can't lock the seats out. A lookup of a full chat costs nothing.
+- **Reports** are size-checked (`reportPayloadBytes`, at most 64 KiB sealed) before the room
+  counts them, so an oversized report gets 413 `TOO_LARGE` and spends nothing. Reports stop at
+  `REPORTS_PER_SEAT` per seat and `REPORT_CAP` in all (`brnr-worker/src/reports.ts`).
 
 ## Server-side checks
 
@@ -270,8 +280,11 @@ These bound what one client can make the server store or bill; the constants are
 - Plaintext is padded to the library's buckets (64 bytes to 8 KiB) before encryption; E2EE
   messages carry no separate length field.
 - The server sees who talks in which chat, when, ciphertext size buckets and the founding
-  handshake (no header encryption or sealed sender). Until the creator's connect arrives, every
-  message the joiner sends carries the founding handshake, so those messages are larger.
+  handshake (no header encryption or sealed sender). It stores each message's view-once flag,
+  which it needs to delete the message when it's opened (the client's own copy of the flag rides
+  inside the E2EE plaintext), and relays presence, typing and read receipts without storing them.
+  Until the creator's connect arrives, every message the joiner sends carries the founding
+  handshake, so those messages are larger.
 - The two `connect` control messages are ordinary E2EE messages. Each causes a stored history
   entry; the receiving client hides it.
 

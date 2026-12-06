@@ -56,14 +56,15 @@
       <table class="sheet sheet-stack wide">
         <thead><tr><th scope="col">What</th><th scope="col">How long</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Encrypted messages</th><td data-label="Kept:">Until they burn: at most 24 hours, sooner on a shorter timer</td></tr>
+          <tr><th scope="row">Encrypted messages, with which seat sent each, when, and whether it's view once</th><td data-label="Kept:">Until they burn: at most 24 hours, sooner on a shorter timer. A view-once message is deleted as soon as it's opened</td></tr>
+          <tr><th scope="row">Each seat's random id, public key and a hash of its seat secret, the proof that lets your browser rejoin</th><td data-label="Kept:">The hash until the chat ends; the id and key stay in the end record below</td></tr>
           <tr><th scope="row">Your nickname, end-to-end encrypted inside the messages</th><td data-label="Kept:">As long as the message that carries it</td></tr>
           <tr><th scope="row">A record of how a chat ended: when it started, its timer, how it ended and by whom, plus each seat's random id and public key</th><td data-label="Kept:">24 hours past when the chat was due to end, at most 2 days after it started</td></tr>
           <tr><th scope="row">Reported messages, readable, and the chat's code, sealed to a key only BRNR's reviewer holds</th><td data-label="Kept:">Up to 31 days</td></tr>
           <tr><th scope="row">Your IP address, used to count requests for rate limits</th><td data-label="Kept:">Never saved by BRNR; Cloudflare's rate limiter holds the count for about a minute</td></tr>
         </tbody>
       </table>
-      <p>Each chat's data lives in its own Cloudflare Durable Object, and sealed reports in another. Cloudflare keeps a 30-day recovery history of that storage, so a deleted message or report can stay in it for up to 30 days, still encrypted or sealed. Outside sealed reports the server never writes a chat code, and it never writes an IP address or a readable nickname. Its request logging is off. The server also sees who talks in which chat, when, and each message's size bucket.</p>
+      <p>Each chat's data lives in its own Cloudflare Durable Object, and sealed reports in another. Cloudflare keeps a 30-day recovery history of that storage, so a deleted message or report can stay in it for up to 30 days, still encrypted or sealed. Outside sealed reports the server never writes a chat code, and it never writes an IP address or a readable nickname. Its request logging is off. The server also sees who talks in which chat, when, and each message's size bucket. It passes on, without storing, when each of you is online or typing, read receipts if they're on, and when a view-once message is opened.</p>
     </section>
 
     <section class="section" aria-labelledby="safety">
@@ -81,7 +82,7 @@
         <li>Screenshots and copying. A view-once message is gone 2 seconds after it's revealed, and they could still screenshot it.</li>
         <li>A forwarded link. Whoever opens it first gets the seat. Compare safety numbers to be sure.</li>
         <li>Whoever serves the app. A web app's code comes from the server on every visit, and that code can read the part of your link after the <code>#</code>. BRNR's app is served by Cloudflare's network from BRNR's account, so you trust both not to change it. Starting a chat also runs Cloudflare Turnstile, a script from challenges.cloudflare.com, in its own frame.</li>
-        <li>Metadata. The server sees when you connect, which chat you're in, and when and roughly how much you send.</li>
+        <li>Metadata. The server sees when you connect, which chat you're in, when and roughly how much you send, when you're typing, read receipts if they're on, and which messages are view once.</li>
         <li>Browser history. A link you opened stays in your browser's history, and may sync to your other devices.</li>
         <li>Some quantum and timing attacks. There's no post-quantum protection after a key is compromised, and the JavaScript ML-KEM code isn't claimed to run in constant time.</li>
         <li>A copied browser. Keys aren't wiped from memory, and nothing detects a restored backup of a browser's state.</li>
