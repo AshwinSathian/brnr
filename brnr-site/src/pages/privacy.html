@@ -31,6 +31,9 @@
         <li>Your messages, encrypted. We can't read them; only you and the person you chat with hold the keys.</li>
         <li>Encrypted messages stay on our server until they burn: at most 24 hours, sooner on a shorter timer, or when you've both left a chat set to end that way.</li>
         <li>After a chat ends, a small record (when it started, its timer, how it ended and by whom, plus each seat's random id and public key) stays until 24 hours after it was due to end: at most 2 days after it started.</li>
+        <li>Request links, notes and contact links: the answer, the note and the knocks are encrypted to a key only the link and its owner's device hold, so we can't read them. A request or note is deleted once read, or at its expiry (10 minutes, 1 hour or 24 hours). A contact link is deleted when its owner closes it, or 30 days after its owner last checked it.</li>
+        <li>If you turn on notices for your contact links, your browser's push endpoint (run by Google, Mozilla, Apple or Microsoft), at most 5 per link. A knock sends it an empty, signed message, so the push service learns only that something happened and when. The endpoint goes when the link does.</li>
+        <li>A passkey backup, if you make one: your contact links' keys, encrypted with a key from your passkey that we never see. Deleted 30 days after it was last used.</li>
         <li>If either of you reports messages, the report holds those messages, readable, and the chat's code. It's sealed so only BRNR's reviewer can open it, and kept up to 31 days.</li>
         <li>Cloudflare keeps a 30-day recovery history of this storage. Anything above that is deleted can stay in that history for up to 30 days more, in the same form: messages encrypted, reports sealed.</li>
       </ul>
@@ -46,7 +49,7 @@
       <ul class="list">
         <li>This site and the app's pages are served by Cloudflare's network, with Workers logging turned off.</li>
         <li>Chats (the API and encrypted messages) run on Cloudflare Workers and Durable Objects, with logging turned off. Cloudflare stores the encrypted messages and can't read them. Its network handles every connection, and BRNR doesn't control what that network records.</li>
-        <li>Starting a new chat runs Cloudflare Turnstile, a check that a person, not a script, is starting it. It loads from challenges.cloudflare.com only when you press Start a chat, and Cloudflare processes signals from your browser under its <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>. BRNR's server sends Cloudflare the check's one-time token, not your IP address, uses the answer to decide whether to start the chat, and doesn't save it. Joining a chat doesn't run it, and nothing else in the app or on this site loads from another domain.</li>
+        <li>Starting a new chat runs Cloudflare Turnstile, a check that a person, not a script, is starting it. It loads from challenges.cloudflare.com only when you press Start a chat or knock on a contact link, and Cloudflare processes signals from your browser under its <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>. BRNR's server sends Cloudflare the check's one-time token, not your IP address, uses the answer to decide whether to start the chat, and doesn't save it. Joining a chat doesn't run it, and nothing else in the app or on this site loads from another domain.</li>
         <li>No analytics, ad networks or tracking pixels, on this site or in the app, and neither sets a cookie. Turnstile's frame, from challenges.cloudflare.com, follows Cloudflare's terms.</li>
       </ul>
     </section>

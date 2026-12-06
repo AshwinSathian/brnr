@@ -1,6 +1,6 @@
 # BRNR Privacy Policy
 
-**Last updated: December 6, 2026**
+**Last updated: December 7, 2026**
 
 BRNR ("the app", "we", "our") is a private, end-to-end encrypted ephemeral messaging application developed by Ashwin Sathian.
 
@@ -18,6 +18,8 @@ BRNR's server runs on Cloudflare Workers and Durable Objects. It sees when you c
 - Your nickname, if you set one. It is sent as an end-to-end encrypted message and kept like one.
 - Public keys, a hash of each seat's secret, random ids and times, so the two seats can rejoin the chat.
 - After a chat ends, a small record (when it started, its timer, how it ended and by whom, plus each seat's random id and public key) until 24 hours after the chat was due to end: at most 2 days after it started.
+- Request links, notes and contact links ("drops"). A request link's one answer, a note, and a contact link's knocks are encrypted to a key that only the link and its owner's device hold, so the server can't read them. A request or note is deleted when it is read, or at its expiry (10 minutes, 1 hour or 24 hours) if nobody reads it. A contact link is deleted when its owner closes it, or 30 days after its owner last checked it. A contact link also stores up to 5 push endpoint addresses (see section 3).
+- A passkey backup, if you make one. It holds your contact links' keys, encrypted with a key derived from your passkey, which the server never sees. It is deleted 30 days after it was last used.
 - Reports. If either person reports messages, the report holds those messages, readable, and the chat's code. It is sealed to a key that only BRNR's reviewer holds, and kept up to 31 days.
 
 Cloudflare keeps a 30-day recovery history of this storage, so anything deleted can stay in that history for up to 30 days more, in the same form: messages encrypted, reports sealed.
@@ -39,13 +41,13 @@ Keys are generated fresh on the device for every chat. The server stores ciphert
 
 ## 3. Notifications
 
-BRNR's server sends no push notifications and stores no push tokens. If the app asks for notification permission and you decline, BRNR works normally.
+Chats send no push notifications. Contact links can: if you turn notices on for your contact links, your browser gives BRNR a Web Push endpoint address, run by your browser's push service (Google, Mozilla, Apple or Microsoft), and BRNR stores it with each of your contact links, at most 5 per link. When someone knocks, the server sends that endpoint an empty, signed message, so the push service learns only that something happened and when. The endpoint is deleted with the contact link, or when the push service says it is gone. If you decline notification permission, BRNR works normally.
 
 ---
 
 ## 4. Data Retention
 
-BRNR has no accounts and no message archives. What the server stores, and for how long, is listed in section 1. Apart from sealed reports (up to 31 days) and Cloudflare's 30-day recovery history, nothing it stores lasts more than 2 days after the chat started.
+BRNR has no accounts and no message archives. What the server stores, and for how long, is listed in section 1. Apart from sealed reports (up to 31 days), contact links and passkey backups (until 30 days unused), and Cloudflare's 30-day recovery history, nothing it stores lasts more than 2 days after it was made.
 
 ---
 
@@ -56,7 +58,7 @@ BRNR does not integrate with any third-party analytics, advertising, or tracking
 The app performs all message encryption on the device, using third-party cryptography libraries. No private key ever leaves the device.
 
 ### Cloudflare Turnstile
-When you start a new chat, the page runs Cloudflare Turnstile, a check that a person, not a script, is starting it. Turnstile loads from challenges.cloudflare.com, and Cloudflare processes signals from your browser under its [Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/). BRNR's server sends Cloudflare the check's one-time token, not your IP address, uses the answer to decide whether to start the chat, and does not save it. Joining a chat does not run Turnstile.
+When you start a new chat, or knock on a contact link, the page runs Cloudflare Turnstile, a check that a person, not a script, is starting it. Turnstile loads from challenges.cloudflare.com, and Cloudflare processes signals from your browser under its [Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/). BRNR's server sends Cloudflare the check's one-time token, not your IP address, uses the answer to decide whether to start the chat, and does not save it. Joining a chat does not run Turnstile.
 
 ---
 

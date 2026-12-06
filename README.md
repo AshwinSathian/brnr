@@ -4,7 +4,7 @@
 
 **Burner chats. No accounts. Every chat ends within 24 hours.**
 
-BRNR is an end-to-end encrypted ephemeral messaging app. Each chat has a 12-character code and an invite link: share the link, start talking. Messages burn on their timer, and every chat ends within 24 hours. There are no user accounts, and the server stores only end-to-end encrypted messages it can't read. Cloudflare, which runs the server, keeps a 30-day recovery history of that storage, so deleted messages can stay there, still encrypted, for up to 30 days ([privacy policy](docs/privacy-policy.md)).
+BRNR is an end-to-end encrypted ephemeral messaging app. Each chat has a 12-character code and an invite link: share the link, start talking. Messages burn on their timer, and every chat ends within 24 hours. There are no user accounts, and the server stores only end-to-end encrypted messages it can't read. It also makes one-time links: request links (someone sends you a secret), notes (read once) and contact links (people can knock to start a chat with you). Cloudflare, which runs the server, keeps a 30-day recovery history of that storage, so deleted messages can stay there, still encrypted, for up to 30 days ([privacy policy](docs/privacy-policy.md)).
 
 ---
 
@@ -86,6 +86,7 @@ Requires Node.js 24.19.0 (`.nvmrc`) and npm 11. Wrangler runs through `npx` at a
 | [`brnr-worker`](brnr-worker/) | Cloudflare Worker backend: REST `/v1`, one `ChatRoom` Durable Object per chat with hibernatable WebSockets |
 | [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android (paused) |
 | [`brnr-web`](brnr-web/) | React 19 / Vite 8 PWA: browser client, live at https://chat.brnr.ashwinsathian.com |
+| [`brnr-mcp`](brnr-mcp/) | MCP server: lets a coding agent request or send a secret through BRNR request links and notes, without the value entering the model's context |
 
 ---
 
