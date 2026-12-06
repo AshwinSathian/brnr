@@ -1,4 +1,4 @@
-import type { ChatTtlOption } from "@brnr/contracts";
+import type { ChatTtlOption, DropTtlOption } from "@brnr/contracts";
 
 /** One source for the timer's words (L6). */
 export const TTL_LABEL: Record<ChatTtlOption, string> = {
@@ -33,3 +33,6 @@ export function endsAtLabel(ms: number, now = Date.now()): string {
   if (days === 1) return `tomorrow at ${time}`;
   return `${d.toLocaleDateString([], { weekday: "long" })} at ${time}`;
 }
+
+/** How long a request link or note lasts (docs/plans/drops). */
+export const DROP_TTL_LABEL: Record<DropTtlOption, string> = { "10m": "10 minutes", "1h": "1 hour", "24h": "24 hours" };

@@ -1,0 +1,32 @@
+{
+  "name": "brnr-mcp",
+  "version": "0.1.0",
+  "description": "An MCP server that lets coding agents ask a person for a secret, or hand one over, through BRNR links. The secret never enters the model's context.",
+  "license": "AGPL-3.0-only",
+  "author": {
+    "name": "Ashwin Sathian"
+  },
+  "type": "module",
+  "bin": {
+    "brnr-mcp": "./dist/brnr-mcp.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/brnr-mcp.mjs --banner:js=\"#!/usr/bin/env node\" --legal-comments=eof",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test --test-timeout=300000 test/mcp.test.mjs"
+  },
+  "devDependencies": {
+    "@brnr/contracts": "1.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "24.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "zod": "4.6.7"
+  }
+}

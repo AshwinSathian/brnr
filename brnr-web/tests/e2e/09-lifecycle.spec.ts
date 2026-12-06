@@ -417,7 +417,7 @@ test("expiry as material: every bubble burns down by shape, and a message near i
   const glyphs = p1.locator(".burn-glyph");
   await expect(glyphs).toHaveCount(2);
   await expect(mine).toHaveAttribute("data-step", "0");
-  await expect(glyphs.first()).toContainText("Burns at"); // in words for screen readers
+  await expect(glyphs.first()).toContainText(/Burns (tomorrow )?at /); // in words for screen readers; near midnight the hour is tomorrow
   // On a 1-hour chat the header counts down to the next burn, on the server's clock; its name
   // keeps the chat's end (ZUX-3).
   await expect(p1.getByRole("button", { name: /^Next burns in (1 h|\d+ min) \(chat ends / })).toBeVisible();

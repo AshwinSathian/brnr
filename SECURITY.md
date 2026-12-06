@@ -207,6 +207,29 @@ description of the protocol. "SPEC §n" below refers to that SPEC.
 - **Logging is off.** `observability` is off in `brnr-worker/wrangler.jsonc`, and the Worker
   doesn't log. Cloudflare's edge sees every request; what it records is outside this repo.
 
+## Drops: request links, notes and contact links
+
+One SQLite-backed Durable Object per drop (`Drop`), named by SHA-256 of its random id; the id
+rides in POST bodies and link fragments only. A drop stores its kind, state, expiry, SHA-256 of
+its owner secret, and sealed items: a request's one answer or a contact link's knocks, each
+sealed to an X25519 key that exists only in the link's fragment and the owner's device
+(`brnr-contracts/src/seal.ts`, XChaCha20-Poly1305 with a key from HKDF over X25519). A note
+stores ciphertext whose key is only in the link. A contact link also stores up to 5 push
+endpoint URLs. The server can't open any item.
+
+- **How long.** A request or note is deleted when read, or at its expiry (10 minutes, 1 hour or
+  24 hours). A contact link is deleted 30 days after its owner last checked it, or when closed.
+  Taken items are deleted at once. PITR (above) applies.
+- **Abuse limits.** Creates take no Turnstile (agents can't solve one): 2 a minute per IP and
+  1,000 a day across BRNR. A contact link takes at most 20 waiting knocks and 10 an hour, and
+  each knock spends a real chat's one knock, so the chat's own Turnstile and cap apply.
+- **Accepted: links are bearer secrets.** Whoever holds a note link reads the note, once; whoever
+  holds a request link can answer it, once. A request link in the wrong hands is a phishing
+  tool, so its page says BRNR doesn't know who made it. `brnr-mcp` returns links to the model so
+  it can show them, so a note link passes through the model's context, though the value doesn't.
+- **Accepted: contact-link keys live in one browser.** Clearing site data loses every contact
+  link on that browser. A passkey backup is planned.
+
 ## Storage limits (ZSEC-1)
 
 These bound what one client can make the server store or bill; the constants are in
@@ -292,8 +315,14 @@ These bound what one client can make the server store or bill; the constants are
   entry; the receiving client hides it.
 
 ## Push notifications
-- The backend has no push code: no FCM, APNs or Expo push, and no push tokens are stored. Push was
-  part of the paused mobile app and will need its own review if mobile resumes.
+- Only contact links push (docs/plans/drops/PLAN.md). A browser that turns notices on registers
+  its Web Push endpoint URL on each of its contact links, at most 5 a link. The Worker sends an
+  empty POST signed with its VAPID key (RFC 8292): no payload, so the push service learns that
+  something happened on that endpoint and when, and nothing about the chat or the visitor. The
+  service worker shows a fixed "Someone wants to chat" notice.
+- Endpoints must be on a known push service host (Google, Mozilla, Apple, Microsoft), so the
+  Worker never fetches an arbitrary URL. An endpoint that answers 404 or 410 is forgotten.
+- No FCM, APNs or Expo push tokens are stored. Native push will need its own review.
 
 ## Accepted limits
 

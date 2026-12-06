@@ -82,8 +82,8 @@ function LaunchLinks(): null {
     q?.setConsumer((p) => {
       if (!p.targetURL) return;
       const u = new URL(p.targetURL);
-      // Only an invite moves the window; tapping the icon (start_url) keeps an open chat open.
-      if (u.origin !== location.origin || u.pathname !== "/c" || u.href === location.href) return;
+      // Only an invite or a drop link moves the window; tapping the icon (start_url) keeps an open chat open.
+      if (u.origin !== location.origin || !["/c", "/r", "/s", "/a"].includes(u.pathname) || u.href === location.href) return;
       void navigate(u.pathname + u.search + u.hash, { replace: true });
     });
   }, [navigate]);
@@ -107,6 +107,11 @@ function reloadOnce(err: unknown): Promise<never> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
 }
 const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage }), reloadOnce));
+// The link pages (docs/plans/drops) carry the drops' crypto: loaded only when opened.
+const RequestPage = lazy(() => import("./pages/RequestPage").then((m) => ({ default: m.RequestPage }), reloadOnce));
+const NotePage = lazy(() => import("./pages/NotePage").then((m) => ({ default: m.NotePage }), reloadOnce));
+const ContactPage = lazy(() => import("./pages/ContactPage").then((m) => ({ default: m.ContactPage }), reloadOnce));
+const LinksPage = lazy(() => import("./pages/LinksPage").then((m) => ({ default: m.LinksPage }), reloadOnce));
 
 /** The privacy policy lives on the brand site; old bookmarks and cached links still land there. */
 function PrivacyRedirect(): null {
@@ -170,6 +175,10 @@ function AppRoutes(): React.ReactElement {
         <Route path="/start" element={<StartPage />} />
         <Route path="/c" element={<JoinPage />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/r" element={<RequestPage />} />
+        <Route path="/s" element={<NotePage />} />
+        <Route path="/a" element={<ContactPage />} />
+        <Route path="/links" element={<LinksPage />} />
         <Route path="/privacy" element={<PrivacyRedirect />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

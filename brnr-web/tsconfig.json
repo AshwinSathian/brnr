@@ -16,7 +16,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
-      "@brnr/contracts": ["../node_modules/@brnr/contracts/dist/index.d.ts"]
+      "@brnr/contracts": ["../node_modules/@brnr/contracts/dist/index.d.ts"],
+      "@brnr/contracts/seal": ["../node_modules/@brnr/contracts/dist/esm/seal.d.ts"]
     }
   },
   "include": ["src"]
