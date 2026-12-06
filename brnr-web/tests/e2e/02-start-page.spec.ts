@@ -154,7 +154,15 @@ test.describe("No sign-in (WQ-4, cf-backend Auth)", () => {
     await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ themeMode: "dark" })), PREFS_KEY);
     await page.goto("/");
     await page.getByRole("button", { name: "Start a chat" }).click();
-    await expect(page.getByText("BRNR is busy right now. Try again in a minute.")).toBeVisible();
+    await expect(page.getByText("Too many tries from this network. Wait a minute, then try again.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start a chat" })).toBeEnabled();
+  });
+
+  test("the day's cap (503 BUSY) says when new chats open again, not 'a minute'", async ({ page }) => {
+    await page.route("**/v1/chats", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"code":"BUSY"}' }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start a chat" }).click();
+    await expect(page.getByText(/started all the new chats it can today\. Open chats still work\. New ones open again at/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Start a chat" })).toBeEnabled();
   });
 

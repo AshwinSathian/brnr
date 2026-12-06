@@ -14,6 +14,9 @@ import {
   sanitizeNickname,
   parseBrnrReactionBody,
   REPORT_MAX_MESSAGES,
+  REPORT_MAX_PAYLOAD_BYTES,
+  REPORT_NOTE_MAX_LEN,
+  reportPayloadBytes,
   type ChatEndedPayload,
   type ChatId,
   type ClientHelloAck,
@@ -58,7 +61,7 @@ import { forgetOpenChat } from "../lib/openChat";
 import { refusalFor, refusalForgetsChat, type Refusal } from "../lib/refusal";
 import { flushSerially, queueRefusal } from "../lib/sendQueue";
 import { updateAndReload } from "../lib/swUpdate";
-import { VIEW_ONCE_MS } from "../lib/viewOnce";
+import { readViewOnce, VIEW_ONCE_MS, viewOnceBody } from "../lib/viewOnce";
 import { RoomSocket } from "./socket";
 import { connectClockRuns, initialState, reduce, type Action, type ChatState } from "./state";
 
@@ -131,6 +134,17 @@ const later = (fn: () => void, ms: number) => setTimeout(fn, Math.max(0, Math.mi
 const skewOf = (serverNow: number) => serverNow - Date.now();
 
 const cacheKey = (m: Pick<MessageEnvelope, "senderDeviceId" | "messageId">) => `${m.senderDeviceId}|${m.messageId}`;
+
+/**
+ * Their message as shown, from what we decrypted. View once when their plaintext says so or the
+ * envelope does (C3): a server that strips the envelope's flag can't make it permanent, and an
+ * older BRNR only sets the envelope's. A server that adds the flag can only burn the message,
+ * which it could do anyway by deleting it.
+ */
+const received = (envelope: MessageEnvelope, plaintext: string): ChatMessage => {
+  const { text, viewOnce } = readViewOnce(plaintext);
+  return { ...envelope, plaintext: text, ...(viewOnce ? { burnAfterReading: true } : {}) };
+};
 
 /**
  * Holds the exclusive Web Lock for this chat's seat (B1), or null if another tab has it.
@@ -316,7 +330,7 @@ export class ChatSession {
     const wake = () => {
       if (gen !== this.gen || this.stopped || !this.socket || this.socket.connected) return;
       if (document.visibilityState === "hidden") return;
-      this.socket.disconnect().connect(); // connect() alone is a no-op during a backoff
+      this.socket.retryNow();
     };
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
@@ -532,7 +546,7 @@ export class ChatSession {
   private connect(gen: number): void {
     // It never gives up on its own: a phone can be offline for minutes (#1, P-A7). Only the room's
     // 4404 or 4410 ends it.
-    const socket = new RoomSocket(this.chatId);
+    const socket = new RoomSocket(this.chatId, this.seat?.secret);
     this.socket = socket;
     const selfId = this.selfId!;
 
@@ -950,7 +964,7 @@ export class ChatSession {
       return { ...envelope, plaintext: text, ...(text === null ? { unreadable: true } : {}) };
     }
     const cached = this.plaintext.get(cacheKey(envelope));
-    if (cached) return { ...envelope, plaintext: cached.text };
+    if (cached) return received(envelope, cached.text);
     const outcome = await decryptIncoming(this.chatId, envelope.senderDeviceId, envelope.body);
     if (outcome.kind === "lost") {
       this.stop({ kind: "session_lost" });
@@ -974,7 +988,7 @@ export class ChatSession {
       // Cleared or deleted while this decrypt ran (D11): no plaintext comes back into memory.
       if (!this.isHidden(envelope))
         this.plaintext.set(cacheKey(envelope), { text: outcome.text, message: outcome.message, messageKey: outcome.messageKey });
-      return { ...envelope, plaintext: outcome.text };
+      return received(envelope, outcome.text);
     }
     // Failed: only this message is dropped (SPEC §8).
     return { ...envelope, plaintext: null, unreadable: true };
@@ -1064,7 +1078,7 @@ export class ChatSession {
     patch({ queued: false, pending: true, sendFailed: false });
     let body: string | null;
     try {
-      body = await encryptOutgoing(this.chatId, msg.plaintext);
+      body = await encryptOutgoing(this.chatId, msg.burnAfterReading ? viewOnceBody(msg.plaintext) : msg.plaintext);
     } catch {
       // Storage error (closed database, quota): Not sent, with Retry (COR-3).
       patch({ pending: false, sendFailed: true });
@@ -1402,7 +1416,13 @@ export class ChatSession {
       if (end < 0) return [];
       list = list.slice(0, end + 1);
     }
-    return list.slice(-REPORT_MAX_MESSAGES).map((m) => ({ envelopeId: m.messageId, mine: false, plaintext: m.plaintext, sentAt: m.createdAt }));
+    const items = list.slice(-REPORT_MAX_MESSAGES).map((m) => ({ envelopeId: m.messageId, mine: false, plaintext: m.plaintext, sentAt: m.createdAt }));
+    // The server seals at most REPORT_MAX_PAYLOAD_BYTES; the oldest go first until the longest note
+    // still fits, so what the preview shows is what gets sent (review W4).
+    const noteRoom = REPORT_NOTE_MAX_LEN * 6 + 16;
+    while (items.length > 1 && reportPayloadBytes({ code: this.chatId, category: "INAPPROPRIATE", items }) + noteRoom > REPORT_MAX_PAYLOAD_BYTES)
+      items.shift();
+    return items;
   };
 
   sendReport = (category: ReportCategory, items: ReportPreviewItem[], note?: string): Promise<ReportResponseDto> => {
@@ -1424,7 +1444,7 @@ export class ChatSession {
     if (this.stopped) return;
     this.dispatch({ t: "status", status: "connecting" });
     if (this.socket) {
-      if (!this.socket.connected) this.socket.disconnect().connect();
+      if (!this.socket.connected) this.socket.retryNow();
       return;
     }
     const gen = this.gen;

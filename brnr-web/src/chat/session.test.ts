@@ -90,6 +90,12 @@ class FakeSocket {
     if (was) this.fire("disconnect", code);
     return this;
   }
+  /** As socket.ts: now, unless connected; a no-op while a handshake is under way. */
+  retryNow() {
+    if (this.connected) return this;
+    this.active = false;
+    return this.connect();
+  }
   sent<Ev extends keyof ClientToServerEvents>(ev: Ev): Payload<Ev>[] {
     return this.emitted.filter((e) => e[0] === ev).map((e) => e[1] as Payload<Ev>);
   }
@@ -815,7 +821,7 @@ describe("sending", () => {
     s.sendMessage("hello", { burnAfterReading: true });
     await tick();
     const [p] = sock.sent(ChatEvents.SendMessage);
-    expect(p).toMatchObject({ chatId: CHAT, body: "enc:hello", burnAfterReading: true, clientMessageId: expect.any(String) as unknown });
+    expect(p).toMatchObject({ chatId: CHAT, body: 'enc:{"_brnrViewOnce":"hello"}', burnAfterReading: true, clientMessageId: expect.any(String) as unknown });
     expect(st().messages[0]).toMatchObject({ messageId: expect.stringMatching(/^srv-/) as unknown, plaintext: "hello", pending: false });
   });
 
@@ -1318,6 +1324,14 @@ describe("view once (COR-9)", () => {
     s.revealViewOnce("v");
     dispose();
     expect(sock.sent(ChatEvents.MessageBurn)).toEqual([{ chatId: CHAT, messageId: "v" }]);
+  });
+
+  it("C3: view once in their plaintext holds when the server strips the envelope's flag", async () => {
+    await open();
+    sock.fire(ChatEvents.MessageCreated, env("v", { body: '{"_brnrViewOnce":"secret"}' }));
+    await tick();
+    expect(st().messages[0]).toMatchObject({ messageId: "v", plaintext: "secret", burnAfterReading: true });
+    expect(s.getReportableMessages()).toEqual([]);
   });
 
   it("our view-once message shows Burned when the contact opens it", async () => {

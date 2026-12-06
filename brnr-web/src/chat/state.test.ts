@@ -33,7 +33,8 @@ describe("chat reducer", () => {
       expect(s).toMatchObject({ status: "disconnected", isPeerTyping: false });
     }],
     ["self sets the participant id", initialState(), [{ t: "self", selfId: ME }], (s) => expect(s.selfId).toBe(ME)],
-    ["synced merges the sync and takes roster, timer and nicknames", base({ messages: [unsent("c1", { pending: true })] }), [{
+    ["synced merges the sync and takes roster and timer, but not the server's nicknames (C5)",
+      base({ messages: [unsent("c1", { pending: true })], myNickname: "Mine" }), [{
       t: "synced",
       peer: them,
       self,
@@ -42,7 +43,7 @@ describe("chat reducer", () => {
       sync: { ids: ["m1", "m2"], messages: [env("m1"), env("m2", ME, { clientMessageId: "c1" })] },
       plaintextOf: (e) => (e.messageId === "m1" ? "cached" : null),
     }], (s) => {
-      expect(s).toMatchObject({ status: "connected", chatTtl: "1h", myNickname: "Me", peerNickname: "Sam", peer: { participantId: THEM, online: true } });
+      expect(s).toMatchObject({ status: "connected", chatTtl: "1h", myNickname: "Mine", peerNickname: null, peer: { participantId: THEM, online: true } });
       // c1 landed as m2: the unsent copy goes, its text stays.
       expect(s.messages.map((m) => [m.messageId, m.plaintext])).toEqual([["m1", "cached"], ["m2", "hi"]]);
     }],
@@ -60,6 +61,8 @@ describe("chat reducer", () => {
       base({ messages: [{ ...env("m1"), plaintext: null, unreadable: true }] }),
       [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }, { t: "upsert", msg: { ...env("m1"), plaintext: "now" } }],
       (s) => expect(s.messages[0]).toMatchObject({ plaintext: "now", unreadable: undefined })],
+    ["upsert keeps known text only for the same body (C1)", base({ messages: [{ ...env("m1"), plaintext: "said" }] }),
+      [{ t: "upsert", msg: { ...env("m1", THEM, { body: "other" }), plaintext: null } }], (s) => expect(s.messages[0]?.plaintext).toBeNull()],
     ["upsert keeps unreadable while there is still no text", base({ messages: [{ ...env("m1"), plaintext: null, unreadable: true }] }),
       [{ t: "upsert", msg: { ...env("m1"), plaintext: null } }], (s) => expect(s.messages[0]?.unreadable).toBe(true)],
     ["remove drops by id", base({ messages: [msg("a"), msg("b")] }), [{ t: "remove", messageId: "a" }], (s) => expect(s.messages.map((m) => m.messageId)).toEqual(["b"])],
@@ -93,7 +96,8 @@ describe("chat reducer", () => {
       [{ t: "expire", serverNow: t0 + 3_600_001 }], (s) => expect(s.messages.map((m) => m.messageId)).toEqual(["c"])],
     ["joined sets the peer online", base(), [{ t: "joined", participant: { ...them, online: false } }], (s) => {
       expect(s.peer).toEqual({ participantId: THEM, online: true, state: "active" });
-      expect(s.peerNickname).toBe("Sam");
+      // Their nickname comes over E2EE, not from the server's roster (C5).
+      expect(s.peerNickname).toBeNull();
     }],
     ["joined adds the joined row, counting our messages that will go (L3)",
       base({ messages: [unsent("c1", { queued: true }), unsent("c2", { queued: true }), unsent("c3", { sendFailed: true }), { ...env("x"), plaintext: "t" }] }),

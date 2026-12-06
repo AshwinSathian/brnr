@@ -1,7 +1,8 @@
 // The web app at chat.brnr.ashwinsathian.com: static assets, plus a small script (src/worker.ts)
-// that runs only for /v1/* and /__brnr/status and hands them to brnr-worker over a service binding
-// (docs/plans/cf-backend, Worker-to-Worker), so the app calls its own origin. Static assets never
-// invoke it. `npm -w brnr-web run deploy` builds a release (scripts/release.mjs switches dist to
+// that runs only for /v1/*, /__brnr/status and /assets/*. It hands /v1/* and /__brnr/status to
+// brnr-worker over a service binding (docs/plans/cf-backend, Worker-to-Worker), so the app calls its
+// own origin, and turns a missing /assets/* file into a 404 (see src/worker.ts). Other static files
+// never invoke it. `npm -w brnr-web run deploy` builds a release (scripts/release.mjs switches dist to
 // it) and uploads that same dist here. Headers are in public/_headers. Rollback:
 // scripts/rollback.sh web (MAINTENANCE.md).
 {
@@ -12,10 +13,11 @@
   "main": "src/worker.ts",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     // Every app route (/start, /chat, /c, /privacy, anything unknown) gets index.html.
     "not_found_handling": "single-page-application",
     // Only these reach the script; scripts/web-edge.test.mjs (C18) holds the list.
-    "run_worker_first": ["/v1/*", "/__brnr/status"]
+    "run_worker_first": ["/v1/*", "/__brnr/status", "/assets/*"]
   },
   "services": [{ "binding": "API", "service": "brnr-worker" }],
   "routes": [{ "pattern": "chat.brnr.ashwinsathian.com", "custom_domain": true }],

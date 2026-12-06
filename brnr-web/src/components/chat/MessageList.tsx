@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Flag, Trash2, X } from "lucide-react";
+import { REACTION_EMOJIS } from "@brnr/contracts";
 import { burnStep, messageKey, type ChatMessage, type Reactions } from "../../chat/state";
 import { isUnsent } from "../../lib/messageMerge";
 import { endsAtLabel } from "../../lib/ttlCopy";
@@ -8,7 +9,6 @@ import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { MessageBubble } from "./MessageBubble";
 import { buildRows, seenThrough, type Row } from "./logModel";
 
-export const REACTION_EMOJIS = ["🔥", "❤️", "😂", "💀", "👁️"] as const;
 const EMPTY: ReadonlyArray<string> = [];
 type Burn = { step: 0 | 1 | 2 | 3 | null; burnsAt: string | null };
 const NO_BURN: Burn = { step: null, burnsAt: null };

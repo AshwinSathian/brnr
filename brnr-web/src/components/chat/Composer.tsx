@@ -143,6 +143,8 @@ export function Composer({
             ref={textareaRef}
             className="composer-input"
             value={text}
+            // A longer paste is cut here by the browser, not dropped whole.
+            maxLength={MAX_MESSAGE_LEN}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
             onFocus={() => setFocused(true)}

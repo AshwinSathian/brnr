@@ -85,4 +85,11 @@ describe("linkTokens", () => {
     for (const t of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://x.io"]) expect(linkTokens(t)).toEqual([{ text: t }]);
   });
   it("plain text is one token", () => expect(linkTokens("hello")).toEqual([{ text: "hello" }]));
+  it("shows where a link goes: punycode for a look-alike host, no bidi override (C4)", () => {
+    // U+0430 is a Cyrillic "a".
+    expect(linkTokens("https://\u0430pple.com/x")).toEqual([{ text: "https://xn--pple-43d.com/x", href: "https://xn--pple-43d.com/x" }]);
+    expect(linkTokens("https://example.com/\u202Egpj.exe")).toEqual([
+      { text: "https://example.com/%E2%80%AEgpj.exe", href: "https://example.com/%E2%80%AEgpj.exe" },
+    ]);
+  });
 });

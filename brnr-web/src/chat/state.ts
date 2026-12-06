@@ -7,7 +7,7 @@
 import type { ChatParticipantPayload, ChatTtlOption, MessageEnvelope, ParticipantId, SyncPayload } from "@brnr/contracts";
 import type { KeyStatus } from "../crypto/e2ee";
 import type { InviteSecret } from "../lib/chatCode";
-import { isUnsent, mergeSync, type ChatMessage } from "../lib/messageMerge";
+import { isUnsent, mergeSync, sameMessage, type ChatMessage } from "../lib/messageMerge";
 import type { Refusal } from "../lib/refusal";
 import { discardQueue } from "../lib/sendQueue";
 
@@ -191,8 +191,7 @@ export function reduce(s: ChatState, a: Action): ChatState {
         chatTtl: a.chatTtl,
         chatEndsAt: a.chatEndsAt,
         peer: a.peer ? peerOf(a.peer) : null,
-        myNickname: a.self.nickname ?? null,
-        peerNickname: a.peer?.nickname ?? null,
+        // Nicknames come only over E2EE (the "nickname" action); the roster's are the server's word.
         messages: s.selfId ? mergeSync(s.messages, a.sync, s.selfId, a.plaintextOf) : s.messages,
       };
     case "add":
@@ -206,7 +205,8 @@ export function reduce(s: ChatState, a: Action): ChatState {
       const i = s.messages.findIndex((m) => m.messageId === a.msg.messageId && m.senderDeviceId === a.msg.senderDeviceId);
       const prev = s.messages[i];
       if (!prev) return a.existingOnly ? s : { ...s, messages: [...s.messages, a.msg] };
-      const plaintext = a.msg.plaintext ?? prev.plaintext;
+      // Known text stays only for the same ciphertext (C1); a new body shows what its decrypt gave.
+      const plaintext = a.msg.plaintext ?? (sameMessage(prev, a.msg, s.selfId) ? prev.plaintext : null);
       const messages = [...s.messages];
       messages[i] = {
         ...prev,
@@ -246,7 +246,6 @@ export function reduce(s: ChatState, a: Action): ChatState {
       return {
         ...s,
         peer: { ...peerOf(a.participant), online: true },
-        peerNickname: a.participant.nickname ?? null,
         joined: s.joined ?? {
           after: lastKey(s.messages),
           sent: s.messages.filter((m) => m.senderDeviceId === s.selfId && !m.sendFailed).length,
