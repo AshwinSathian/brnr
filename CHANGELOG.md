@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Changed
+- **BRNR is open source again**, under the AGPL-3.0 (`AGPL-3.0-only` in every `package.json`),
+  with its full history. Settings links to the exact commit each release was built from, and the
+  brand site's footer, security page and llms.txt link the repository. Contributions are accepted
+  under the same licence with a DCO sign-off. Production dependencies stay free of copyleft
+  licences (`scripts/license-audit.mjs`).
+
+### Changed
 - **Web type.** brnr-web now sets headings and the wordmark in Bricolage Grotesque and UI text
   in Figtree, with JetBrains Mono kept for codes and safety digits. All three are self-hosted
   variable fonts (Latin), replacing Plus Jakarta Sans; the display and body files are preloaded.

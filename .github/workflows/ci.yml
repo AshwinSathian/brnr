@@ -25,29 +25,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
 
       - name: Install (no lifecycle scripts)
         run: npm ci --ignore-scripts
 
-      - name: Verify registry signatures and provenance
-        run: npm audit signatures
+      # The same gate as the pre-push hook, so CI can't drift from it: npm audit signatures and
+      # npm audit, the e2ee 1.x guard, script tests (claims, release, rollback), web tells,
+      # brnr-worker's guards and tests, web typecheck/lint/test, the licence audit, the web gates
+      # (bundle budget, Lighthouse, mocked Playwright with axe) and the brand site's checks.
+      # brnr-mobile is outside it: still on brnr-e2ee 1.1.0 (protocol 2), and it doesn't compile.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
-      - name: Build shared packages
-        run: npm run build:contracts
-
-      # brnr-mobile is skipped: it is still on brnr-e2ee 1.1.0 (protocol 2), outside the 2.0
-      # migration, and no longer compiles. Migrate it to protocol 3 before it ships again.
-      # Runs brnr-worker's guards, typecheck and tests under wrangler dev --local.
-      - name: Worker check and test
-        run: npm run verify
-
-      - name: Web typecheck, lint, test
-        run: npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test
-
-      # Bundle budget, Lighthouse (perf >= 95, a11y 100, best practices >= 95) and the mocked
-      # Playwright suite with its axe sweep, against a temp build (scripts/web-gates.mjs).
-      - name: Web gates
-        run: npx playwright install --with-deps chromium && npm run gates:web
+      - name: check:all
+        run: npm run check:all

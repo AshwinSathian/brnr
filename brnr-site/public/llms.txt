@@ -2,7 +2,7 @@
 
 > BRNR is a private, end-to-end encrypted chat for two people that runs in the browser. One person starts a chat and sends a link; whoever opens it first joins. There's no account, email or phone number. A message is hidden when it burns, at most 24 hours after it's sent, and the server deletes it within the hour after that; every chat ends within 24 hours. Cloudflare, which runs the server, keeps a 30-day recovery history of its storage, so deleted messages can stay there, still encrypted, for up to 30 days. It's free.
 
-BRNR hasn't been independently audited, and its code isn't public. For people you talk to every week, a messenger like Signal is the better tool.
+BRNR's code is public (https://github.com/AshwinSathian/brnr, AGPL-3.0), but it hasn't been independently audited. For people you talk to every week, a messenger like Signal is the better tool.
 
 - [BRNR](https://brnr.ashwinsathian.com/): what it is, how it works, what the server sees, and its limits
 - [How BRNR's encryption works](https://brnr.ashwinsathian.com/security): the handshake (X25519 and ML-KEM-1024, then the Double Ratchet), where keys live, what the server stores and for how long

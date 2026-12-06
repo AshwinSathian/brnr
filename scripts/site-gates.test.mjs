@@ -10,8 +10,10 @@ import {
 } from "./site-gates.mjs";
 
 export const ALLOWED = [
-  "BRNR hasn't been independently audited, and its code isn't public.",
-  "No. BRNR hasn't been independently audited, and its code isn't public.",
+  "BRNR's code is public, but it hasn't been independently audited.",
+  "BRNR's code is public, so anyone can read it, but it hasn't been independently audited.",
+  "BRNR hasn't been independently audited.",
+  "BRNR's code is public (https://github.com/AshwinSathian/brnr, AGPL-3.0), but it hasn't been independently audited.",
   "Neither BRNR nor brnr-e2ee, the library it uses, has been independently audited.",
   "BRNR's encryption has not been independently audited.",
 ];
@@ -29,7 +31,7 @@ test("the built site makes no banned claim (C1)", () => {
 });
 
 test("every allowed sentence is still on the site", () => {
-  const all = [...Object.values(PAGES), "404.html"].map((f) => visibleText(readFileSync(join(dist, f), "utf8"))).join("\n");
+  const all = [...[...Object.values(PAGES), "404.html"].map((f) => visibleText(readFileSync(join(dist, f), "utf8"))), readFileSync(join(dist, "llms.txt"), "utf8")].join("\n");
   for (const s of ALLOWED) assert.ok(all.includes(s), `unused allowed sentence, delete it: ${s}`);
 });
 
