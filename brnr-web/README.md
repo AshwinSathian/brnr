@@ -15,8 +15,9 @@ mobile stays on 1.1.0 until its own migration, and the API refuses its hellos un
   travels in the link's fragment, which the server never receives
 - **Installable PWA** — offline fallback page, update-available prompt, precached
   static assets (Workbox via `vite-plugin-pwa`)
-- **Ephemeral by design** — messages expire after 24 hours; panic-wipe clears
-  everything instantly for both participants
+- **Ephemeral by design** — messages expire within 24 hours; panic wipe ends the chat for
+  both participants and deletes its messages from the server, though Cloudflare's 30-day
+  recovery history of that storage still holds them, encrypted
 
 Privacy guardrails:
 

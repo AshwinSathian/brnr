@@ -1,7 +1,7 @@
 # BRNR backend on Cloudflare: a blind server in Durable Objects
 
 Status: building · Tier: full · Baseline: acac9ca · Updated: 2026-12-06
-Now: S7. Next: S8.
+Now: none. Next: none.
 
 ## Outcome
 
@@ -205,7 +205,7 @@ Checks: C18, C11, C12
   - no psk or plaintext reaches the server (C2's scan, run on the stack's persist directory).
 - Risk: a WebSocket doesn't pass through the service binding. Detect: C18. Fallback: the app connects to `wss://brnr-api.ashwinsathian.com` directly, `connect-src` keeps that host, and the change is logged.
 
-### S7: Ship it on the same host [doing]
+### S7: Ship it on the same host [done]
 
 Goal:
 
@@ -221,7 +221,7 @@ Checks: C20, C13, C14
 - Check (S3 review, owner): against the workers.dev deploy, a raw client says nothing, is closed with 1008, ignores the close and sends 20 pings a second for 2 minutes. Read the Durable Objects request count for that minute window from the dashboard: if Cloudflare cut the connection, it shows in the count, and the Costs decision is updated with what was seen.
 - Risk: production behaves unlike `wrangler dev` (rate limits, hibernation, the binding). Detect: C20 on workers.dev before the switch, C13 and C14 after it, and the Durable Objects figures a day later, compared with C7's counts. A billed count above C7's means a path the budget doesn't see: find it before raising the cap. Fallback: before S8, deploy `brnr-worker` without its route, deploy `brnr-fallback` with it, then run `rollback.sh web` with the pre-cutover release id (the old stack is still up); after S8, fix forward, or `wrangler rollback` to an earlier new-stack version (code only; the route stays).
 
-### S8: Remove the old backend [todo]
+### S8: Remove the old backend [done]
 
 Goal: right after S7 passes, delete:
 
@@ -236,7 +236,7 @@ Checks: C16, C17
 - C16: on brnr-api., `/v1/auth/burner` and `/socket.io/` return 404; on chat.brnr., `/v1/auth/burner` returns 404 from the Worker; `/v1/health` returns 200 on both. Then a two-party chat passes end to end.
 - Risk: something still calls the deleted code. Detect: C17 (check:all) and a grep for `brnr-api/`, `socket.io` and `REDIS` outside brnr-mobile. Fallback: delete the caller too.
 
-### S9: Copy that tells the truth [todo]
+### S9: Copy that tells the truth [done]
 
 Goal: SECURITY.md, docs/privacy-policy.md, the site's three pages and the app's copy say what the server now stores and for how long. That covers Cloudflare's 30-day recovery history of that storage, that IPs are used for rate limits and never stored, that nicknames are encrypted, and that reports are sealed. `scripts/claims.test.mjs` fails on each stale claim the survey listed.
 Touch: `SECURITY.md`, `docs/privacy-policy.md`, `brnr-site/src/pages/`, `brnr-web/src/pages/StartPage.tsx`, `brnr-web/src/pages/ChatRefusal.tsx`, `brnr-web/src/components/`, `brnr-web/src/lib/copy.test.ts`, `scripts/claims.test.mjs (new)`, `package.json`
@@ -354,3 +354,20 @@ Checks: C15
 - 2026-12-06: `scripts/worker-smoke.mjs` written and tried against a local brnr-worker (`--base`) before any deploy. Two findings on the way: the joiner must speak first (its session starts from the creator's bundle), and Cloudflare refuses any client request that carries `CF-Connecting-IP` (403, "error code: 1000"), which the harness always sends; the script removes it from every request it makes. That also changes the probe: it sends no header, and a 429 shows the edge's address crossed the binding, since brnr-worker answers 503 to a request without one.
 - 2026-12-06: brnr-worker deployed with `workers_dev` on (version 2f9ccc89): C20 PASS. S3-review flood, against that deploy: a raw client created a chat, opened its socket and said nothing; the room closed it 1008 at 120 s; the client ignored the close and sent 20 `ping` frames a second for 120 s (2,400, all written); one text frame came back in all; the edge dropped the TCP connection 120 s after the close. The Durable Objects request count for 23:48-23:52 UTC is the owner's to read.
 - 2026-12-06: Decision (owner removed brnr-api.'s DNS record before the cutover, which the route plan assumed): brnr-worker takes `brnr-api.ashwinsathian.com` as a Custom Domain, which makes its own record, instead of a route on the old CNAME. Reviewed against the alternative (recreate a proxied placeholder record and keep the route): the Custom Domain is Cloudflare's recommended form when the Worker is the origin, leaves no record to drift, and needs no zone edit outside wrangler. `preview_urls` is off. brnr-fallback was redeployed with no route (bbb22f0f), then brnr-worker with the domain (96e5e83c); `/v1/health` on brnr-api. answers 200 and workers.dev 404.
+- 2026-12-06 05:34: jig verify: C14 FAIL (exit 1 (expected 0): FAIL https://chat.brnr.ashwinsathian.com: locator.click: Timeout 30000ms exceeded.)
+- 2026-12-06 05:34: jig verify: C13 FAIL (exit 1 (expected 0): FAIL prod: closed before open: 1006)
+- 2026-12-06 05:35: jig verify: C14 FAIL (exit 1 (expected 0): FAIL https://chat.brnr.ashwinsathian.com: locator.click: Timeout 30000ms exceeded.)
+- 2026-12-06 05:36: jig verify: C14 pass
+- 2026-12-06 05:39: jig verify: C13 pass
+- 2026-12-06: PR #28 (S1-S7) reviewed adversarially before merge (fresh agent, the whole branch against main): nothing blocking. Its three notes: a `rollback.sh web` with no id would now go to the pre-cutover release, which can't work once the old backend is gone (S8's rollback floor covers it); run the production probe before deleting the old backend (done, below); open tabs on the old bundle fail until reloaded (expected; no active users). Merged on green (`check:all` in the pre-push hook) as 949fbea. brnr-web deployed from main: release 20261206T000127-949fbea, version d763643c.
+- 2026-12-06: Production: C14 PASS (two browsers on chat.brnr.: create, join, a message each way, wipe), C13 PASS (health and status, admin 401 on brnr-api. and 404 on chat.brnr., an encrypted chat both ways, wipe, 4404, a foreign origin refused, then the probe: the 9th lookup was 429, so `CF-Connecting-IP` crosses the binding on Cloudflare's edge), `web-live.mjs` PASS (36 paths). This Mac's resolver still cached brnr-api.'s deleted record (negative TTL 1,800 s), so C13 ran with a scratch preload that resolves that one host through 1.1.1.1; requests still went to Cloudflare. Two first `--record` runs failed because they started inside the probe's minute (this machine's own limit, 10 a minute); rerun a minute apart, both pass. C20 passed before workers.dev was turned off and now answers 404 by design. Not done: the owner's create from a phone on cellular during the probe minute.
+- 2026-12-06: S7 done. Owner (2026-12-06): no rollback kept, so the old stack went right away instead of waiting for S8's code: PM2's brnr-api process, the `com.brnr.{pm2,redis,logrotate,cloudflared}` launch agents, Redis and its data, `~/.brnr`, the brnr tunnel (7fbd8076, deleted on Cloudflare too) with its config and credentials, and the brnr-fallback Worker. thoughts, Booklet and the other tunnels were left as they were. Next: S8's code.
+- 2026-12-06: S8's code, on `feat/cf-backend-s8`. Deleted, because nothing runs them any more: brnr-api/, infra/redis/, infra/fallback-worker/, docker-compose.yml and observability/ (both only served the old API), .vscode/launch.json (it only debugged the API), and scripts/server-setup.sh, brnr-probe.sh and brnr-logrotate.sh with their tests (they installed and watched PM2, Redis and the tunnel on this machine, which are gone). The ignored build output under brnr-api/ and infra/ went too.
+- 2026-12-06: Contracts: the auth, devices and block DTOs, the route constants, the JWT and device enums, `REPORT_TTL_SEC`, `REDIS_PREFIX`, `CHAT_ROOM_PREFIX`, the delete-token constants and error codes, and the `accessToken`, `deleteTokenHash` and `deleteToken` fields are gone. The request DTO classes went with class-validator and class-transformer, so the contracts depend on brnr-e2ee alone. Kept: the response types, formats and limits web and worker import, and the typed event maps, which web's socket still uses.
+- 2026-12-06: Root scripts, turbo.json's env list, CI (no Redis service; `verify` now runs brnr-worker), the PR template, the e2ee 1.x guard's brnr-api allow entries and the docs now name only the new stack. release.mjs builds web only, so its API-only helpers and their three tests went. `rollback.sh` takes `web` only, refuses any release older than 20261206T000127-949fbea, and has `--dry-run`; `scripts/rollback.test.mjs` (in test:scripts) checks refusal and acceptance and turned red with the floor removed. brnr-web's index.html lost its preconnect to brnr-api. (the app calls its own origin). site-live's `--old-origin-closed` now expects CORS for no origin on brnr-api. SECURITY.md still describes Redis and brnr-api/ paths: S9 rewrites it.
+- 2026-12-06: package-lock.json regenerated with `npm install --ignore-scripts`: 408 packages removed (brnr-api's and the contracts' validator deps), nothing added or changed in version, 6 entries now marked dev. `npm run check:all` (C17) passes. C16 is not run here (production).
+- 2026-12-06: S9 on `feat/cf-backend-s9` (on top of S8). SECURITY.md, docs/privacy-policy.md, the site's three pages and the app's copy now say what brnr-worker stores and for how long: encrypted messages for at most 24 hours (hidden when they burn, deleted within the hour); a small end-of-chat record until 24 hours past the scheduled end; Cloudflare's 30-day recovery history of that storage (durable-objects/api/sqlite-storage-api, PITR); IPs used only to key rate limits, never saved by BRNR, with Cloudflare's limiter holding the count for about a minute; logging off; nicknames end-to-end encrypted; reports sealed to the reviewer's key and kept up to 31 days. `scripts/claims.test.mjs` (C15) holds 40 stale or banned claims: 39 failed on main, all pass now. The daily cap, report limits and reporting after a chat ends are left open.
+- 2026-12-06: S9 fact-check (fresh agent, each claim against the code and Cloudflare's docs): nothing false; four overclaims fixed. "IP never stored" now says BRNR never saves it and Cloudflare's limiter counts it for a minute; reports "30 days" is "up to 31 days" (kept through the UTC day 30 days on); the policy's "deleted when they burn" is "hidden, then deleted within the hour"; the end-of-chat record names each seat's random id and public key, and its time counts from the scheduled end. Not verified: whether recovery history reaches an object after `deleteAll()` (the copy assumes it does). S8 review (fresh agent) found the runbook's bare `wrangler rollback` would restore the pre-cutover web Worker; MAINTENANCE.md now names a version id and the oldest good one (d763643c).
+- 2026-12-06 06:09: jig verify S8: C16 pass; C17 pass
+- 2026-12-06 06:09: jig verify S9: C15 pass
+- 2026-12-06: S8 and S9 done; every slice is done. The copy reaches production when brnr-web and brnr-site are deployed from main after the merge (logged below). Owner items left: set `REPORT_ADMIN_TOKEN` (auto mode wouldn't read it from the Keychain), read the Durable Objects request count for 2026-12-05 23:48-23:52 UTC (S3 flood check) and a day of billed counts against C7's, and the open questions (daily cap, report limits, reporting after a chat ends).

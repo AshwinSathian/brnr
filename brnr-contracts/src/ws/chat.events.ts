@@ -71,8 +71,7 @@ export const ChatEvents = {
 export type ChatEventName = (typeof ChatEvents)[keyof typeof ChatEvents];
 
 // ── Typed event maps (CQ-14) ─────────────────────────────────────────────────
-// For socket.io's Socket<ServerToClientEvents, ClientToServerEvents>, so a payload change
-// breaks the build instead of the runtime.
+// The web's typed socket uses these, so a payload change breaks the build instead of the runtime.
 /** The ack of an acked event that returns nothing but success. */
 export type OkAck = Readonly<{ ok: true }> | AckError;
 

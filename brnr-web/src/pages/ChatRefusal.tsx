@@ -14,7 +14,7 @@ const ENDED_LINE: Record<ChatEndReason, string> = {
   expired: "Its time ran out.",
   left: "You both left.",
   absent: "You were both away for 10 minutes.",
-  wiped: "Every message is gone from our server.",
+  wiped: "Our server deleted every message in it.",
   frozen: "No one can rejoin with this link.",
   limit: "It reached its usage limit.",
 };
@@ -24,7 +24,7 @@ function copyFor(r: Refusal): Copy {
     case "not_found":
       return { icon: <SearchX size={40} />, title: "This chat doesn't exist.", body: "It may have ended. Ask whoever sent the link for a new one." };
     case "gone":
-      return { icon: <SearchX size={40} />, title: "This chat is gone.", body: "It ended, or BRNR restarted and lost it." };
+      return { icon: <SearchX size={40} />, title: "This chat is gone.", body: "It ended, and our server has deleted it." };
     case "full":
       return { icon: <Users size={40} />, title: "This chat already has two people." };
     case "not_seated":

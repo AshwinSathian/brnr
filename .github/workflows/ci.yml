@@ -16,18 +16,10 @@ jobs:
     name: Build, lint, typecheck, test
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
     permissions:
       contents: read
     env:
       NODE_ENV: test
-      JWT_ACCESS_SECRET: ci-access-secret-placeholder-aaaaaaaaaaaaa
-      JWT_REFRESH_SECRET: ci-refresh-secret-placeholder-bbbbbbbbbbbbb
-      REDIS_URL: redis://localhost:6379
-      REDIS_TEST_URL: redis://localhost:6379/15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +40,8 @@ jobs:
 
       # brnr-mobile is skipped: it is still on brnr-e2ee 1.1.0 (protocol 2), outside the 2.0
       # migration, and no longer compiles. Migrate it to protocol 3 before it ships again.
-      - name: API lint, test, typecheck
+      # Runs brnr-worker's guards, typecheck and tests under wrangler dev --local.
+      - name: Worker check and test
         run: npm run verify
 
       - name: Web typecheck, lint, test

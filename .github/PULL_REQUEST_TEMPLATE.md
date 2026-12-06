@@ -29,7 +29,7 @@
 - [ ] No new third-party analytics or external service calls
 - [ ] E2EE fallback path not weakened
 - [ ] All existing tests pass (`npm test`)
-- [ ] TypeScript clean (`npm run typecheck -w brnr-mobile` / `npx tsc --noEmit` in `brnr-api`)
+- [ ] TypeScript clean (`npm run typecheck`)
 
 ## Breaking changes
 

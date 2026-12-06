@@ -44,14 +44,13 @@ open source, MIT).
    - the chat session: `brnr-web/src/chat/session.ts` and `state.ts` (founding, resent connect
      controls, the 60 s couldn't-connect notice, the local-only session-lost exit, what is sent
      after a decrypt; see below);
-   - the server trust boundary: `brnr-api/src/chat/e2ee.ts`, `chat.gateway.ts`, `lua.ts`
-     (`CLAIM_SEAT`), `prekey-bundle.repo.ts`, `chats.service.ts` (the availability answer that
-     carries the bundle) and `reports.service.ts`: the protocol-3-only hello, seat binding by
-     seat secret and `boxPk`, the creator-only first-publish-wins bundle, the 16,384-byte body
-     cap, the canonical-body and AD checks;
+   - the server trust boundary: `brnr-worker/src/e2ee.ts`, `room.ts` (hello, seat claim, the
+     bundle and the availability answer that carries it, sync, reports), `index.ts` and
+     `seal.ts`: the protocol-3-only hello, seat binding by seat secret and `boxPk`, the
+     creator-only first-publish-wins bundle, the 16,384-byte body cap, the canonical-body and AD
+     checks;
    - supply chain: the exact `brnr-e2ee` pin, the lockfile and `npm audit signatures` on every
      install path;
-   - device revocation (`brnr-api/src/devices/`) and its interaction with the hello check.
 
 ### Events a client sends after a decrypt
 

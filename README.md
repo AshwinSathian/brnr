@@ -28,20 +28,16 @@ The web client and the server share one caller-side implementation of the librar
 
 ```mermaid
 flowchart TD
-    subgraph Mobile["brnr-mobile (Expo / React Native, paused)"]
-        MUI[Chat UI]
-        MWS[Socket.IO client]
-        MREST[REST client]
-        MUI --> MWS
-        MUI --> MREST
+    subgraph Web["brnr-web Worker: chat.brnr.ashwinsathian.com"]
+        WUI[React / Vite PWA\nstatic assets]
+        WS[Small script\n/v1/* and /__brnr/status only]
     end
 
-    subgraph Web["brnr-web (React / Vite PWA)"]
-        WUI[Chat UI]
-        WWS[Socket.IO client]
-        WREST[REST client]
-        WUI --> WWS
-        WUI --> WREST
+    subgraph Backend["brnr-worker"]
+        API[Worker\nREST /v1 · socket /v1/rooms/<roomRef>/ws]
+        Room[(ChatRoom Durable Object\none per chat, SQLite)]
+        Quota[(Quota)]
+        Inbox[(ReportInbox\nsealed reports)]
     end
 
     subgraph Crypto["brnr-e2ee 2.0 (npm, provenance)"]
@@ -49,77 +45,36 @@ flowchart TD
     end
 
     subgraph Contracts["@brnr/contracts"]
-        Types[Shared types\nEvent names · DTOs · Routes]
+        Types[Shared types\nEvent names · frames · limits]
     end
 
-    subgraph API["brnr-api (NestJS)"]
-        Auth[Auth REST\n/v1/auth]
-        Devices[Devices REST\n/v1/devices]
-        Chats[Chats REST\n/v1/chats]
-        ChatGW[Chat Gateway\nSocket.IO /chat]
-        Health[Health\n/v1/health]
-    end
-
-    subgraph Infra["Infrastructure"]
-        Redis[(BRNR Redis 127.0.0.1:6380\nAll state · TTLs · no persistence)]
-        Tunnel[Cloudflare Tunnel\nbrnr.ashwinsathian.com · brnr-api.ashwinsathian.com]
-    end
-
-    MUI --> E2EE
     WUI --> E2EE
-    MREST -->|HTTPS| Tunnel
-    MWS -->|WSS| Tunnel
-    WREST -->|HTTPS| Tunnel
-    WWS -->|WSS| Tunnel
-    Tunnel --> Auth & Devices & Chats & ChatGW & Health
-    Auth & Devices & Chats & ChatGW --> Redis
-    Contracts -.->|imported by| Mobile
+    WUI -->|same origin| WS
+    WS -->|service binding| API
+    API --> Room & Quota & Inbox
+    Admin[brnr-api.ashwinsathian.com\nhealth · report admin] --> API
     Contracts -.->|imported by| Web
-    Contracts -.->|imported by| API
-    Crypto -.->|1.1.0 until migrated| Mobile
-    Crypto -.->|imported by| Web
+    Contracts -.->|imported by| Backend
 ```
 
 ### Key invariants
 
-- **Redis-only state**: no relational database, all keys carry explicit TTLs, and BRNR's Redis writes nothing to disk.
+- **Blind storage**: a chat's Durable Object stores ciphertext, public keys, hashes and timing only; the chat code never reaches storage (`docs/plans/cf-backend`, Decisions).
 - **Zero PII**: no email, phone, or real identity ever collected or stored.
 - **Server-blind E2EE**: the server relays and stores ciphertext only, and never sees the invite.
 - **Max 2 participants per chat**: simplifies E2EE audit surface.
 
 ---
 
-## Quick start (Docker)
-
-```bash
-# from a checkout of the private repository
-docker compose up          # starts Redis + API with hot reload on :3000
-```
-
-On the production machine, :3000 is the live API: change the compose port mapping first (DEVELOPMENT.md). Then start the web client:
-
-```bash
-cd brnr-web
-npm run dev          # Vite dev server on :5173
-```
-
-`brnr-mobile` is paused and no longer compiles. See [DEVELOPMENT.md](DEVELOPMENT.md) for the local test stack and the production layout.
-
----
-
-## Manual setup
-
-### Prerequisites
-
-- **Node.js** 24.19.0 (`.nvmrc`) + npm 11
-- **Redis** 7+ (local or via Docker)
+## Quick start
 
 ```bash
 npm ci --ignore-scripts && npm audit signatures && npm run build:contracts && npx husky
-cp brnr-api/.env.example brnr-api/.env  # edit secrets
-PORT=3300 npm -w brnr-api run start:dev # dev API (builds into dist-dev); :3000 is production here
-cd brnr-web && npm run dev              # Vite dev server on :5173
+npm -w brnr-worker run dev -- --var ALLOWED_ORIGINS:http://localhost:5173   # backend on :8792
+npm -w brnr-web run dev                                                      # Vite on :5173, proxies /v1 to it
 ```
+
+Requires Node.js 24.19.0 (`.nvmrc`) and npm 11. Wrangler runs through `npx` at a pinned version; it is not a dependency. `brnr-mobile` is paused and no longer compiles. See [DEVELOPMENT.md](DEVELOPMENT.md) for the local test stack.
 
 ---
 
@@ -127,8 +82,8 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 
 | Package | Description |
 |---|---|
-| [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, DTOs, event names, route constants; source of truth |
-| [`brnr-api`](brnr-api/) | NestJS 12 backend: REST auth/devices/chats, Socket.IO chat gateway, Redis |
+| [`brnr-contracts`](brnr-contracts/) | Shared TypeScript types, event names, socket frames, limits and the e2ee caller flows |
+| [`brnr-worker`](brnr-worker/) | Cloudflare Worker backend: REST `/v1`, one `ChatRoom` Durable Object per chat with hibernatable WebSockets |
 | [`brnr-mobile`](brnr-mobile/) | Expo SDK 54 / React Native 0.81: iOS + Android (paused) |
 | [`brnr-web`](brnr-web/) | React 19 / Vite 8 PWA: browser client, live at https://chat.brnr.ashwinsathian.com |
 
@@ -140,9 +95,9 @@ cd brnr-web && npm run dev              # Vite dev server on :5173
 npm run check:all
 ```
 
-`check:all` is the full local gate: `npm audit signatures`, the 1.x name guard (`scripts/e2ee-1x-guard.sh`), the script tests, `scripts/web-tells.sh`, contracts build plus API lint/test/typecheck, web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked: it is still on `brnr-e2ee` 1.1.0 and must move to protocol 3 before it ships again.
+`check:all` is the full local gate: `npm audit signatures`, the 1.x name guard (`scripts/e2ee-1x-guard.sh`), the script tests, `scripts/web-tells.sh`, contracts build plus brnr-worker's guards, typecheck and tests (under `wrangler dev --local`), web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked: it is still on `brnr-e2ee` 1.1.0 and must move to protocol 3 before it ships again.
 
-Don't run `npx turbo run build` or either workspace's `build` script to check your work: those build a release and switch the live `dist` to it. GitHub Actions is manual-only (`workflow_dispatch`) and runs the same checks except the 1.x guard, the script tests, web tells and licence audit.
+Don't run `npx turbo run build` or brnr-web's `build` script to check your work: it builds a release and switches the live `dist` to it. GitHub Actions is manual-only (`workflow_dispatch`) and runs the same checks except the 1.x guard, the script tests, web tells and licence audit.
 
 ---
 
@@ -150,9 +105,9 @@ Don't run `npx turbo run build` or either workspace's `build` script to check yo
 
 These are enforced in code, not just policy:
 
-- **Never log message content.** Pino redacts `body`, `message`, `content`, `ciphertext`.
-- **Never log tokens or chat codes.** Access and refresh tokens are never written to logs; chat codes are replaced with a per-process hash.
-- **Server cannot read messages.** Every message is end-to-end encrypted; only ciphertext reaches Redis.
+- **No server logs.** brnr-worker writes no logs and has Workers observability off; `wrangler tail` keeps nothing.
+- **Chat codes stay out of URLs and storage.** The code travels in POST bodies and the socket's hello frame; a room is named by a hash of it.
+- **Server cannot read messages.** Every message is end-to-end encrypted; only ciphertext reaches Durable Object storage.
 - **Decrypted text lives in memory only.** Never persisted to disk, `AsyncStorage` (mobile), or `localStorage`/IndexedDB (web).
 - **Anonymous by default.** Every user is a randomly generated UUID.
 
@@ -160,10 +115,10 @@ These are enforced in code, not just policy:
 
 ## Links
 
-- [DEVELOPMENT.md](DEVELOPMENT.md): local setup, Docker, physical devices
+- [DEVELOPMENT.md](DEVELOPMENT.md): local setup and the local test stack
 - [SECURITY.md](SECURITY.md): responsible disclosure + E2EE internals + threat model
 - [CONTRIBUTING.md](CONTRIBUTING.md): development workflow and checks
-- [brnr-api/README.md](brnr-api/README.md): API reference, env vars, self-hosting
+- [MAINTENANCE.md](MAINTENANCE.md): deploys, rollback and owner runbook
 - [brnr-mobile/README.md](brnr-mobile/README.md): mobile setup, builds
 - [brnr-web/README.md](brnr-web/README.md): web client setup, builds
 - [brnr-contracts/README.md](brnr-contracts/README.md): contracts reference

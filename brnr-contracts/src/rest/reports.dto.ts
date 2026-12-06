@@ -1,21 +1,4 @@
-import {
-  IsIn,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  registerDecorator,
-  type ValidationOptions,
-} from "class-validator";
 import type { ReportDisclosure } from "brnr-e2ee";
-import { MAX_MESSAGE_BODY_LEN } from "../limits";
-import {
-  REPORT_CATEGORIES,
-  REPORT_MAX_MESSAGES,
-  REPORT_NOTE_MAX_LEN,
-  SEAT_SECRET_REGEX,
-  type ReportCategory,
-} from "./constants";
 
 /**
  * One disclosed message (D14): the stored envelope's id, the MessageV3 the server relayed,
@@ -23,72 +6,6 @@ import {
  * and the key against the ciphertext, so a reporter cannot invent what their contact said.
  */
 export type ReportDisclosureItem = ReportDisclosure["items"][number];
-
-function isDisclosureItem(v: unknown): boolean {
-  if (typeof v !== "object" || v === null) return false;
-  const m = v as Record<string, unknown>;
-  return (
-    typeof m.envelopeId === "string" &&
-    m.envelopeId.length <= 64 &&
-    typeof m.message === "object" &&
-    m.message !== null &&
-    typeof m.messageKey === "string" &&
-    /^[A-Za-z0-9_-]{43}$/.test(m.messageKey) &&
-    typeof m.plaintext === "string" &&
-    m.plaintext.length <= MAX_MESSAGE_BODY_LEN
-  );
-}
-
-/**
- * A plain class-validator constraint rather than @ValidateNested: @Type() needs the
- * reflect-metadata polyfill at decoration time, which only the API bootstrap guarantees.
- */
-function IsDisclosureItemArray(
-  validationOptions?: ValidationOptions,
-): (object: object, propertyName: string) => void {
-  return function (object: object, propertyName: string) {
-    registerDecorator({
-      name: "isDisclosureItemArray",
-      target: object.constructor,
-      propertyName,
-      options: validationOptions,
-      validator: {
-        validate(value: unknown): boolean {
-          return (
-            Array.isArray(value) &&
-            value.length >= 1 &&
-            value.length <= REPORT_MAX_MESSAGES &&
-            value.every(isDisclosureItem)
-          );
-        },
-        defaultMessage(): string {
-          return `items must be 1-${REPORT_MAX_MESSAGES} report disclosure items`;
-        },
-      },
-    });
-  };
-}
-
-export class ReportRequestDto {
-  @IsString()
-  code!: string;
-
-  /** The reporter must hold a seat in the chat. */
-  @IsString()
-  @Matches(SEAT_SECRET_REGEX)
-  seatSecret!: string;
-
-  @IsIn(REPORT_CATEGORIES)
-  category!: ReportCategory;
-
-  @IsDisclosureItemArray()
-  items!: ReportDisclosureItem[];
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(REPORT_NOTE_MAX_LEN)
-  note?: string;
-}
 
 /** How the server judged one item. Only "other" items can be verified. */
 export type ReportedItemVerdict = Readonly<{
@@ -98,8 +15,8 @@ export type ReportedItemVerdict = Readonly<{
   plaintext: string;
 }>;
 
-export class ReportResponseDto {
-  ok!: true;
-  reportId!: string;
-  items!: Omit<ReportedItemVerdict, "plaintext">[];
-}
+export type ReportResponseDto = {
+  ok: true;
+  reportId: string;
+  items: Omit<ReportedItemVerdict, "plaintext">[];
+};

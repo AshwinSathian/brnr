@@ -57,13 +57,13 @@
         <thead><tr><th scope="col">What</th><th scope="col">How long</th></tr></thead>
         <tbody>
           <tr><th scope="row">Encrypted messages</th><td data-label="Kept:">Until they burn: at most 24 hours, sooner on a shorter timer</td></tr>
-          <tr><th scope="row">Your IP address, for rate limits</th><td data-label="Kept:">Up to a day</td></tr>
-          <tr><th scope="row">Server logs of chat activity, without chat codes</th><td data-label="Kept:">2 days</td></tr>
-          <tr><th scope="row">A record of how a chat ended: when it started, its timer, how it ended and by whom</th><td data-label="Kept:">24 hours past the chat's end, at most 2 days after it started</td></tr>
-          <tr><th scope="row">Reported messages, readable, and the chat's code</th><td data-label="Kept:">30 days</td></tr>
+          <tr><th scope="row">Your nickname, end-to-end encrypted inside the messages</th><td data-label="Kept:">As long as the message that carries it</td></tr>
+          <tr><th scope="row">A record of how a chat ended: when it started, its timer, how it ended and by whom, plus each seat's random id and public key</th><td data-label="Kept:">24 hours past when the chat was due to end, at most 2 days after it started</td></tr>
+          <tr><th scope="row">Reported messages, readable, and the chat's code, sealed to a key only BRNR's reviewer holds</th><td data-label="Kept:">Up to 31 days</td></tr>
+          <tr><th scope="row">Your IP address, used to count requests for rate limits</th><td data-label="Kept:">Never saved by BRNR; Cloudflare's rate limiter holds the count for about a minute</td></tr>
         </tbody>
       </table>
-      <p>The message store keeps nothing on disk. When a message is deleted or expires, it's gone. The server also sees who talks in which chat, when, and each message's size bucket.</p>
+      <p>Each chat's data lives in its own Cloudflare Durable Object, and sealed reports in another. Cloudflare keeps a 30-day recovery history of that storage, so a deleted message or report can stay in it for up to 30 days, still encrypted or sealed. Outside sealed reports the server never writes a chat code, and it never writes an IP address or a readable nickname. Its request logging is off. The server also sees who talks in which chat, when, and each message's size bucket.</p>
     </section>
 
     <section class="section" aria-labelledby="safety">

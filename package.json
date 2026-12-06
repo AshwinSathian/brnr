@@ -8,7 +8,6 @@
   "license": "UNLICENSED",
   "packageManager": "npm@11.17.0",
   "workspaces": [
-    "brnr-api",
     "brnr-mobile",
     "brnr-contracts",
     "brnr-web",
@@ -24,14 +23,14 @@
   },
   "scripts": {
     "build:contracts": "npm -w @brnr/contracts run build",
-    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w brnr-api run typecheck && npm -w brnr-web run typecheck && npm -w brnr-worker run typecheck",
-    "lint": "npm -w brnr-api run lint && npm -w brnr-web run lint",
-    "test": "npm -w brnr-api run test && npm -w brnr-web run test && npm -w brnr-worker run test",
-    "verify": "npm run build:contracts && npm -w brnr-api run lint && npm -w brnr-api run test && npm -w brnr-api run typecheck && npm -w brnr-worker run check && npm -w brnr-worker run test",
+    "typecheck": "npm -w @brnr/contracts run typecheck && npm -w brnr-web run typecheck && npm -w brnr-worker run typecheck",
+    "lint": "npm -w brnr-web run lint",
+    "test": "npm -w brnr-web run test && npm -w brnr-worker run test",
+    "verify": "npm run build:contracts && npm -w brnr-worker run check && npm -w brnr-worker run test",
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
     "check:all": "npm audit signatures && bash scripts/e2ee-1x-guard.sh && npm run test:scripts && bash scripts/web-tells.sh && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses && npm run gates:web && npm -w brnr-site run check",
-    "test:scripts": "node --test scripts/brnr-logrotate.test.mjs scripts/release.test.mjs scripts/brnr-probe.test.mjs scripts/bundle-budget.test.mjs scripts/e2ee-1x-guard.test.mjs infra/fallback-worker/test/index.test.mjs",
+    "test:scripts": "node --test scripts/claims.test.mjs scripts/release.test.mjs scripts/rollback.test.mjs scripts/bundle-budget.test.mjs scripts/e2ee-1x-guard.test.mjs",
     "gates:web": "node scripts/web-gates.mjs"
   },
   "engines": {

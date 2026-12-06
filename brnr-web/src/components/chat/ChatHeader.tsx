@@ -253,11 +253,14 @@ export function BurnExplainer({
           </div>
           <div className="explainer-row">
             <Flag size={20} aria-hidden="true" />
-            <p className="body-text">Messages either of you reports. We keep those for 30 days, and we can read them.</p>
+            <p className="body-text">Messages either of you reports. We keep those up to 31 days, sealed so only our reviewer can read them.</p>
           </div>
           <div className="explainer-row">
             <ScrollText size={20} aria-hidden="true" />
-            <p className="body-text">Server logs keep chat activity for 2 days. They never include chat codes.</p>
+            <p className="body-text">
+              Cloudflare, which runs our server, keeps a 30-day recovery history of its storage. Deleted messages can stay
+              there, still encrypted, for up to 30 days.
+            </p>
           </div>
           <p className="helper">BRNR's encryption has not been independently audited.</p>
           <a href="https://brnr.ashwinsathian.com/privacy" target="_blank" rel="noopener noreferrer" className="settings-link">Read the privacy policy</a>

@@ -202,8 +202,9 @@ export function StartPage(): React.ReactElement {
             <ul className="helper">
               <li>Your messages, encrypted. It can't read them, and they burn on the timer.</li>
               <li>When messages are sent, and roughly how long they are.</li>
-              <li>When you connect, which chat you're in, and your IP address, used for rate limits.</li>
+              <li>When you connect, which chat you're in, and your IP address, used only for rate limits and never saved by us.</li>
               <li>Messages you report, sealed so only our reviewer can open them.</li>
+              <li>Cloudflare, which runs our server, keeps a 30-day recovery history of what it stores, still encrypted.</li>
             </ul>
             <a href="https://brnr.ashwinsathian.com/privacy" className="settings-link">Privacy policy</a>
           </details>
