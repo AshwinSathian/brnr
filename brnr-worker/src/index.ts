@@ -426,8 +426,13 @@ async function dropTakeMany(request: Request, env: Env): Promise<Response> {
     if (!d || !isDropId(d.dropId) || !isDropSecret(d.ownerSecret)) return json({ error: "bad request" }, 400);
   const out: DropTakeManyEntry[] = await Promise.all(
     (drops as { dropId: string; ownerSecret: string }[]).map(async ({ dropId, ownerSecret }) => {
-      const r = await (await dropFor(env, dropId)).take(await secretHash(ownerSecret));
-      return r.ok ? { dropId, ok: true as const, take: r.value } : { dropId, ok: false as const, status: DROP_STATUS[r.code] };
+      // One drop failing must not fail the rest: their items are already handed over.
+      try {
+        const r = await (await dropFor(env, dropId)).take(await secretHash(ownerSecret));
+        return r.ok ? { dropId, ok: true as const, take: r.value } : { dropId, ok: false as const, status: DROP_STATUS[r.code] };
+      } catch {
+        return { dropId, ok: false as const, status: 503 };
+      }
     }),
   );
   return json({ drops: out });
