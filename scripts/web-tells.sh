@@ -5,12 +5,16 @@ set -u
 export LC_ALL=en_US.UTF-8
 cd "$(dirname "$0")/../brnr-web/src" || exit 1
 fail=0
-check() { # name, grep args...
+check() { # name, filter options..., pattern (always last)
   local name=$1; shift
   local hits
   # Tests name the tells they guard against; a <title> is a document title, not UI text.
   local raw rc
-  raw=$(grep -rnE --exclude='*.test.ts' --exclude='*.test.tsx' "$@" .)
+  # Filters go before the pattern, and a check's own --include comes first: GNU grep (CI) reads a
+  # file that matches no filter as included when the first filter is an --exclude, so the
+  # test-file excludes must come after it. BSD grep (macOS) and GNU then agree.
+  local n=$#
+  raw=$(grep -rnE "${@:1:n-1}" --exclude='*.test.ts' --exclude='*.test.tsx' -e "${!n}" .)
   rc=$?
   # 1 is "no match"; anything above is a broken pattern, which must not read as clean.
   if [ $rc -gt 1 ]; then echo "web-tells: grep failed ($rc) on: $name"; fail=1; return; fi
@@ -20,7 +24,7 @@ check() { # name, grep args...
 check "gradient text, stripes, glows, blur glass, uppercase, transition: all" \
   'gradient-text|repeating-linear-gradient|emberGlow|backdrop-filter|backdropFilter|textTransform|text-transform:\s*uppercase|transition: "all|transition:\s*all'
 check "arrows typed into JSX text" --include='*.tsx' '>[^<{]*(→|↓)[^<]*<'
-check "UI emoji outside the reaction set" --include='*.tsx' '🔥|🚫|✅|💬|🔑|ⓘ|👤|🔒' --exclude=MessageList.tsx
+check "UI emoji outside the reaction set" --include='*.tsx' --exclude=MessageList.tsx '🔥|🚫|✅|💬|🔑|ⓘ|👤|🔒'
 check "a middle dot as a separator in JSX text" --include='*.tsx' '>[^<{]* · [^<]*<'
 check "deleted components" 'AmbientBackground|OnboardingPage|useFocusTrap'
 check "colours in TSX (tokens only)" --include='*.tsx' '#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\(|oklch\('
