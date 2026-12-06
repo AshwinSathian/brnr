@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { closeSync, constants, existsSync, fchmodSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
-import { dirname, relative, resolve, isAbsolute, basename } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -47,6 +47,7 @@ function inside(path: string): string {
   const real = existsSync(full) ? realpathSync(full) : resolve(realpathSync(dirname(full)), basename(full));
   const rel = relative(root, real);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${path} is outside the working directory (${root}).`);
+  if (rel.split(sep).includes(".git")) throw new Error(`${path} is inside .git; secrets don't go there.`);
   return real;
 }
 
@@ -60,9 +61,14 @@ function gitWarning(file: string): string {
   }
 }
 
-const dotenvValue = (v: string) => (/^[A-Za-z0-9_./:@+=-]*$/.test(v) ? v : JSON.stringify(v));
+/** Bare when plain, else single-quoted: no dotenv loader or shell expands `$` or backticks there. */
+function dotenvValue(v: string): string {
+  if (/^[A-Za-z0-9_./:@+=-]*$/.test(v)) return v;
+  if (/['\r\n]/.test(v)) throw new Error("it holds a single quote or a line break, which a dotenv line can't hold safely; ask again without env_var to save it as its own file");
+  return `'${v}'`;
+}
 
-/** Writes the value alone, or as NAME=value in a dotenv file, replacing a line of that name. */
+/** Writes the value as a new file, or as NAME=value in a dotenv file, replacing a line of that name. */
 function save(file: string, value: string, envVar?: string): void {
   let out = value;
   if (envVar) {
@@ -75,7 +81,9 @@ function save(file: string, value: string, envVar?: string): void {
     out = lines.join("\n") + "\n";
   }
   // O_NOFOLLOW: a dangling symlink passes inside() but must not carry the write out of the tree.
-  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+  // O_EXCL without env_var: a whole-file answer never replaces a file that exists.
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | (envVar ? 0 : constants.O_EXCL);
+  const fd = openSync(file, flags, 0o600);
   try {
     fchmodSync(fd, 0o600);
     writeSync(fd, out);
@@ -133,6 +141,7 @@ server.registerTool(
     } catch (e) {
       return say((e as Error).message, true);
     }
+    if (!env_var && existsSync(file)) return say(`${save_to} exists. Name a new file, or pass env_var to set one line in it.`, true);
     const { sk, pk } = newKeyPair();
     const dropId = newDropId();
     const ownerSecret = newSecret();

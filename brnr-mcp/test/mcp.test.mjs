@@ -93,7 +93,7 @@ test("request_secret: the person's answer lands in .env as a dotenv line, mode 6
   assert.match(early.text, /No answer/);
 
   // The person answers in their browser: sealed to the link's key, put once.
-  const secret = `sk_test_${Date.now()} with "quotes"`;
+  const secret = `sk_test_${Date.now()} with "quotes" $(id) \`id\``;
   assert.equal((await post("drops/put", { dropId: link.dropId, sealed: sealTo(link.pk, secret, { kind: "request", dropId: link.dropId }) })).status, 201);
   assert.equal((await post("drops/put", { dropId: link.dropId, sealed: sealTo(link.pk, "second", { kind: "request", dropId: link.dropId }) })).status, 409);
 
@@ -102,7 +102,7 @@ test("request_secret: the person's answer lands in .env as a dotenv line, mode 6
   assert.match(got.text, /Saved .* to \.env as STRIPE_KEY/);
   assert.doesNotMatch(got.text, /Warning/);
   const env = readFileSync(join(cwd, ".env"), "utf8");
-  assert.equal(env, `KEEP=1\nSTRIPE_KEY=${JSON.stringify(secret)}\n`);
+  assert.equal(env, `KEEP=1\nSTRIPE_KEY='${secret}'\n`);
   assert.equal(statSync(join(cwd, ".env")).mode & 0o777, 0o600);
 
   // Taken: the id is gone, and the link shows done.
@@ -136,6 +136,9 @@ test("paths outside the working directory are refused before anything is made", 
     assert.equal(r.isError, true, save_to);
     assert.match(r.text, /outside the working directory/);
   }
+  assert.match((await call("request_secret", { label: "x", save_to: ".git/hooks/pre-commit" })).text, /inside \.git/);
+  // A whole-file answer never replaces a file that exists; a dotenv line may.
+  assert.match((await call("request_secret", { label: "x", save_to: ".gitignore" })).text, /exists/);
   const r = await call("send_secret", { from_file: "../../etc/hosts" });
   assert.equal(r.isError, true);
   assert.match((await call("send_secret", { from_file: ".env", env_var: "MISSING" })).text, /MISSING is not set/);
@@ -150,6 +153,16 @@ test("a dangling symlink can't carry an answer out of the working directory", as
   const got = await call("check_secret", { id: idIn(made.text), wait_seconds: 10 });
   assert.equal(got.isError, true, got.text);
   assert.equal(existsSync(outside), false);
+});
+
+test("a value a dotenv line can't hold safely is refused, not mangled", async () => {
+  const made = await call("request_secret", { label: "Quoted", save_to: ".env", env_var: "QUOTED" });
+  const link = parseRequestLink(linkIn(made.text));
+  await post("drops/put", { dropId: link.dropId, sealed: sealTo(link.pk, "it's", { kind: "request", dropId: link.dropId }) });
+  const got = await call("check_secret", { id: idIn(made.text), wait_seconds: 10 });
+  assert.equal(got.isError, true);
+  assert.match(got.text, /single quote/);
+  assert.doesNotMatch(readFileSync(join(cwd, ".env"), "utf8"), /QUOTED/);
 });
 
 test("an answer sealed to the wrong key is not written", async () => {

@@ -15,7 +15,9 @@ context or its logs.
 - `send_secret({ from_file, env_var?, ttl? })` reads a file, or one name from a dotenv file, and
   makes a note link that shows the value once.
 
-`save_to` and `from_file` must be inside the server's working directory. Links expire after
+`save_to` and `from_file` must be inside the server's working directory and outside `.git`. A
+whole-file answer only creates a new file. With `env_var`, only that line changes, single-quoted
+so no loader or shell expands it; a value holding `'` or a line break is refused. Links expire after
 `ttl`: `10m` (default), `1h` or `24h`.
 
 ## Setup
