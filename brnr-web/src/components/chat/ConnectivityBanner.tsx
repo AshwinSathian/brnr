@@ -4,7 +4,7 @@ import type { Connectivity } from "../../hooks/useConnectivity";
 
 const COPY: Record<Exclude<Connectivity, null> | "unknown", string> = {
   offline: "You're offline. BRNR picks up where it left off when you're back.",
-  "server-down": "BRNR's server isn't answering. It runs on one machine, and that machine isn't answering right now.",
+  "server-down": "BRNR's server isn't answering right now.",
   degraded: "BRNR is up but having trouble, so chats can't connect right now.",
   unreachable: "Can't reach BRNR. Your network may be blocking it.",
   unknown: "Can't reach BRNR.",

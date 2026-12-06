@@ -42,8 +42,9 @@ runs on this machine.
   pick one, and `--dry-run` to see what it would do). It switches `dist`, uploads that release and
   runs web-live.mjs. It refuses any release older than `20261206T000127-949fbea`, the first on the
   new backend: an older client calls the deleted API. Without a local release, roll the Worker
-  back on its own: `cd brnr-web && npx -y wrangler@4.171.0 rollback -m "<why>"`
-  (`npx -y wrangler@4.171.0 versions list` there lists them; don't go before 2026-12-06).
+  back to a named version only: `cd brnr-web && npx -y wrangler@4.171.0 versions list`, then
+  `npx -y wrangler@4.171.0 rollback <version-id> -m "<why>"`. Never run `rollback` without an id:
+  the oldest version that works is d763643c (2026-12-06); everything before it is pre-cutover.
 - `scripts/web-gates.mjs` (in `check:all`) serves a fresh build through `wrangler dev` and runs
   the same web-live.mjs check on it; `scripts/e2e-stack.sh` serves the e2e build the same way, with
   brnr-worker behind its binding.

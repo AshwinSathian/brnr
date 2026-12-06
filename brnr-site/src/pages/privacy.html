@@ -1,6 +1,6 @@
 <!--{
   "title": "Privacy policy · BRNR",
-  "description": "What BRNR collects, stores and shares: no account, encrypted messages gone within 24 hours, IP addresses kept up to a day, and no analytics, ads or trackers.",
+  "description": "What BRNR collects and stores: no account, encrypted messages deleted within 24 hours, IP addresses used only for rate limits, no analytics or trackers.",
   "ogTitle": "BRNR privacy policy"
 }-->
 <div class="band doc-band">
@@ -18,10 +18,10 @@
     <section class="section" aria-labelledby="collect">
       <h2 id="collect">What we collect</h2>
       <ul class="list">
-        <li>No email or phone number. A nickname only if you set one, and nicknames are not encrypted.</li>
-        <li>Each tab gets a random sign-in token the first time it starts or joins a chat. It stays in that tab only.</li>
+        <li>No account, email or phone number. A nickname only if you set one, and it's end-to-end encrypted like your messages.</li>
         <li>Each chat gets its own keys in your browser. They're deleted when the chat ends, or the next time you open BRNR after that.</li>
-        <li>The server sees metadata: when you connect, which chat you're in, when messages are sent and roughly how long they are. It uses your IP address for rate limits and keeps it for up to a day.</li>
+        <li>The server sees metadata: when you connect, which chat you're in, when messages are sent and roughly how long they are.</li>
+        <li>The server uses your IP address only to count your requests for rate limits. BRNR never saves it; Cloudflare's rate limiter holds the count for about a minute.</li>
       </ul>
     </section>
 
@@ -30,9 +30,9 @@
       <ul class="list">
         <li>Your messages, encrypted. We can't read them; only you and the person you chat with hold the keys.</li>
         <li>Encrypted messages stay on our server until they burn: at most 24 hours, sooner on a shorter timer, or when you've both left a chat set to end that way.</li>
-        <li>Server logs keep chat activity for 2 days, without chat codes.</li>
-        <li>After a chat ends, a small record (when it started, its timer, how it ended and by whom) stays until 24 hours after it was due to end: at most 2 days after it started.</li>
-        <li>If either of you reports messages, we keep those messages, which we can read, and the chat's code for 30 days.</li>
+        <li>After a chat ends, a small record (when it started, its timer, how it ended and by whom, plus each seat's random id and public key) stays until 24 hours after it was due to end: at most 2 days after it started.</li>
+        <li>If either of you reports messages, the report holds those messages, readable, and the chat's code. It's sealed so only BRNR's reviewer can open it, and kept up to 31 days.</li>
+        <li>Cloudflare keeps a 30-day recovery history of this storage. Anything above that is deleted can stay in that history for up to 30 days more, in the same form: messages encrypted, reports sealed.</li>
       </ul>
     </section>
 
@@ -45,7 +45,7 @@
       <h2 id="where">Where data lives</h2>
       <ul class="list">
         <li>This site and the app's pages are served by Cloudflare's network, with Workers logging turned off.</li>
-        <li>Chats (the API and encrypted messages) run on one private machine, not a cloud server. Traffic reaches it through Cloudflare, which handles the connection but can't read your encrypted messages.</li>
+        <li>Chats (the API and encrypted messages) run on Cloudflare Workers and Durable Objects, with logging turned off. Cloudflare stores the encrypted messages and can't read them. Its network handles every connection, and BRNR doesn't control what that network records.</li>
         <li>No analytics, ad networks, cookies or tracking pixels, on this site or in the app.</li>
       </ul>
     </section>
@@ -63,7 +63,7 @@
     <section class="section" aria-labelledby="canary">
       <h2 id="canary">Warrant canary</h2>
       <div class="card">
-        <p>As of <strong>December 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, any reported messages for 30 days, and the metadata listed above.</p>
+        <p>As of <strong>December 2026</strong>, BRNR has never received a legal demand for user data. There is little to hand over: encrypted messages for up to 24 hours, plus up to 30 days in Cloudflare's recovery history, sealed reports for up to 31 days, and the end-of-chat records listed above.</p>
       </div>
     </section>
   </div>

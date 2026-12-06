@@ -30,7 +30,7 @@
     "prepare": "husky",
     "check:licenses": "node scripts/license-audit.mjs",
     "check:all": "npm audit signatures && bash scripts/e2ee-1x-guard.sh && npm run test:scripts && bash scripts/web-tells.sh && npm run verify && npm -w brnr-web run typecheck && npm -w brnr-web run lint && npm -w brnr-web run test && npm run check:licenses && npm run gates:web && npm -w brnr-site run check",
-    "test:scripts": "node --test scripts/release.test.mjs scripts/rollback.test.mjs scripts/bundle-budget.test.mjs scripts/e2ee-1x-guard.test.mjs",
+    "test:scripts": "node --test scripts/claims.test.mjs scripts/release.test.mjs scripts/rollback.test.mjs scripts/bundle-budget.test.mjs scripts/e2ee-1x-guard.test.mjs",
     "gates:web": "node scripts/web-gates.mjs"
   },
   "engines": {

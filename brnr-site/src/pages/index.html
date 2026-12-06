@@ -60,12 +60,12 @@
       <tbody>
         <tr><td>When you connect, and which chat you're in</td><td>What you write</td></tr>
         <tr><td>When messages are sent, and roughly how long they are</td><td>The key in your link, the part after the <code>#</code></td></tr>
-        <tr><td>Your IP address, kept up to a day for rate limits</td><td>Your email or phone number: BRNR never asks for them</td></tr>
-        <tr><td>Your nickname, if you set one: it isn't encrypted</td><td></td></tr>
+        <tr><td>Your IP address, used only to count requests for rate limits, never saved by BRNR</td><td>Your email or phone number: BRNR never asks for them</td></tr>
+        <tr><td></td><td>Your nickname, if you set one: it's end-to-end encrypted like your messages</td></tr>
       </tbody>
     </table>
     <div class="proof-aside">
-      <p>BRNR deletes encrypted messages from its server within 24 hours. Reported messages are the exception: kept 30 days so they can be reviewed.</p>
+      <p>BRNR deletes encrypted messages from its server within 24 hours. Cloudflare, which runs the server, keeps a 30-day recovery history of its storage, so deleted messages can stay there, still encrypted, for up to 30 days. Reported messages are kept up to 31 days, sealed so only BRNR's reviewer can open them.</p>
       <p><a class="more" href="/security">How the encryption works</a></p>
     </div>
   </div>
@@ -98,9 +98,9 @@
     <h2 id="faq">Questions</h2>
     <div class="faq">
       <details><summary>Is BRNR free?</summary><p>Yes. There are no ads and nothing to sign up for.</p></details>
-      <details><summary>Do I need an account?</summary><p>No. BRNR never asks for an email or phone number, and the nickname you can set is optional and isn't encrypted.</p></details>
-      <details><summary>How long do messages last?</summary><p>At most 24 hours on the server, or less on a shorter timer. Your browser deletes the chat's keys when it ends, or the next time you open BRNR.</p></details>
-      <details><summary>Can BRNR read my messages?</summary><p>Not from what its server stores: messages are encrypted in your browser and the server keeps only the encrypted text. The exception is a message either of you reports, which reaches BRNR readable and is kept 30 days.</p></details>
+      <details><summary>Do I need an account?</summary><p>No. BRNR never asks for an email or phone number, and the nickname you can set is optional and end-to-end encrypted.</p></details>
+      <details><summary>How long do messages last?</summary><p>At most 24 hours on the server, or less on a shorter timer, then up to 30 days more, still encrypted, in Cloudflare's recovery history of that storage. Your browser deletes the chat's keys when it ends, or the next time you open BRNR.</p></details>
+      <details><summary>Can BRNR read my messages?</summary><p>Not from what its server stores: messages are encrypted in your browser and the server keeps only the encrypted text. The exception is a message either of you reports, which reaches BRNR readable, is sealed so only BRNR's reviewer can open it, and is kept up to 31 days.</p></details>
       <details><summary>What if someone else opens the link first?</summary><p>They get the seat, and the person you meant can't join. Start a new chat and send a new link, then compare safety numbers to be sure who's on the other end.</p></details>
       <details><summary>Does it work on iPhone and Android?</summary><p>Yes, in Safari, Chrome or any modern browser. There's nothing to install.</p></details>
       <details><summary>Has anyone checked the encryption?</summary><p>No. BRNR hasn't been independently audited, and its code isn't public.</p></details>

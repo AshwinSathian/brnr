@@ -1,6 +1,6 @@
 # BRNR Privacy Policy
 
-**Last updated: April 18, 2025**
+**Last updated: December 6, 2026**
 
 BRNR ("the app", "we", "our") is a private, end-to-end encrypted ephemeral messaging application developed by Ashwin Sathian.
 
@@ -8,15 +8,19 @@ BRNR ("the app", "we", "our") is a private, end-to-end encrypted ephemeral messa
 
 ## 1. Information We Collect
 
-**We collect no personal information.**
+BRNR does not require an account, email address or phone number.
 
-BRNR does not require an account, email address, phone number, or any identifying information to use. We do not collect, store, or transmit personal data.
+### What the server handles
+BRNR's server runs on Cloudflare Workers and Durable Objects. It sees when you connect, which chat you're in, when messages are sent and roughly how long they are. It uses your IP address only to count requests for rate limits, and never saves it (Cloudflare's rate limiter holds the count for about a minute). Its request logging is off. Cloudflare's network handles every connection, and BRNR doesn't control what that network records.
 
-### Session data
-When you start or join a chat, a temporary session is created on our relay server solely to route encrypted messages between participants. This session:
-- Contains only encrypted message payloads — the server cannot read message content
-- Is deleted automatically when all participants leave the session
-- Is never written to a persistent database
+### What the server stores
+- Your messages, end-to-end encrypted. The server can't read them. They are hidden when they burn (at most 24 hours after they're sent, sooner on a shorter timer), deleted within the hour after that, and deleted when the chat ends.
+- Your nickname, if you set one. It is sent as an end-to-end encrypted message and kept like one.
+- Public keys, a hash of each seat's secret, random ids and times, so the two seats can rejoin the chat.
+- After a chat ends, a small record (when it started, its timer, how it ended and by whom, plus each seat's random id and public key) until 24 hours after the chat was due to end: at most 2 days after it started.
+- Reports. If either person reports messages, the report holds those messages, readable, and the chat's code. It is sealed to a key that only BRNR's reviewer holds, and kept up to 31 days.
+
+Cloudflare keeps a 30-day recovery history of this storage, so anything deleted can stay in that history for up to 30 days more, in the same form: messages encrypted, reports sealed.
 
 ### Device data
 BRNR does not collect device identifiers, usage analytics, crash reports, or diagnostic data.
@@ -25,25 +29,23 @@ BRNR does not collect device identifiers, usage analytics, crash reports, or dia
 
 ## 2. Encryption
 
-All messages are end-to-end encrypted using:
-- **X25519** for key exchange (Elliptic Curve Diffie-Hellman)
-- **XSalsa20-Poly1305** for authenticated encryption
+All messages are end-to-end encrypted with BRNR's library, brnr-e2ee:
+- **X25519** and **ML-KEM-1024** for the handshake that sets up each chat
+- **ChaCha20-Poly1305** in a Double Ratchet for each message
 
-Session keys are generated fresh on-device for every chat. The server relays ciphertext only and has no access to plaintext at any time.
+Keys are generated fresh on the device for every chat. The server stores ciphertext only and has no access to plaintext, except in a report that a participant chooses to send.
 
 ---
 
 ## 3. Notifications
 
-BRNR may request permission to send push notifications. Notifications are used only to alert you when another participant joins your chat session. Notification tokens are stored only for the duration of the active session and deleted when the session ends.
-
-If you decline notification permission, BRNR functions normally — you will not receive join alerts.
+BRNR's server sends no push notifications and stores no push tokens. If the app asks for notification permission and you decline, BRNR works normally.
 
 ---
 
 ## 4. Data Retention
 
-BRNR retains no user data after a session ends. There are no accounts, no message archives, and no logs tied to identifiable users.
+BRNR has no accounts and no message archives. What the server stores, and for how long, is listed in section 1. Apart from sealed reports (up to 31 days) and Cloudflare's 30-day recovery history, nothing it stores lasts more than 2 days after the chat started.
 
 ---
 
@@ -57,7 +59,7 @@ The app performs all message encryption on the device, using third-party cryptog
 
 ## 6. Children's Privacy
 
-BRNR does not knowingly collect data from children under 13. Because no data is collected from any user, there is nothing to collect from minors.
+BRNR does not knowingly collect data from children under 13.
 
 ---
 
