@@ -47,7 +47,8 @@ function inside(path: string): string {
   const real = existsSync(full) ? realpathSync(full) : resolve(realpathSync(dirname(full)), basename(full));
   const rel = relative(root, real);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${path} is outside the working directory (${root}).`);
-  if (rel.split(sep).includes(".git")) throw new Error(`${path} is inside .git; secrets don't go there.`);
+  // Any case: macOS and Windows file systems treat .GIT as .git.
+  if (rel.split(sep).some((part) => part.toLowerCase() === ".git")) throw new Error(`${path} is inside .git; secrets don't go there.`);
   return real;
 }
 

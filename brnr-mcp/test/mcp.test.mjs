@@ -136,7 +136,8 @@ test("paths outside the working directory are refused before anything is made", 
     assert.equal(r.isError, true, save_to);
     assert.match(r.text, /outside the working directory/);
   }
-  assert.match((await call("request_secret", { label: "x", save_to: ".git/hooks/pre-commit" })).text, /inside \.git/);
+  for (const save_to of [".git/hooks/pre-commit", ".GIT/hooks/pre-push"])
+    assert.match((await call("request_secret", { label: "x", save_to })).text, /inside \.git/, save_to);
   // A whole-file answer never replaces a file that exists; a dotenv line may.
   assert.match((await call("request_secret", { label: "x", save_to: ".gitignore" })).text, /exists/);
   const r = await call("send_secret", { from_file: "../../etc/hosts" });
