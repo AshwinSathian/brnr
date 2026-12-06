@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Bell, BellOff, Copy, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Copy, KeyRound, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { DROP_LABEL_MAX, DROP_MAX_TEXT, DROP_TTL_OPTIONS, type ChatTtlOption, type DropTtlOption, type KnockPayload } from "@brnr/contracts";
 import { openSealed } from "@brnr/contracts/seal";
-import { createAlias, createNote, createRequest, dropStatus, manageDrop, takeItems, type OwnedDrop } from "../api/drops";
+import { createAlias, createNote, createRequest, dropStatus, manageDrop, takeItems, takeMany, type OwnedDrop } from "../api/drops";
 import { apiErrorKind } from "../api/client";
 import { Button } from "../components/ui/Button";
 import { QrCode } from "../components/ui/QrCode";
@@ -11,6 +11,7 @@ import { RadioGroup } from "../components/ui/RadioGroup";
 import { ToastContainer, useToast } from "../components/ui/Toast";
 import { chatLink } from "../lib/chatCode";
 import { forgetKnock, forgetLink, listKnocks, listLinks, saveKnocks, saveLink, type StoredKnock } from "../lib/links";
+import { BackupError, hasBackup, parseJson, passkeysSupported, restoreBackup, startBackup, syncBackup } from "../lib/backup";
 import { currentEndpoint, pushState, subscribe, unsubscribe, type PushState } from "../lib/push";
 import { copyText } from "../lib/share";
 import { DROP_TTL_LABEL, endsAtLabel } from "../lib/ttlCopy";
@@ -51,8 +52,8 @@ export function LinksPage(): React.ReactElement {
         <AskForSecret toast={show} />
         <SendNote toast={show} />
         <p className="helper links-foot">
-          Links and their keys live in this browser only. Clearing its data closes your contact links for good. The encryption
-          hasn't been independently audited.
+          Links and their keys live in this browser. Clearing its data loses your contact links, unless you backed them up with
+          a passkey. The encryption hasn't been independently audited.
         </p>
       </main>
       <ToastContainer toasts={toasts} onDismiss={dismiss} />
@@ -94,27 +95,28 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
     const mine = (await listLinks()).filter((l) => l.kind === "alias");
     const taken: StoredKnock[] = [];
     const states: Record<string, boolean> = {};
+    const gone: string[] = [];
+    const results = mine.length ? await takeMany(mine) : [];
     for (const l of mine) {
-      try {
-        const r = await takeItems(l);
+      const res = results.find((x) => x.dropId === l.dropId);
+      if (!res) continue;
+      if (res.ok) {
+        const r = res.take;
         states[l.dropId] = r.state === "paused";
         for (const item of r.items) {
           const text = l.sk ? openSealed(l.sk, item.sealed, { kind: "alias", dropId: l.dropId }) : null;
-          let payload: unknown = null;
-          try {
-            payload = text ? JSON.parse(text) : null;
-          } catch {
-            payload = null;
-          }
+          const payload = parseJson(text);
           // One that doesn't open or parse was sealed wrong or tampered with: dropped.
           if (isKnock(payload)) taken.push({ id: item.id, dropId: l.dropId, at: item.at, payload });
         }
-      } catch (err) {
+      } else if (res.status === 403) {
         // 403 is the server's word for a link that is closed or expired: it can't come back.
-        if ((err as { status?: number }).status === 403) await forgetLink(l.dropId);
+        await forgetLink(l.dropId);
+        gone.push(l.dropId);
       }
     }
     if (taken.length) await saveKnocks(taken);
+    if (gone.length) await syncBackup(gone).catch(() => undefined);
     return { links: (await listLinks()).filter((l) => l.kind === "alias"), states, knocks: await listKnocks() };
   }, []);
 
@@ -142,6 +144,7 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
       await saveLink(d);
       const endpoint = push === "on" ? await currentEndpoint() : null;
       if (endpoint) await manageDrop(d, "subscribe", endpoint).catch(() => undefined);
+      await syncBackup().catch(() => toast({ message: "Made the link, but couldn't update its passkey backup. Make or close a link to try again.", kind: "error" }));
       setLabel("");
       setShownQr(d.dropId);
       await refresh();
@@ -186,6 +189,7 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
       if ((err as { status?: number }).status !== 403) return toast({ message: failLine(err, "close the link"), kind: "error" });
     }
     await forgetLink(l.dropId);
+    await syncBackup([l.dropId]).catch(() => undefined);
     await refresh();
   }
 
@@ -268,7 +272,62 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
           {push === "on" ? "Turn off notices" : push === "blocked" ? "Notices are blocked in this browser" : "Notify me of new chats"}
         </Button>
       )}
+      <PasskeyBackup hasLinks={links.length > 0} toast={toast} onRestored={refresh} />
     </section>
+  );
+}
+
+const BACKUP_FAIL: Record<BackupError["reason"], string> = {
+  unsupported: "This passkey can't hold a backup. Try the passkeys built into your phone or computer.",
+  none: "That passkey has no backup here. It may be one you made for something else, or unused for 30 days.",
+  cancelled: "Nothing changed: the passkey sheet was closed.",
+};
+
+/**
+ * Back up contact links to a passkey, or restore them from one (lib/backup.ts). A synced passkey
+ * brings the links to the person's other devices; nothing about the passkey reaches BRNR's server.
+ */
+function PasskeyBackup({ hasLinks, toast, onRestored }: { hasLinks: boolean; toast: Toast; onRestored: () => Promise<void> }): React.ReactElement | null {
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState<"backup" | "restore" | null>(null);
+  useEffect(() => void hasBackup().then(setOn, () => undefined), []);
+  if (!passkeysSupported()) return null;
+
+  async function run(kind: "backup" | "restore") {
+    setBusy(kind);
+    try {
+      if (kind === "backup") {
+        await startBackup();
+        toast({ message: "Backed up. Use this passkey to restore your contact links on another device.", kind: "success" });
+      } else {
+        const added = await restoreBackup();
+        await onRestored();
+        toast({ message: added === 1 ? "Restored 1 contact link." : `Restored ${added} contact links.`, kind: "success" });
+      }
+      setOn(true);
+    } catch (err) {
+      toast({ message: err instanceof BackupError ? BACKUP_FAIL[err.reason] : failLine(err, kind === "backup" ? "back up your links" : "restore your links"), kind: "error" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="links-backup">
+      <p className="helper">
+        {on ? "Backed up to a passkey. New and closed links update the backup." : "Back up your contact links to a passkey, then restore them on any device it syncs to."}
+      </p>
+      <div className="start-row">
+        {!on && hasLinks && (
+          <Button variant="secondary" icon={<KeyRound size={16} />} loading={busy === "backup"} onClick={() => void run("backup")}>
+            Back up with a passkey
+          </Button>
+        )}
+        <Button variant="text" loading={busy === "restore"} onClick={() => void run("restore")}>
+          Restore from a passkey
+        </Button>
+      </div>
+    </div>
   );
 }
 

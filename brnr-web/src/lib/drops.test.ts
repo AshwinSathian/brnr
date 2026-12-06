@@ -12,7 +12,7 @@ import {
   parseRequestLink,
   requestLink,
 } from "@brnr/contracts";
-import { decryptNote, encryptNote, fromB64u, newDropId, newKeyPair, openSealed, sealTo } from "@brnr/contracts/seal";
+import { decryptNote, encryptNote, fromB64u, newDropId, newKeyPair, openSealed, openVault, sealTo, sealVault, toB64u, vaultFrom } from "@brnr/contracts/seal";
 
 const ctx = { kind: "request", dropId: "AAAAAAAAAAAAAAAAAAAAAA" } as const;
 
@@ -61,6 +61,33 @@ describe("notes", () => {
     expect(decryptNote(key, ciphertext, id)).toBe("hunter2");
     expect(decryptNote(key, ciphertext, newDropId())).toBeNull();
     expect(decryptNote(encryptNote("x", id).key, ciphertext, id)).toBeNull();
+  });
+});
+
+describe("vaults", () => {
+  const prf = new Uint8Array(32).fill(7);
+
+  it("come from the PRF output alone: same passkey, same vault; another passkey, another", () => {
+    const v = vaultFrom(prf);
+    expect(vaultFrom(new Uint8Array(32).fill(7))).toEqual(v);
+    expect(v.dropId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(v.ownerSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const w = vaultFrom(new Uint8Array(32).fill(8));
+    for (const k of ["dropId", "ownerSecret", "key"] as const) expect(w[k]).not.toBe(v[k]);
+    expect(new Set([v.dropId, v.ownerSecret, v.key]).size).toBe(3);
+    // HKDF-SHA256 with no salt, as node:crypto computes it.
+    expect(v.key).toBe(toB64u(new Uint8Array(hkdfSync("sha256", prf, new Uint8Array(), "brnr-vault v1|key", 32))));
+    expect(() => vaultFrom(new Uint8Array(16))).toThrow();
+  });
+
+  it("open with their key and vault only", () => {
+    const v = vaultFrom(prf);
+    const sealed = sealVault(v.key, "links", v.dropId);
+    expect(openVault(v.key, sealed, v.dropId)).toBe("links");
+    expect(openVault(v.key, sealed, newDropId())).toBeNull();
+    expect(openVault(vaultFrom(new Uint8Array(32).fill(9)).key, sealed, v.dropId)).toBeNull();
+    // A note's box with the same key and id still doesn't open as a vault.
+    expect(decryptNote(v.key, sealed, v.dropId)).toBeNull();
   });
 });
 

@@ -227,8 +227,11 @@ endpoint URLs. The server can't open any item.
   holds a request link can answer it, once. A request link in the wrong hands is a phishing
   tool, so its page says BRNR doesn't know who made it. `brnr-mcp` returns links to the model so
   it can show them, so a note link passes through the model's context, though the value doesn't.
-- **Accepted: contact-link keys live in one browser.** Clearing site data loses every contact
-  link on that browser. A passkey backup is planned.
+- **Passkey backup.** A `vault` drop holds the contact links' keys sealed with a key derived
+  from a passkey's PRF output (docs/plans/drops/PLAN.md). Whoever can use that passkey, through
+  any device it syncs to, can restore and use those links. The server holds the ciphertext and
+  SHA-256 of a PRF-derived owner secret; it never sees the passkey or the PRF output. Without a
+  backup, clearing site data loses every contact link on that browser.
 
 ## Storage limits (ZSEC-1)
 

@@ -46,10 +46,13 @@ function inside(path: string): string {
   // an existing .git resolve to ".git"; a name that doesn't exist yet can only make a new file.
   const root = realpathSync.native(process.cwd());
   const full = resolve(root, path);
+  const isGit = (p: string) => p.split(sep).some((part) => part.toLowerCase() === ".git");
+  // The path as given first, so every file system refuses it the same way before anything resolves.
+  if (isGit(relative(root, full))) throw new Error(`${path} is inside .git; secrets don't go there.`);
   const real = existsSync(full) ? realpathSync.native(full) : resolve(realpathSync.native(dirname(full)), basename(full));
   const rel = relative(root, real);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${path} is outside the working directory (${root}).`);
-  if (rel.split(sep).some((part) => part.toLowerCase() === ".git")) throw new Error(`${path} is inside .git; secrets don't go there.`);
+  if (isGit(rel)) throw new Error(`${path} is inside .git; secrets don't go there.`);
   return real;
 }
 

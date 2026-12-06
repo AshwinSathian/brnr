@@ -13,6 +13,7 @@ const DB = LINKS_DB;
 const LINKS = "links";
 const KNOCKS = "knocks";
 const PENDING = "pending";
+const VAULT = "vault";
 const DAY_MS = 86_400_000;
 
 export type StoredKnock = Readonly<{ id: string; dropId: string; at: number; payload: KnockPayload }>;
@@ -23,9 +24,9 @@ let opening: Promise<IDBDatabase> | null = null;
 
 function db(): Promise<IDBDatabase> {
   return (opening ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
+    const r = indexedDB.open(DB, 2);
     r.onupgradeneeded = () => {
-      for (const [name, key] of [[LINKS, "dropId"], [KNOCKS, "id"], [PENDING, "chatId"]] as const)
+      for (const [name, key] of [[LINKS, "dropId"], [KNOCKS, "id"], [PENDING, "chatId"], [VAULT, "id"]] as const)
         if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name, { keyPath: key });
     };
     r.onsuccess = () => {
@@ -66,6 +67,12 @@ export async function listKnocks(now = Date.now()): Promise<StoredKnock[]> {
 }
 export const saveKnocks = (knocks: StoredKnock[]) => run(KNOCKS, "readwrite", (s) => void knocks.forEach((k) => s.put(k))).then(() => undefined);
 export const forgetKnock = (id: string) => run(KNOCKS, "readwrite", (s) => s.delete(id)).then(() => undefined);
+
+/** This browser's passkey backup: the vault's id, owner secret and key (lib/backup.ts). */
+export type StoredVault = Readonly<{ dropId: string; ownerSecret: string; key: string }>;
+export const getVault = () => run<(StoredVault & { id: string }) | undefined>(VAULT, "readonly", (s) => s.get("vault"));
+export const saveVault = (v: StoredVault) => run(VAULT, "readwrite", (s) => s.put({ id: "vault", ...v })).then(() => undefined);
+export const forgetVault = () => run(VAULT, "readwrite", (s) => s.delete("vault")).then(() => undefined);
 
 export const savePending = (p: PendingKnock) => run(PENDING, "readwrite", (s) => s.put(p)).then(() => undefined);
 export const getPending = (chatId: string) => run<PendingKnock | undefined>(PENDING, "readonly", (s) => s.get(chatId));

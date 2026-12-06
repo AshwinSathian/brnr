@@ -208,6 +208,60 @@ describe("contact links", () => {
   });
 });
 
+describe("take-many", () => {
+  test("answers each drop as a single take would, in one request", async () => {
+    const a = await newDrop("alias");
+    const r = await newDrop("request", { ttl: "1h" });
+    const v = await newDrop("vault");
+    const missing = { dropId: newId(), ownerSecret: newSecret() };
+    await c().post("/v1/drops/put", { dropId: r.dropId, sealed: sealed() });
+    const res = await c().post("/v1/drops/take-many", {
+      drops: [a, r, v, missing, { dropId: a.dropId, ownerSecret: newSecret() }].map(({ dropId, ownerSecret }) => ({ dropId, ownerSecret })),
+    });
+    assert.equal(res.status, 200);
+    const [ta, tr, tv, tm, wrong] = res.body.drops;
+    assert.deepEqual([ta.ok, ta.take.items.length, ta.dropId], [true, 0, a.dropId]);
+    assert.deepEqual([tr.ok, tr.take.state, tr.take.items.length], [true, "done", 1]);
+    assert.equal(tv.ok, true);
+    assert.deepEqual([tm.ok, tm.status], [false, 403]);
+    assert.deepEqual([wrong.ok, wrong.status], [false, 403]);
+  });
+
+  test("refuses an empty list, more than 20, or a malformed entry", async () => {
+    const one = { dropId: newId(), ownerSecret: newSecret() };
+    for (const drops of [[], Array(21).fill(one), [one, { dropId: "x", ownerSecret: one.ownerSecret }], "nope"])
+      assert.equal((await c().post("/v1/drops/take-many", { drops })).status, 400);
+  });
+});
+
+describe("vaults", () => {
+  test("keep one backup, replaced whole by its owner, and handed back on every take", async () => {
+    const { dropId, ownerSecret, status } = await newDrop("vault");
+    assert.equal(status, 201);
+    const first = sealed(300);
+    const second = sealed(400);
+    assert.equal((await c().post("/v1/drops/save", { dropId, ownerSecret, sealed: first })).status, 200);
+    assert.deepEqual((await c().post("/v1/drops/take", { dropId, ownerSecret })).body.items.map((i) => i.sealed), [first]);
+    assert.equal((await c().post("/v1/drops/save", { dropId, ownerSecret, sealed: second })).status, 200);
+    for (let i = 0; i < 2; i++)
+      assert.deepEqual((await c().post("/v1/drops/take", { dropId, ownerSecret })).body.items.map((i) => i.sealed), [second]);
+    assert.equal((await c().post("/v1/drops/save", { dropId, ownerSecret: newSecret(), sealed: first })).status, 403);
+    assert.equal((await c().post("/v1/drops/save", { dropId, ownerSecret, sealed: "!" })).status, 400);
+  });
+
+  test("can't be answered, read or paused, nor an alias saved to; idle 30 days, then gone", async () => {
+    const v = await newDrop("vault");
+    assert.equal((await c().post("/v1/drops/put", { dropId: v.dropId, sealed: sealed() })).status, 409);
+    assert.equal((await c().post("/v1/drops/read", { dropId: v.dropId })).status, 410);
+    assert.equal((await c().post("/v1/drops/manage", { dropId: v.dropId, ownerSecret: v.ownerSecret, op: "pause" })).status, 409);
+    const a = await newDrop("alias");
+    assert.equal((await c().post("/v1/drops/save", { dropId: a.dropId, ownerSecret: a.ownerSecret, sealed: sealed() })).status, 409);
+    await dropHook(v.dropId, "clock", { offsetMs: 31 * 86_400_000 });
+    await dropHook(v.dropId, "alarm");
+    assert.equal((await c().post("/v1/drops/status", { dropId: v.dropId })).status, 410);
+  });
+});
+
 describe("creates", () => {
   test("refuse malformed bodies", async () => {
     const base = { dropId: newId(), ownerSecretHash: sha256Hex(newSecret()) };
@@ -215,6 +269,7 @@ describe("creates", () => {
       { ...base, kind: "request" },
       { ...base, kind: "request", ttl: "2h" },
       { ...base, kind: "alias", ttl: "1h" },
+      { ...base, kind: "vault", ttl: "1h" },
       { ...base, kind: "note", ttl: "1h" },
       { ...base, kind: "note", ttl: "1h", note: "x".repeat(12 * 1024 + 1) },
       { ...base, kind: "request", ttl: "1h", note: "abc" },
