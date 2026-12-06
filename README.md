@@ -2,9 +2,9 @@
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 
-**Burner chats. No accounts. No history.**
+**Burner chats. No accounts. Every chat ends within 24 hours.**
 
-BRNR is an end-to-end encrypted ephemeral messaging app. Each chat has a 12-character code and an invite link: share the link, start talking, messages expire in 24 hours. There are no user accounts, no message history, and no server-side ability to read your messages.
+BRNR is an end-to-end encrypted ephemeral messaging app. Each chat has a 12-character code and an invite link: share the link, start talking. Messages burn on their timer, and every chat ends within 24 hours. There are no user accounts, and the server stores only end-to-end encrypted messages it can't read. Cloudflare, which runs the server, keeps a 30-day recovery history of that storage, so deleted messages can stay there, still encrypted, for up to 30 days ([privacy policy](docs/privacy-policy.md)).
 
 ---
 
@@ -95,7 +95,7 @@ Requires Node.js 24.19.0 (`.nvmrc`) and npm 11. Wrangler runs through `npx` at a
 npm run check:all
 ```
 
-`check:all` is the full local gate: `npm audit signatures`, the 1.x name guard (`scripts/e2ee-1x-guard.sh`), the script tests, `scripts/web-tells.sh`, contracts build plus brnr-worker's guards, typecheck and tests (under `wrangler dev --local`), web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked: it is still on `brnr-e2ee` 1.1.0 and must move to protocol 3 before it ships again.
+`check:all` is the full local gate: `npm audit signatures`, an `npm audit` of the production dependencies of brnr-web, brnr-worker, brnr-site and brnr-contracts (fails on high or critical), the 1.x name guard (`scripts/e2ee-1x-guard.sh`), the script tests, `scripts/web-tells.sh`, contracts build plus brnr-worker's guards, typecheck and tests (under `wrangler dev --local`), web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked: it is still on `brnr-e2ee` 1.1.0 and must move to protocol 3 before it ships again.
 
 Don't run `npx turbo run build` or brnr-web's `build` script to check your work: it builds a release and switches the live `dist` to it. GitHub Actions is manual-only (`workflow_dispatch`) and runs the same checks except the 1.x guard, the script tests, web tells and licence audit.
 
@@ -105,11 +105,11 @@ Don't run `npx turbo run build` or brnr-web's `build` script to check your work:
 
 These are enforced in code, not just policy:
 
-- **No server logs.** brnr-worker writes no logs and has Workers observability off; `wrangler tail` keeps nothing.
+- **BRNR's Workers don't log.** brnr-worker doesn't write logs, and Workers observability is off on every BRNR Worker. Cloudflare's network still sees each connection, and BRNR doesn't control what it records.
 - **Chat codes stay out of URLs and storage.** The code travels in POST bodies and the socket's hello frame; a room is named by a hash of it.
 - **Server cannot read messages.** Every message is end-to-end encrypted; only ciphertext reaches Durable Object storage.
 - **Decrypted text lives in memory only.** Never persisted to disk, `AsyncStorage` (mobile), or `localStorage`/IndexedDB (web).
-- **Anonymous by default.** Every user is a randomly generated UUID.
+- **No accounts.** BRNR never asks for an email or phone number. Each seat in a chat gets a random id. The server sees your IP address, uses it only to count requests for rate limits, and never saves it.
 
 ---
 

@@ -18,7 +18,7 @@ import { gzipSync } from "node:zlib";
 
 export const SITE = "https://brnr.ashwinsathian.com";
 export const CHAT = "https://chat.brnr.ashwinsathian.com";
-export const WRANGLER = "wrangler@4.130.0";
+export const WRANGLER = "wrangler@4.171.0";
 const LIGHTHOUSE = "lighthouse@13.6.0";
 export const PAGES = { "/": "index.html", "/security": "security.html", "/privacy": "privacy.html" };
 export const HTML_GZIP_MAX = 30 * 1024;
@@ -81,6 +81,9 @@ export function findBannedClaims(text, allowed) {
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
 const metas = (html) => html.match(/<meta [^>]*>/g) ?? [];
 const meta = (html, key, value) => metas(html).find((m) => attr(m, key) === value);
+// The one link out: the privacy page cites Turnstile's terms, which the app's "Start a chat" runs
+// under. Only as a link; nothing on the site may load from another origin.
+const TURNSTILE_TERMS = /<a href="https:\/\/www\.cloudflare\.com\/turnstile-privacy-policy\/">/g;
 const OTHER_ORIGIN = /https?:\/\/(?!brnr\.ashwinsathian\.com|chat\.brnr\.ashwinsathian\.com|schema\.org)[a-z0-9.-]+\.[a-z]{2,}[^"\s<]*/i;
 
 /** Every check on one page's HTML. Returns failure strings. */
@@ -108,7 +111,7 @@ export function checkPage(path, html, { styleHash }) {
   else if (sha256(styles[0][1]) !== styleHash) at("inline style hash is not the one in _headers");
   if (/\sstyle="/.test(html)) at("style attribute (the CSP allows only the hashed <style>)");
   if (/<img\b[^>]*og-image/.test(html)) at("page loads the OG image");
-  const other = html.replace(/mailto:[^"]+/g, "").match(OTHER_ORIGIN);
+  const other = html.replace(/mailto:[^"]+/g, "").replace(path === "/privacy" ? TURNSTILE_TERMS : /$^/, "").match(OTHER_ORIGIN);
   if (other) at(`links or loads another origin: ${other[0]}`);
   const preload = (html.match(/<link [^>]*rel="preload"[^>]*>/g) ?? []).filter((l) => attr(l, "as") === "font");
   // Both faces: a late body face moved bold inline text (PLAN.md Log, 2026-12-05).

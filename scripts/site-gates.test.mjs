@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
-  canaryAge, checkHeaders, checkJsonLd, checkRedirects, checkRobots, checkSecurityTxt, cspFor, findBannedClaims, PAGES, visibleText,
+  canaryAge, checkHeaders, checkPage, checkJsonLd, checkRedirects, checkRobots, checkSecurityTxt, cspFor, findBannedClaims, PAGES, visibleText,
 } from "./site-gates.mjs";
 
 export const ALLOWED = [
@@ -86,6 +86,15 @@ test("checkHeaders: the spec's CSP, no-transform on /*, and fonts detach it", ()
   assert.ok(checkHeaders(ok.replace("no-cache, no-transform", "no-cache"), "abc=").length >= 1);
   assert.ok(checkHeaders(ok.replace("  ! Cache-Control\n", ""), "abc=").length >= 1);
   assert.ok(checkHeaders(ok.replace("/fonts/*", "/security\n  Cache-Control: no-cache\n/fonts/*"), "abc=").length >= 1);
+});
+
+test("checkPage: the Turnstile terms link passes on /privacy only, and never as a load", () => {
+  const out = (path, html) => checkPage(path, html, { styleHash: "x" }).filter((f) => f.includes("another origin"));
+  const link = '<a href="https://www.cloudflare.com/turnstile-privacy-policy/">terms</a>';
+  assert.deepEqual(out("/privacy", link), []);
+  assert.equal(out("/", link).length, 1);
+  assert.equal(out("/privacy", '<script src="https://www.cloudflare.com/turnstile-privacy-policy/"></script>').length, 1);
+  assert.equal(out("/privacy", '<a href="https://www.cloudflare.com/other/">x</a>').length, 1);
 });
 
 test("canaryAge counts months since the stated one; no date never passes", () => {

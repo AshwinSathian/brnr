@@ -9,7 +9,7 @@
 //   --target prod --only-new   prod without the probe, plus the old backend's paths answering
 //                          404 on both hosts (C16, after S8)
 //
-// Each run creates one real chat (one of the day's DAILY_CHAT_CAP) and wipes it. Prints step
+// A local or workers.dev run creates one chat and wipes it; a prod run creates none (Turnstile). Prints step
 // names only, never a chat code. Exit 0 and a last line "PASS <target>" when every step holds.
 //
 // The probe: after a 60 s pause (so the chat test's requests have left the window), twenty
@@ -20,7 +20,7 @@
 // Cloudflare refuses a client request that carries CF-Connecting-IP (403, "error code: 1000").
 // The harness's client always sends one (local wrangler needs it), so this script removes it
 // from every request the harness makes.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ChatEvents, client, decrypt, encrypt, joinChat, openChat } from "../brnr-worker/test/harness.mjs";
 
@@ -89,6 +89,14 @@ try {
     step("the old backend's paths are gone");
   }
 
+  // In production a create needs a Turnstile token, which only a browser can earn (adversarial
+  // review W3): a create without one is refused and costs nothing. The chat itself is checked in
+  // a browser after a deploy (MAINTENANCE.md).
+  if (target === "prod") {
+    const r = await c.post("/v1/chats", { chatTtl: "24h", deviceId: randomUUID(), boxPk: "A".repeat(43), seatSecretHash: "0".repeat(64) });
+    check(r.status === 403 && r.body?.code === "CHALLENGE", `create without Turnstile: ${r.status}`);
+    step("a create without Turnstile is refused");
+  } else {
   // Create, both seats, a message each way (encrypted and read back), then a wipe ends it for both.
   const chat = await joinChat(c, await openChat(c));
   code = chat.code;
@@ -118,6 +126,7 @@ try {
   }
   await Promise.all([chat.sock.close(), chat.jsock.close()]);
   step("wipe ends it for both");
+  }
 
   // A room that doesn't exist answers and closes 4404; another origin can't open a socket at all.
   const missing = c.socket(ref());

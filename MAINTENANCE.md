@@ -28,7 +28,7 @@ runs on this machine.
   changelogs, plans, reviews and brnr-mobile.
 
 ## Releases and rollback (web)
-- Deploy: `npm -w brnr-web run deploy` (build plus upload). The build goes into
+- Deploy: `npm -w brnr-web run deploy` (`npm audit signatures`, build, upload). The build goes into
   `brnr-web/releases/<stamp>-<sha>/` and switches `dist` to it; the newest 5 are kept. The upload to
   the `brnr-web` Worker can fail on its own (network, an expired `wrangler login`); rerun
   `npm -w brnr-web run upload` until it succeeds. The Worker's headers are in
@@ -52,36 +52,42 @@ runs on this machine.
 ## Backend (brnr-worker)
 - One Worker and a Durable Object per chat (`docs/plans/cf-backend`). The app reaches it through
   chat.brnr.'s own Worker over a service binding; `brnr-api.` routes to it directly for health
-  and the report admin API. Deploy: `cd brnr-worker && npx -y wrangler@4.171.0 deploy`, then
-  `node scripts/worker-smoke.mjs --target prod` (one real chat, then a per-IP probe that ends by
-  using up this machine's limit for a minute; run `scripts/smoke-prod.mjs` before it, not after).
+  and the report admin API. Deploy: `npm -w brnr-worker run deploy` (`npm audit signatures`, then upload), then
+  `node scripts/worker-smoke.mjs --target prod` (health, admin, a create without a Turnstile
+  token refused 403, a missing room's 4404, then a per-IP probe that ends by using up this
+  machine's limit for a minute; run `scripts/smoke-prod.mjs` before it, not after). A real chat
+  needs a browser: start one on chat.brnr., join it from a private window, send a message each
+  way, then Wipe chat.
+- Deploy order when the socket protocol or the create body changes: brnr-worker first, then
+  brnr-web. A newer app offers subprotocols an older Worker doesn't answer, and its sockets fail.
 - Owner, once, before the first deploy (done 2026-12-06 unless noted):
   - Spending limits for Workers and for Durable Objects, "Block usage" on, read back in the
     dashboard (Billing > Spend limits). Set at $1 each. They are account-wide: a block also
     pauses Booklet, Tavern and the games.
   - The report key pair: `node scripts/review-reports.mjs keygen` keeps the private key outside
     the repo; its public half is `REPORT_PUBLIC_KEY` in `brnr-worker/wrangler.jsonc`.
-  - `REPORT_ADMIN_TOKEN` (not set yet on 2026-12-06): `cd brnr-worker && npx -y wrangler@4.171.0 secret put REPORT_ADMIN_TOKEN`
-    (at least 32 random bytes; the review script reads the same value). Until it is set, every
+  - `REPORT_ADMIN_TOKEN` (set by 2026-12-06): `cd brnr-worker && npx -y wrangler@4.171.0 secret put REPORT_ADMIN_TOKEN`
+    (at least 32 random bytes; the review script reads the same value). Without it, every
     admin request is 401 and reports can't be listed; reports are still accepted and sealed.
+  - `TURNSTILE_SECRET` (set 2026-12-06): the secret of Turnstile widget `brnr-start-chat`
+    (sitekey `0x4AAAAAAGicPkk9NKkHOZTc`, managed, hostname chat.brnr. only). Without it every
+    create is refused 403 CHALLENGE. To rotate: `wrangler turnstile widget get <sitekey> --json`
+    gives the secret; pipe it into `secret put TURNSTILE_SECRET`, never paste it.
 - Rollback: `cd brnr-worker && npx -y wrangler@4.171.0 rollback -m "<why>"` (code only; the
   stored chats and the route stay).
 
 ## Brand site
-- Deploy: `npm -w brnr-site run deploy` (build, static gates, upload). Then
+- Deploy: `npm -w brnr-site run deploy` (`npm audit signatures`, build, static gates, upload). Then
   `node scripts/site-live.mjs` (C6): every page and file byte for byte against `brnr-site/dist`,
   every header `_headers` sets, the three 301s. It fails if Cloudflare rewrites a response, for
   example a script injected by JavaScript Detections (Bot Fight Mode; `no-transform` on every
   response stops it), Web Analytics' automatic beacon, or a managed `robots.txt`. If one of those
   shows up, turn that feature off for the zone (owner, dashboard) rather than loosening the check.
-- Rollback: `cd brnr-site && npx -y wrangler@4.130.0 rollback -m "<why>"` (the version before the
+- Rollback: `cd brnr-site && npx -y wrangler@4.171.0 rollback -m "<why>"` (the version before the
   live one; `versions list` there lists them).
 - Keep `brnr-site/public/sw.js` until at least 2027-06. It removes the old app's service worker
   from browsers that installed the app on brnr. before 2026-12-05, and a browser only meets it
   when that old worker asks for `/sw.js`.
-
-- `brnr.` became the site on 2026-12-05 (`docs/plans/brand-site`, S3). A Worker's Custom Domain
-  can't take over a hostname that has a tunnel CNAME (API code 100117): delete the record first.
 
 ## Production smoke test
 - `node scripts/smoke-prod.mjs [base-url]` (default https://chat.brnr.ashwinsathian.com). Two
@@ -89,7 +95,7 @@ runs on this machine.
   line per step and `PASS` or `FAIL <reason>`, never the chat code, and exits 1 on the first
   failed step. Each run creates one real chat, which counts against the daily chat cap and this
   machine's per-IP limit.
-- Nothing watches production on a schedule: the old PM2 probe went with the old stack.
+- Nothing watches production on a schedule.
 
 ## Chat lifecycle
 - `SESSION_GRACE_SEC` (600, `brnr-worker/wrangler.jsonc`): a "session" chat ends this long after

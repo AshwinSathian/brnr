@@ -41,6 +41,16 @@ function formatSentAt(iso: string): string {
   });
 }
 
+/** Words for a failed report that say whether trying again can help. */
+function reportError(err: unknown): string {
+  const { status, code } = (err ?? {}) as { status?: number; code?: string };
+  if (code === "REPORT_LIMIT") return "You've sent the most reports this chat allows (3). To end it for both of you, use Wipe chat.";
+  if (code === "TOO_LARGE") return "These messages are too long for one report. Report a single message instead.";
+  if (status === 429) return "Too many tries from this network. Wait a minute, then try again.";
+  if (status === 503) return "Reports can't be taken right now. Try again later.";
+  return "Couldn't send the report. Check your connection, then try again.";
+}
+
 export function ReportModal({
   open,
   onClose,
@@ -78,8 +88,8 @@ export function ReportModal({
     try {
       await onSubmit(category, previewMessages, note.trim() || undefined);
       onClose();
-    } catch {
-      setError("Couldn't send the report. Try again.");
+    } catch (err) {
+      setError(reportError(err));
     } finally {
       setSubmitting(false);
     }

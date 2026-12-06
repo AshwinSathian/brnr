@@ -84,7 +84,8 @@ export function linkTokens(text: string): Token[] {
     }
     const start = m.index;
     if (start > at) out.push({ text: text.slice(at, start) });
-    out.push({ text: raw, href });
+    // The text is where it goes, not what was typed: no bidi or look-alike letters (IDN as punycode).
+    out.push({ text: href, href });
     at = start + raw.length;
   }
   if (at < text.length) out.push({ text: text.slice(at) });

@@ -59,14 +59,14 @@ Styling lives in two files: tokens in `brnr-web/src/index.css` (checked by `src/
 
 ### Local test stack
 
-The real-stack specs run against chat.brnr.'s two Workers as production runs them: one `wrangler dev` (wrangler@4.171.0, the pin brnr-web and brnr-worker share) on 127.0.0.1:4175 serves brnr-web's e2e build (`dist-e2e`, never `dist`) with its `_headers` and its script, and brnr-worker runs behind the script's service binding (docs/plans/cf-backend, Worker-to-Worker). The app calls its own origin, so the CSP's `connect-src` is `'self'`. brnr-worker runs its production config, per-IP limits included, except `ALLOWED_ORIGINS` (the stack's origin), `SESSION_GRACE_SEC=5` and `DAILY_CHAT_CAP=100000`. Its storage, logs and generated configs live in `brnr-web/.e2e/` (mode 700, gitignored).
+The real-stack specs run against chat.brnr.'s two Workers as production runs them: one `wrangler dev` (wrangler@4.171.0, the pin every workspace uses) on 127.0.0.1:4175 serves brnr-web's e2e build (`dist-e2e`, never `dist`) with its `_headers` and its script, and brnr-worker runs behind the script's service binding (docs/plans/cf-backend, Worker-to-Worker). The app calls its own origin, so the CSP's `connect-src` is `'self'`. brnr-worker runs its production config, per-IP limits included, except `ALLOWED_ORIGINS` (the stack's origin), `SESSION_GRACE_SEC=5`, `DAILY_CHAT_CAP=100000` and `TURNSTILE=off` (the app asks for a Turnstile token only on chat.brnr.ashwinsathian.com). Its storage, logs and generated configs live in `brnr-web/.e2e/` (mode 700, gitignored).
 
 ```bash
 bash scripts/e2e-stack.sh start     # build dist-e2e, start with empty storage
 bash scripts/e2e-stack.sh stop
 bash scripts/e2e-stack.sh restart   # stop and start, same storage, no rebuild (the chaos spec)
 bash scripts/e2e-stack.sh reset     # stop, empty the storage, start: every chat is lost
-bash scripts/e2e-stack.sh real      # start, run 09, 13, 14, 15 and 16 on chromium, stop (C11)
+bash scripts/e2e-stack.sh real      # start, run web-edge (C18), then 09, 13, 14, 15 and 16 on chromium, stop (C11)
 node --test scripts/web-edge.test.mjs   # C18: the binding, the IP, assets and the CSP on this stack
 ```
 

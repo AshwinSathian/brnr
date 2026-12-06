@@ -5,8 +5,12 @@
  * `{id, ev: "ack", data}`. It sends a text `ping` every 60 s so idle sockets stay open, and
  * reconnects with a backoff from 1 to 30 s, except after close codes 4404 (no such chat) and 4410
  * (the chat ended), which are final. When the browser goes offline it drops the connection at
- * once, as Socket.IO's engine did (a dead socket can stay OPEN long after the network went), and
- * when it comes back online it reconnects without waiting out the backoff.
+ * once (a dead socket can stay OPEN long after the network went), and when it comes back online
+ * it reconnects without waiting out the backoff. A ping with no pong within PONG_WAIT_MS is a dead
+ * connection too (a laptop that slept, a half-open socket).
+ *
+ * It offers two subprotocols: ROOM_SUBPROTOCOL and its seat's proof, so a seat's reconnect is paid
+ * from the chat's budget and a stranger with the code can't lock it out (review W2).
  *
  * Nothing is buffered: an emit while closed is dropped and a request is refused, so the room's
  * first frame on every connection is the session's hello.
@@ -16,7 +20,9 @@ import {
   ChatEvents,
   PING_FRAME,
   PONG_FRAME,
+  ROOM_SUBPROTOCOL,
   RoomCloseCode,
+  SEAT_SUBPROTOCOL_PREFIX,
   roomRef,
   roomSocketPath,
   type ChatId,
@@ -25,6 +31,8 @@ import {
 } from "@brnr/contracts";
 
 export const PING_EVERY_MS = 60_000;
+/** A ping unanswered this long means the connection is dead. */
+export const PONG_WAIT_MS = 10_000;
 export const RETRY_MIN_MS = 1_000;
 export const RETRY_MAX_MS = 30_000;
 
@@ -76,14 +84,19 @@ export class RoomSocket {
   private nextId = 1;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly waiting = new Map<number, Waiting>();
   private readonly listeners = new Map<string, Set<Listener>>();
 
   /** The room's path, on this origin so it works behind the app's service binding (S6). */
   private readonly path: Promise<string>;
 
-  constructor(chatId: ChatId) {
+  /** Offered at each open; empty without a seat secret. */
+  private readonly protocols: string[];
+
+  constructor(chatId: ChatId, seatSecret?: string) {
     this.path = roomRef(chatId).then(roomSocketPath);
+    this.protocols = seatSecret ? [ROOM_SUBPROTOCOL, SEAT_SUBPROTOCOL_PREFIX + seatSecret] : [];
   }
 
   on<E extends keyof Listeners>(ev: E, fn: Listeners[E]): this {
@@ -132,6 +145,20 @@ export class RoomSocket {
     return this;
   }
 
+  /**
+   * Try now, skipping any backoff. A no-op while connected or while a handshake is under way, so a
+   * wake, an online event and a Try again tap together still cost one upgrade (review C10).
+   */
+  retryNow(): this {
+    if (!this.active) return this.connect();
+    if (this.ws) return this;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.tries = 0;
+    void this.open();
+    return this;
+  }
+
   /** A frame with no ack. Dropped while not connected. */
   emit<E extends keyof Sends>(ev: E, data: DataOf<E>): void {
     if (this.connected) this.ws!.send(JSON.stringify({ ev, data }));
@@ -158,13 +185,16 @@ export class RoomSocket {
     if (!this.active || this.ws) return;
     const url = new URL(path, location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, this.protocols);
     this.ws = ws;
     ws.onopen = () => {
       this.connected = true;
       this.openedAt = Date.now();
       this.id = `c${++this.opens}`;
-      this.pingTimer = setInterval(() => ws.send(PING_FRAME), PING_EVERY_MS);
+      this.pingTimer = setInterval(() => {
+        ws.send(PING_FRAME);
+        this.pongTimer ??= setTimeout(this.offline, PONG_WAIT_MS);
+      }, PING_EVERY_MS);
       this.fire("connect");
     };
     ws.onmessage = (e: MessageEvent) => this.receive(e.data as string);
@@ -197,15 +227,14 @@ export class RoomSocket {
   };
 
   /** The network is back: try now rather than at the end of the backoff. */
-  private readonly online = (): void => {
-    if (this.ws) return;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.tries = 0;
-    void this.open();
-  };
+  private readonly online = (): void => void this.retryNow();
 
   private receive(text: string): void {
-    if (text === PONG_FRAME) return;
+    if (text === PONG_FRAME) {
+      if (this.pongTimer) clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+      return;
+    }
     const frame = parseFrame(text);
     // Not a frame the room sends: dropped, and the socket goes on (S5 review).
     if (!frame) return;
@@ -224,6 +253,8 @@ export class RoomSocket {
     this.ws = null;
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+    if (this.pongTimer) clearTimeout(this.pongTimer);
+    this.pongTimer = null;
     const was = this.connected;
     // A connection that lasted starts the backoff over; one the room closed at once doesn't.
     if (was && Date.now() - this.openedAt >= RETRY_MAX_MS) this.tries = 0;

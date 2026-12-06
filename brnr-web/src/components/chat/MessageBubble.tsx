@@ -203,7 +203,13 @@ function Bubble({
         {unreadable && (
           <span className="msg-inline">
             <Lock size={14} aria-hidden="true" />
-            {msg.retrying ? "Couldn't read this message. Trying again…" : "Can't read this yet. Waiting for keys…"}
+            {msg.retrying
+              ? "Couldn't read this message. Trying again…"
+              : msg.unreadable
+                ? mine
+                  ? "Sent before this page reloaded. It can't be shown again."
+                  : "Couldn't decrypt this message."
+                : "Can't read this yet. Waiting for keys…"}
           </span>
         )}
         {hiddenViewOnce && (

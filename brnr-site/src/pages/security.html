@@ -80,7 +80,7 @@
         <li>Someone holding your unlocked phone or computer.</li>
         <li>Screenshots and copying. A view-once message is gone 2 seconds after it's revealed, and they could still screenshot it.</li>
         <li>A forwarded link. Whoever opens it first gets the seat. Compare safety numbers to be sure.</li>
-        <li>Whoever serves the app. A web app's code comes from the server on every visit, and that code can read the part of your link after the <code>#</code>. BRNR's app is served by Cloudflare's network from BRNR's account, so you trust both not to change it.</li>
+        <li>Whoever serves the app. A web app's code comes from the server on every visit, and that code can read the part of your link after the <code>#</code>. BRNR's app is served by Cloudflare's network from BRNR's account, so you trust both not to change it. Starting a chat also runs Cloudflare Turnstile, a script from challenges.cloudflare.com, in its own frame.</li>
         <li>Metadata. The server sees when you connect, which chat you're in, and when and roughly how much you send.</li>
         <li>Browser history. A link you opened stays in your browser's history, and may sync to your other devices.</li>
         <li>Some quantum and timing attacks. There's no post-quantum protection after a key is compromised, and the JavaScript ML-KEM code isn't claimed to run in constant time.</li>

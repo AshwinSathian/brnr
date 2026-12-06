@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CHAT_TTL_OPTIONS, type ChatTtlOption } from "@brnr/contracts";
 import { Plus, Settings } from "lucide-react";
@@ -15,8 +15,16 @@ import { chatLink, parseInvite } from "../lib/chatCode";
 import { openChat } from "../lib/openChat";
 import { burnLine, endsAtLabel, TTL_LABEL } from "../lib/ttlCopy";
 import { Fuse } from "../components/chat/Fuse";
+import { createToken } from "../lib/turnstile";
 
-const BUSY = "BRNR is busy right now. Try again in a minute.";
+const BUSY = "Too many tries from this network. Wait a minute, then try again.";
+
+/** The API's 503 BUSY: the day's new chats are used up until the next UTC midnight (Auth decision). */
+function dailyCapLine(now = new Date()): string {
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const at = reset.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `BRNR has started all the new chats it can today. Open chats still work. New ones open again at ${at}.`;
+}
 
 /**
  * One action (O5, UX-1): Start a chat, with its timer as a fuse of four choices under it (the
@@ -35,6 +43,8 @@ export function StartPage(): React.ReactElement {
   const [checking, setChecking] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  /** Where Turnstile shows its check, for the few it asks to interact. */
+  const challengeRef = useRef<HTMLDivElement>(null);
   // Chats this browser is still in (D17), from local seats only: no call at launch.
   const [open, setOpen] = useState<SeatRecord[]>([]);
   useEffect(() => {
@@ -89,9 +99,19 @@ export function StartPage(): React.ReactElement {
     setCreating(true);
     setCreateError("");
     try {
-      openChat(navigate, await createChat(ttl));
+      openChat(navigate, await createChat(ttl, await createToken(challengeRef.current!)));
     } catch (err) {
-      setCreateError(apiErrorKind(err) === "busy" ? BUSY : "Couldn't start a chat. Check your connection, then try again.");
+      const { busy, code, message } = (err ?? {}) as { busy?: boolean; code?: string; message?: string };
+      const challenge = message === "TURNSTILE" || code === "CHALLENGE";
+      setCreateError(
+        challenge
+          ? "Couldn't confirm a person is starting this chat. Reload the page, then try again."
+          : busy === true
+            ? dailyCapLine()
+            : apiErrorKind(err) === "busy"
+              ? BUSY
+              : "Couldn't start a chat. Check your connection, then try again.",
+      );
       setCreating(false);
     }
   }
@@ -122,6 +142,7 @@ export function StartPage(): React.ReactElement {
           <Button block icon={<Plus size={18} />} loading={creating} onClick={() => void handleNew()}>
             Start a chat
           </Button>
+          <div ref={challengeRef} className="start-challenge" />
           <RadioGroup
             className="ttl-fuse"
             legend="Messages burn after"

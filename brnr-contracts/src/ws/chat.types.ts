@@ -262,23 +262,37 @@ export type NicknameUpdatedPayload = Readonly<{
 
 export const BRNR_REACTION_SENTINEL = '_brnrReaction';
 
+/** The only reactions there are. A peer's body is checked against this list before it is shown. */
+export const REACTION_EMOJIS = ['🔥', '❤️', '😂', '💀', '👁️'] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+
+/** Server message ids are UUIDs; anything much longer is not a message id. */
+const MAX_REACTION_TARGET_LEN = 64;
+
 export type BrnrReactionPayload = {
   _brnrReaction: {
-    emoji: '🔥' | '❤️' | '😂' | '💀' | '👁️';
+    emoji: ReactionEmoji;
     targetMessageId: string;
   };
 };
 
+/**
+ * A peer's reaction body, or null. Everything in it comes from the other person, so the emoji
+ * must be one of REACTION_EMOJIS and the target a short string: an object here once crashed
+ * the chat when React rendered it (C2).
+ */
 export function parseBrnrReactionBody(plaintext: string): BrnrReactionPayload | null {
   if (!plaintext.includes(BRNR_REACTION_SENTINEL)) return null;
   try {
-    const parsed = JSON.parse(plaintext) as unknown;
+    const r = (JSON.parse(plaintext) as { _brnrReaction?: { emoji?: unknown; targetMessageId?: unknown } } | null)?._brnrReaction;
+    const { emoji, targetMessageId } = r ?? {};
     if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      BRNR_REACTION_SENTINEL in parsed
+      (REACTION_EMOJIS as readonly unknown[]).includes(emoji) &&
+      typeof targetMessageId === 'string' &&
+      targetMessageId.length > 0 &&
+      targetMessageId.length <= MAX_REACTION_TARGET_LEN
     ) {
-      return parsed as BrnrReactionPayload;
+      return { _brnrReaction: { emoji: emoji as ReactionEmoji, targetMessageId } };
     }
   } catch {
     // not a reaction body

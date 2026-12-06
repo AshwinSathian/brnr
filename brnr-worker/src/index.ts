@@ -12,10 +12,13 @@ import {
   MAX_MESSAGE_BODY_LEN,
   REPORT_CATEGORIES,
   REPORT_MAX_MESSAGES,
+  REPORT_MAX_PAYLOAD_BYTES,
+  REPORT_MAX_SEALED_CHARS,
   REPORT_NOTE_MAX_LEN,
   ROOM_REF_REGEX,
   SEAT_SECRET_HASH_REGEX,
   SEAT_SECRET_REGEX,
+  reportPayloadBytes,
   roomRef,
   type CreateChatResponseDto,
   type ReportedItemVerdict,
@@ -36,12 +39,10 @@ const ADMIN_REPORTS = "/v1/admin/reports";
 const MAX_BODY_BYTES = 16 * 1024;
 /** A report carries up to 20 disclosed messages of up to 16 KiB each, plus their plaintext. */
 const MAX_REPORT_BODY_BYTES = 512 * 1024;
-/** A sealed report is kept only up to 64 KiB (Reports decision). */
-const MAX_SEALED_CHARS = 64 * 1024;
 const MESSAGE_KEY_REGEX = /^[A-Za-z0-9_-]{43}$/;
 
 /** Test-only vars come from `wrangler dev --var`; scripts/guards.mjs keeps both out of wrangler.jsonc. */
-type WorkerEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string; REPORT_ADMIN_TOKEN?: string };
+type WorkerEnv = Env & { TEST_HOOKS?: string; TEST_LIMITS?: string; REPORT_ADMIN_TOKEN?: string; TURNSTILE_SECRET?: string };
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const notFound = () => new Response(null, { status: 404 });
@@ -100,10 +101,38 @@ function roomPost(stub: DurableObjectStub, path: string, body: unknown): Promise
   });
 }
 
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+/**
+ * A new chat needs a Turnstile token for the action "create" from one of TURNSTILE_HOSTNAMES
+ * (adversarial review W3): without it, one script could spend the day's DAILY_CHAT_CAP for
+ * everyone. The client's IP isn't sent (remoteip is optional) and nothing from the answer is
+ * kept. Any failure, Cloudflare's included, refuses: the cap is what it protects. TURNSTILE "off"
+ * is for local stacks only; scripts/guards.mjs holds production to "on".
+ */
+async function human(token: unknown, env: WorkerEnv): Promise<boolean> {
+  if ((env.TURNSTILE as string) === "off") return true;
+  const hosts = env.TURNSTILE_HOSTNAMES.split(",").map((h) => h.trim()).filter(Boolean);
+  if (typeof token !== "string" || token.length === 0 || token.length > 2048 || !env.TURNSTILE_SECRET || hosts.length === 0)
+    return false;
+  try {
+    const r = await fetch(SITEVERIFY, {
+      method: "POST",
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) return false;
+    const v = (await r.json()) as { success?: unknown; action?: unknown; hostname?: unknown };
+    return v.success === true && v.action === "create" && typeof v.hostname === "string" && hosts.includes(v.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** The Quota object, which counts new chats a UTC day. */
 const quota = (env: Env) => env.QUOTA.get(env.QUOTA.idFromName("global"));
 
-async function createChat(request: Request, env: Env): Promise<Response> {
+async function createChat(request: Request, env: WorkerEnv): Promise<Response> {
   const b = await readBody(request);
   if (
     !b ||
@@ -116,6 +145,7 @@ async function createChat(request: Request, env: Env): Promise<Response> {
     !SEAT_SECRET_HASH_REGEX.test(b.seatSecretHash)
   )
     return json({ error: "bad request" }, 400);
+  if (!(await human(b.turnstile, env))) return json({ code: "CHALLENGE" }, 403);
   // Past the day's cap, no new chat until the next UTC day; open chats keep working.
   if (!(await quota(env).take(Number(env.DAILY_CHAT_CAP)))) return json({ code: "BUSY" }, 503);
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -190,29 +220,36 @@ async function report(request: Request, env: Env): Promise<Response> {
     return json({ error: "bad request" }, 400);
   // Without the reviewer's key nothing could be read; refuse before the chat is charged.
   if (!isSealKey(env.REPORT_PUBLIC_KEY)) return json({ code: "UNAVAILABLE" }, 503);
+  // One that couldn't be kept is refused before the room spends one of the seat's reports on it.
+  const items = b.items as { envelopeId: string; plaintext: string }[];
+  const note = b.note as string | undefined;
+  if (reportPayloadBytes({ code: b.code, category: b.category as string, items, note }) > REPORT_MAX_PAYLOAD_BYTES)
+    return json({ code: "TOO_LARGE" }, 413);
   const r = await roomPost(await roomFor(env, b.code), "/report", { code: b.code, seatSecret: b.seatSecret, items: b.items });
   if (r.status === 403) return json({ code: "FORBIDDEN" }, 403);
-  if (r.status === 429) return json({ code: "RATE_LIMITED" }, 429);
+  // The seat's own reports are used up; the per-IP limit says RATE_LIMITED.
+  if (r.status === 429) return json({ code: "REPORT_LIMIT" }, 429);
   if (!r.ok) return json({ error: "internal" }, 500);
-  const { items } = (await r.json()) as { items: ReportedItemVerdict[] };
+  const { items: verdicts } = (await r.json()) as { items: ReportedItemVerdict[] };
   const sealed = await seal(
     env.REPORT_PUBLIC_KEY,
     JSON.stringify({
       code: b.code,
       reportedAt: new Date().toISOString(),
       category: b.category,
-      items,
-      ...(b.note ? { note: b.note } : {}),
+      items: verdicts,
+      ...(note ? { note } : {}),
     }),
   );
-  if (sealed.length > MAX_SEALED_CHARS) return json({ code: "TOO_LARGE" }, 413);
+  // Can't happen after the bound above; kept so the inbox's limit never rests on arithmetic alone.
+  if (sealed.length > REPORT_MAX_SEALED_CHARS) return json({ code: "TOO_LARGE" }, 413);
   const reportId = crypto.randomUUID();
   if (!(await inbox(env).put(reportId, sealed))) return json({ code: "BUSY" }, 503);
   return json(
     {
       ok: true,
       reportId,
-      items: items.map(({ envelopeId, verified, senderSeat }) => ({ envelopeId, verified, senderSeat })),
+      items: verdicts.map(({ envelopeId, verified, senderSeat }) => ({ envelopeId, verified, senderSeat })),
     } satisfies ReportResponseDto,
     201,
   );

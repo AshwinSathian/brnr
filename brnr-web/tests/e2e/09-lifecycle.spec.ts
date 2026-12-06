@@ -17,7 +17,7 @@ let ipSeq = 0;
 async function openPage(browser: Browser): Promise<Page> {
   const ip = `10.9.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
   // The header reaches the socket's handshake too (routes don't see WebSocket upgrades), so
-  // each context has its own connect budget, as each phone would behind cloudflared.
+  // each context has its own connect budget, as each phone has its own IP.
   // Only Chromium knows the clipboard permissions; WebKit refuses the context outright.
   const clip = browser.browserType().name() === "chromium" ? ["clipboard-read", "clipboard-write"] : [];
   // 1024 wide: these journeys use the header's chip, shield and ⋮; @rail covers the rail.
@@ -688,7 +688,7 @@ test("a contact offline during the wipe sees who wiped it, and no messages, when
   await p1.getByRole("dialog").getByRole("button", { name: "Wipe chat" }).click();
   await expect(p1.getByRole("heading", { name: "You wiped this chat" })).toBeVisible({ timeout: 5_000 });
   await p2.context().setOffline(false);
-  // Socket.IO may still be in its reconnect backoff (up to 30 s).
+  // The socket may still be in its reconnect backoff.
   await expect(p2.getByRole("heading", { name: "They wiped this chat" })).toBeVisible({ timeout: 45_000 });
   await expect(p2.locator(".bubble")).toHaveCount(0);
 });

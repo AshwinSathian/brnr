@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { Button } from "./components/ui/Button";
 import { registerServiceWorker } from "./lib/swUpdate";
 import { preferencesStore } from "./state/preferences";
 
@@ -11,9 +12,29 @@ if (!root) throw new Error("Missing #root element");
 const { themeMode } = preferencesStore.get();
 if (themeMode !== "system") document.documentElement.dataset.theme = themeMode;
 
+/** Anything that throws while rendering gets one plain screen with a way back, not a blank page. */
+class CrashScreen extends React.Component<{ children: React.ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+  static getDerivedStateFromError() {
+    return { crashed: true };
+  }
+  render() {
+    if (!this.state.crashed) return this.props.children;
+    return (
+      <main className="center-screen">
+        <h1 className="ended-title">Something went wrong on this page.</h1>
+        <p className="body-text ended-body">Reload it to carry on.</p>
+        <Button onClick={() => location.reload()}>Reload</Button>
+      </main>
+    );
+  }
+}
+
 createRoot(root).render(
   <React.StrictMode>
-    <App />
+    <CrashScreen>
+      <App />
+    </CrashScreen>
   </React.StrictMode>,
 );
 

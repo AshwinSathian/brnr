@@ -19,6 +19,8 @@ const FILES = [
   "brnr-web/src/components/chat/ChatHeader.tsx",
   "brnr-web/src/components/chat/ConnectivityBanner.tsx",
   "brnr-web/README.md",
+  "README.md",
+  "brnr-site/public/llms.txt",
 ];
 // JSX and Markdown wrap sentences across lines; match on one line of text.
 const text = Object.fromEntries(FILES.map((f) => [f, readFileSync(resolve(root, f), "utf8").replace(/\s+/g, " ")]));

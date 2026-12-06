@@ -25,11 +25,17 @@ function ipv6Prefix48(ip: string): string {
     .join(":");
 }
 
-/** The request without the client's IP, for handing to a room, which must never see it. */
+/**
+ * The socket upgrade a room gets: the URL, the Upgrade header and the offered subprotocols (which
+ * carry the seat's proof), nothing else. An allowlist, not
+ * a blocklist: Cloudflare also sends the IP as X-Forwarded-For and X-Real-IP, and the
+ * country, ray id and user agent identify a client too. A room must never see any of them.
+ */
 export function withoutIp(request: Request): Request {
-  const headers = new Headers(request.headers);
-  headers.delete("cf-connecting-ip");
-  return new Request(request, { headers });
+  const headers: Record<string, string> = { upgrade: "websocket" };
+  const protocols = request.headers.get("sec-websocket-protocol");
+  if (protocols) headers["sec-websocket-protocol"] = protocols;
+  return new Request(request.url, { headers });
 }
 
 /** Refused before any room is touched: never fall back to a shared key (Auth decision). */

@@ -3,7 +3,7 @@
 // (the harness turns them off for other suites). Each test uses its own client IPs, so their
 // per-IP counts don't mix.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { after, before, describe, test } from "node:test";
 import {
@@ -28,18 +28,21 @@ let worker;
 let capped;
 /** As production runs: TEST_HOOKS off, so the other test switches must have no effect. */
 let production;
+/** Turnstile on, with Cloudflare's always-failing test secret: siteverify is really called. */
+let guarded;
 
 before(async () => {
-  [worker, capped, production] = await Promise.all([
+  [worker, capped, production, guarded] = await Promise.all([
     startWorker({ vars: { TEST_LIMITS: "on" } }),
     startWorker({ vars: { DAILY_CHAT_CAP: "2" } }),
     // Empty, as close to unset as `--var` allows: production never sets it.
     startWorker({ vars: { TEST_HOOKS: "", TEST_LIMITS: "off", TEST_METRICS: "on" } }),
+    startWorker({ vars: { TURNSTILE: "on", TURNSTILE_SECRET: "2x0000000000000000000000000000000AA", TURNSTILE_HOSTNAMES: "example.com" } }),
   ]);
 });
 
 after(async () => {
-  for (const w of [worker, capped, production]) {
+  for (const w of [worker, capped, production, guarded]) {
     await w?.stop();
     w?.cleanup();
   }
@@ -120,6 +123,26 @@ describe("the upgrade", () => {
     assert.equal(ipKey(at("203.0.113.9")), "203.0.113.9");
     assert.equal(ipKey(at("2001:DB8:ab:1::9")), ipKey(at("2001:db8:ab::7")));
     assert.notEqual(ipKey(at("2001:db8:ac::7")), ipKey(at("2001:db8:ab::7")));
+  });
+
+  test("a room's upgrade carries the Upgrade header and no client-identifying header", async () => {
+    const { withoutIp } = await import("../src/limits.ts");
+    const sent = new Request("https://x/v1/rooms/r/ws", {
+      headers: {
+        upgrade: "websocket",
+        "cf-connecting-ip": "203.0.113.9",
+        "x-forwarded-for": "203.0.113.9",
+        "x-real-ip": "203.0.113.9",
+        "true-client-ip": "203.0.113.9",
+        "cf-ipcountry": "NZ",
+        "user-agent": "probe",
+        "sec-websocket-protocol": "brnr.v1, brnr.seat.x",
+      },
+    });
+    const got = withoutIp(sent);
+    assert.equal(got.url, sent.url);
+    assert.deepEqual([...got.headers.keys()].sort(), ["sec-websocket-protocol", "upgrade"]);
+    assert.equal(got.headers.get("sec-websocket-protocol"), "brnr.v1, brnr.seat.x");
   });
 });
 
@@ -351,4 +374,18 @@ test("with TEST_HOOKS off, as in production, the test routes are 404 and the lim
   const c = client(production, { ip: "198.51.100.252" });
   for (let i = 0; i < 10; i++) assert.equal((await c.post("/v1/chats/availability", { code: "0000000000zz" })).status, 200, `request ${i}`);
   assert.equal((await c.post("/v1/chats/availability", { code: "0000000000zz" })).status, 429);
+});
+
+describe("Turnstile on create (review W3)", () => {
+  test("a create without a token, or with one siteverify refuses, is 403 CHALLENGE and takes none of the day's chats", async () => {
+    const quotaDays = async () => (await client(guarded).post("/__test/quota", { op: "state" })).body.days;
+    const before = await quotaDays();
+    const body = (over) => ({ chatTtl: "24h", deviceId: randomUUID(), boxPk: "A".repeat(43), seatSecretHash: "0".repeat(64), ...over });
+    for (const over of [{}, { turnstile: "" }, { turnstile: 42 }, { turnstile: "XXXX.DUMMY.TOKEN.XXXX" }]) {
+      const r = await fresh(guarded).post("/v1/chats", body(over));
+      assert.equal(r.status, 403, JSON.stringify(over));
+      assert.deepEqual(r.body, { code: "CHALLENGE" });
+    }
+    assert.deepEqual(await quotaDays(), before);
+  });
 });

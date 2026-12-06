@@ -252,10 +252,22 @@ describe("POST /v1/chats/reports", () => {
     const units = unitsOf(chat);
     const fourth = await report(chat);
     assert.equal(fourth.status, 429);
-    assert.deepEqual(fourth.body, { code: "RATE_LIMITED" });
+    assert.deepEqual(fourth.body, { code: "REPORT_LIMIT" });
     assert.equal(unitsOf(chat), units);
     const other = await report(chat, { seatSecret: chat.joiner.seatSecret, items: [{ ...chat.item, envelopeId: randomUUID() }] });
     assert.equal(other.status, 201);
+  });
+
+  test("a report too big to seal is 413 before the room spends one of the seat's reports (review W4)", async () => {
+    const chat = await chatWithMessage(`big-${randomUUID()}`);
+    const units = unitsOf(chat);
+    // 20 items of 2,048 three-byte characters: about 123 KB of JSON, past the 64 KiB sealed cap.
+    const items = Array.from({ length: 20 }, () => ({ ...chat.item, envelopeId: randomUUID(), plaintext: "語".repeat(2048) }));
+    const big = await report(chat, { items });
+    assert.equal(big.status, 413);
+    assert.deepEqual(big.body, { code: "TOO_LARGE" });
+    assert.equal(unitsOf(chat), units);
+    for (let i = 0; i < 3; i++) assert.equal((await report(chat)).status, 201);
   });
 
   test("a malformed report is 400", async () => {

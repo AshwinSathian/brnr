@@ -120,7 +120,7 @@ test("case 1: a heavy chat runs its full 24 h across midnight UTC and ends expir
       seat.sock = sock;
       reconnects++;
     }
-    // A stranger who has the code spends the 10 pool units the chat doesn't use.
+    // A stranger who has the code looks it up; a full chat answers for free (review W2).
     if (h >= 1 && h <= 10) {
       await stranger.post("/v1/chats/availability", { code: chat.code });
       lookups++;
@@ -142,8 +142,10 @@ test("case 1: a heavy chat runs its full 24 h across midnight UTC and ends expir
   assert.equal(end.state, "ended");
   assert.equal(end.end_reason, "expired");
   assert.ok(end.units <= 397, `stored units ${end.units}`);
-  // 22 upgrades and their 22 hellos, the joiner's lookup and the stranger's 10.
-  assert.equal(end.outsider_units, 55);
+  // 22 upgrades and their 22 hellos and the joiner's lookup. The stranger's 10 lookups find the
+  // chat full, which costs nothing (review W2). These reconnects offer no seat proof; the app's do,
+  // and pay from the chat's budget instead.
+  assert.equal(end.outsider_units, 45);
   const m = await metrics(chat);
   t.diagnostic(`heavy chat: stored ${end.units} units, billed ${billed(m)}, ${JSON.stringify(m)}`);
   assert.ok(billed(m) <= end.units, `billed ${billed(m)} > stored ${end.units}: ${JSON.stringify(m)}`);

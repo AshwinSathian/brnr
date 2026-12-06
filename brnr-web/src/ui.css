@@ -685,6 +685,8 @@
 .start-hero { text-align: center; margin-block-end: var(--sp-8); }
 .start-tagline { font-weight: 600; margin-block: var(--sp-3) var(--sp-1); }
 .start-stack { inline-size: 100%; max-inline-size: 25rem; display: flex; flex-direction: column; gap: var(--sp-4); }
+/* Turnstile's check (lib/turnstile.ts): empty unless a person is asked to interact. */
+.start-challenge:empty { display: none; }
 .start-label { margin-block-end: var(--sp-2); }
 .start-code { font-size: clamp(1.25rem, 6.5vw, var(--text-xl)); line-height: var(--leading-xl); letter-spacing: 0.08em; }
 .start-ttl { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); text-align: center; }

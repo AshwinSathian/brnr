@@ -6,13 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 class FakeWebSocket {
   static all: FakeWebSocket[] = [];
   readonly url: string;
+  readonly protocols: string[];
   sent: string[] = [];
   closedWith: number | null = null;
   onopen: ((e: Event) => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
-  constructor(url: string | URL) {
+  constructor(url: string | URL, protocols: string[] = []) {
     this.url = String(url);
+    this.protocols = protocols;
     FakeWebSocket.all.push(this);
   }
   send(text: string) {
@@ -40,7 +42,7 @@ const last = () => FakeWebSocket.all[FakeWebSocket.all.length - 1]!;
 vi.stubGlobal("WebSocket", FakeWebSocket);
 vi.stubGlobal("location", { href: "https://chat.example/start" });
 
-const { RoomSocket, retryDelay, PING_EVERY_MS, RETRY_MIN_MS, RETRY_MAX_MS } = await import("./socket");
+const { RoomSocket, retryDelay, PING_EVERY_MS, PONG_WAIT_MS, RETRY_MIN_MS, RETRY_MAX_MS } = await import("./socket");
 const CHAT = "abcdefghjkmn";
 const PATH = roomSocketPath(await roomRef(CHAT));
 /** Waits until `n` WebSockets were made: the first open works out the roomRef (WebCrypto) first. */
@@ -296,12 +298,50 @@ describe("ping", () => {
     expect(last().sent).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(last().sent).toEqual(["ping"]);
+    last().receive("pong");
     await vi.advanceTimersByTimeAsync(PING_EVERY_MS);
     expect(last().sent).toEqual(["ping", "ping"]);
     const ws = last();
     ws.serverClose(RoomCloseCode.Ended);
     await vi.advanceTimersByTimeAsync(3 * PING_EVERY_MS);
     expect(ws.sent).toEqual(["ping", "ping"]);
+  });
+
+  it("a ping with no pong within PONG_WAIT_MS drops the connection and reconnects (review C11)", async () => {
+    make().connect();
+    await sockets(1);
+    last().open();
+    await vi.advanceTimersByTimeAsync(PING_EVERY_MS + PONG_WAIT_MS - 1);
+    expect(log).toEqual(["connect c1"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log).toEqual(["connect c1", "disconnect 1006"]);
+    expect(last().closedWith).toBe(1000);
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+    await sockets(2);
+  });
+});
+
+describe("seat proof", () => {
+  it("offers the room subprotocol and the seat's proof, and nothing without a secret (review W2)", async () => {
+    new RoomSocket(CHAT, "s".repeat(43)).connect();
+    await sockets(1);
+    expect(last().protocols).toEqual(["brnr.v1", `brnr.seat.${"s".repeat(43)}`]);
+    make().connect();
+    await sockets(2);
+    expect(last().protocols).toEqual([]);
+  });
+
+  it("retryNow skips the backoff but never aborts a handshake under way (review C10)", async () => {
+    make().connect();
+    await sockets(1);
+    s.retryNow();
+    s.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWebSocket.all).toHaveLength(1);
+    last().serverClose(1006);
+    s.retryNow();
+    await sockets(2);
+    expect(FakeWebSocket.all).toHaveLength(2);
   });
 });
 

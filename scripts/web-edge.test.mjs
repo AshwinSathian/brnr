@@ -7,8 +7,12 @@
 //   - CF-Connecting-IP arrives as sent: the per-IP limit keys on the exact value (an IPv6 /48
 //     shares one limit, the next /48 doesn't). Local `wrangler dev` fills in 127.0.0.1 only when
 //     a request has none, so each case sends its own;
-//   - asset requests never run the script: brnr-web's script answers 404 to any path outside
-//     /v1/ and /__brnr/status, so a 200 with the file's bytes means the asset layer served it;
+//   - asset requests outside /assets/ never run the script: brnr-web's script answers 404 to any
+//     path outside /v1/, /__brnr/status and /assets/, so a 200 with the file's bytes means the
+//     asset layer served it;
+//   - /assets/* runs the script: a real file comes back as built, with _headers' immutable
+//     Cache-Control and its ETag (a revalidation gets 304); a missing one is a 404 with no-store,
+//     never index.html;
 //   - /v1/admin/* is refused at the app's origin (reports are reviewed through brnr-api. only);
 //   - every page carries `connect-src 'self'` and nothing else in that directive.
 // Usage: node --test scripts/web-edge.test.mjs
@@ -105,7 +109,7 @@ test("CF-Connecting-IP arrives as sent: the limit keys on the exact address", as
   assert.notEqual(await lookup("203.0.113.19"), 429, "a neighbouring IPv4 address has its own");
 });
 
-test("asset requests and app routes never run the script", async () => {
+test("every built file comes back as built; app routes never run the script", async () => {
   const files = readdirSync(DIST, { recursive: true, withFileTypes: true })
     .filter((d) => d.isFile() && d.name !== "_headers")
     .map((d) => join(d.parentPath, d.name).slice(DIST.length));
@@ -166,6 +170,26 @@ test("paths the asset layer rewrites never reach the admin API (S6 red team)", a
   }
 });
 
+test("a missing /assets/ file is a 404 nothing caches; a real one keeps its headers", async () => {
+  const real = readdirSync(join(DIST, "assets")).find((f) => f.endsWith(".js"));
+  const ok = await fetch(`${BASE}/assets/${real}`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  assert.match(ok.headers.get("content-type") ?? "", /javascript/);
+  const etag = ok.headers.get("etag");
+  assert.ok(etag, "no ETag");
+  await ok.arrayBuffer();
+  assert.equal((await fetch(`${BASE}/assets/${real}`, { headers: { "if-none-match": etag } })).status, 304);
+  for (const path of ["/assets/gone-0000.js", "/assets/gone.css", "/assets/", "/assets/x/y.woff2"]) {
+    for (const accept of ["*/*", "text/html"]) {
+      const r = await fetch(BASE + path, { headers: { accept } });
+      assert.equal(r.status, 404, `${path} (${accept})`);
+      assert.equal(r.headers.get("cache-control"), "no-store", path);
+      assert.equal(await r.text(), "", path);
+    }
+  }
+});
+
 test("pages allow connections to their own origin only", async () => {
   for (const path of ["/", "/start", "/index.html"]) {
     const csp = (await fetch(BASE + path)).headers.get("content-security-policy") ?? "";
@@ -173,8 +197,9 @@ test("pages allow connections to their own origin only", async () => {
   }
 });
 
-test("brnr-web's config runs its script for /v1/* and /__brnr/status only", () => {
+test("brnr-web's config runs its script for /v1/*, /__brnr/status and /assets/* only", () => {
   const cfg = JSON.parse(readFileSync(join(ROOT, "brnr-web/wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
-  assert.deepEqual(cfg.assets.run_worker_first, ["/v1/*", "/__brnr/status"]);
+  assert.deepEqual(cfg.assets.run_worker_first, ["/v1/*", "/__brnr/status", "/assets/*"]);
+  assert.equal(cfg.assets.binding, "ASSETS");
   assert.deepEqual(cfg.services, [{ binding: "API", service: "brnr-worker" }]);
 });

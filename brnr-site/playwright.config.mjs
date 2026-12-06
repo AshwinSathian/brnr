@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "retain-on-failure" },
   webServer: {
-    command: `npx -y wrangler@4.130.0 dev --port ${PORT} --ip 127.0.0.1 --inspector-port 9811 --log-level warn`,
+    command: `npx -y wrangler@4.171.0 dev --port ${PORT} --ip 127.0.0.1 --inspector-port 9811 --log-level warn`,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     timeout: 120_000,

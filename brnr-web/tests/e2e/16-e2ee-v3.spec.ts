@@ -39,7 +39,7 @@ const ipRun = Math.floor(Math.random() * 256);
 
 async function openPage(browser: Browser): Promise<Page> {
   const ip = `10.16.${ipRun}.${ipSeq++ & 255}`;
-  // Its own connect budget per context, as each phone has behind cloudflared (09-lifecycle).
+  // Its own connect budget per context, as each phone has its own IP (09-lifecycle).
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 720 }, extraHTTPHeaders: { "cf-connecting-ip": ip } });
   contexts.push(ctx);
   await ctx.addInitScript((key: string) => {

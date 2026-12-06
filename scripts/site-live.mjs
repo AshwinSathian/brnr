@@ -77,8 +77,7 @@ const API = "https://brnr-api.ashwinsathian.com";
 
 /**
  * C8: brnr. is no longer an app origin. brnr-worker on brnr-api. gives CORS to no origin (the app
- * reaches it through its own origin), so brnr. gets none; nothing serves the old app on this
- * machine (127.0.0.1:4174).
+ * reaches it through its own origin), so brnr. gets none.
  */
 export async function checkOldOriginClosed() {
   const fails = [];
@@ -94,9 +93,7 @@ export async function checkOldOriginClosed() {
     const acao = res.headers.get("access-control-allow-origin");
     if (acao === SITE || acao === "*") fails.push(`${method} ${path} from ${SITE}: access-control-allow-origin ${JSON.stringify(acao)}`);
   }
-  const old = await fetch("http://127.0.0.1:4174/").then(() => true, () => false);
-  if (old) fails.push("something still serves on 127.0.0.1:4174 (the old app's PM2 copy)");
-  return { checked: probes.length + 1, fails };
+  return { checked: probes.length, fails };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

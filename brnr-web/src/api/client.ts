@@ -15,7 +15,8 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   if (!res.ok) {
     // The API's own 503 says BUSY (the day's new chats are used up); any other 503 is an outage.
     const busy = res.status === 503 && /"BUSY"/.test(text);
-    throw Object.assign(new Error(`HTTP_${res.status}`), { status: res.status, busy });
+    const code = /"code":"([A-Z_]+)"/.exec(text)?.[1];
+    throw Object.assign(new Error(`HTTP_${res.status}`), { status: res.status, busy, code });
   }
   return (text ? JSON.parse(text) : null) as T;
 }

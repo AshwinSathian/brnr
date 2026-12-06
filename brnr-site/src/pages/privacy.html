@@ -46,7 +46,8 @@
       <ul class="list">
         <li>This site and the app's pages are served by Cloudflare's network, with Workers logging turned off.</li>
         <li>Chats (the API and encrypted messages) run on Cloudflare Workers and Durable Objects, with logging turned off. Cloudflare stores the encrypted messages and can't read them. Its network handles every connection, and BRNR doesn't control what that network records.</li>
-        <li>No analytics, ad networks, cookies or tracking pixels, on this site or in the app.</li>
+        <li>Starting a new chat runs Cloudflare Turnstile, a check that a person, not a script, is starting it. It loads from challenges.cloudflare.com, and Cloudflare processes signals from your browser under its <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>. BRNR gets back only whether the check passed and doesn't save the result. Joining a chat doesn't run it, and nothing else in the app or on this site loads from another domain.</li>
+        <li>No analytics, ad networks or tracking pixels, on this site or in the app, and neither sets a cookie. Turnstile's frame, from challenges.cloudflare.com, follows Cloudflare's terms.</li>
       </ul>
     </section>
 

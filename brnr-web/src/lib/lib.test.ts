@@ -1,6 +1,6 @@
 import { MessageBodyType, type MessageEnvelope } from "@brnr/contracts";
 import { describe, expect, it } from "vitest";
-import { normalizeChatCode, sanitizeNickname } from "@brnr/contracts";
+import { normalizeChatCode, parseBrnrReactionBody, sanitizeNickname } from "@brnr/contracts";
 import { chatLink, formatChatCode } from "./chatCode";
 import { shareLink } from "./share";
 import { openSeats, RETURN_MAX } from "./returnList";
@@ -9,6 +9,7 @@ import { burnLine, endsAtLabel, TTL_LABEL } from "./ttlCopy";
 import { vi } from "vitest";
 import { mergeSync, splitUnreadable, type ChatMessage } from "./messageMerge";
 import { refusalFor, refusalForgetsChat } from "./refusal";
+import { readViewOnce, viewOnceBody } from "./viewOnce";
 import { discardQueue, flushSerially, queueRefusal, QUEUE_CAP } from "./sendQueue";
 
 const ME = "me-device";
@@ -72,6 +73,32 @@ describe("mergeSync", () => {
     const a = env("a", 2);
     const out = mergeSync([shown(old, "kept"), shown(a, "mine too")], { ids: ["old", "a"], messages: [{ ...a }] }, ME);
     expect(out.map((m) => m.plaintext)).toEqual(["kept", "mine too"]);
+  });
+  it("a server swapping the sender of a message id doesn't move its text to the other person (C1)", () => {
+    const theirs = env("t", 1, THEM, { body: "their-ct" });
+    const mine = env("m", 2, ME, { body: "my-ct" });
+    const out = mergeSync([shown(theirs, "from them"), shown(mine, "from me")], {
+      ids: ["t", "m"],
+      messages: [{ ...theirs, senderDeviceId: ME }, { ...mine, senderDeviceId: THEM }],
+    }, ME);
+    // Now "ours" has no copy of what we sent; "theirs" gets a fresh decrypt of its own body.
+    expect(out.map((m) => [m.messageId, m.senderDeviceId, m.plaintext, !!m.unreadable])).toEqual([
+      ["t", ME, null, true],
+      ["m", THEM, null, false],
+    ]);
+  });
+  it("a new body under a known id is a new message, not the old text (C1)", () => {
+    const a = env("a", 1, THEM, { body: "ct-1" });
+    const out = mergeSync([shown(a, "said")], { ids: ["a"], messages: [{ ...a, body: "ct-2" }] }, ME);
+    expect(out[0]?.plaintext).toBeNull();
+  });
+  it("keeps view once read from the plaintext when the envelope's flag is stripped (C3)", () => {
+    const v = env("v", 1);
+    const out = mergeSync([shown(v, "secret", { burnAfterReading: true })], { ids: ["v"], messages: [v] }, ME);
+    expect(out[0]).toMatchObject({ plaintext: "secret", burnAfterReading: true });
+    // Cached text for a row the tab doesn't show is read the same way.
+    const fresh = mergeSync([], { ids: ["v"], messages: [v] }, ME, () => viewOnceBody("secret"));
+    expect(fresh[0]).toMatchObject({ plaintext: "secret", burnAfterReading: true });
   });
   it("orders delivered messages by server time, unsent after them", () => {
     const out = mergeSync(
@@ -292,5 +319,35 @@ describe("return list (D17)", () => {
     forgetStaleExit(t + 2 * 86_400_000 + 1);
     expect(exitedAt()).toBe(t + 3 * 86_400_000);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("view once in the plaintext (C3)", () => {
+  it("round-trips, and only its own shape counts", () => {
+    expect(readViewOnce(viewOnceBody('say "hi"\n'))).toEqual({ text: 'say "hi"\n', viewOnce: true });
+    for (const t of ["hello", '{"_brnrViewOnce":1}', '{"_brnrViewOnce":"x"', '{"other":"x"}'])
+      expect(readViewOnce(t)).toEqual({ text: t, viewOnce: false });
+  });
+});
+
+describe("parseBrnrReactionBody (C2)", () => {
+  const body = (r: unknown) => JSON.stringify({ _brnrReaction: r });
+  it("takes a listed emoji on a message id", () => {
+    expect(parseBrnrReactionBody(body({ emoji: "🔥", targetMessageId: "m1" }))).toEqual({ _brnrReaction: { emoji: "🔥", targetMessageId: "m1" } });
+  });
+  it("refuses anything React can't render as text, or that isn't a reaction we offer", () => {
+    for (const r of [
+      { emoji: { $$typeof: 1 }, targetMessageId: "m1" },
+      { emoji: ["🔥"], targetMessageId: "m1" },
+      { emoji: "🍕", targetMessageId: "m1" },
+      { emoji: "🔥", targetMessageId: { id: "m1" } },
+      { emoji: "🔥", targetMessageId: "" },
+      { emoji: "🔥", targetMessageId: "x".repeat(65) },
+      null,
+      "🔥",
+    ])
+      expect(parseBrnrReactionBody(body(r))).toBeNull();
+    expect(parseBrnrReactionBody("_brnrReaction")).toBeNull();
+    expect(parseBrnrReactionBody("null _brnrReaction")).toBeNull();
   });
 });

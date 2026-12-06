@@ -16,7 +16,7 @@
   "routes": [{ "pattern": "brnr.ashwinsathian.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
-  // Off (ZSEC-3, as on the fallback Worker): Cloudflare kept sampled request logs for 3 days,
+  // Off (ZSEC-3): Cloudflare kept sampled request logs for 3 days,
   // longer than the Privacy page promises.
   "observability": { "enabled": false }
 }

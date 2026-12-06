@@ -15,13 +15,14 @@ import { newSeatMaterial, saveSeat, seatSecretHash } from "../crypto/e2ee";
  * seat, with the chat's prekey, is stored only once the server answered; a lost answer leaves an
  * unused chat on the server, never a half seat here.
  */
-export async function createChat(chatTtl: ChatTtlOption): Promise<ChatId> {
+export async function createChat(chatTtl: ChatTtlOption, turnstile?: string): Promise<ChatId> {
   const { identity, secret } = newSeatMaterial();
   const res = await apiPost<CreateChatResponseDto>("chats", {
     chatTtl,
     deviceId: identity.deviceId,
     boxPk: identity.boxPk,
     seatSecretHash: await seatSecretHash(secret),
+    ...(turnstile ? { turnstile } : {}),
   });
   await saveSeat(res.code, identity, secret, { chatEndsAt: res.chatEndsAt, claimed: true, creator: true });
   return res.code;
