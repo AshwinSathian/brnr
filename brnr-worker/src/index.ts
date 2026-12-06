@@ -26,6 +26,8 @@ import {
   DROP_SECRET_REGEX,
   DROP_TTL_OPTIONS,
   dropHasTtl,
+  DROP_TAKE_MANY_MAX,
+  type DropTakeManyEntry,
   dropRef,
   isPushEndpoint,
   secretHash,
@@ -49,7 +51,7 @@ export { Drop } from "./drop";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOM_SOCKET = /^\/v1\/rooms\/([^/]+)\/ws$/;
 const REST_PATHS = new Set(["/v1/chats", "/v1/chats/availability", "/v1/chats/block", "/v1/chats/reports"]);
-const DROP_PATHS = new Set(["/v1/drops", "/v1/drops/status", "/v1/drops/put", "/v1/drops/knock", "/v1/drops/take", "/v1/drops/read", "/v1/drops/manage", "/v1/drops/save"]);
+const DROP_PATHS = new Set(["/v1/drops", "/v1/drops/status", "/v1/drops/put", "/v1/drops/knock", "/v1/drops/take", "/v1/drops/read", "/v1/drops/manage", "/v1/drops/save", "/v1/drops/take-many"]);
 const ADMIN_REPORTS = "/v1/admin/reports";
 /** REST bodies are small; anything bigger is refused before it is parsed. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -412,6 +414,25 @@ async function dropTake(request: Request, env: Env): Promise<Response> {
   return r.ok ? json(r.value) : dropRefusal(r.code);
 }
 
+/**
+ * Up to 20 drops' takes in one request, so a browser with many contact links stays inside the
+ * per-IP limit. Each answer is what a single take would give, as a status for refusals.
+ */
+async function dropTakeMany(request: Request, env: Env): Promise<Response> {
+  const b = await readBody(request);
+  const drops = b?.drops;
+  if (!Array.isArray(drops) || drops.length === 0 || drops.length > DROP_TAKE_MANY_MAX) return json({ error: "bad request" }, 400);
+  for (const d of drops as { dropId?: unknown; ownerSecret?: unknown }[])
+    if (!d || !isDropId(d.dropId) || !isDropSecret(d.ownerSecret)) return json({ error: "bad request" }, 400);
+  const out: DropTakeManyEntry[] = await Promise.all(
+    (drops as { dropId: string; ownerSecret: string }[]).map(async ({ dropId, ownerSecret }) => {
+      const r = await (await dropFor(env, dropId)).take(await secretHash(ownerSecret));
+      return r.ok ? { dropId, ok: true as const, take: r.value } : { dropId, ok: false as const, status: DROP_STATUS[r.code] };
+    }),
+  );
+  return json({ drops: out });
+}
+
 /** A note's ciphertext, once. */
 async function dropRead(request: Request, env: Env): Promise<Response> {
   const b = await readBody(request);
@@ -505,6 +526,7 @@ export default {
     if (path === "/v1/drops/put") return dropPut(request, env);
     if (path === "/v1/drops/knock") return dropKnock(request, env);
     if (path === "/v1/drops/take") return dropTake(request, env);
+    if (path === "/v1/drops/take-many") return dropTakeMany(request, env);
     if (path === "/v1/drops/read") return dropRead(request, env);
     if (path === "/v1/drops/manage") return dropManage(request, env);
     if (path === "/v1/drops/save") return dropSave(request, env);

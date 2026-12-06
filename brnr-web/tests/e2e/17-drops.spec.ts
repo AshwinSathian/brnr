@@ -261,6 +261,8 @@ test("passkey backup: links survive this browser's data being cleared, restored 
   await owner.getByRole("button", { name: "Restore from a passkey" }).click();
   await expect(owner.getByText("Restored 2 contact links.")).toBeVisible();
   await expect(owner.getByText("Profile", { exact: true })).toHaveCount(0);
+  // /links checks all its contact links in one request, never one per link.
+  expect(seen.filter((r) => /\/v1\/drops\/take-many /.test(r)).length).toBeGreaterThan(0);
   // No key or label left the browser in the clear.
   for (const l of all) expect(seen.filter((s) => s.includes(l.split("#")[1] ?? "x"))).toEqual([]);
   expect(seen.filter((s) => s.includes("Bike listing"))).toEqual([]);

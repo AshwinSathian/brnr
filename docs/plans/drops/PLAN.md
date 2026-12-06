@@ -55,8 +55,10 @@ chat knocked on which contact link: metadata, recorded in SECURITY.md.
 ### Endpoints (`POST`, JSON, behind the per-IP limit)
 
 `/v1/drops` create · `/v1/drops/status` · `/v1/drops/put` (request) · `/v1/drops/knock` (alias) ·
-`/v1/drops/take` (owner) · `/v1/drops/read` (note) · `/v1/drops/manage` (owner: pause, resume,
-close, subscribe, unsubscribe).
+`/v1/drops/take` (owner) · `/v1/drops/take-many` (owner, up to 20 drops in one request, so
+`/links` stays inside the 10-a-minute limit however many links it holds) · `/v1/drops/read`
+(note) · `/v1/drops/manage` (owner: pause, resume, close, subscribe, unsubscribe) ·
+`/v1/drops/save` (vault owner).
 
 Creates are limited to 2 a minute per IP (`RL_DROP`) and count against `DAILY_DROP_CAP` (1,000,
 Quota, its own day counter). No Turnstile on create: an agent can't solve one. Many addresses

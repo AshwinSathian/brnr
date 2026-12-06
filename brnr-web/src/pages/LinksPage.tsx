@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Bell, BellOff, Copy, KeyRound, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { DROP_LABEL_MAX, DROP_MAX_TEXT, DROP_TTL_OPTIONS, type ChatTtlOption, type DropTtlOption, type KnockPayload } from "@brnr/contracts";
 import { openSealed } from "@brnr/contracts/seal";
-import { createAlias, createNote, createRequest, dropStatus, manageDrop, takeItems, type OwnedDrop } from "../api/drops";
+import { createAlias, createNote, createRequest, dropStatus, manageDrop, takeItems, takeMany, type OwnedDrop } from "../api/drops";
 import { apiErrorKind } from "../api/client";
 import { Button } from "../components/ui/Button";
 import { QrCode } from "../components/ui/QrCode";
@@ -11,7 +11,7 @@ import { RadioGroup } from "../components/ui/RadioGroup";
 import { ToastContainer, useToast } from "../components/ui/Toast";
 import { chatLink } from "../lib/chatCode";
 import { forgetKnock, forgetLink, listKnocks, listLinks, saveKnocks, saveLink, type StoredKnock } from "../lib/links";
-import { BackupError, hasBackup, passkeysSupported, restoreBackup, startBackup, syncBackup } from "../lib/backup";
+import { BackupError, hasBackup, parseJson, passkeysSupported, restoreBackup, startBackup, syncBackup } from "../lib/backup";
 import { currentEndpoint, pushState, subscribe, unsubscribe, type PushState } from "../lib/push";
 import { copyText } from "../lib/share";
 import { DROP_TTL_LABEL, endsAtLabel } from "../lib/ttlCopy";
@@ -96,27 +96,23 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
     const taken: StoredKnock[] = [];
     const states: Record<string, boolean> = {};
     const gone: string[] = [];
+    const results = mine.length ? await takeMany(mine) : [];
     for (const l of mine) {
-      try {
-        const r = await takeItems(l);
+      const res = results.find((x) => x.dropId === l.dropId);
+      if (!res) continue;
+      if (res.ok) {
+        const r = res.take;
         states[l.dropId] = r.state === "paused";
         for (const item of r.items) {
           const text = l.sk ? openSealed(l.sk, item.sealed, { kind: "alias", dropId: l.dropId }) : null;
-          let payload: unknown = null;
-          try {
-            payload = text ? JSON.parse(text) : null;
-          } catch {
-            payload = null;
-          }
+          const payload = parseJson(text);
           // One that doesn't open or parse was sealed wrong or tampered with: dropped.
           if (isKnock(payload)) taken.push({ id: item.id, dropId: l.dropId, at: item.at, payload });
         }
-      } catch (err) {
+      } else if (res.status === 403) {
         // 403 is the server's word for a link that is closed or expired: it can't come back.
-        if ((err as { status?: number }).status === 403) {
-          await forgetLink(l.dropId);
-          gone.push(l.dropId);
-        }
+        await forgetLink(l.dropId);
+        gone.push(l.dropId);
       }
     }
     if (taken.length) await saveKnocks(taken);

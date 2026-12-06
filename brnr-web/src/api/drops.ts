@@ -3,7 +3,9 @@ import {
   noteLink,
   requestLink,
   secretHash,
+  DROP_TAKE_MANY_MAX,
   type DropKind,
+  type DropTakeManyEntry,
   type DropManageOp,
   type DropStatusDto,
   type DropTakeDto,
@@ -71,6 +73,15 @@ export const putAnswer = (dropId: string, sealed: string) => apiPost<{ ok: true 
 export const readNote = (dropId: string) => apiPost<{ note: string }>("drops/read", { dropId });
 export const takeItems = (d: Pick<OwnedDrop, "dropId" | "ownerSecret">) =>
   apiPost<DropTakeDto>("drops/take", { dropId: d.dropId, ownerSecret: d.ownerSecret });
+/** Many drops' takes, 20 to a request, so a page with many links stays inside the per-IP limit. */
+export async function takeMany(drops: Pick<OwnedDrop, "dropId" | "ownerSecret">[]): Promise<DropTakeManyEntry[]> {
+  const out: DropTakeManyEntry[] = [];
+  for (let i = 0; i < drops.length; i += DROP_TAKE_MANY_MAX) {
+    const chunk = drops.slice(i, i + DROP_TAKE_MANY_MAX).map(({ dropId, ownerSecret }) => ({ dropId, ownerSecret }));
+    out.push(...(await apiPost<{ drops: DropTakeManyEntry[] }>("drops/take-many", { drops: chunk })).drops);
+  }
+  return out;
+}
 export const manageDrop = (d: Pick<OwnedDrop, "dropId" | "ownerSecret">, op: DropManageOp, endpoint?: string) =>
   apiPost<DropStatusDto>("drops/manage", { dropId: d.dropId, ownerSecret: d.ownerSecret, op, ...(endpoint ? { endpoint } : {}) });
 export const knock = (body: { dropId: string; sealed: string; code: string; seatSecret: string }) => apiPost<{ ok: true }>("drops/knock", body);

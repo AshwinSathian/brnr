@@ -208,6 +208,32 @@ describe("contact links", () => {
   });
 });
 
+describe("take-many", () => {
+  test("answers each drop as a single take would, in one request", async () => {
+    const a = await newDrop("alias");
+    const r = await newDrop("request", { ttl: "1h" });
+    const v = await newDrop("vault");
+    const missing = { dropId: newId(), ownerSecret: newSecret() };
+    await c().post("/v1/drops/put", { dropId: r.dropId, sealed: sealed() });
+    const res = await c().post("/v1/drops/take-many", {
+      drops: [a, r, v, missing, { dropId: a.dropId, ownerSecret: newSecret() }].map(({ dropId, ownerSecret }) => ({ dropId, ownerSecret })),
+    });
+    assert.equal(res.status, 200);
+    const [ta, tr, tv, tm, wrong] = res.body.drops;
+    assert.deepEqual([ta.ok, ta.take.items.length, ta.dropId], [true, 0, a.dropId]);
+    assert.deepEqual([tr.ok, tr.take.state, tr.take.items.length], [true, "done", 1]);
+    assert.equal(tv.ok, true);
+    assert.deepEqual([tm.ok, tm.status], [false, 403]);
+    assert.deepEqual([wrong.ok, wrong.status], [false, 403]);
+  });
+
+  test("refuses an empty list, more than 20, or a malformed entry", async () => {
+    const one = { dropId: newId(), ownerSecret: newSecret() };
+    for (const drops of [[], Array(21).fill(one), [one, { dropId: "x", ownerSecret: one.ownerSecret }], "nope"])
+      assert.equal((await c().post("/v1/drops/take-many", { drops })).status, 400);
+  });
+});
+
 describe("vaults", () => {
   test("keep one backup, replaced whole by its owner, and handed back on every take", async () => {
     const { dropId, ownerSecret, status } = await newDrop("vault");

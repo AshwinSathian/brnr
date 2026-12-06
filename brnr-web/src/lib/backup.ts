@@ -133,7 +133,8 @@ function isBackedUp(x: unknown): x is BackedUpLink {
   );
 }
 
-function parseJson(text: string | null): unknown {
+/** JSON from opened text, or null for none or a parse failure. */
+export function parseJson(text: string | null): unknown {
   try {
     return text ? JSON.parse(text) : null;
   } catch {
