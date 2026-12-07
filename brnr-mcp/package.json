@@ -1,6 +1,6 @@
 {
   "name": "brnr-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An MCP server that lets coding agents ask a person for a secret, or hand one over, through BRNR links. The secret never enters the model's context.",
   "license": "AGPL-3.0-only",
   "author": {

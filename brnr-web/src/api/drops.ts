@@ -9,6 +9,7 @@ import {
   type DropManageOp,
   type DropStatusDto,
   type DropTakeDto,
+  type DropTakeOptions,
   type DropTtlOption,
 } from "@brnr/contracts";
 import { encryptNote, newDropId, newKeyPair, newSecret } from "@brnr/contracts/seal";
@@ -71,13 +72,15 @@ export const saveVaultItem = (v: { dropId: string; ownerSecret: string }, sealed
 export const dropStatus = (dropId: string) => apiPost<DropStatusDto>("drops/status", { dropId });
 export const putAnswer = (dropId: string, sealed: string) => apiPost<{ ok: true }>("drops/put", { dropId, sealed });
 export const readNote = (dropId: string) => apiPost<{ note: string }>("drops/read", { dropId });
-export const takeItems = (d: Pick<OwnedDrop, "dropId" | "ownerSecret">) =>
-  apiPost<DropTakeDto>("drops/take", { dropId: d.dropId, ownerSecret: d.ownerSecret });
+type Owned = Pick<OwnedDrop, "dropId" | "ownerSecret">;
+/** A drop's items. With keep they stay on BRNR until acked, so a lost response loses nothing. */
+export const takeItems = (d: Owned, opts: DropTakeOptions = {}) =>
+  apiPost<DropTakeDto>("drops/take", { dropId: d.dropId, ownerSecret: d.ownerSecret, ...opts });
 /** Many drops' takes, 20 to a request, so a page with many links stays inside the per-IP limit. */
-export async function takeMany(drops: Pick<OwnedDrop, "dropId" | "ownerSecret">[]): Promise<DropTakeManyEntry[]> {
+export async function takeMany(drops: (Owned & DropTakeOptions)[]): Promise<DropTakeManyEntry[]> {
   const out: DropTakeManyEntry[] = [];
   for (let i = 0; i < drops.length; i += DROP_TAKE_MANY_MAX) {
-    const chunk = drops.slice(i, i + DROP_TAKE_MANY_MAX).map(({ dropId, ownerSecret }) => ({ dropId, ownerSecret }));
+    const chunk = drops.slice(i, i + DROP_TAKE_MANY_MAX).map(({ dropId, ownerSecret, keep, ack }) => ({ dropId, ownerSecret, ...(keep ? { keep } : {}), ...(ack?.length ? { ack } : {}) }));
     out.push(...(await apiPost<{ drops: DropTakeManyEntry[] }>("drops/take-many", { drops: chunk })).drops);
   }
   return out;

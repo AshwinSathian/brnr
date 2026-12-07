@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { createRequire } from "node:module";
 import { decryptNote, sealTo } from "@brnr/contracts/seal";
 import { startWorker } from "../../brnr-worker/test/harness.mjs";
@@ -22,6 +23,7 @@ let worker;
 let proxy;
 let base;
 let cwd;
+let state;
 let mcp;
 /** Every tool result's text: no secret may appear in it. */
 const results = [];
@@ -39,8 +41,17 @@ function startProxy(target) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-async function call(name, args) {
-  const r = await mcp.callTool({ name, arguments: args });
+/** A client on a fresh server process; with onLink, it shows links as a URL-elicitation client would. */
+async function connect(onLink) {
+  const client = new Client({ name: "test", version: "0" }, onLink ? { capabilities: { elicitation: { url: {} } } } : {});
+  if (onLink) client.setRequestHandler(ElicitRequestSchema, async (req) => ({ action: await onLink(req.params) }));
+  const env = { PATH: process.env.PATH, BRNR_ORIGIN: base, BRNR_POLL_MS: "200", BRNR_MCP_STATE: state };
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], cwd, env }));
+  return client;
+}
+
+async function call(name, args, client = mcp) {
+  const r = await client.callTool({ name, arguments: args });
   const text = r.content.map((c) => c.text).join("\n");
   results.push(text);
   return { text, isError: r.isError === true };
@@ -62,8 +73,8 @@ before(async () => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
   execFileSync("git", ["init", "-q"], { cwd, env });
   writeFileSync(join(cwd, ".gitignore"), ".env\n");
-  mcp = new Client({ name: "test", version: "0" });
-  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], cwd, env: { PATH: process.env.PATH, BRNR_ORIGIN: base, BRNR_POLL_MS: "200" } }));
+  state = mkdtempSync(join(tmpdir(), "brnr-mcp-state-"));
+  mcp = await connect();
 });
 
 after(async () => {
@@ -72,6 +83,7 @@ after(async () => {
   await worker?.stop();
   worker?.cleanup();
   if (cwd) rmSync(cwd, { recursive: true, force: true });
+  if (state) rmSync(state, { recursive: true, force: true });
 });
 
 test("lists its three tools", async () => {
@@ -160,10 +172,67 @@ test("a value a dotenv line can't hold safely is refused, not mangled", async ()
   const made = await call("request_secret", { label: "Quoted", save_to: ".env", env_var: "QUOTED" });
   const link = parseRequestLink(linkIn(made.text));
   await post("drops/put", { dropId: link.dropId, sealed: sealTo(link.pk, "it's", { kind: "request", dropId: link.dropId }) });
-  const got = await call("check_secret", { id: idIn(made.text), wait_seconds: 10 });
+  const id = idIn(made.text);
+  const got = await call("check_secret", { id, wait_seconds: 10 });
   assert.equal(got.isError, true);
   assert.match(got.text, /single quote/);
+  assert.match(got.text, /It is kept/);
   assert.doesNotMatch(readFileSync(join(cwd, ".env"), "utf8"), /QUOTED/);
+  // Kept on BRNR, not acked: the answer can still go to a file of its own.
+  assert.equal((await post("drops/status", { dropId: link.dropId })).body.state, "filled");
+  const moved = await call("check_secret", { id, wait_seconds: 10, save_to: "quoted.txt" });
+  assert.equal(moved.isError, false, moved.text);
+  assert.equal(readFileSync(join(cwd, "quoted.txt"), "utf8"), "it's");
+  assert.equal((await post("drops/status", { dropId: link.dropId })).body.state, "done");
+});
+
+test("a pending request survives the server restarting, in an owner-only file", async () => {
+  const made = await call("request_secret", { label: "Restart", save_to: "restart.txt" });
+  const link = parseRequestLink(linkIn(made.text));
+  const id = idIn(made.text);
+  assert.equal(statSync(join(state, `${id}.json`)).mode & 0o777, 0o600);
+  const second = await connect();
+  try {
+    await post("drops/put", { dropId: link.dropId, sealed: sealTo(link.pk, "after restart", { kind: "request", dropId: link.dropId }) });
+    const got = await call("check_secret", { id, wait_seconds: 10 }, second);
+    assert.equal(got.isError, false, got.text);
+    assert.equal(readFileSync(join(cwd, "restart.txt"), "utf8"), "after restart");
+    assert.equal(existsSync(join(state, `${id}.json`)), false, "a saved request's file is deleted");
+  } finally {
+    await second.close();
+  }
+  for (const id of ["../../etc", "..%2f", "x".repeat(9)]) assert.match((await call("check_secret", { id, wait_seconds: 0 })).text, /No open request/);
+});
+
+test("a client that shows URLs gets the links itself: the model never sees a note link", async () => {
+  const shown = [];
+  let answer = "accept";
+  const client = await connect((params) => {
+    shown.push(params);
+    return answer;
+  });
+  try {
+    const sent = await call("send_secret", { from_file: ".env", env_var: "KEEP" }, client);
+    assert.equal(sent.isError, false, sent.text);
+    assert.equal(linkIn(sent.text), "", "no link in the result");
+    assert.equal(shown[0].mode, "url");
+    const note = parseNoteLink(shown[0].url);
+    assert.equal(decryptNote(note.key, (await post("drops/read", { dropId: note.dropId })).body.note, note.dropId), "1");
+
+    const asked = await call("request_secret", { label: "Shown", save_to: "shown.txt" }, client);
+    assert.equal(linkIn(asked.text), "");
+    assert.ok(parseRequestLink(shown[1].url));
+    assert.ok(idIn(asked.text));
+
+    answer = "decline";
+    const declined = await call("send_secret", { from_file: ".env", env_var: "KEEP" }, client);
+    assert.equal(declined.isError, true);
+    assert.match(declined.text, /deleted unread/);
+    const closed = parseNoteLink(shown[2].url);
+    assert.notEqual((await post("drops/read", { dropId: closed.dropId })).status, 200);
+  } finally {
+    await client.close();
+  }
 });
 
 test("an answer sealed to the wrong key is not written", async () => {

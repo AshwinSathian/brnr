@@ -8,12 +8,17 @@ context or its logs.
 ## Tools
 
 - `request_secret({ label, save_to, env_var?, ttl? })` makes a one-time link that asks for
-  `label`. The agent shows you the link; you open it and paste the secret.
-- `check_secret({ id, wait_seconds? })` waits for your answer, decrypts it locally and writes it
-  to `save_to`, either as the whole file or as an `env_var=value` line in a dotenv file. The file
-  gets mode 600. The result says where it went and warns when git would commit that file.
+  `label`. You open it and paste the secret.
+- `check_secret({ id, wait_seconds?, save_to?, env_var? })` waits for your answer, decrypts it
+  locally and writes it to `save_to`, either as the whole file or as an `env_var=value` line in a
+  dotenv file. The file gets mode 600. The result says where it went and warns when git would
+  commit that file. If the write fails, the answer stays on BRNR: call again with another
+  `save_to` to write it there.
 - `send_secret({ from_file, env_var?, ttl? })` reads a file, or one name from a dotenv file, and
   makes a note link that shows the value once.
+
+If your MCP client supports URL elicitation, links go to you through the client and the model
+never sees them. If you decline, the link is closed. Otherwise the agent gets the link to show you.
 
 `save_to` and `from_file` must be inside the server's working directory and outside `.git`. A
 whole-file answer only creates a new file. With `env_var`, only that line changes, single-quoted
@@ -27,13 +32,16 @@ npm -w brnr-mcp run build
 claude mcp add brnr -- node /path/to/brnr/brnr-mcp/dist/brnr-mcp.mjs
 ```
 
-`BRNR_ORIGIN` points the server at another BRNR deployment.
+`BRNR_ORIGIN` points the server at another BRNR deployment. Open requests are kept in
+`$XDG_STATE_HOME/brnr-mcp` (default `~/.local/state/brnr-mcp`, or `BRNR_MCP_STATE`), one file
+each, mode 600, holding the key that opens the answer. A file is deleted once its answer is
+written, or after its link expires.
 
 ## Limits
 
-- Open requests live in the server's memory. Restart it and their answers are lost.
-- A note link from `send_secret` opens the secret once. It passes through the model's context,
-  so treat it like the secret until it is read.
+- A request is checked from the directory it was made in.
+- Without URL elicitation, a note link from `send_secret` passes through the model's context. It
+  opens the secret once, so treat it like the secret until it is read.
 - A request link only proves that someone with the link answered. Use it with people you are
   already talking to.
 

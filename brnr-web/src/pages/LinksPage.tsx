@@ -90,13 +90,18 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
   const [push, setPush] = useState<PushState>("unsupported");
   const [shownQr, setShownQr] = useState<string | null>(null);
 
-  /** Takes every link's waiting knocks into this browser, and learns which links are paused or gone. */
+  /**
+   * Takes every link's waiting knocks into this browser, and learns which links are paused or gone.
+   * Knocks stay on BRNR until they are saved here, then are acked: a lost response or a closed tab
+   * loses none.
+   */
   const load = useCallback(async () => {
     const mine = (await listLinks()).filter((l) => l.kind === "alias");
     const taken: StoredKnock[] = [];
     const states: Record<string, boolean> = {};
     const gone: string[] = [];
-    const results = mine.length ? await takeMany(mine) : [];
+    const acks: Record<string, string[]> = {};
+    const results = mine.length ? await takeMany(mine.map((l) => ({ ...l, keep: true }))) : [];
     for (const l of mine) {
       const res = results.find((x) => x.dropId === l.dropId);
       if (!res) continue;
@@ -104,6 +109,7 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
         const r = res.take;
         states[l.dropId] = r.state === "paused";
         for (const item of r.items) {
+          (acks[l.dropId] ??= []).push(item.id);
           const text = l.sk ? openSealed(l.sk, item.sealed, { kind: "alias", dropId: l.dropId }) : null;
           const payload = parseJson(text);
           // One that doesn't open or parse was sealed wrong or tampered with: dropped.
@@ -116,6 +122,9 @@ function ContactLinks({ toast }: { toast: Toast }): React.ReactElement {
       }
     }
     if (taken.length) await saveKnocks(taken);
+    // Saved (or unreadable, so dropped): BRNR can let them go. A failed ack is retried next load.
+    const acked = mine.filter((l) => acks[l.dropId]).map((l) => ({ ...l, keep: true, ack: acks[l.dropId] }));
+    if (acked.length) await takeMany(acked).catch(() => undefined);
     if (gone.length) await syncBackup(gone).catch(() => undefined);
     return { links: (await listLinks()).filter((l) => l.kind === "alias"), states, knocks: await listKnocks() };
   }, []);
@@ -373,11 +382,13 @@ function AskForSecret({ toast }: { toast: Toast }): React.ReactElement {
     if (!req?.sk) return;
     setBusy(true);
     try {
-      const r = await takeItems(req);
+      // keep, then ack once it's on screen: a lost response doesn't lose the answer.
+      const r = await takeItems(req, { keep: true });
       const item = r.items[0];
       const text = item ? openSealed(req.sk, item.sealed, { kind: "request", dropId: req.dropId }) : null;
       if (text === null) toast({ message: "The answer couldn't be opened. Ask them to send it again with a new link.", kind: "error" });
       setAnswer(text);
+      if (item) void takeItems(req, { keep: true, ack: [item.id] }).catch(() => undefined);
     } catch (err) {
       toast({ message: failLine(err, "open the answer"), kind: "error" });
     } finally {

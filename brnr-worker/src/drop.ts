@@ -17,6 +17,7 @@ import {
   type DropState,
   type DropStatusDto,
   type DropTakeDto,
+  type DropTakeOptions,
   type DropTtlOption,
 } from "@brnr/contracts";
 import { DropStore, type DropRow } from "./store";
@@ -127,20 +128,24 @@ export class Drop extends DurableObject<DropEnv> {
   }
 
   /**
-   * The owner's items. A request's answer is handed over once and the request is done; a contact
-   * link's knocks are deleted as they are handed over, and its idle clock restarts. A vault's one
-   * backup stays, and its idle clock restarts.
+   * The owner's items. Acked items are deleted first. Without keep, a request's answer is handed
+   * over once and the request is done, and a contact link's knocks are deleted as they are handed
+   * over. With keep, they stay until acked; a request whose answer is acked is done. A vault's one
+   * backup always stays. Contact links and vaults restart their idle clock.
    */
-  async take(ownerHash: string): Promise<Result<DropTakeDto>> {
+  async take(ownerHash: string, opts: DropTakeOptions = {}): Promise<Result<DropTakeDto>> {
     const r = await this.owned(ownerHash);
     if (!r.ok) return r;
     const d = r.value;
     if (d.kind === "note") return refuse("WRONG_KIND");
-    const items = this.store.items();
-    if (d.kind !== "vault") this.store.deleteItems(items.map((i) => i.id));
-    let expiresAt = d.expires_at;
     let state = d.state as DropState;
-    if (d.kind === "request" && items.length > 0) {
+    const consumable = d.kind !== "vault";
+    if (consumable && opts.ack?.length) this.store.deleteItems([...opts.ack]);
+    const items = this.store.items();
+    if (consumable && !opts.keep) this.store.deleteItems(items.map((i) => i.id));
+    let expiresAt = d.expires_at;
+    // A request is done once its answer has left: handed over without keep, or acked.
+    if (d.kind === "request" && state === "filled" && (items.length > 0 ? !opts.keep : true)) {
       state = "done";
       this.store.setState(state);
     }
