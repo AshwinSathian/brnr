@@ -219,14 +219,18 @@ endpoint URLs. The server can't open any item.
 
 - **How long.** A request or note is deleted when read, or at its expiry (10 minutes, 1 hour or
   24 hours). A contact link is deleted 30 days after its owner last checked it, or when closed.
-  Taken items are deleted at once. PITR (above) applies.
+  Taken items are deleted at once, or, when the owner takes with `keep`, once the owner acks
+  them; a request with its answer acked is done. PITR (above) applies.
 - **Abuse limits.** Creates take no Turnstile (agents can't solve one): 2 a minute per IP and
   1,000 a day across BRNR. A contact link takes at most 20 waiting knocks and 10 an hour, and
   each knock spends a real chat's one knock, so the chat's own Turnstile and cap apply.
 - **Accepted: links are bearer secrets.** Whoever holds a note link reads the note, once; whoever
   holds a request link can answer it, once. A request link in the wrong hands is a phishing
-  tool, so its page says BRNR doesn't know who made it. `brnr-mcp` returns links to the model so
-  it can show them, so a note link passes through the model's context, though the value doesn't.
+  tool, so its page says BRNR doesn't know who made it. `brnr-mcp` shows links through MCP URL
+  elicitation where the client supports it, so the model never sees them; elsewhere it returns
+  the link for the model to show, and a note link passes through the model's context, though the
+  value doesn't. Its open requests' private keys are files under its state directory, mode 600,
+  deleted once answered or expired.
 - **Passkey backup.** A `vault` drop holds the contact links' keys sealed with a key derived
   from a passkey's PRF output (docs/plans/drops/PLAN.md). Whoever can use that passkey, through
   any device it syncs to, can restore and use those links. The server holds the ciphertext and

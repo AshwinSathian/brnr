@@ -56,6 +56,14 @@ export type DropStatusDto = Readonly<{ kind: DropKind; state: DropState; expires
 
 export type DropItem = Readonly<{ id: string; at: number; sealed: string }>;
 export type DropTakeDto = Readonly<{ state: DropState; expiresAt: number; items: DropItem[] }>;
+/**
+ * A take's options. `ack` deletes items the owner already holds, before anything is handed over;
+ * `keep` hands items over without deleting them, so a lost response loses nothing. A client that
+ * keeps acks once the items are safe; a request with its answer acked is done.
+ */
+export type DropTakeOptions = Readonly<{ keep?: boolean; ack?: readonly string[] }>;
+/** Item ids are UUIDs; an ack names at most as many as a drop can hold. */
+export const DROP_ITEM_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** `/v1/drops/take-many`: one request for up to this many of a browser's links. */
 export const DROP_TAKE_MANY_MAX = 20;
 /** One drop's answer in a take-many: its items, or the HTTP status a single take would give. */

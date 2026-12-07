@@ -55,7 +55,9 @@ chat knocked on which contact link: metadata, recorded in SECURITY.md.
 ### Endpoints (`POST`, JSON, behind the per-IP limit)
 
 `/v1/drops` create · `/v1/drops/status` · `/v1/drops/put` (request) · `/v1/drops/knock` (alias) ·
-`/v1/drops/take` (owner) · `/v1/drops/take-many` (owner, up to 20 drops in one request, so
+`/v1/drops/take` (owner; `keep` hands items over without deleting them, `ack` deletes the ones
+the owner has safe, so a lost response loses nothing: brnr-mcp acks once the file is written, the
+web once a knock is in IndexedDB or an answer is on screen) · `/v1/drops/take-many` (owner, up to 20 drops in one request, so
 `/links` stays inside the 10-a-minute limit however many links it holds) · `/v1/drops/read`
 (note) · `/v1/drops/manage` (owner: pause, resume, close, subscribe, unsubscribe) ·
 `/v1/drops/save` (vault owner).
@@ -89,14 +91,16 @@ makes two links and backs up within one minute is told to wait a minute.
 
 ## Limits and known gaps
 
-- Pending MCP requests live in the MCP process's memory; a restart forgets them.
+- Pending MCP requests are files under the MCP's state directory (mode 600, with the key that
+  opens the answer) until the answer is written or the link expires.
 - The drop's `take` answers 403 for a missing drop as for a wrong secret (an id alone confirms
   nothing); `brnr-mcp`, which holds the right secret, reads 403 as expired.
 - Contact-link owner keys live in this browser's IndexedDB, plus a passkey backup if made.
   Passkeys without PRF (some security keys, older platforms) can't back up.
 - A request link is a phishing tool in the wrong hands; the page says plainly that BRNR doesn't
   know who made the request.
-- No URL-mode elicitation in brnr-mcp yet; the tool returns the link for the agent to show.
+- brnr-mcp shows links through URL elicitation where the client supports it; elsewhere the tool
+  returns the link for the agent to show, so a note link passes through the model's context.
 
 ## Slices and checks
 

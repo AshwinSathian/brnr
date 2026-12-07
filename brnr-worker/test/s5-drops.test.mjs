@@ -234,6 +234,61 @@ describe("take-many", () => {
   });
 });
 
+describe("acked takes", () => {
+  test("a kept answer is handed over again until acked, then the request is done", async () => {
+    const { dropId, ownerSecret } = await newDrop("request", { ttl: "1h" });
+    const answer = sealed();
+    await c().post("/v1/drops/put", { dropId, sealed: answer });
+    const first = await c().post("/v1/drops/take", { dropId, ownerSecret, keep: true });
+    // The response was "lost": the same answer comes back.
+    const again = await c().post("/v1/drops/take", { dropId, ownerSecret, keep: true });
+    assert.deepEqual([first.body.state, again.body.state], ["filled", "filled"]);
+    assert.deepEqual(again.body.items, first.body.items);
+    assert.equal(again.body.items[0].sealed, answer);
+    const ack = { dropId, ownerSecret, keep: true, ack: [first.body.items[0].id] };
+    const acked = await c().post("/v1/drops/take", ack);
+    assert.deepEqual([acked.body.state, acked.body.items.length], ["done", 0]);
+    assert.equal((await dropHook(dropId, "state")).items, 0);
+    // A retried ack (its response lost too) is answered the same.
+    assert.deepEqual((await c().post("/v1/drops/take", ack)).body.state, "done");
+    assert.equal((await c().post("/v1/drops/put", { dropId, sealed: sealed() })).status, 409);
+  });
+
+  test("kept knocks stay until acked, and an ack deletes only what it names", async () => {
+    const { dropId, ownerSecret } = await newDrop("alias");
+    for (let i = 0; i < 2; i++) {
+      const chat = await openChat(c());
+      assert.equal((await c().post("/v1/drops/knock", { dropId, sealed: sealed(), code: chat.code, seatSecret: chat.creator.seatSecret })).status, 201);
+      chat.sock.close();
+    }
+    const kept = await c().post("/v1/drops/take-many", { drops: [{ dropId, ownerSecret, keep: true }] });
+    const items = kept.body.drops[0].take.items;
+    assert.equal(items.length, 2);
+    const left = await c().post("/v1/drops/take", { dropId, ownerSecret, keep: true, ack: [items[0].id] });
+    assert.deepEqual(left.body.items.map((i) => i.id), [items[1].id]);
+    // An ack without keep deletes what it names, then hands over and deletes the rest, as before.
+    const rest = await c().post("/v1/drops/take", { dropId, ownerSecret, ack: [items[0].id] });
+    assert.deepEqual(rest.body.items.map((i) => i.id), [items[1].id]);
+    assert.equal((await dropHook(dropId, "state")).items, 0);
+  });
+
+  test("refuse a malformed keep or ack, in a take or a take-many", async () => {
+    const { dropId, ownerSecret } = await newDrop("alias");
+    const id = crypto.randomUUID();
+    for (const bad of [{ keep: "yes" }, { ack: id }, { ack: ["nope"] }, { ack: Array(21).fill(id) }]) {
+      assert.equal((await c().post("/v1/drops/take", { dropId, ownerSecret, ...bad })).status, 400, JSON.stringify(bad));
+      assert.equal((await c().post("/v1/drops/take-many", { drops: [{ dropId, ownerSecret, ...bad }] })).status, 400);
+    }
+  });
+
+  test("a vault ignores an ack: its backup stays", async () => {
+    const { dropId, ownerSecret } = await newDrop("vault");
+    await c().post("/v1/drops/save", { dropId, ownerSecret, sealed: sealed() });
+    const [item] = (await c().post("/v1/drops/take", { dropId, ownerSecret })).body.items;
+    assert.equal((await c().post("/v1/drops/take", { dropId, ownerSecret, ack: [item.id] })).body.items.length, 1);
+  });
+});
+
 describe("vaults", () => {
   test("keep one backup, replaced whole by its owner, and handed back on every take", async () => {
     const { dropId, ownerSecret, status } = await newDrop("vault");

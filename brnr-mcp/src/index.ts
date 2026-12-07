@@ -3,24 +3,72 @@
  * (docs/plans/drops/PLAN.md). The secret goes from the person's browser to a file on disk,
  * sealed end to end; it is never in a tool result, so it never enters the model's context.
  *
- * Pending requests live in this process's memory: restart the server and their answers are lost.
+ * Pending requests are kept on disk, one owner-only file each, so a restart loses nothing; an
+ * answer is acked to BRNR only once it is written. Where the client supports URL elicitation, a
+ * link goes to the person through the client, never through the model.
  */
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, fchmodSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, existsSync, fchmodSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { DROP_MAX_TEXT, DROP_TTL_OPTIONS, noteLink, requestLink, secretHash, type DropTakeDto, type DropTtlOption } from "@brnr/contracts";
+import { DROP_MAX_TEXT, DROP_TTL_MS, DROP_TTL_OPTIONS, noteLink, requestLink, secretHash, type DropTakeDto, type DropTtlOption } from "@brnr/contracts";
 import { encryptNote, newDropId, newKeyPair, newSecret, openSealed } from "@brnr/contracts/seal";
 
 const ORIGIN = (process.env.BRNR_ORIGIN ?? "https://chat.brnr.ashwinsathian.com").replace(/\/+$/, "");
 const ENV_VAR = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const POLL_MS = Number(process.env.BRNR_POLL_MS ?? 10_000);
 const MAX_WAIT_S = 600;
+/** How long the person gets to accept a link the client shows them. */
+const ELICIT_MS = 5 * 60_000;
+const ID = /^[A-Za-z0-9_-]{8}$/;
 
-type Pending = { dropId: string; ownerSecret: string; sk: string; saveTo: string; envVar?: string; label: string };
-const pending = new Map<string, Pending>();
+/** A request waiting for its answer. `root` is the working directory it was made in. */
+type Pending = { dropId: string; ownerSecret: string; sk: string; root: string; saveTo: string; envVar?: string; label: string; expiresAt: number };
+
+const STATE = process.env.BRNR_MCP_STATE ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "brnr-mcp");
+const pendingFile = (id: string) => join(STATE, `${id}.json`);
+
+function putPending(id: string, p: Pending): void {
+  mkdirSync(STATE, { recursive: true, mode: 0o700 });
+  const fd = openSync(pendingFile(id), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeSync(fd, JSON.stringify(p));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function getPending(id: string): Pending | null {
+  if (!ID.test(id)) return null;
+  try {
+    return JSON.parse(readFileSync(pendingFile(id), "utf8")) as Pending;
+  } catch {
+    return null;
+  }
+}
+
+const dropPending = (id: string) => rmSync(pendingFile(id), { force: true });
+
+/** Forgets requests past their expiry: their links are dead and their keys are no use. */
+function prunePending(): void {
+  let names: string[];
+  try {
+    names = readdirSync(STATE);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const id = name.replace(/\.json$/, "");
+    const p = getPending(id);
+    if (!p || p.expiresAt < Date.now()) dropPending(id);
+  }
+}
+/** check_secret calls in flight, so two can't write one answer twice. */
+const busy = new Set<string>();
 
 class ApiError extends Error {
   constructor(readonly status: number, readonly code?: string) {
@@ -120,17 +168,34 @@ function apiWords(e: unknown): string {
 
 const ttl = z.enum(DROP_TTL_OPTIONS as unknown as [DropTtlOption, ...DropTtlOption[]]).default("10m");
 
-const server = new McpServer({ name: "brnr", version: "0.1.0" });
+const server = new McpServer({ name: "brnr", version: "0.2.0" });
+
+/**
+ * Shows a link to the person through the client (URL elicitation), so it never passes through
+ * the model: "shown" once they accept, "declined", "failed" when the client didn't answer, or null
+ * when it can't show links.
+ */
+async function showDirect(url: string, message: string): Promise<"shown" | "declined" | "failed" | null> {
+  if (!server.server.getClientCapabilities()?.elicitation?.url) return null;
+  try {
+    const r = await server.server.elicitInput({ mode: "url", message, url, elicitationId: randomUUID() }, { timeout: ELICIT_MS });
+    return r.action === "accept" ? "shown" : "declined";
+  } catch {
+    return "failed";
+  }
+}
+
+const closeDrop = (dropId: string, ownerSecret: string) => post("drops/manage", { dropId, ownerSecret, op: "close" }).catch(() => undefined);
 
 server.registerTool(
   "request_secret",
   {
     title: "Ask a person for a secret",
     description:
-      "Makes a one-time BRNR link that asks a person for a secret (an API key, a password). Give the link to the user; " +
-      "they open it in a browser and paste the secret there. Then call check_secret: the answer is decrypted here and " +
-      "written to save_to, inside the working directory. The secret is never returned to you. Ask for a secret this " +
-      "way instead of asking the user to paste it into the chat.",
+      "Makes a one-time BRNR link that asks a person for a secret (an API key, a password). Where the client can, the " +
+      "link is shown to the user directly; otherwise give them the link. They open it in a browser and paste the secret " +
+      "there. Then call check_secret: the answer is decrypted here and written to save_to, inside the working directory. " +
+      "The secret is never returned to you. Ask for a secret this way instead of asking the user to paste it into the chat.",
     inputSchema: {
       label: z.string().min(1).max(80).describe("What you are asking for, shown to the person, e.g. 'Stripe test key'."),
       save_to: z.string().min(1).describe("File to write the secret to, relative to the working directory, e.g. '.env.local'."),
@@ -156,11 +221,18 @@ server.registerTool(
       return say(apiWords(e), true);
     }
     const id = dropId.slice(0, 8);
-    pending.set(id, { dropId, ownerSecret, sk, saveTo: file, ...(env_var ? { envVar: env_var } : {}), label });
-    return say(
-      `Request ${id} is open for ${life}. Give the user this link to open in their browser:\n${requestLink(ORIGIN, dropId, pk, label)}\n` +
-        `Then call check_secret with id "${id}". Only the person with the link can answer, once.`,
-    );
+    const root = realpathSync.native(process.cwd());
+    putPending(id, { dropId, ownerSecret, sk, root, saveTo: file, ...(env_var ? { envVar: env_var } : {}), label, expiresAt: Date.now() + DROP_TTL_MS[life] });
+    const link = requestLink(ORIGIN, dropId, pk, label);
+    const shown = await showDirect(link, `Open this BRNR link to send "${label}". It works once, for ${life}.`);
+    if (shown === "declined") {
+      dropPending(id);
+      await closeDrop(dropId, ownerSecret);
+      return say(`The user declined the link for "${label}"; the request is closed. Ask them how they'd like to share it.`, true);
+    }
+    const next = `Then call check_secret with id "${id}". Only the person with the link can answer, once.`;
+    if (shown === "shown") return say(`Request ${id} is open for ${life}, and the user has the link. ${next}`);
+    return say(`Request ${id} is open for ${life}. Give the user this link to open in their browser:\n${link}\n${next}`);
   },
 );
 
@@ -170,55 +242,91 @@ server.registerTool(
     title: "Wait for a requested secret",
     description:
       "Checks a request made by request_secret, waiting up to wait_seconds for the answer. When it arrives, it is " +
-      "written to the request's file and this says where; the value itself is never returned.",
+      "written to the request's file and this says where; the value itself is never returned. If it could not be " +
+      "written there, the answer is kept: call again with save_to (and env_var, if wanted) to write it elsewhere.",
     inputSchema: {
       id: z.string().min(1).describe("The id request_secret returned."),
       wait_seconds: z.number().int().min(0).max(MAX_WAIT_S).default(120).describe("How long to wait for the answer."),
+      save_to: z.string().min(1).optional().describe("Write the answer here instead, relative to the working directory."),
+      env_var: z.string().regex(ENV_VAR).optional().describe("With save_to: write NAME=value as a dotenv line."),
     },
     annotations: { openWorldHint: true },
   },
-  async ({ id, wait_seconds }) => {
-    const p = pending.get(id);
-    if (!p) return say(`No open request ${id} here. Requests are lost when this server restarts; make a new one.`, true);
-    const deadline = Date.now() + wait_seconds * 1000;
-    let delay = POLL_MS;
-    for (;;) {
-      let take: DropTakeDto;
+  async ({ id, wait_seconds, save_to, env_var }) => {
+    prunePending();
+    const p = getPending(id);
+    if (!p) return say(`No open request ${id}. It was answered, expired, or never made here; make a new one if you still need it.`, true);
+    const here = realpathSync.native(process.cwd());
+    if (p.root !== here) return say(`Request ${id} was made in ${p.root}; check it from there.`, true);
+    if (busy.has(id)) return say(`Request ${id} is already being checked.`, true);
+    let target = p.saveTo;
+    let envVar = p.envVar;
+    if (save_to) {
       try {
-        take = await post<DropTakeDto>("drops/take", { dropId: p.dropId, ownerSecret: p.ownerSecret });
-        delay = POLL_MS;
+        target = inside(save_to);
       } catch (e) {
-        // With the right owner secret, the Worker's 403 means the request no longer exists.
-        if (e instanceof ApiError && (e.status === 410 || e.status === 403)) {
-          pending.delete(id);
-          return say(`Request ${id} expired before anyone answered. Make a new one if you still need it.`, true);
-        }
-        if (!(e instanceof ApiError && e.status === 429)) return say(apiWords(e), true);
-        delay = Math.min(delay * 2, 60_000);
-        take = { state: "open", expiresAt: 0, items: [] };
+        return say((e as Error).message, true);
       }
-      const item = take.items[0];
-      if (item) {
-        pending.delete(id);
-        const text = openSealed(p.sk, item.sealed, { kind: "request", dropId: p.dropId });
-        if (text === null) return say(`The answer to ${id} could not be opened; it was not written. Ask again with a new link.`, true);
-        try {
-          save(p.saveTo, text, p.envVar);
-        } catch (e) {
-          return say(`The answer arrived but could not be written to ${relative(process.cwd(), p.saveTo)}: ${(e as Error).message}`, true);
-        }
-        const where = relative(process.cwd(), p.saveTo);
-        return say(`Saved the answer to "${p.label}" to ${where}${p.envVar ? ` as ${p.envVar}` : ""} (mode 600).${gitWarning(p.saveTo)}`);
-      }
-      if (take.state === "done") {
-        pending.delete(id);
-        return say(`Request ${id} was already taken and is closed.`, true);
-      }
-      if (Date.now() + delay > deadline) return say(`No answer to ${id} yet. Call check_secret again to keep waiting.`);
-      await new Promise((r) => setTimeout(r, delay));
+      envVar = env_var;
+      if (!envVar && existsSync(target)) return say(`${save_to} exists. Name a new file, or pass env_var to set one line in it.`, true);
+    }
+    busy.add(id);
+    try {
+      return await waitFor(id, p, target, envVar, wait_seconds);
+    } finally {
+      busy.delete(id);
     }
   },
 );
+
+async function waitFor(id: string, p: Pending, target: string, envVar: string | undefined, waitSeconds: number) {
+  const deadline = Date.now() + waitSeconds * 1000;
+  const owner = { dropId: p.dropId, ownerSecret: p.ownerSecret };
+  let delay = POLL_MS;
+  for (;;) {
+    let take: DropTakeDto;
+    try {
+      // keep: the answer stays on BRNR until it is written here and acked, so nothing is lost.
+      take = await post<DropTakeDto>("drops/take", { ...owner, keep: true });
+      delay = POLL_MS;
+    } catch (e) {
+      // With the right owner secret, the Worker's 403 means the request no longer exists.
+      if (e instanceof ApiError && (e.status === 410 || e.status === 403)) {
+        dropPending(id);
+        return say(`Request ${id} expired before anyone answered. Make a new one if you still need it.`, true);
+      }
+      if (!(e instanceof ApiError && e.status === 429)) return say(apiWords(e), true);
+      delay = Math.min(delay * 2, 60_000);
+      take = { state: "open", expiresAt: 0, items: [] };
+    }
+    const item = take.items[0];
+    if (item) {
+      const ack = () => post("drops/take", { ...owner, ack: [item.id] }).catch(() => undefined);
+      const text = openSealed(p.sk, item.sealed, { kind: "request", dropId: p.dropId });
+      if (text === null) {
+        // Someone else's answer spent the link; it can't be answered again.
+        dropPending(id);
+        await ack();
+        return say(`The answer to ${id} could not be opened; it was not written. Ask again with a new link.`, true);
+      }
+      const where = relative(process.cwd(), target);
+      try {
+        save(inside(target), text, envVar);
+      } catch (e) {
+        return say(`The answer arrived but could not be written to ${where}: ${(e as Error).message}. It is kept; call check_secret with save_to to write it elsewhere.`, true);
+      }
+      dropPending(id);
+      await ack();
+      return say(`Saved the answer to "${p.label}" to ${where}${envVar ? ` as ${envVar}` : ""} (mode 600).${gitWarning(target)}`);
+    }
+    if (take.state === "done") {
+      dropPending(id);
+      return say(`Request ${id} was already taken and is closed.`, true);
+    }
+    if (Date.now() + delay > deadline) return say(`No answer to ${id} yet. Call check_secret again to keep waiting.`);
+    await new Promise((r) => setTimeout(r, delay));
+  }
+}
 
 server.registerTool(
   "send_secret",
@@ -226,8 +334,9 @@ server.registerTool(
     title: "Hand a secret to a person",
     description:
       "Reads a secret from a file in the working directory (or one NAME from a dotenv file) and makes a BRNR note " +
-      "link that shows it once, then burns. Give the link to the user. The value is never returned to you, but the " +
-      "link itself opens it once: pass it only to the user.",
+      "link that shows it once, then burns. Where the client can, the link goes to the user directly and you never " +
+      "see it; otherwise give the link to the user. The value is never returned to you, but the link itself opens it " +
+      "once: pass it only to the user.",
     inputSchema: {
       from_file: z.string().min(1).describe("File to read, relative to the working directory."),
       env_var: z.string().regex(ENV_VAR).optional().describe("Send only this NAME's value from a dotenv file."),
@@ -245,14 +354,25 @@ server.registerTool(
     if (!text) return say("That value is empty; nothing was sent.", true);
     if (text.length > DROP_MAX_TEXT) return say(`That is over ${DROP_MAX_TEXT} characters; a note can't hold it.`, true);
     const dropId = newDropId();
+    const ownerSecret = newSecret();
     const { key, ciphertext } = encryptNote(text, dropId);
     try {
-      await post("drops", { kind: "note", dropId, ownerSecretHash: await secretHash(newSecret()), ttl: life, note: ciphertext });
+      await post("drops", { kind: "note", dropId, ownerSecretHash: await secretHash(ownerSecret), ttl: life, note: ciphertext });
     } catch (e) {
       return say(apiWords(e), true);
     }
-    return say(`Give the user this link. It shows the secret once, then it is gone; unread, it expires in ${life}:\n${noteLink(ORIGIN, dropId, key)}`);
+    const link = noteLink(ORIGIN, dropId, key);
+    const what = env_var ?? basename(from_file);
+    const shown = await showDirect(link, `Open this BRNR link to see ${what}. It shows once, then burns; unread, it expires in ${life}.`);
+    if (shown === "shown") return say(`The user has the link to ${what}; you were not given it. It shows once, then it is gone; unread, it expires in ${life}.`);
+    if (shown === "declined" || shown === "failed") {
+      // A client that can show links but didn't: the link isn't handed to the model instead.
+      await closeDrop(dropId, ownerSecret);
+      return say(`The user ${shown === "declined" ? "declined" : "didn't open"} the link to ${what}; the note is deleted unread.`, true);
+    }
+    return say(`Give the user this link. It shows the secret once, then it is gone; unread, it expires in ${life}:\n${link}`);
   },
 );
 
+prunePending();
 await server.connect(new StdioServerTransport());

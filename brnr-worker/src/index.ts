@@ -27,7 +27,10 @@ import {
   DROP_TTL_OPTIONS,
   dropHasTtl,
   DROP_TAKE_MANY_MAX,
+  DROP_ITEM_ID_REGEX,
+  ALIAS_MAX_PENDING,
   type DropTakeManyEntry,
+  type DropTakeOptions,
   dropRef,
   isPushEndpoint,
   secretHash,
@@ -407,10 +410,18 @@ async function dropKnock(request: Request, env: WorkerEnv): Promise<Response> {
   return json({ ok: true }, 201);
 }
 
+/** A take's keep and ack, or null when malformed. */
+function takeOptions(b: { keep?: unknown; ack?: unknown }): DropTakeOptions | null {
+  if (b.keep !== undefined && typeof b.keep !== "boolean") return null;
+  if (b.ack !== undefined && !(Array.isArray(b.ack) && b.ack.length <= ALIAS_MAX_PENDING && b.ack.every((id) => typeof id === "string" && DROP_ITEM_ID_REGEX.test(id)))) return null;
+  return { ...(b.keep ? { keep: true } : {}), ...(b.ack ? { ack: b.ack as string[] } : {}) };
+}
+
 async function dropTake(request: Request, env: Env): Promise<Response> {
   const b = await readBody(request);
-  if (!b || !isDropId(b.dropId) || !isDropSecret(b.ownerSecret)) return json({ error: "bad request" }, 400);
-  const r = await (await dropFor(env, b.dropId)).take(await secretHash(b.ownerSecret));
+  const opts = b && takeOptions(b);
+  if (!b || !opts || !isDropId(b.dropId) || !isDropSecret(b.ownerSecret)) return json({ error: "bad request" }, 400);
+  const r = await (await dropFor(env, b.dropId)).take(await secretHash(b.ownerSecret), opts);
   return r.ok ? json(r.value) : dropRefusal(r.code);
 }
 
@@ -422,13 +433,17 @@ async function dropTakeMany(request: Request, env: Env): Promise<Response> {
   const b = await readBody(request);
   const drops = b?.drops;
   if (!Array.isArray(drops) || drops.length === 0 || drops.length > DROP_TAKE_MANY_MAX) return json({ error: "bad request" }, 400);
-  for (const d of drops as { dropId?: unknown; ownerSecret?: unknown }[])
-    if (!d || !isDropId(d.dropId) || !isDropSecret(d.ownerSecret)) return json({ error: "bad request" }, 400);
+  const asked: { dropId: string; ownerSecret: string; opts: DropTakeOptions }[] = [];
+  for (const d of drops as { dropId?: unknown; ownerSecret?: unknown; keep?: unknown; ack?: unknown }[]) {
+    const opts = d && takeOptions(d);
+    if (!d || !opts || !isDropId(d.dropId) || !isDropSecret(d.ownerSecret)) return json({ error: "bad request" }, 400);
+    asked.push({ dropId: d.dropId, ownerSecret: d.ownerSecret, opts });
+  }
   const out: DropTakeManyEntry[] = await Promise.all(
-    (drops as { dropId: string; ownerSecret: string }[]).map(async ({ dropId, ownerSecret }) => {
+    asked.map(async ({ dropId, ownerSecret, opts }) => {
       // One drop failing must not fail the rest: their items are already handed over.
       try {
-        const r = await (await dropFor(env, dropId)).take(await secretHash(ownerSecret));
+        const r = await (await dropFor(env, dropId)).take(await secretHash(ownerSecret), opts);
         return r.ok ? { dropId, ok: true as const, take: r.value } : { dropId, ok: false as const, status: DROP_STATUS[r.code] };
       } catch {
         return { dropId, ok: false as const, status: 503 };
