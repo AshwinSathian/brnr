@@ -28,9 +28,11 @@ so no loader or shell expands it; a value holding `'` or a line break is refused
 ## Setup
 
 ```sh
-npm -w brnr-mcp run build
-claude mcp add brnr -- node /path/to/brnr/brnr-mcp/dist/brnr-mcp.mjs
+claude mcp add brnr -- npx -y brnr-mcp
 ```
+
+Any MCP client that runs stdio servers can run `npx -y brnr-mcp`; it needs Node 22.12 or later.
+From a checkout instead: `npm -w brnr-mcp run build`, then run `node brnr-mcp/dist/brnr-mcp.mjs`.
 
 `BRNR_ORIGIN` points the server at another BRNR deployment. Open requests are kept in
 `$XDG_STATE_HOME/brnr-mcp` (default `~/.local/state/brnr-mcp`, or `BRNR_MCP_STATE`), one file

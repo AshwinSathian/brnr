@@ -6,12 +6,26 @@
   "author": {
     "name": "Ashwin Sathian"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AshwinSathian/brnr.git",
+    "directory": "brnr-mcp"
+  },
+  "homepage": "https://github.com/AshwinSathian/brnr/tree/main/brnr-mcp#readme",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "secrets",
+    "end-to-end-encryption",
+    "brnr"
+  ],
   "type": "module",
   "bin": {
     "brnr-mcp": "./dist/brnr-mcp.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.12.0"
@@ -19,7 +33,8 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/brnr-mcp.mjs --banner:js=\"#!/usr/bin/env node\" --legal-comments=eof",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test --test-timeout=300000 test/mcp.test.mjs"
+    "test": "npm run build && node --test --test-timeout=300000 test/mcp.test.mjs",
+    "prepublishOnly": "npm test"
   },
   "devDependencies": {
     "@brnr/contracts": "1.0.0",
