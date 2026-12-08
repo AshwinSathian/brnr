@@ -21,7 +21,7 @@
   ],
   "type": "module",
   "bin": {
-    "brnr-mcp": "./dist/brnr-mcp.mjs"
+    "brnr-mcp": "dist/brnr-mcp.mjs"
   },
   "files": [
     "dist",
