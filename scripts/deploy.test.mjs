@@ -79,11 +79,11 @@ function deploy(app, { env = {}, change, message, setup = () => {} } = {}) {
   writeFileSync(join(T, V1), message ?? `${first} run 1-1`);
   const r = spawnSync("bash", [join(repo, "scripts/deploy.sh"), ...(app ? [app] : [])], {
     encoding: "utf8",
-    env: { ...clean, PATH: `${bin}:${process.env.PATH}`, T, TMPDIR: T, BRNR_SETTLE: "0", ...env },
+    env: { ...clean, PATH: `${bin}:${process.env.PATH}`, T, BRNR_SETTLE: "0", ...env },
   });
   assert.ok(!existsSync(join(T, "in-checkout")), "something ran outside the worktree");
   assert.equal(git(origin, "rev-parse", "main"), git(repo, "rev-parse", "origin/main"));
-  assert.ok(!git(repo, "worktree", "list").includes(join(T, "tmp.")), "the worktree is still there");
+  assert.doesNotMatch(git(repo, "worktree", "list"), /detached/, "the worktree is still there");
   assert.equal(existsSync(join(T, "stopped")), "STOP" in env);
   const calls = existsSync(join(T, "calls")) ? readFileSync(join(T, "calls"), "utf8").trim().split("\n") : [];
   return { ...r, calls, live: readFileSync(join(T, "live"), "utf8").trim().split("\n").at(-1), sha: git(repo, "rev-parse", "origin/main"), dist: readlinkSync(join(repo, "brnr-web/dist")) };
