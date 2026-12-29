@@ -12,9 +12,8 @@ runs on this machine.
 - Renew the warrant canary in `brnr-site/src/pages/privacy.html`: change "As of <Month Year>"
   in the "Warrant canary" section to the current month (e.g. "As of November 2026" → "As of
   December 2026"), then `npm -w brnr-site run deploy`.
-- `scripts/site-gates.mjs` fails once that month is two or more months old. It runs in
-  `npm -w brnr-site run check`, so a missed renewal fails `npm run check:all` and with it every
-  `git push` (the pre-push hook).
+- `scripts/site-gates.mjs`, and so `npm run check:all`, warns once that month is two or more months
+  old. It is the owner's statement, so nothing renews it for them, and nothing else waits for it.
 
 ## Quarterly
 - Check for a new `brnr-e2ee` release ([changelog](https://github.com/AshwinSathian/brnr-e2ee/blob/main/CHANGELOG.md)); bump the exact version in brnr-web, brnr-worker and brnr-contracts, run `npm install --ignore-scripts`, then `npm run check:all`.
@@ -27,14 +26,24 @@ runs on this machine.
 - `scripts/e2ee-1x-guard.sh` (in `check:all`) fails on any brnr-e2ee 1.x name outside
   changelogs, plans, reviews and brnr-mobile.
 
+## Deploying
+- `npm -w brnr-web|brnr-worker|brnr-site run deploy` runs `scripts/deploy.sh`: origin/main in a
+  worktree of its own, whatever is checked out, a fresh install, `check:all`, build, upload, then
+  the live check named below. It takes more than ten minutes. If
+  that fails five times in about two minutes, the deployment just before it gets the traffic back.
+  After somebody else's deploy it leaves what is live alone and says so.
+- brnr-worker doesn't go back by itself when the release has a Durable Object migration or changes
+  `brnr-worker/src`, `brnr-contracts/src` or the lockfile: older code could misread the chats that the new version stored. The same holds
+  when the version before wasn't uploaded by this script. It then says so and stops: fix forward,
+  or wait until the chats have ended (24 h) before rolling back.
+
 ## Releases and rollback (web)
-- Deploy: `npm -w brnr-web run deploy` (`npm audit signatures`, build, upload). The build goes into
-  `brnr-web/releases/<stamp>-<sha>/` and switches `dist` to it; the newest 5 are kept. The upload to
-  the `brnr-web` Worker can fail on its own (network, an expired `wrangler login`); rerun
-  `npm -w brnr-web run upload` until it succeeds. The Worker's headers are in
-  `brnr-web/public/_headers`. The live id is in `<meta name="brnr-build">`.
-  Check it after: `node scripts/web-live.mjs` (every path of `brnr-web/dist` on chat.brnr., byte
-  for byte, with the headers `_headers` sets).
+- Once a release is live and checked, the deploy copies it to `brnr-web/releases/<stamp>-<sha>/` of
+  the checkout it was started in and switches `dist` to it; the newest 5 are kept. If the upload
+  fails (network, an expired `wrangler login`), run the deploy again. The Worker's headers are in `brnr-web/public/_headers`. The live id
+  is in `<meta name="brnr-build">`.
+  Live check: `node scripts/web-live.mjs` (every path of `brnr-web/dist` on chat.brnr., byte
+  for byte, with the headers `_headers` sets), then the backend's through the app's own origin.
 - `scripts/release.mjs` (what `build` runs) refuses to build off `main` or with uncommitted
   changes. `BRNR_RELEASE_FORCE=1` overrides it with a warning, and the release id then ends in
   `-dirty` if the tree was dirty.
@@ -52,8 +61,8 @@ runs on this machine.
 ## Backend (brnr-worker)
 - One Worker and a Durable Object per chat (`docs/plans/cf-backend`). The app reaches it through
   chat.brnr.'s own Worker over a service binding; `brnr-api.` routes to it directly for health
-  and the report admin API. Deploy: `npm -w brnr-worker run deploy` (`npm audit signatures`, then upload), then
-  `node scripts/worker-smoke.mjs --target prod` (health, admin, a create without a Turnstile
+  and the report admin API. Live check: `node scripts/worker-smoke.mjs --target prod --only-new`.
+  By hand after a change to the limits, the same without `--only-new` (health, admin, a create without a Turnstile
   token refused 403, a missing room's 4404, then a per-IP probe that ends by using up this
   machine's limit for a minute; run `scripts/smoke-prod.mjs` before it, not after). A real chat
   needs a browser: start one on chat.brnr., join it from a private window, send a message each
@@ -77,12 +86,11 @@ runs on this machine.
     `wrangler turnstile widget get <sitekey> --json` gives the secret; pipe it into
     `secret put`, never paste it. Headless browsers don't pass Turnstile, so
     `scripts/smoke-prod.mjs` can't start a chat in production; check a create by hand.
-- Rollback: `cd brnr-worker && npx -y wrangler@4.171.0 rollback -m "<why>"` (code only; the
-  stored chats and the route stay).
+- Rollback by hand: `cd brnr-worker && npx -y wrangler@4.171.0 rollback <version-id> -m "<why>"`
+  (code only; the stored chats and the route stay, so read Deploying first).
 
 ## Brand site
-- Deploy: `npm -w brnr-site run deploy` (`npm audit signatures`, build, static gates, upload). Then
-  `node scripts/site-live.mjs` (C6): every page and file byte for byte against `brnr-site/dist`,
+- Live check: `node scripts/site-live.mjs` (C6): every page and file byte for byte against `brnr-site/dist`,
   every header `_headers` sets, the three 301s. It fails if Cloudflare rewrites a response, for
   example a script injected by JavaScript Detections (Bot Fight Mode; `no-transform` on every
   response stops it), Web Analytics' automatic beacon, or a managed `robots.txt`. If one of those

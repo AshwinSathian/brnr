@@ -42,8 +42,8 @@ the build, which starts only after I approve the plan. Don't write app code in P
   - docs/reviews/adversarial-2026-12/FINDINGS.md
   - the strategy report `reports/BRNR future strategic outlook.md`, which is untracked. If it's
     missing, ask me for it.
-- BRNR is AGPL-3.0-only and its repository is public. GitHub Actions is manual-only (owner
-  decision L7). Every check runs locally through `npm run check:all` and the pre-push hook.
+- BRNR is AGPL-3.0-only and its repository is public. GitHub Actions runs `npm run check:all`
+  on every pull request, and the pre-push hook runs the same locally.
 
 ## Part 1: research and plan
 

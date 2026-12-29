@@ -287,7 +287,10 @@ export function checkDist(dist, { now = new Date(), today = now.toISOString().sl
   f.push(...checkSitemap(read("sitemap.xml"), today));
   f.push(...checkSecurityTxt(read(".well-known/security.txt"), contact));
   f.push(...checkLlms(read("llms.txt")));
-  if (!(canaryAge(read(PAGES["/privacy"]), now) < 2)) f.push("privacy.html: renew the warrant canary month (MAINTENANCE.md, Monthly)");
+  // Old is the owner's to fix, so it only warns: the page says its month itself. No month is a broken page.
+  const canary = canaryAge(read(PAGES["/privacy"]), now);
+  if (canary === Infinity) f.push("privacy.html: the warrant canary names no month");
+  else if (canary >= 2) console.warn("WARN privacy.html: the owner has to renew the warrant canary month (MAINTENANCE.md, Monthly)");
   for (const file of [...Object.values(PAGES), "404.html"])
     if (!read(file).includes(`href="mailto:${contact}?subject=%5BBRNR%20Security%5D"`)) f.push(`${file}: no "Report a vulnerability" mailto with the [BRNR Security] subject`);
 

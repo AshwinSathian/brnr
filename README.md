@@ -98,7 +98,7 @@ npm run check:all
 
 `check:all` is the full local gate: `npm audit signatures`, an `npm audit` of the production dependencies of brnr-web, brnr-worker, brnr-site and brnr-contracts (fails on high or critical), the 1.x name guard (`scripts/e2ee-1x-guard.sh`), the script tests, `scripts/web-tells.sh`, contracts build plus brnr-worker's guards, typecheck and tests (under `wrangler dev --local`), web typecheck/lint/test, the licence audit and `npm run gates:web` (bundle budget, Lighthouse and the mocked Playwright suite with its axe sweep). The pre-push hook runs it. Mobile is not checked: it is still on `brnr-e2ee` 1.1.0 and must move to protocol 3 before it ships again.
 
-Don't run `npx turbo run build` or brnr-web's `build` script to check your work: it builds a release and switches the live `dist` to it. GitHub Actions is manual-only (`workflow_dispatch`) and runs the same checks except the 1.x guard, the script tests, web tells and licence audit.
+Don't run `npx turbo run build` or brnr-web's `build` script to check your work: it builds a release and switches the live `dist` to it. GitHub Actions runs `check:all` on every pull request.
 
 ---
 
