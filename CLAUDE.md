@@ -18,8 +18,8 @@ Setup and tests: `DEVELOPMENT.md`. Rules for changes: `CONTRIBUTING.md`. Deploy,
 
 ## Ship
 
-- Merge your own pull request with `gh pr merge <n> --merge` once its check is green and somebody else has reviewed the diff; never with `--admin`.
-- Deploy from an up-to-date `main` with `npm -w brnr-web run deploy` (or `brnr-worker`, `brnr-site`). It runs the whole gate, checks what is live, and goes back by itself. Don't upload with wrangler directly.
+- Merge your own pull request with `gh pr merge <n> --merge` once its check is green and an agent that did not write it has reviewed the diff; never with `--admin`.
+- Deploy with `npm -w brnr-web run deploy` (or `brnr-worker`, `brnr-site`), in the background: it takes more than ten minutes. It ships origin/main from any branch, runs the whole gate, checks what is live, and goes back by itself. Don't upload with wrangler directly.
 - Never renew the warrant canary in `brnr-site/src/pages/privacy.html` yourself: it is the owner's statement. If the gate warns about it, tell them.
 
 ## Security and copy

@@ -27,19 +27,20 @@ runs on this machine.
   changelogs, plans, reviews and brnr-mobile.
 
 ## Deploying
-- `npm -w brnr-web|brnr-worker|brnr-site run deploy` runs `scripts/deploy.sh`: from a clean `main`
-  at origin/main, a fresh install, `check:all`, build, upload, then the live check named below. If
+- `npm -w brnr-web|brnr-worker|brnr-site run deploy` runs `scripts/deploy.sh`: origin/main in a
+  worktree of its own, whatever is checked out, a fresh install, `check:all`, build, upload, then
+  the live check named below. It takes more than ten minutes. If
   that fails five times in about two minutes, the deployment just before it gets the traffic back.
   After somebody else's deploy it leaves what is live alone and says so.
 - brnr-worker doesn't go back by itself when the release has a Durable Object migration or changes
-  `src/store.ts`: older code could misread the chats that the new version stored. The same holds
+  `brnr-worker/src`, `brnr-contracts/src` or the lockfile: older code could misread the chats that the new version stored. The same holds
   when the version before wasn't uploaded by this script. It then says so and stops: fix forward,
   or wait until the chats have ended (24 h) before rolling back.
 
 ## Releases and rollback (web)
-- The build goes into `brnr-web/releases/<stamp>-<sha>/` and switches `dist` to it; the newest 5
-  are kept. If the upload fails (network, an expired `wrangler login`), `dist` goes back to the live
-  release; run the deploy again. The Worker's headers are in `brnr-web/public/_headers`. The live id
+- Once a release is live and checked, the deploy copies it to `brnr-web/releases/<stamp>-<sha>/` of
+  the checkout it was started in and switches `dist` to it; the newest 5 are kept. If the upload
+  fails (network, an expired `wrangler login`), run the deploy again. The Worker's headers are in `brnr-web/public/_headers`. The live id
   is in `<meta name="brnr-build">`.
   Live check: `node scripts/web-live.mjs` (every path of `brnr-web/dist` on chat.brnr., byte
   for byte, with the headers `_headers` sets), then the backend's through the app's own origin.
