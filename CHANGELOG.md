@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Changed
+- **Deploys check themselves.** `npm -w brnr-web|brnr-worker|brnr-site run deploy` runs the whole
+  gate first, compares production with the build after, and puts the version before back if that
+  fails (`scripts/deploy.sh`). CI runs on every pull request.
 - **BRNR is open source again**, under the AGPL-3.0 (`AGPL-3.0-only` in every `package.json`),
   with its full history. Settings links to the exact commit each release was built from, and the
   brand site's footer, security page and llms.txt link the repository. Contributions are accepted

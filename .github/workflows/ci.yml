@@ -1,8 +1,10 @@
 name: CI
 
-# Manual only: checks run locally (owner decision L7, 2026-10-22).
-# Re-enable push/pull_request triggers when wanted.
+# Runs on every pull request, because `main` requires the result. It was manual only from 2026-10-22
+# (owner decision L7) to 2026-12-29, to save Actions minutes; the repository is public since, and
+# they are free there. A pull request from a fork gets a read-only token and there is no secret here.
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions: {}

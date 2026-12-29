@@ -101,7 +101,7 @@ Deployed as the `brnr-web` Worker's static assets (`wrangler.jsonc`, headers in
 `public/_headers`):
 
 ```bash
-npm -w brnr-web run deploy     # build, then wrangler deploy
+npm -w brnr-web run deploy     # check:all, build, upload, live check, back if that fails
 ```
 
 MAINTENANCE.md has the release order.

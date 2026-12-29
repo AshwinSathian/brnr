@@ -12,10 +12,15 @@ Setup and tests: `DEVELOPMENT.md`. Rules for changes: `CONTRIBUTING.md`. Deploy,
 ## Traps
 
 - To check that the web app compiles, run `npm -w brnr-web run typecheck`, not its `build`: `build` switches `brnr-web/dist`, which the next upload sends live.
-- CI runs only by hand, but `main` requires its result. Start it on the branch with `gh workflow run ci.yml --ref <branch>` before merging.
 - Git hooks export `GIT_DIR` and `GIT_INDEX_FILE`. A test or script that runs git in a temporary folder must unset them, or it writes to this repository.
 - Shell scripts run on macOS and on Ubuntu in CI, so they must work with both BSD and GNU tools.
 - When the socket protocol or the create body changes, deploy `brnr-worker` before `brnr-web`.
+
+## Ship
+
+- Merge your own pull request with `gh pr merge <n> --merge` once its check is green and somebody else has reviewed the diff; never with `--admin`.
+- Deploy from an up-to-date `main` with `npm -w brnr-web run deploy` (or `brnr-worker`, `brnr-site`). It runs the whole gate, checks what is live, and goes back by itself. Don't upload with wrangler directly.
+- Never renew the warrant canary in `brnr-site/src/pages/privacy.html` yourself: it is the owner's statement. If the gate warns about it, tell them.
 
 ## Security and copy
 
